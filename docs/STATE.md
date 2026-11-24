@@ -1,6 +1,6 @@
-Ostatnie ukonczone: T-001 (CI nieweryfikowane), T-002..T-007, T-009, T-014 (lokalnie testy przechodza)
-Struktura: src/analizator/{cli,hashing,audit,casedb,timeutil,timeline}.py, contracts/, imageio/raw.py, partitions/{__init__,mbr,gpt,apm}.py; tests/test_{smoke,contracts,raw,hashing,audit,casedb,partitions,timeutil,timeline}.py
-Interfejsy: timeutil.from_{unix_s,unix_ms,unix_us,cocoa,cocoa_ns,filetime,hfs,webkit_us,imessage}(v) -> int ns UTC; timeutil.to_iso(ns, tz=None) -> str (9 cyfr ulamka); timeline.TimelineEvent(ts_ns, source, kind, path, macb, detail); timeline.from_entries/from_artifacts/build; timeline.to_csv(events, fp, tz=None)/to_json
-Decyzje: SPEC section 3; czasy int ns UTC; CSV neutralizuje formuly (prefiks apostrofu dla = + - @ tab CR); tzdata jako zaleznosc tylko na Windows; push prosto na main (confirm_action)
-Problemy: libfsapfs bez snapshotow i T2; CI nieuruchomione; /dev/rdiskN i Windows nieprzetestowane; partycje i czasy testowane tylko na danych syntetycznych/referencji datetime; FAT/DOS time i inne epoki (np. APFS-specyficzne, Safari/Biome) dodawane per artefakt; hybrydowe MBR/GPT nieobslugiwane
-Nastepny krok: T-011 (pytsk3, adapter FileSystem) lub T-015 (artefakty macOS fala 1) - T-015 wymaga FileSystem
+Ostatnie ukonczone: T-001 (CI nieweryfikowane), T-002..T-007, T-009, T-011 (adapter, atrapa), T-014
+Struktura: src/analizator/{cli,hashing,audit,casedb,timeutil,timeline}.py, contracts/, imageio/raw.py, partitions/, fs/{__init__,tsk}.py; tests/test_{smoke,contracts,raw,hashing,audit,casedb,partitions,timeutil,timeline,fs_tsk}.py
+Interfejsy: fs.TskFileSystem(src: ImageSource, partition, tsk=None) implementuje FileSystem (+ .errors: list[str]); fs.TskVolume(src, partition, tsk=None).open_filesystem(); fs.FilesystemOpenError; load_pytsk3()
+Decyzje: SPEC section 3; I/O tylko przez ImageSource.read_at (Img_Info TSK_IMG_TYPE_EXTERNAL); nazwy nie-UTF-8 -> backslashreplace; czas 0 w TSK = brak (None); usuniete katalogi nie sa przechodzone; xattrs = nazwane atrybuty (NTFS ADS, HFS+ rsrc), limit 1 MiB, pomija $I30; pytsk3 nie dodane do pyproject (opcjonalne, T-002 do weryfikacji wheeli)
+Problemy: adapter fs/tsk.py testowany TYLKO na atrapie pytsk3 - nazwy pol (mtime_nano, read_random(offset,n,type,id)) i konstantow nie zweryfikowane na prawdziwym pytsk3; libfsapfs bez snapshotow i T2; CI nieuruchomione; /dev/rdiskN i Windows nieprzetestowane
+Nastepny krok: T-011v (weryfikacja z prawdziwym pytsk3 na obrazach NTFS/ext4/FAT/HFS+ - po stronie uzytkownika) lub T-017 (detekcje)

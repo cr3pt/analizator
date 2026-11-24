@@ -1,0 +1,164 @@
+"""FileSystem adapter over pytsk3 (NTFS, ext2/3/4, FAT, exFAT, HFS+).
+
+All I/O goes through ImageSource.read_at, so the evidence stays read-only (SPEC 4.1).
+Names that are not valid UTF-8 are rendered with backslash escapes.
+"""
+from collections.abc import Iterator
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
+
+from analizator.contracts.types import FileEntry, Partition
+
+if TYPE_CHECKING:
+    from analizator.contracts.protocols import FileSystem, ImageSource
+
+NS = 1_000_000_000
+MAX_DEPTH = 256
+MAX_ATTR = 1 << 20
+_FS_NAMES = ("NTFS", "FAT12", "FAT16", "FAT32", "EXFAT", "EXT2", "EXT3", "EXT4", "HFS")
+
+
+class FilesystemOpenError(Exception):
+    pass
+
+
+def load_pytsk3() -> ModuleType:
+    try:
+        import pytsk3
+    except ImportError as exc:
+        raise RuntimeError("pytsk3 is not installed (pip install pytsk3)") from exc
+    return pytsk3
+
+
+def _make_img(tsk: Any, src: "ImageSource") -> Any:
+    size = src.info().size
+
+    class _Img(tsk.Img_Info):  # type: ignore[misc]
+        def __init__(self) -> None:
+            super().__init__(url="", type=tsk.TSK_IMG_TYPE_EXTERNAL)
+
+        def read(self, offset: int, length: int) -> bytes:
+            return src.read_at(offset, length)
+
+        def get_size(self) -> int:
+            return size
+
+        def close(self) -> None:
+            pass
+
+    return _Img()
+
+
+def _ts(meta: Any, name: str) -> int | None:
+    secs = getattr(meta, name, 0) or 0
+    if not secs:
+        return None
+    return int(secs) * NS + int(getattr(meta, f"{name}_nano", 0) or 0)
+
+
+def _norm(path: str) -> str:
+    return "/" + path.strip("/")
+
+
+class TskFileSystem:
+    def __init__(self, src: "ImageSource", partition: Partition, tsk: Any = None) -> None:
+        self._tsk = tsk or load_pytsk3()
+        self._img = _make_img(self._tsk, src)
+        self.errors: list[str] = []
+        try:
+            self._fs = self._tsk.FS_Info(self._img, offset=partition.offset)
+        except OSError as exc:
+            raise FilesystemOpenError(f"offset {partition.offset}: {exc}") from exc
+        self.fs_type = self._type_name()
+
+    def _type_name(self) -> str:
+        ftype = self._fs.info.ftype
+        for n in _FS_NAMES:
+            if getattr(self._tsk, f"TSK_FS_TYPE_{n}", None) == ftype:
+                return n.lower()
+        return "unknown"
+
+    def _kind(self, mtype: Any) -> str:
+        t = self._tsk
+        if mtype == t.TSK_FS_META_TYPE_REG:
+            return "file"
+        if mtype == t.TSK_FS_META_TYPE_DIR:
+            return "dir"
+        if mtype == t.TSK_FS_META_TYPE_LNK:
+            return "symlink"
+        return "other"
+
+    def _entry(self, path: str, meta: Any, allocated: bool = True) -> FileEntry:
+        if meta is None:
+            return FileEntry(path, 0, "other", 0, False)
+        return FileEntry(
+            path, int(meta.addr), self._kind(meta.type), int(meta.size), allocated,  # type: ignore[arg-type]
+            _ts(meta, "mtime"), _ts(meta, "atime"), _ts(meta, "ctime"), _ts(meta, "crtime"),
+        )
+
+    def walk(self, path: str = "/") -> Iterator[FileEntry]:
+        stack = [(_norm(path), 0)]
+        seen: set[int] = set()
+        while stack:
+            dpath, depth = stack.pop()
+            try:
+                directory = self._fs.open_dir(path=dpath)
+            except OSError as exc:
+                self.errors.append(f"cannot open directory {dpath}: {exc}")
+                continue
+            subdirs: list[tuple[str, int]] = []
+            for e in directory:
+                if e.info.name is None:
+                    continue
+                name = e.info.name.name.decode("utf-8", "backslashreplace")
+                if name in (".", ".."):
+                    continue
+                allocated = e.info.name.flags != self._tsk.TSK_FS_NAME_FLAG_UNALLOC
+                entry = self._entry(dpath.rstrip("/") + "/" + name, e.info.meta, allocated)
+                yield entry
+                if entry.kind == "dir" and allocated and entry.inode not in seen:
+                    seen.add(entry.inode)
+                    if depth < MAX_DEPTH:
+                        subdirs.append((entry.path, depth + 1))
+                    else:
+                        self.errors.append(f"max depth reached at {entry.path}")
+            stack.extend(reversed(subdirs))
+
+    def _open(self, path: str) -> Any:
+        try:
+            return self._fs.open(_norm(path))
+        except OSError as exc:
+            raise FileNotFoundError(path) from exc
+
+    def stat(self, path: str) -> FileEntry:
+        return self._entry(_norm(path), self._open(path).info.meta)
+
+    def read(self, path: str, offset: int, size: int) -> bytes:
+        if offset < 0 or size < 0:
+            raise ValueError("offset and size must be non-negative")
+        f = self._open(path)
+        n = min(size, max(0, int(f.info.meta.size) - offset))
+        return bytes(f.read_random(offset, n)) if n else b""
+
+    def xattrs(self, path: str) -> dict[str, bytes]:
+        f = self._open(path)
+        out: dict[str, bytes] = {}
+        for attr in f:
+            raw = attr.info.name
+            if not raw:
+                continue
+            key = raw.decode("utf-8", "backslashreplace") if isinstance(raw, bytes) else str(raw)
+            if key == "$I30":
+                continue
+            n = min(int(attr.info.size), MAX_ATTR)
+            out[key] = bytes(f.read_random(0, n, attr.info.type, attr.info.id)) if n else b""
+        return out
+
+
+class TskVolume:
+    def __init__(self, src: "ImageSource", partition: Partition, tsk: Any = None) -> None:
+        self.partition = partition
+        self._src, self._tsk = src, tsk
+
+    def open_filesystem(self) -> "FileSystem":
+        return TskFileSystem(self._src, self.partition, self._tsk)
