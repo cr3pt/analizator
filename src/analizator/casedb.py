@@ -1,0 +1,145 @@
+"""Case database (SQLite): metadata, evidence, notes, tags, bookmarks, artifacts (SPEC 5)."""
+import json
+import sqlite3
+import time
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from analizator.contracts.types import Artifact, ImageInfo
+    from analizator.hashing import Digests
+
+MIGRATIONS = [
+    """
+    CREATE TABLE case_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE evidence (
+        id INTEGER PRIMARY KEY, path TEXT NOT NULL, format TEXT NOT NULL,
+        size INTEGER NOT NULL, md5 TEXT, sha1 TEXT, sha256 TEXT, added_ns INTEGER NOT NULL);
+    CREATE TABLE notes (
+        id INTEGER PRIMARY KEY, target_type TEXT NOT NULL, target TEXT NOT NULL,
+        body TEXT NOT NULL, author TEXT NOT NULL, created_ns INTEGER NOT NULL);
+    CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+    CREATE TABLE tag_links (
+        tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        target_type TEXT NOT NULL, target TEXT NOT NULL,
+        PRIMARY KEY (tag_id, target_type, target));
+    CREATE TABLE bookmarks (
+        id INTEGER PRIMARY KEY, evidence_id INTEGER NOT NULL REFERENCES evidence(id),
+        path TEXT NOT NULL, comment TEXT NOT NULL, created_ns INTEGER NOT NULL);
+    CREATE TABLE artifacts (
+        id INTEGER PRIMARY KEY, module TEXT NOT NULL, kind TEXT NOT NULL,
+        source_path TEXT NOT NULL, timestamp_ns INTEGER, data TEXT NOT NULL, attack TEXT NOT NULL);
+    CREATE INDEX idx_artifacts_kind ON artifacts(kind);
+    CREATE INDEX idx_artifacts_ts ON artifacts(timestamp_ns);
+    """,
+]
+
+
+class CaseDB:
+    def __init__(self, path: str) -> None:
+        self._db = sqlite3.connect(path)
+        self._db.row_factory = sqlite3.Row
+        self._db.execute("PRAGMA foreign_keys = ON")
+        self._migrate()
+
+    def _migrate(self) -> None:
+        version = self._db.execute("PRAGMA user_version").fetchone()[0]
+        if version > len(MIGRATIONS):
+            raise ValueError(f"case db schema v{version} is newer than supported")
+        for i in range(version, len(MIGRATIONS)):
+            self._db.executescript(MIGRATIONS[i])
+            self._db.execute(f"PRAGMA user_version = {i + 1}")
+        self._db.commit()
+
+    def schema_version(self) -> int:
+        return self._db.execute("PRAGMA user_version").fetchone()[0]
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._db:
+            self._db.execute("INSERT OR REPLACE INTO case_meta VALUES (?, ?)", (key, value))
+
+    def get_meta(self, key: str) -> str | None:
+        row = self._db.execute("SELECT value FROM case_meta WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def add_evidence(self, info: "ImageInfo", digests: "Digests | None" = None) -> int:
+        d = digests
+        with self._db:
+            cur = self._db.execute(
+                "INSERT INTO evidence (path, format, size, md5, sha1, sha256, added_ns)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (info.path, info.format, info.size, d and d.md5, d and d.sha1,
+                 d and d.sha256, time.time_ns()),
+            )
+        return int(cur.lastrowid or 0)
+
+    def list_evidence(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self._db.execute("SELECT * FROM evidence ORDER BY id")]
+
+    def add_note(self, target_type: str, target: str, body: str, author: str) -> int:
+        with self._db:
+            cur = self._db.execute(
+                "INSERT INTO notes (target_type, target, body, author, created_ns)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (target_type, target, body, author, time.time_ns()),
+            )
+        return int(cur.lastrowid or 0)
+
+    def notes_for(self, target_type: str, target: str) -> list[dict[str, Any]]:
+        q = "SELECT * FROM notes WHERE target_type = ? AND target = ? ORDER BY id"
+        return [dict(r) for r in self._db.execute(q, (target_type, target))]
+
+    def tag(self, target_type: str, target: str, name: str) -> None:
+        with self._db:
+            self._db.execute("INSERT OR IGNORE INTO tags (name) VALUES (?)", (name,))
+            tag_id = self._db.execute("SELECT id FROM tags WHERE name = ?", (name,)).fetchone()[0]
+            self._db.execute(
+                "INSERT OR IGNORE INTO tag_links VALUES (?, ?, ?)", (tag_id, target_type, target)
+            )
+
+    def untag(self, target_type: str, target: str, name: str) -> None:
+        with self._db:
+            self._db.execute(
+                "DELETE FROM tag_links WHERE target_type = ? AND target = ? AND tag_id ="
+                " (SELECT id FROM tags WHERE name = ?)",
+                (target_type, target, name),
+            )
+
+    def tags_for(self, target_type: str, target: str) -> list[str]:
+        q = (
+            "SELECT t.name FROM tags t JOIN tag_links l ON l.tag_id = t.id"
+            " WHERE l.target_type = ? AND l.target = ? ORDER BY t.name"
+        )
+        return [r[0] for r in self._db.execute(q, (target_type, target))]
+
+    def add_bookmark(self, evidence_id: int, path: str, comment: str = "") -> int:
+        with self._db:
+            cur = self._db.execute(
+                "INSERT INTO bookmarks (evidence_id, path, comment, created_ns)"
+                " VALUES (?, ?, ?, ?)",
+                (evidence_id, path, comment, time.time_ns()),
+            )
+        return int(cur.lastrowid or 0)
+
+    def list_bookmarks(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self._db.execute("SELECT * FROM bookmarks ORDER BY id")]
+
+    def add_artifact(self, a: "Artifact") -> int:
+        with self._db:
+            cur = self._db.execute(
+                "INSERT INTO artifacts (module, kind, source_path, timestamp_ns, data, attack)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (a.module, a.kind, a.source_path, a.timestamp_ns,
+                 json.dumps(a.data, sort_keys=True), json.dumps(list(a.attack))),
+            )
+        return int(cur.lastrowid or 0)
+
+    def artifacts(self, kind: str | None = None) -> list[dict[str, Any]]:
+        q, args = "SELECT * FROM artifacts", ()
+        if kind is not None:
+            q, args = q + " WHERE kind = ?", (kind,)
+        rows = self._db.execute(q + " ORDER BY timestamp_ns, id", args)
+        return [{**dict(r), "data": json.loads(r["data"]), "attack": json.loads(r["attack"])}
+                for r in rows]
+
+    def close(self) -> None:
+        self._db.close()
