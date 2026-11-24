@@ -1,0 +1,44 @@
+"""Single-pass streaming hashing: MD5, SHA-1, SHA-256 (SPEC 6)."""
+import hashlib
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from analizator.contracts.protocols import ImageSource
+
+CHUNK = 1 << 20
+
+
+@dataclass(frozen=True, slots=True)
+class Digests:
+    size: int
+    md5: str
+    sha1: str
+    sha256: str
+
+
+def hash_chunks(chunks: Iterable[bytes]) -> Digests:
+    md5, sha1, sha256 = hashlib.md5(), hashlib.sha1(), hashlib.sha256()
+    size = 0
+    for chunk in chunks:
+        md5.update(chunk)
+        sha1.update(chunk)
+        sha256.update(chunk)
+        size += len(chunk)
+    return Digests(size, md5.hexdigest(), sha1.hexdigest(), sha256.hexdigest())
+
+
+def hash_image(src: "ImageSource", chunk: int = CHUNK) -> Digests:
+    total = src.info().size
+
+    def gen():
+        offset = 0
+        while offset < total:
+            data = src.read_at(offset, min(chunk, total - offset))
+            if not data:
+                raise OSError(f"short read at offset {offset}")
+            offset += len(data)
+            yield data
+
+    return hash_chunks(gen())
