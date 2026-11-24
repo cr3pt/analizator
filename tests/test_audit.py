@@ -1,0 +1,66 @@
+import json
+
+import pytest
+
+from analizator.audit import GENESIS, AuditLog, verify
+from analizator.contracts.types import AuditEvent
+
+
+def _log(tmp_path, n=3):
+    p = str(tmp_path / "audit.jsonl")
+    log = AuditLog(p)
+    for i in range(n):
+        log.append("analyst", "open", f"/img{i}", sha256="a" * 64, details={"i": i})
+    return p, log
+
+
+def test_chain_verifies(tmp_path):
+    p, log = _log(tmp_path)
+    res = verify(p)
+    assert res.ok and res.entries == 3 and res.head == log.head != GENESIS
+
+
+def test_empty_or_missing_log_is_ok(tmp_path):
+    assert verify(str(tmp_path / "none")).ok
+
+
+def test_modified_entry_detected(tmp_path):
+    p, _ = _log(tmp_path)
+    lines = open(p, encoding="utf-8").read().splitlines()
+    rec = json.loads(lines[1])
+    rec["event"]["target"] = "/evil"
+    lines[1] = json.dumps(rec, sort_keys=True)
+    open(p, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    res = verify(p)
+    assert not res.ok and res.line == 2 and res.error == "entry hash mismatch"
+
+
+def test_deleted_entry_detected(tmp_path):
+    p, _ = _log(tmp_path)
+    lines = open(p, encoding="utf-8").read().splitlines()
+    open(p, "w", encoding="utf-8").write("\n".join([lines[0], lines[2]]) + "\n")
+    res = verify(p)
+    assert not res.ok and res.line == 2 and res.error == "broken chain link"
+
+
+def test_reopen_continues_chain(tmp_path):
+    p, log = _log(tmp_path, 2)
+    log2 = AuditLog(p)
+    assert log2.head == log.head
+    log2.append("analyst", "hash", "/img0")
+    assert verify(p).entries == 3
+
+
+def test_record_rejects_wrong_prev_hash(tmp_path):
+    p, log = _log(tmp_path, 1)
+    with pytest.raises(ValueError):
+        log.record(AuditEvent(1, "a", "x", "t", GENESIS))
+    log.record(AuditEvent(1, "a", "x", "t", log.head))
+    assert verify(p).entries == 2
+
+
+def test_corrupt_log_refuses_to_open(tmp_path):
+    p, _ = _log(tmp_path, 1)
+    open(p, "a").write("garbage\n")
+    with pytest.raises(ValueError):
+        AuditLog(p)
