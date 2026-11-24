@@ -1,6 +1,6 @@
-Ostatnie ukonczone: T-001 (CI nieweryfikowane), T-002..T-007 (lokalnie testy przechodza)
-Struktura: src/analizator/{cli.py,hashing.py,audit.py,casedb.py,contracts/{types,protocols}.py,imageio/raw.py}, tests/{test_smoke,test_contracts,test_raw,test_hashing,test_audit,test_casedb}.py, docs, .github/workflows
-Interfejsy: docs/INTERFACES.md; RawImage; hashing.hash_chunks/hash_image -> Digests; audit.AuditLog/verify; casedb.CaseDB(path): set_meta/get_meta, add_evidence(ImageInfo, Digests|None), list_evidence, add_note/notes_for, tag/untag/tags_for, add_bookmark/list_bookmarks, add_artifact(Artifact)/artifacts(kind=None), schema_version, close; MIGRATIONS (PRAGMA user_version)
-Decyzje: SPEC section 3; czasy int ns UTC; JSONL + lancuch SHA-256; SQLite z foreign_keys, zapytania tylko parametryzowane; push prosto na main (confirm_action)
-Problemy: libfsapfs bez snapshotow i T2; CI nieuruchomione; /dev/rdiskN i Windows nieprzetestowane; head audytu trzeba zapisywac poza logiem; brak PostgreSQL (opcjonalny, pozniej)
-Nastepny krok: T-008 (E01 libewf, DMG) lub T-009 (partycje) - T-009 nie wymaga bibliotek zewnetrznych
+Ostatnie ukonczone: T-001 (CI nieweryfikowane), T-002..T-007, T-009 (lokalnie testy przechodza)
+Struktura: src/analizator/{cli.py,hashing.py,audit.py,casedb.py,contracts/,imageio/raw.py,partitions/{__init__,mbr,gpt,apm}.py}, tests/{test_smoke,test_contracts,test_raw,test_hashing,test_audit,test_casedb,test_partitions}.py, docs, .github/workflows
+Interfejsy: docs/INTERFACES.md; RawImage; hash_chunks/hash_image; AuditLog/verify; CaseDB; partitions.scan(ImageSource) -> PartitionTable(scheme: gpt|apm|mbr|None, partitions: tuple[Partition], warnings: tuple[str])
+Decyzje: SPEC section 3; czasy int ns UTC; GPT: CRC naglowka obowiazkowe, fallback na backup, probuje sektorow info/512/4096; MBR: kontener rozszerzony pomijany, raportowane tylko logiczne (index>=5); APM: Apple_Free pomijane; push prosto na main (confirm_action)
+Problemy: libfsapfs bez snapshotow i T2; CI nieuruchomione; /dev/rdiskN i Windows nieprzetestowane; partycje testowane tylko na syntetycznych obrazach (brak realnych obrazow Mac/Windows); hybrydowe MBR/GPT nieobslugiwane; head audytu poza logiem
+Nastepny krok: T-011 (pytsk3: NTFS/ext4/FAT/HFS+) lub T-008 (E01, wymaga libewf)
