@@ -1,6 +1,6 @@
-Ostatnie ukonczone: T-001 (CI nieweryfikowane), T-002..T-007, T-009 (lokalnie testy przechodza)
-Struktura: src/analizator/{cli.py,hashing.py,audit.py,casedb.py,contracts/,imageio/raw.py,partitions/{__init__,mbr,gpt,apm}.py}, tests/{test_smoke,test_contracts,test_raw,test_hashing,test_audit,test_casedb,test_partitions}.py, docs, .github/workflows
-Interfejsy: docs/INTERFACES.md; RawImage; hash_chunks/hash_image; AuditLog/verify; CaseDB; partitions.scan(ImageSource) -> PartitionTable(scheme: gpt|apm|mbr|None, partitions: tuple[Partition], warnings: tuple[str])
-Decyzje: SPEC section 3; czasy int ns UTC; GPT: CRC naglowka obowiazkowe, fallback na backup, probuje sektorow info/512/4096; MBR: kontener rozszerzony pomijany, raportowane tylko logiczne (index>=5); APM: Apple_Free pomijane; push prosto na main (confirm_action)
-Problemy: libfsapfs bez snapshotow i T2; CI nieuruchomione; /dev/rdiskN i Windows nieprzetestowane; partycje testowane tylko na syntetycznych obrazach (brak realnych obrazow Mac/Windows); hybrydowe MBR/GPT nieobslugiwane; head audytu poza logiem
-Nastepny krok: T-011 (pytsk3: NTFS/ext4/FAT/HFS+) lub T-008 (E01, wymaga libewf)
+Ostatnie ukonczone: T-001 (CI nieweryfikowane), T-002..T-007, T-009, T-014 (lokalnie testy przechodza)
+Struktura: src/analizator/{cli,hashing,audit,casedb,timeutil,timeline}.py, contracts/, imageio/raw.py, partitions/{__init__,mbr,gpt,apm}.py; tests/test_{smoke,contracts,raw,hashing,audit,casedb,partitions,timeutil,timeline}.py
+Interfejsy: timeutil.from_{unix_s,unix_ms,unix_us,cocoa,cocoa_ns,filetime,hfs,webkit_us,imessage}(v) -> int ns UTC; timeutil.to_iso(ns, tz=None) -> str (9 cyfr ulamka); timeline.TimelineEvent(ts_ns, source, kind, path, macb, detail); timeline.from_entries/from_artifacts/build; timeline.to_csv(events, fp, tz=None)/to_json
+Decyzje: SPEC section 3; czasy int ns UTC; CSV neutralizuje formuly (prefiks apostrofu dla = + - @ tab CR); tzdata jako zaleznosc tylko na Windows; push prosto na main (confirm_action)
+Problemy: libfsapfs bez snapshotow i T2; CI nieuruchomione; /dev/rdiskN i Windows nieprzetestowane; partycje i czasy testowane tylko na danych syntetycznych/referencji datetime; FAT/DOS time i inne epoki (np. APFS-specyficzne, Safari/Biome) dodawane per artefakt; hybrydowe MBR/GPT nieobslugiwane
+Nastepny krok: T-011 (pytsk3, adapter FileSystem) lub T-015 (artefakty macOS fala 1) - T-015 wymaga FileSystem
