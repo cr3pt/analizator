@@ -4,8 +4,15 @@ Read-only DFIR (styl Autopsy/FTK Imager), priorytet macOS/APFS; Linux i Windows 
 ## §2 Architektura
 Rdzen Python 3.12 + CLI; GUI PySide6; Rust (PyO3) tylko dla carvingu i hashowania.
 Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
-## §3 Biblioteki (decyzje w T-002)
-libfsapfs (podstawa APFS), pytsk3, libewf. Status: do weryfikacji.
+## §3 Biblioteki (decyzje T-002, stan na 2026-11-24)
+| Biblioteka | Wersja / stan | Licencja | Decyzja |
+|---|---|---|---|
+| libfsapfs/pyfsapfs | experimental; APFS v2; kompresja, szyfrowanie, xattr. BRAK: snapshoty, T2, Fusion, APFS v1. Paczki dystrybucji: 20240429 | LGPL-3 | Podstawa APFS (live volume). Snapshoty: luka -> T-010a |
+| pytsk3 | 20260715; wheele macOS arm64/x86_64, Linux, Windows, cp310-cp314 | Apache-2.0 / TSK | NTFS, ext4, FAT/exFAT, HFS+. APFS pool: do weryfikacji w T-010a |
+| libewf-python | 20260924; wheele macOS arm64, cp310-cp315; experimental | LGPL-3 | E01. Dynamiczne linkowanie, bez kopiowania kodu |
+| apfs-fuse | rozwoj wstrzymany od 03.2023; Linux/FUSE; szyfrowanie i Fusion | GPL-2 | NIE zalezmy. Tylko opcjonalna walidacja krzyzowa w osobnym procesie (FUSE = montowanie, sprzeczne z §4.2) |
+Zrodla: PyPI pytsk3, PyPI libewf-python, README libyal/libfsapfs, Wikipedia APFS.
+Nie zweryfikowano: istnienia wheeli pyfsapfs na PyPI dla wszystkich platform (T-010a).
 ## §4 Bezpieczenstwo (krytyczne)
 4.1 Dowod tylko jako strumien bajtow, O_RDONLY.
 4.2 Brak auto-montowania; recznie: ro,nobrowse,noowners,noexec,nosuid.
