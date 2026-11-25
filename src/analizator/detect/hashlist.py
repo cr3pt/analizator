@@ -1,0 +1,220 @@
+"""Known-good / known-bad hash lists in a local SQLite index (NSRL, IOC). Offline, read-only inputs."""
+import csv
+import re
+import sqlite3
+import time
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from analizator.contracts.types import Artifact, FileEntry
+from analizator.hashing import Digests, hash_chunks
+
+if TYPE_CHECKING:
+    from analizator.contracts.protocols import FileSystem
+
+DISPOSITIONS = ("good", "bad", "info")
+_ALGO_BY_LEN = {32: "md5", 40: "sha1", 64: "sha256"}
+_HEX = re.compile(r"^[0-9a-fA-F]+$")
+_CSV_HEADERS = {"sha-1", "sha1", "md5", "sha-256", "sha256"}
+_DISTINCT_HASH_ORDER = {"sha256": 0, "sha1": 1, "md5": 2}
+BATCH = 50_000
+MAX_SIZE = 256 * 1024 * 1024
+CHUNK = 1 << 20
+Row = tuple[bytes | None, str | None]
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS lists (
+    name TEXT PRIMARY KEY, disposition TEXT NOT NULL CHECK (disposition IN ('good','bad','info')),
+    source TEXT NOT NULL, imported_ns INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS entries (
+    hash BLOB NOT NULL, list TEXT NOT NULL REFERENCES lists(name), label TEXT,
+    PRIMARY KEY (hash, list)) WITHOUT ROWID;
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class Match:
+    list: str
+    disposition: str
+    algo: str
+    label: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ImportStats:
+    added: int
+    invalid: int
+
+
+def normalize(value: str) -> bytes | None:
+    s = value.strip().strip('"')
+    if len(s) in _ALGO_BY_LEN and _HEX.match(s):
+        return bytes.fromhex(s)
+    return None
+
+
+class HashDB:
+    def __init__(self, path: str) -> None:
+        self._db = sqlite3.connect(path)
+        self._db.executescript(_SCHEMA)
+        self._db.execute("PRAGMA foreign_keys = ON")
+
+    def close(self) -> None:
+        self._db.close()
+
+    def lists(self) -> dict[str, tuple[str, int]]:
+        rows = self._db.execute("SELECT name, disposition, count FROM lists")
+        return {n: (d, c) for n, d, c in rows}
+
+    def _ensure_list(self, name: str, disposition: str, source: str) -> None:
+        if disposition not in DISPOSITIONS:
+            raise ValueError(f"disposition must be one of {DISPOSITIONS}")
+        row = self._db.execute("SELECT disposition FROM lists WHERE name = ?", (name,)).fetchone()
+        if row and row[0] != disposition:
+            raise ValueError(f"list {name!r} already exists as {row[0]!r}")
+        with self._db:
+            self._db.execute(
+                "INSERT OR IGNORE INTO lists (name, disposition, source, imported_ns)"
+                " VALUES (?,?,?,?)",
+                (name, disposition, source, time.time_ns()),
+            )
+
+    def _insert(self, name: str, rows: Iterable[Row]) -> ImportStats:
+        added = invalid = 0
+        batch: list[tuple[bytes, str, str | None]] = []
+        for h, label in rows:
+            if h is None:
+                invalid += 1
+                continue
+            batch.append((h, name, label))
+            if len(batch) >= BATCH:
+                added += self._flush(name, batch)
+        added += self._flush(name, batch)
+        return ImportStats(added, invalid)
+
+    def _flush(self, name: str, batch: list[tuple[bytes, str, str | None]]) -> int:
+        if not batch:
+            return 0
+        with self._db:
+            before = self._db.total_changes
+            self._db.executemany("INSERT OR IGNORE INTO entries VALUES (?,?,?)", batch)
+            n = self._db.total_changes - before
+            self._db.execute("UPDATE lists SET count = count + ? WHERE name = ?", (n, name))
+        batch.clear()
+        return n
+
+    def import_lines(
+        self, name: str, disposition: str, lines: Iterable[str], source: str = ""
+    ) -> ImportStats:
+        """One hash per line, optional label after whitespace/comma/semicolon, '#' comments."""
+        self._ensure_list(name, disposition, source)
+
+        def rows() -> Iterator[Row]:
+            for line in lines:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                parts = re.split(r"[\s,;]+", line, maxsplit=1)
+                label = parts[1].lstrip("*").strip() if len(parts) > 1 else ""
+                yield normalize(parts[0]), label or None
+
+        return self._insert(name, rows())
+
+    def import_csv(
+        self, name: str, disposition: str, lines: Iterable[str], source: str = ""
+    ) -> ImportStats:
+        """Legacy NSRL RDS 2.x NSRLFile.txt CSV with header row (SHA-1, MD5, FileName, ...)."""
+        self._ensure_list(name, disposition, source)
+        reader = csv.reader(lines)
+        header = [c.strip().lower() for c in next(reader, [])]
+        cols = [i for i, c in enumerate(header) if c in _CSV_HEADERS]
+        label_col = header.index("filename") if "filename" in header else None
+
+        def rows() -> Iterator[Row]:
+            for r in reader:
+                label = r[label_col] if label_col is not None and label_col < len(r) else None
+                for i in cols:
+                    if i < len(r) and r[i].strip():
+                        yield normalize(r[i]), label
+
+        return self._insert(name, rows())
+
+    def import_nsrl_sqlite(
+        self, name: str, db_path: str, algos: tuple[str, ...] = ("sha256", "sha1", "md5"),
+        disposition: str = "good",
+    ) -> ImportStats:
+        """NSRL RDSv3 SQLite, opened read-only and immutable (the input is never modified)."""
+        self._ensure_list(name, disposition, f"nsrl-rdsv3:{Path(db_path).name}")
+        src = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+        try:
+            names = {r[0] for r in src.execute("SELECT name FROM sqlite_master")}
+            if "DISTINCT_HASH" in names:
+                query, pick = "SELECT * FROM DISTINCT_HASH", [_DISTINCT_HASH_ORDER[a] for a in algos]
+            else:
+                query, pick = f"SELECT {', '.join(algos)} FROM FILE", list(range(len(algos)))
+
+            def rows() -> Iterator[Row]:
+                for r in src.execute(query):
+                    for i in pick:
+                        yield (normalize(r[i]) if r[i] else None), None
+
+            return self._insert(name, rows())
+        finally:
+            src.close()
+
+    def lookup(self, hex_digest: str) -> list[Match]:
+        h = normalize(hex_digest)
+        if h is None:
+            return []
+        q = (
+            "SELECT e.list, l.disposition, e.label FROM entries e"
+            " JOIN lists l ON l.name = e.list WHERE e.hash = ? ORDER BY e.list"
+        )
+        algo = _ALGO_BY_LEN[len(h) * 2]
+        return [Match(n, d, algo, lb) for n, d, lb in self._db.execute(q, (h,))]
+
+    def lookup_digests(self, d: Digests) -> list[Match]:
+        return [m for h in (d.sha256, d.sha1, d.md5) for m in self.lookup(h)]
+
+
+def _chunks(fs: "FileSystem", e: FileEntry) -> Iterator[bytes]:
+    offset = 0
+    while offset < e.size:
+        data = fs.read(e.path, offset, min(CHUNK, e.size - offset))
+        if not data:
+            raise OSError(f"short read at {offset}")
+        offset += len(data)
+        yield data
+
+
+def scan_hashes(
+    fs: "FileSystem", entries: Iterable[FileEntry], db: HashDB, errors: list[str] | None = None,
+    max_size: int = MAX_SIZE, include_good: bool = False,
+) -> Iterator[Artifact]:
+    kinds = {"bad": "ioc_hash_match", "info": "hash_list_match", "good": "known_good_hash"}
+    for e in entries:
+        if e.kind != "file" or e.size == 0 or not e.allocated:
+            continue
+        if e.size > max_size:
+            if errors is not None:
+                errors.append(f"{e.path}: skipped, size {e.size} exceeds {max_size}")
+            continue
+        try:
+            d = hash_chunks(_chunks(fs, e))
+        except OSError as exc:
+            if errors is not None:
+                errors.append(f"{e.path}: {exc}")
+            continue
+        matches = db.lookup_digests(d)
+        for disp in ("bad", "info", "good"):
+            hit = [m for m in matches if m.disposition == disp]
+            if not hit or (disp == "good" and not include_good):
+                continue
+            yield Artifact(
+                "detect.hashlist", kinds[disp], e.path, e.mtime_ns,
+                {"severity": "high" if disp == "bad" else "info", "md5": d.md5,
+                 "sha1": d.sha1, "sha256": d.sha256,
+                 "matches": [{"list": m.list, "algo": m.algo, "label": m.label} for m in hit]},
+            )
