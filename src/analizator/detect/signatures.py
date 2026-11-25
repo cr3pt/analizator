@@ -1,0 +1,155 @@
+"""File signature vs extension mismatch detection (ATT&CK T1036.008). Reads headers only."""
+import struct
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from analizator.contracts.types import Artifact, FileEntry
+
+if TYPE_CHECKING:
+    from analizator.contracts.protocols import FileSystem
+
+HEADER_LEN = 64
+ATTACK_MASQ = "T1036.008"
+TEXT_EXTS = frozenset({"txt", "csv", "log", "md", "json", "xml", "html", "htm"})
+
+
+@dataclass(frozen=True, slots=True)
+class Signature:
+    name: str
+    category: str
+    magics: tuple[tuple[int, bytes], ...]
+    exts: frozenset[str]
+    lenient: bool = False
+    validate: Callable[[bytes], bool] | None = None
+
+
+def _e(s: str) -> frozenset[str]:
+    return frozenset(s.split())
+
+
+def _is_pe(h: bytes) -> bool:
+    if len(h) < 64:
+        return False
+    lfanew = struct.unpack_from("<I", h, 0x3C)[0]
+    return 64 <= lfanew <= 1 << 20
+
+
+def _fat_macho(h: bytes) -> bool:
+    return len(h) >= 8 and struct.unpack_from(">I", h, 4)[0] < 45
+
+
+def _java(h: bytes) -> bool:
+    return len(h) >= 8 and struct.unpack_from(">I", h, 4)[0] >= 45
+
+
+_MACHO_EXTS = _e("dylib so bundle o kext")
+SIGNATURES: tuple[Signature, ...] = (
+    Signature("pe", "executable", ((0, b"MZ"),), _e("exe dll sys scr ocx cpl efi drv mui"), False, _is_pe),
+    Signature("elf", "executable", ((0, b"\x7fELF"),), _e("so o ko elf bin out axf"), False),
+    Signature("macho", "executable", ((0, b"\xfe\xed\xfa\xce"),), _MACHO_EXTS),
+    Signature("macho", "executable", ((0, b"\xfe\xed\xfa\xcf"),), _MACHO_EXTS),
+    Signature("macho", "executable", ((0, b"\xce\xfa\xed\xfe"),), _MACHO_EXTS),
+    Signature("macho", "executable", ((0, b"\xcf\xfa\xed\xfe"),), _MACHO_EXTS),
+    Signature("macho-fat", "executable", ((0, b"\xca\xfe\xba\xbe"),), _MACHO_EXTS, False, _fat_macho),
+    Signature("macho-fat", "executable", ((0, b"\xca\xfe\xba\xbf"),), _MACHO_EXTS),
+    Signature("java-class", "executable", ((0, b"\xca\xfe\xba\xbe"),), _e("class"), False, _java),
+    Signature("script", "executable", ((0, b"#!"),), _e("sh bash zsh py pl rb command tool php"), True),
+    Signature("png", "image", ((0, b"\x89PNG\r\n\x1a\n"),), _e("png")),
+    Signature("jpeg", "image", ((0, b"\xff\xd8\xff"),), _e("jpg jpeg jpe jfif")),
+    Signature("gif", "image", ((0, b"GIF87a"),), _e("gif")),
+    Signature("gif", "image", ((0, b"GIF89a"),), _e("gif")),
+    Signature("bmp", "image", ((0, b"BM"),), _e("bmp dib"), True),
+    Signature("pdf", "document", ((0, b"%PDF-"),), _e("pdf")),
+    Signature("rtf", "document", ((0, b"{\\rtf"),), _e("rtf")),
+    Signature("ole2", "document", ((0, b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),), _e("doc xls ppt msi msg dot xlt pps")),
+    Signature("zip", "archive", ((0, b"PK\x03\x04"),), _e("zip docx xlsx pptx jar war apk ipa odt ods odp epub xpi vsix whl egg kmz xlsm docm pptm")),
+    Signature("rar", "archive", ((0, b"Rar!\x1a\x07"),), _e("rar")),
+    Signature("7z", "archive", ((0, b"7z\xbc\xaf\x27\x1c"),), _e("7z")),
+    Signature("gzip", "archive", ((0, b"\x1f\x8b"),), _e("gz tgz svgz")),
+    Signature("bzip2", "archive", ((0, b"BZh"),), _e("bz2 tbz2 tbz"), True),
+    Signature("xz", "archive", ((0, b"\xfd7zXZ\x00"),), _e("xz txz")),
+    Signature("xar", "archive", ((0, b"xar!"),), _e("pkg xar safariextz")),
+    Signature("mp4", "media", ((4, b"ftyp"),), _e("mp4 m4a m4v mov 3gp heic heif avif f4v")),
+    Signature("mp3", "media", ((0, b"ID3"),), _e("mp3"), True),
+    Signature("riff", "media", ((0, b"RIFF"),), _e("wav avi webp")),
+    Signature("sqlite", "database", ((0, b"SQLite format 3\x00"),), _e("db sqlite sqlite3 db3"), True),
+    Signature("bplist", "data", ((0, b"bplist0"),), _e("plist"), True),
+    Signature("evtx", "windows", ((0, b"ElfFile\x00"),), _e("evtx")),
+    Signature("registry", "windows", ((0, b"regf"),), _e("dat hve")),
+    Signature("lnk", "windows", ((0, b"L\x00\x00\x00\x01\x14\x02\x00"),), _e("lnk")),
+)
+KNOWN_EXTS: frozenset[str] = frozenset(
+    e for s in SIGNATURES if not s.lenient for e in s.exts
+) | frozenset(e for s in SIGNATURES if s.category in {"image", "document", "media"} for e in s.exts)
+
+
+@dataclass(frozen=True, slots=True)
+class Mismatch:
+    path: str
+    extension: str
+    detected: str
+    category: str
+    severity: str
+    reason: str
+
+
+def _matches(sig: Signature, h: bytes) -> bool:
+    if not all(h[o : o + len(m)] == m for o, m in sig.magics):
+        return False
+    return sig.validate(h) if sig.validate else True
+
+
+def identify(header: bytes) -> Signature | None:
+    for sig in SIGNATURES:
+        if _matches(sig, header):
+            return sig
+    return None
+
+
+def _extension(path: str) -> str:
+    name = path.rsplit("/", 1)[-1]
+    return name.rsplit(".", 1)[-1].lower() if "." in name.strip(".") else ""
+
+
+def check(path: str, header: bytes) -> Mismatch | None:
+    ext = _extension(path)
+    if not ext or not header:
+        return None
+    sig = identify(header)
+    if sig is None:
+        if ext in KNOWN_EXTS and ext not in {"o", "so", "dll", "dat"}:
+            return Mismatch(path, ext, "unknown", "unknown", "info",
+                            f"extension .{ext} has no matching signature")
+        return None
+    if ext in sig.exts:
+        return None
+    if sig.lenient and ext not in KNOWN_EXTS | TEXT_EXTS:
+        return None
+    disguised = sig.category == "executable" and ext in KNOWN_EXTS | TEXT_EXTS
+    severity = "high" if disguised else "medium"
+    return Mismatch(path, ext, sig.name, sig.category, severity,
+                    f"content is {sig.name} but extension is .{ext}")
+
+
+def scan_signatures(
+    fs: "FileSystem", entries: Iterable[FileEntry], errors: list[str] | None = None
+) -> Iterator[Artifact]:
+    for e in entries:
+        if e.kind != "file" or e.size == 0 or not e.allocated:
+            continue
+        try:
+            header = fs.read(e.path, 0, HEADER_LEN)
+        except OSError as exc:
+            if errors is not None:
+                errors.append(f"{e.path}: {exc}")
+            continue
+        m = check(e.path, header)
+        if m is None:
+            continue
+        yield Artifact(
+            "detect.signature", "extension_mismatch", e.path, e.mtime_ns,
+            {"extension": m.extension, "detected": m.detected, "category": m.category,
+             "severity": m.severity, "reason": m.reason},
+            (ATTACK_MASQ,) if m.severity == "high" else (),
+        )
