@@ -16,7 +16,7 @@ Nie zweryfikowano: istnienia wheeli pyfsapfs na PyPI dla wszystkich platform (T-
 ## §4 Bezpieczenstwo (krytyczne)
 4.1 Dowod tylko jako strumien bajtow, O_RDONLY.
 4.2 Brak auto-montowania; recznie: ro,nobrowse,noowners,noexec,nosuid.
-4.3 Katalog roboczy z .metadata_never_index.
+4.3 Katalogi robocze/case poza indeksem Spotlight. KOREKTA (T-020a): plik .metadata_never_index dziala tylko w katalogu glownym woluminu, nie w folderze (od Mojave ignorowany). Dla folderu: nazwa konczaca sie .noindex (dziala nadal wg zrodel); dla woluminu roboczego: .metadata_never_index w korzeniu + mdutil -i off. CLI na macOS wymaga nazwy *.noindex dla --case (obejscie: --allow-indexing).
 4.4 Brak dlopen/LoadLibrary/open/Quick Look na plikach z dowodu.
 4.5 Parsery w osobnych procesach, limity zasobow, bez sieci, komunikacja IPC/JSON.
 ## §5 Baza case

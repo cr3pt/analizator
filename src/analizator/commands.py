@@ -1,0 +1,164 @@
+"""CLI command handlers. Evidence is opened read-only; outputs go to stdout, errors to stderr."""
+import argparse
+import getpass
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from analizator import __version__
+from analizator.audit import AuditLog, verify
+from analizator.casedb import CaseDB
+from analizator.detect.hashlist import HashDB
+from analizator.hashing import hash_image
+from analizator.imageio import RawImage
+from analizator.partitions import scan
+
+EXIT_OK, EXIT_ERROR, EXIT_INTEGRITY = 0, 1, 3
+_ALGO_BY_LEN = {32: "md5", 40: "sha1", 64: "sha256"}
+_CSV_TOKENS = {"sha-1", "sha1", "md5", "sha-256", "sha256"}
+
+
+class Case:
+    """Case directory: case.db + audit.jsonl (SPEC 4.3: must not be indexed by Spotlight)."""
+
+    def __init__(self, path: str, examiner: str | None, allow_indexing: bool) -> None:
+        p = Path(path)
+        if sys.platform == "darwin" and not p.name.endswith(".noindex") and not allow_indexing:
+            raise ValueError(
+                "on macOS the case directory name must end with .noindex so Spotlight skips it "
+                "(or pass --allow-indexing)"
+            )
+        p.mkdir(parents=True, exist_ok=True)
+        (p / ".metadata_never_index").touch()
+        self.examiner = examiner or _os_user()
+        self.db = CaseDB(str(p / "case.db"))
+        self.audit = AuditLog(str(p / "audit.jsonl"))
+
+    def close(self) -> None:
+        self.db.close()
+
+
+def _os_user() -> str:
+    try:
+        return getpass.getuser()
+    except Exception:  # noqa: BLE001 - getuser can fail in minimal containers
+        return "unknown"
+
+
+def _case(a: argparse.Namespace) -> Case | None:
+    return Case(a.case, a.examiner, a.allow_indexing) if a.case else None
+
+
+def _dump(obj: Any) -> None:
+    print(json.dumps(obj, indent=2, ensure_ascii=False))
+
+
+def cmd_hash(a: argparse.Namespace) -> int:
+    case = _case(a)
+    try:
+        with RawImage(a.image) as img:
+            info = img.info()
+            if case:
+                case.audit.append(case.examiner, "hash_start", info.path,
+                                  details={"size": info.size, "tool_version": __version__})
+            d = hash_image(img)
+        expect = a.expect.strip().lower() if a.expect else None
+        algo = _ALGO_BY_LEN.get(len(expect)) if expect else None
+        if expect and algo is None:
+            raise ValueError("--expect must be a 32, 40 or 64 character hex digest")
+        mismatch = bool(expect and getattr(d, algo or "") != expect)
+        if case:
+            case.db.add_evidence(info, d)
+            case.audit.append(case.examiner, "hash_mismatch" if mismatch else "hash_done", info.path,
+                              sha256=d.sha256, details={"md5": d.md5, "sha1": d.sha1, "size": d.size})
+    finally:
+        if case:
+            case.close()
+    out = {"path": a.image, "size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256}
+    if a.json:
+        _dump({**out, "expect_match": None if not expect else not mismatch})
+    else:
+        print(f"{'size':8}{d.size}\n{'md5':8}{d.md5}\n{'sha1':8}{d.sha1}\n{'sha256':8}{d.sha256}")
+    if mismatch:
+        print(f"MISMATCH: expected {algo} {expect}", file=sys.stderr)
+        return EXIT_INTEGRITY
+    return EXIT_OK
+
+
+def cmd_partitions(a: argparse.Namespace) -> int:
+    case = _case(a)
+    try:
+        with RawImage(a.image) as img:
+            table = scan(img)
+        if case:
+            case.audit.append(case.examiner, "partitions_scan", a.image,
+                              details={"scheme": table.scheme, "count": len(table.partitions)})
+    finally:
+        if case:
+            case.close()
+    if a.json:
+        _dump({"scheme": table.scheme, "warnings": list(table.warnings),
+               "partitions": [asdict(p) for p in table.partitions]})
+        return EXIT_OK
+    print(f"scheme: {table.scheme or 'none'}")
+    for p in table.partitions:
+        print(f"{p.index:>3}  {p.type_id:<38} offset={p.offset} length={p.length} {p.label or ''}".rstrip())
+    for w in table.warnings:
+        print(f"warning: {w}", file=sys.stderr)
+    return EXIT_OK
+
+
+def cmd_audit_verify(a: argparse.Namespace) -> int:
+    res = verify(a.file)
+    if a.json:
+        _dump(asdict(res))
+    elif res.ok:
+        print(f"OK: {res.entries} entries, head {res.head}")
+    else:
+        print(f"FAILED at line {res.line}: {res.error} ({res.entries} valid entries before)")
+    return EXIT_OK if res.ok else EXIT_INTEGRITY
+
+
+def _sniff(path: str) -> str:
+    with open(path, "rb") as fh:
+        if fh.read(16) == b"SQLite format 3\x00":
+            return "nsrl-sqlite"
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if line and not line.startswith("#"):
+                tokens = {t.strip().strip('"').lower() for t in line.split(",")}
+                return "csv" if tokens & _CSV_TOKENS else "lines"
+    return "lines"
+
+
+def cmd_hashdb_import(a: argparse.Namespace) -> int:
+    fmt = _sniff(a.file) if a.format == "auto" else a.format
+    db = HashDB(a.db)
+    try:
+        if fmt == "nsrl-sqlite":
+            algos = tuple(x.strip() for x in a.algos.split(",") if x.strip())
+            stats = db.import_nsrl_sqlite(a.name, a.file, algos, a.disposition)
+        else:
+            importer = db.import_csv if fmt == "csv" else db.import_lines
+            with open(a.file, encoding="utf-8", errors="replace") as fh:
+                stats = importer(a.name, a.disposition, fh, Path(a.file).name)
+    finally:
+        db.close()
+    print(f"format={fmt} added={stats.added} invalid={stats.invalid}")
+    return EXIT_OK
+
+
+def cmd_hashdb_lookup(a: argparse.Namespace) -> int:
+    db = HashDB(a.db)
+    try:
+        matches = db.lookup(a.hash)
+    finally:
+        db.close()
+    for m in matches:
+        print(f"{m.list}\t{m.disposition}\t{m.algo}\t{m.label or ''}")
+    if not matches:
+        print("no match")
+    return EXIT_OK
