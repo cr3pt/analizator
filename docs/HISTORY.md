@@ -1,0 +1,20 @@
+# HISTORY (dziennik zadan; czytaj razem z docs/STATE.md na poczatku sesji)
+Format: commit | zadanie | weryfikacja | ograniczenia. Nowe wpisy dopisuj na koncu, w tym samym PR co zmiana.
+
+f310991 | T-001 struktura, CI, docs | nie uruchomiono testow ani CI | STATE oznaczal T-001 jako DOING
+33f0e63 | T-002 spike bibliotek | zrodla z sieci | libfsapfs = podstawa APFS (bez snapshotow); apfs-fuse odrzucony; wersje/platformy pytsk3 i libewf czesciowo niezweryfikowane; dodano T-010a (snapshoty APFS)
+7daf02a | T-003 kontrakty | 4 testy w sandboxie | tymczasowy pakiet
+ca7f6bc | T-004 RAW read-only I/O | 5 testow w sandboxie | sciezki urzadzen i Windows nieprzetestowane
+ccee2af | T-005 hashowanie MD5/SHA-1/SHA-256 jednym przebiegiem | 4 testy | brak porownania z shasum
+982093b | T-006 audit log JSONL z lancuchem SHA-256 | 7 testow | usuniecie koncowych wpisow niewykrywalne bez zewnetrznego zapisu head; brak podpisu
+51e7332 | T-007 case DB SQLite | 7 testow | kopie typow
+4963a2b | T-009 partycje GPT/MBR/APM | 10 testow, obrazy syntetyczne | wykonane przed T-008
+8d37d63 | T-014 normalizacja czasu, timeline MACB | 13 testow | prawdziwe artefakty i Windows niezweryfikowane
+5fe5600 | T-011 adapter pytsk3 | 8 testow na atrapach | pytsk3 i prawdziwe obrazy niezweryfikowane (zadanie T-011v)
+c7c0a4a | T-017a sygnatura vs rozszerzenie | 18 testow | tablica sygnatur z pamieci
+fd4513c | T-017b listy hashy (tekst, NSRL CSV, RDSv3) | 8 testow w sandboxie | brak testu na prawdziwym RDSv3 i w skali
+fdabd95 | T-017d1 launchd persistence | 19 testow w sandboxie | heurystyki nieprzetestowane na prawdziwych plistach
+0fbc95e | T-020a CLI hash/partitions/audit-verify/hashdb + case dir; korekta SPEC 4.3 (.noindex) | 13 testow na kopiach modulow z historii | tylko RAW
+PR t-020b-cli-fs | T-020b CLI ls/scan/timeline | 9 testow na FakeFs; detektory signatures/launchd w sandboxie byly zamiennikami | pytsk3 i prawdziwe obrazy niezweryfikowane
+
+Uwaga: sumy testow z roznych zadan to wyniki lokalne, nie pelny suite. Uzytkownik uruchomi pelne testy po zakonczeniu projektu.
