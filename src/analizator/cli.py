@@ -2,7 +2,7 @@
 import argparse
 import sys
 
-from analizator import __version__, commands
+from analizator import __version__, commands, commands_fs
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -16,6 +16,11 @@ def build_parser() -> argparse.ArgumentParser:
     case.add_argument("--allow-indexing", action="store_true",
                       help="on macOS allow a case directory that Spotlight may index")
 
+    fsp = argparse.ArgumentParser(add_help=False)
+    fsp.add_argument("--partition", type=int, metavar="N",
+                     help="partition index from 'partitions' (omit if the image has no partition table)")
+    fsp.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
+
     h = sub.add_parser("hash", parents=[case], help="MD5/SHA-1/SHA-256 of a RAW image (read-only)")
     h.add_argument("image")
     h.add_argument("--expect", metavar="HEX", help="expected MD5, SHA-1 or SHA-256; exit 3 on mismatch")
@@ -26,6 +31,28 @@ def build_parser() -> argparse.ArgumentParser:
     pt.add_argument("image")
     pt.add_argument("--json", action="store_true")
     pt.set_defaults(func=commands.cmd_partitions)
+
+    ls = sub.add_parser("ls", parents=[fsp], help="list files in a filesystem (needs pytsk3)")
+    ls.add_argument("image")
+    ls.add_argument("--path", default="/")
+    ls.add_argument("-r", "--recursive", action="store_true")
+    ls.add_argument("--json", action="store_true", help="one JSON object per line")
+    ls.set_defaults(func=commands_fs.cmd_ls)
+
+    sc = sub.add_parser("scan", parents=[case, fsp], help="run detectors, store artifacts in the case")
+    sc.add_argument("image")
+    sc.add_argument("--hashdb", metavar="DB", help="hash database from hashdb-import")
+    sc.add_argument("--no-signatures", action="store_true")
+    sc.add_argument("--no-launchd", action="store_true")
+    sc.add_argument("--json", action="store_true")
+    sc.set_defaults(func=commands_fs.cmd_scan)
+
+    tm = sub.add_parser("timeline", parents=[case, fsp], help="MACB + artifact timeline (CSV/JSON)")
+    tm.add_argument("image")
+    tm.add_argument("--format", choices=["csv", "json"], default="csv")
+    tm.add_argument("--out", metavar="FILE", help="output file (default: stdout)")
+    tm.add_argument("--force", action="store_true", help="overwrite --out if it exists")
+    tm.set_defaults(func=commands_fs.cmd_timeline)
 
     av = sub.add_parser("audit-verify", help="verify the hash chain of an audit log")
     av.add_argument("file")
