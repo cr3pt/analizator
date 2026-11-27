@@ -15,6 +15,7 @@ c7c0a4a | T-017a sygnatura vs rozszerzenie | 18 testow | tablica sygnatur z pami
 fd4513c | T-017b listy hashy (tekst, NSRL CSV, RDSv3) | 8 testow w sandboxie | brak testu na prawdziwym RDSv3 i w skali
 fdabd95 | T-017d1 launchd persistence | 19 testow w sandboxie | heurystyki nieprzetestowane na prawdziwych plistach
 0fbc95e | T-020a CLI hash/partitions/audit-verify/hashdb + case dir; korekta SPEC 4.3 (.noindex) | 13 testow na kopiach modulow z historii | tylko RAW
-PR t-020b-cli-fs | T-020b CLI ls/scan/timeline | 9 testow na FakeFs; detektory signatures/launchd w sandboxie byly zamiennikami | pytsk3 i prawdziwe obrazy niezweryfikowane
+2b372ea | T-020b CLI ls/scan/timeline (PR #1, squash) | 9 testow na FakeFs; detektory signatures/launchd w sandboxie byly zamiennikami | pytsk3 i prawdziwe obrazy niezweryfikowane
+PR t-011v-real-images | T-011v testy integracyjne pytsk3 na prawdziwym ext4 + extra `fs` + docs/VALIDATION.md | w sandboxie przeszedl tylko test stanu wzorcowego (debugfs); 6 testow z pytsk3 pominietych, bo pytsk3 niedostepny | NIE potwierdzono jeszcze, ze adapter dziala z prawdziwym pytsk3; NTFS/FAT/HFS+ otwarte
 
 Uwaga: sumy testow z roznych zadan to wyniki lokalne, nie pelny suite. Uzytkownik uruchomi pelne testy po zakonczeniu projektu.

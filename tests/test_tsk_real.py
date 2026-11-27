@@ -1,0 +1,189 @@
+"""T-011v: validation of the pytsk3 adapter against REAL images (run: pytest -m integration -v).
+
+Needs pytsk3 plus e2fsprogs (mke2fs, debugfs). Tests skip when a prerequisite is missing, so
+the default suite stays green everywhere. Images are built from synthetic files; no evidence.
+"""
+import hashlib
+import importlib.util
+import json
+import os
+import shutil
+import struct
+import subprocess
+
+import pytest
+
+pytestmark = pytest.mark.integration
+
+M_SEC = 1_700_000_000
+BIG = bytes(range(256)) * 800
+FILES = {
+    "hello.txt": b"hello world\n",
+    "docs/big.bin": BIG,
+    "docs/zolw-\u017c\u00f3\u0142w.txt": b"unicode name",
+    "docs/deleted.txt": b"bye",
+}
+_DIRS = ("/opt/homebrew/opt/e2fsprogs/sbin", "/usr/local/opt/e2fsprogs/sbin", "/usr/sbin", "/sbin")
+
+
+def _tool(name):
+    return shutil.which(name) or next(
+        (os.path.join(d, name) for d in _DIRS if os.access(os.path.join(d, name), os.X_OK)), None)
+
+
+needs_tsk = pytest.mark.skipif(importlib.util.find_spec("pytsk3") is None, reason="pytsk3 not installed")
+needs_e2fs = pytest.mark.skipif(not (_tool("mke2fs") and _tool("debugfs")), reason="e2fsprogs not found")
+
+
+def _debugfs(img, cmd, write=False):
+    args = [_tool("debugfs")] + (["-w"] if write else []) + ["-R", cmd, img]
+    return subprocess.run(args, capture_output=True, text=True, check=True).stdout
+
+
+@pytest.fixture(scope="module")
+def ext4_image(tmp_path_factory):
+    if not (_tool("mke2fs") and _tool("debugfs")):
+        pytest.skip("e2fsprogs not found")
+    root = tmp_path_factory.mktemp("ext4")
+    src = root / "src"
+    for rel, data in FILES.items():
+        p = src / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+        os.utime(p, ns=(M_SEC * 10**9, M_SEC * 10**9))
+    os.symlink("hello.txt", src / "link")
+    img = str(root / "ext4.img")
+    subprocess.run([_tool("mke2fs"), "-q", "-t", "ext4", "-I", "256", "-F", "-d", str(src), img, "8M"],
+                   check=True, capture_output=True)
+    _debugfs(img, "rm /docs/deleted.txt", write=True)
+    return img
+
+
+@pytest.fixture(scope="module")
+def disk_image(ext4_image, tmp_path_factory):
+    """MBR disk with the ext4 image as partition 1 at 1 MiB (exercises partition offsets)."""
+    data = open(ext4_image, "rb").read()
+    mbr = bytearray(512)
+    mbr[446 + 4] = 0x83
+    struct.pack_into("<II", mbr, 446 + 8, 2048, len(data) // 512)
+    mbr[510:512] = b"\x55\xaa"
+    path = str(tmp_path_factory.mktemp("disk") / "disk.img")
+    with open(path, "wb") as fh:
+        fh.write(mbr + bytes(2048 * 512 - 512) + data)
+    return path
+
+
+def sha(path):
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+
+def open_fs(img, offset=0):
+    from analizator.contracts.types import Partition
+    from analizator.fs import TskVolume
+    from analizator.imageio import RawImage
+
+    raw = RawImage(img)
+    size = raw.info().size - offset
+    return raw, TskVolume(raw, Partition(1, offset, size, "test", "")).open_filesystem()
+
+
+@needs_e2fs
+def test_fixture_ground_truth_via_debugfs(ext4_image):
+    assert f"Size: {len(BIG)}" in _debugfs(ext4_image, "stat /docs/big.bin")
+    assert "Tue Nov 14 22:13:20 2023" in _debugfs(ext4_image, "stat /hello.txt")
+    assert "deleted.txt" in _debugfs(ext4_image, "ls -d /docs")
+    assert _debugfs(ext4_image, "ls /docs").count("deleted.txt") == 0
+
+
+@needs_tsk
+@needs_e2fs
+def test_walk_matches_ground_truth(ext4_image):
+    raw, fs = open_fs(ext4_image)
+    try:
+        entries = {e.path: e for e in fs.walk()}
+        assert fs.fs_type.startswith("ext"), fs.fs_type
+        for p in ("/hello.txt", "/docs", "/docs/big.bin", "/link", "/docs/zolw-\u017c\u00f3\u0142w.txt"):
+            assert p in entries, sorted(entries)
+        assert entries["/docs"].kind == "dir" and entries["/link"].kind == "symlink"
+        assert entries["/hello.txt"].size == 12 and entries["/docs/big.bin"].size == len(BIG)
+        assert not fs.errors
+    finally:
+        raw.close()
+
+
+@needs_tsk
+@needs_e2fs
+def test_timestamps(ext4_image):
+    raw, fs = open_fs(ext4_image)
+    try:
+        e = {x.path: x for x in fs.walk()}["/hello.txt"]
+        assert e.mtime_ns // 10**9 == M_SEC and e.atime_ns // 10**9 == M_SEC
+        assert e.btime_ns is not None and e.ctime_ns is not None
+    finally:
+        raw.close()
+
+
+@needs_tsk
+@needs_e2fs
+def test_read_and_stat(ext4_image):
+    raw, fs = open_fs(ext4_image)
+    try:
+        assert fs.read("/hello.txt", 0, 100) == FILES["hello.txt"]
+        assert fs.read("/docs/big.bin", 70_000, 5000) == BIG[70_000:75_000]
+        assert fs.read("/docs/big.bin", len(BIG) - 10, 100) == BIG[-10:]
+        assert fs.read("/docs/big.bin", len(BIG) + 5, 10) == b""
+        assert fs.stat("/docs/big.bin").size == len(BIG)
+        with pytest.raises(FileNotFoundError):
+            fs.stat("/nope")
+        assert isinstance(fs.xattrs("/hello.txt"), dict)
+    finally:
+        raw.close()
+
+
+@needs_tsk
+@needs_e2fs
+def test_deleted_entry_is_reported_unallocated(ext4_image):
+    raw, fs = open_fs(ext4_image)
+    try:
+        entries = {e.path: e for e in fs.walk()}
+        assert "/docs/deleted.txt" in entries
+        assert entries["/docs/deleted.txt"].allocated is False
+    finally:
+        raw.close()
+
+
+@needs_tsk
+@needs_e2fs
+def test_partition_offset_and_image_unmodified(disk_image):
+    from analizator.imageio import RawImage
+    from analizator.partitions import scan
+
+    before = sha(disk_image)
+    with RawImage(disk_image) as raw:
+        part = scan(raw).partitions[0]
+    assert part.offset == 2048 * 512
+    raw, fs = open_fs(disk_image, part.offset)
+    try:
+        assert fs.read("/docs/big.bin", 0, len(BIG)) == BIG
+        list(fs.walk())
+    finally:
+        raw.close()
+    assert sha(disk_image) == before
+
+
+@needs_tsk
+@needs_e2fs
+def test_cli_end_to_end_with_real_pytsk3(disk_image, tmp_path, capsys):
+    from analizator.cli import main
+
+    assert main(["ls", disk_image, "--partition", "1", "-r", "--json"]) == 0
+    listed = {json.loads(x)["path"] for x in capsys.readouterr().out.splitlines()}
+    assert {"/hello.txt", "/docs/big.bin", "/docs/deleted.txt"} <= listed
+    case = str(tmp_path / "case.noindex")
+    assert main(["hash", disk_image, "--case", case]) == 0
+    assert main(["scan", disk_image, "--partition", "1", "--case", case]) == 0
+    capsys.readouterr()
+    assert main(["timeline", disk_image, "--partition", "1", "--case", case]) == 0
+    out = capsys.readouterr().out
+    assert ",fs,macb,/docs/big.bin," in out and out.startswith("timestamp,macb")
+    assert main(["audit-verify", os.path.join(case, "audit.jsonl")]) == 0
