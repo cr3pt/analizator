@@ -162,6 +162,8 @@ def cmd_hashdb_import(a: argparse.Namespace) -> int:
 
 
 def cmd_hashdb_lookup(a: argparse.Namespace) -> int:
+    if not Path(a.db).is_file():
+        raise ValueError(f"hash database not found: {a.db}")
     db = HashDB(a.db)
     try:
         matches = db.lookup(a.hash)
