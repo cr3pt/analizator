@@ -31,3 +31,10 @@ Plan rlimit (POSIX): CORE=0, FSIZE=0, NOFILE=n, CPU=(s, s+1), NPROC=0; Linux dod
 rss.py: rss_bytes(pid) -> int | None (Linux /proc/PID/statm, inaczej `/bin/ps -o rss= -p PID`); rss_from_ps(pid, ps="/bin/ps")
 supervisor.py: ReadHandler = Callable[[ReadRequest], bytes]; run_worker(module, limits, on_read, *, extra_pythonpath=(), python=None) -> WorkerResult; WorkerResult(status, artifacts, errors, returncode, signal, stderr_tail, elapsed_s, hello, detail)
 status: ok | timeout | memory | artifacts | protocol | crashed (pierwsza przyczyna zabicia wygrywa). Worker dziala w nowej sesji/grupie procesow; zabicie = SIGKILL calej grupy. stderr_tail to tekst z dowodu/workera: przed wyswietleniem przez printable().
+
+## Evidence (src/analizator/worker/evidence.py, T-012d; SPEC 4.5)
+Worker nie dostaje sciezki ani deskryptora dowodu: wysyla ReadRequest(id, offset, length), rodzic odpowiada z handlera podanego jako `on_read` do run_worker.
+EvidenceReadHandler(size, read: Callable[[offset, length], bytes], max_read=MAX_READ): __call__(ReadRequest) -> bytes; liczniki `requests`, `bytes_served`; `size`. Odrzuca (EvidenceReadError(ValueError), supervisor zamienia na ErrorMsg "read failed: EvidenceReadError" bez tresci wyjatku): ujemny offset/length, length > max_read, offset+length > size, zrodlo zwracajace inna liczbe bajtow niz zadano. length == 0 zwraca b"" (takze offset == size). max_read musi byc w 1..MAX_READ.
+image_handler(source: ImageSource, *, offset=0, length=None, max_read=MAX_READ) -> EvidenceReadHandler: okno [offset, offset+length) obrazu (np. jedna partycja), offsety workera liczone od 0; ValueError gdy okno poza obrazem.
+file_handler(fs: FileSystem, path, *, max_read=MAX_READ) -> EvidenceReadHandler: tresc jednego zwyklego pliku (kind == "file", inaczej EvidenceReadError); rozmiar ustalany przy tworzeniu.
+UWAGA: handler NIE zapobiega otwarciu obrazu przez worker, ktory pozna sciezke inna droga - to zadanie sandboxa (T-012e, e2, e3).
