@@ -3,6 +3,7 @@ import argparse
 import sys
 
 from analizator import __version__, commands, commands_fs
+from analizator.gui import launch
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -21,7 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="partition index from 'partitions' (omit if the image has no partition table)")
     fsp.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
 
-    h = sub.add_parser("hash", parents=[case], help="MD5/SHA-1/SHA-256 of a RAW image (read-only)")
+    h = sub.add_parser("hash", parents=[case], help="MD5/SHA-1/SHA-256 of an image (RAW or E01, read-only)")
     h.add_argument("image")
     h.add_argument("--expect", metavar="HEX", help="expected MD5, SHA-1 or SHA-256; exit 3 on mismatch")
     h.add_argument("--json", action="store_true")
@@ -53,6 +54,12 @@ def build_parser() -> argparse.ArgumentParser:
     tm.add_argument("--out", metavar="FILE", help="output file (default: stdout)")
     tm.add_argument("--force", action="store_true", help="overwrite --out if it exists")
     tm.set_defaults(func=commands_fs.cmd_timeline)
+
+    gu = sub.add_parser("gui", help="graphical viewer (needs PySide6; read-only)")
+    gu.add_argument("image", nargs="?")
+    gu.add_argument("--case", metavar="DIR", help="existing case directory whose artifacts to show")
+    gu.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
+    gu.set_defaults(func=launch.cmd_gui)
 
     av = sub.add_parser("audit-verify", help="verify the hash chain of an audit log")
     av.add_argument("file")

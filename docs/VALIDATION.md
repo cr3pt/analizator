@@ -1,6 +1,6 @@
-# VALIDATION (T-011v, T-008): walidacja na prawdziwych bibliotekach i obrazach
-Uruchom: `pip install -e ".[dev,fs,e01]"` potem `pytest -m integration -v` (Linux: pakiet e2fsprogs; macOS: `brew install e2fsprogs`).
-Testy same sie pomijaja (skip), gdy brakuje pytsk3/pyewf albo mke2fs/debugfs albo zmiennych srodowiskowych.
+# VALIDATION (T-011v, T-008, T-020c): walidacja na prawdziwych bibliotekach i obrazach
+Uruchom: `pip install -e ".[dev,fs,e01,gui]"` potem `pytest -m integration -v` (Linux: pakiet e2fsprogs; macOS: `brew install e2fsprogs`).
+Testy same sie pomijaja (skip), gdy brakuje pytsk3/pyewf/PySide6 albo mke2fs/debugfs albo zmiennych srodowiskowych.
 
 ## T-011v: tests/test_tsk_real.py (ext4 zbudowany z plikow syntetycznych przez `mke2fs -d`)
 - spis plikow, rodzaje (dir/symlink), rozmiary, nazwy UTF-8 zgodne ze stanem wzorcowym; brak bledow walk()
@@ -16,6 +16,11 @@ Potrzebny prawdziwy obraz E01 i SHA-256 jego danych (np. opublikowany hash dosta
 `ANALIZATOR_TEST_E01=/sciezka/obraz.E01 ANALIZATOR_TEST_E01_SHA256=<hex> pytest -m integration tests/test_ewf_real.py -v`
 Test sprawdza hash danych przez EwfImage i zgodnosc zapisanych w obrazie MD5/SHA-1 (jesli pyewf je zwraca).
 Niepotwierdzone bez tego testu: nazwy metod pyewf (seek_offset, read_buffer, get_hash_value, get_bytes_per_sector) i zachowanie na prawdziwych, wielosegmentowych obrazach oraz Ex01.
+
+## T-020c: tests/test_gui_qt.py (PySide6, tryb offscreen)
+`QT_QPA_PLATFORM=offscreen pytest tests/test_gui_qt.py -v`: leniwe rozwijanie drzewa, podglad hex/tekst/metadane, nazwy z sekwencjami sterujacymi, wszystkie QLabel w trybie PlainText, blad otwarcia obrazu bez awarii.
+Nieweryfikowane bez uruchomienia: sam kod app.py (nie byl uruchomiony nigdzie), wyglad, zachowanie na macOS (Retina, natywne dialogi), duze katalogi (UI laduje dzieci w watku glownym).
+Reczny test: `analizator gui obraz.dd --case katalog_case.noindex`, wybierz partycje, rozwin katalogi, zaznacz plik, sprawdz karty Hex/Text/Metadata/Artifacts.
 
 ## Nadal niezwalidowane
 NTFS (ADS, $I30, usuniete wpisy), FAT/exFAT (czasy 2 s, LFN), HFS+ (resource forks, xattr), ext4 xattr, APFS (poza zakresem pytsk3), DMG/sparsebundle (T-008b).
