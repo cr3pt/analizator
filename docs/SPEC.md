@@ -6,10 +6,10 @@ Platformy hosta analitycznego (decyzja 2026-11-28, zastepuje "macOS 13+ arm64 i 
 - Windows: minimum Windows 11. Windows 10 bez wsparcia od 14.10.2025; 24H2 Home/Pro bez aktualizacji od 13.10.2026, 25H2 wspierany do 12.10.2027 (zrodla: Microsoft). Zalecane 25H2 lub nowszy.
 - Linux: jadro minimum 7.0 (wydane w kwietniu 2026; np. Ubuntu 26.04 LTS). Dystrybucje z jadrem 6.x nieobslugiwane; wymog mozna rozluznic po T-012e2, jesli sandbox bedzie dzialal z nizszym ABI Landlock.
 - Analizowane systemy (dane, nie srodowisko): macOS 13-27 takze z Intela; Windows i Linux dowolne wersje (zalozenie, zmien na zyczenie).
-- Python 3.12 instalowany osobno (wg zrodla nieoficjalnego systemowy python3 z CLT macOS to 3.9.6).
+- Python: minimum 3.14 (decyzja 2026-11-28; wspierany do 2030). Python 3.15 (wydany 09.10.2026) uzytkownik sprawdzi przy kompilacji pierwszego produktu; wheele pytsk3 dla cp315 niepotwierdzone. Python instalowany osobno (wg zrodla nieoficjalnego systemowy python3 z CLT macOS to 3.9.6).
 - CI (ubuntu-latest, windows-latest, xcode-27) nie gwarantuje jadra 7 ani Windows 11 klienckiego - testy na minimalnych wersjach to osobne zadanie.
 ## §2 Architektura
-Rdzen Python 3.12 + CLI; GUI PySide6; Rust (PyO3) tylko dla carvingu i hashowania.
+Rdzen Python 3.14 + CLI; GUI PySide6; Rust (PyO3) tylko dla carvingu i hashowania.
 Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
 ## §3 Biblioteki (decyzje T-002, stan na 2026-11-24)
 | Biblioteka | Wersja / stan | Licencja | Decyzja |
@@ -19,7 +19,7 @@ Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
 | libewf-python | 20260924; wheele macOS arm64, cp310-cp315; experimental | LGPL-3 | E01. Dynamiczne linkowanie, bez kopiowania kodu |
 | apfs-fuse | rozwoj wstrzymany od 03.2023; Linux/FUSE; szyfrowanie i Fusion | GPL-2 | NIE zalezmy. Tylko opcjonalna walidacja krzyzowa w osobnym procesie (FUSE = montowanie, sprzeczne z §4.2) |
 Zrodla: PyPI pytsk3, PyPI libewf-python, README libyal/libfsapfs, Wikipedia APFS.
-Nie zweryfikowano: istnienia wheeli pyfsapfs na PyPI dla wszystkich platform (T-010a); dostepnosci wheeli arm64 dla macOS 27 (T-021).
+Nie zweryfikowano: istnienia wheeli pyfsapfs na PyPI dla wszystkich platform (T-010a); dostepnosci wheeli arm64 dla macOS 27 (T-021); nowszego niz 20240429 wydania libfsapfs (T-010a).
 ## §4 Bezpieczenstwo (krytyczne)
 4.1 Dowod tylko jako strumien bajtow, O_RDONLY.
 4.2 Brak auto-montowania; recznie: ro,nobrowse,noowners,noexec,nosuid.
