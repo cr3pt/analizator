@@ -1,8 +1,8 @@
-# VALIDATION (T-011v): adapter pytsk3 na prawdziwych obrazach
-Uruchom: `pip install -e ".[dev,fs]"` potem `pytest -m integration -v` (Linux: pakiet e2fsprogs; macOS: `brew install e2fsprogs`).
-Testy same sie pomijaja (skip), gdy brakuje pytsk3 albo mke2fs/debugfs.
+# VALIDATION (T-011v, T-008): walidacja na prawdziwych bibliotekach i obrazach
+Uruchom: `pip install -e ".[dev,fs,e01]"` potem `pytest -m integration -v` (Linux: pakiet e2fsprogs; macOS: `brew install e2fsprogs`).
+Testy same sie pomijaja (skip), gdy brakuje pytsk3/pyewf albo mke2fs/debugfs albo zmiennych srodowiskowych.
 
-## Co sprawdza tests/test_tsk_real.py (ext4 zbudowany z plikow syntetycznych przez `mke2fs -d`)
+## T-011v: tests/test_tsk_real.py (ext4 zbudowany z plikow syntetycznych przez `mke2fs -d`)
 - spis plikow, rodzaje (dir/symlink), rozmiary, nazwy UTF-8 zgodne ze stanem wzorcowym; brak bledow walk()
 - mtime/atime = znane sekundy (mke2fs -d zachowuje sekundy, nie nanosekundy); btime (crtime) i ctime obecne
 - read: odczyt z przesunieciem, na granicy konca i poza koncem pliku
@@ -11,6 +11,12 @@ Testy same sie pomijaja (skip), gdy brakuje pytsk3 albo mke2fs/debugfs.
 - CLI end-to-end: ls -r, hash, scan, timeline, audit-verify na prawdziwym pytsk3
 - stan wzorcowy obrazu potwierdzony niezaleznie przez debugfs (test_fixture_ground_truth_via_debugfs)
 
-## Nadal niezwalidowane (T-011v otwarte dla tych formatow)
-NTFS (ADS, $I30, usuniete wpisy), FAT/exFAT (czasy 2 s, LFN), HFS+ (resource forks, xattr), ext4 xattr, APFS (poza zakresem pytsk3).
+## T-008: tests/test_ewf_real.py (E01, opt-in)
+Potrzebny prawdziwy obraz E01 i SHA-256 jego danych (np. opublikowany hash dostawcy obrazu albo `ewfexport -f raw` + `sha256sum`):
+`ANALIZATOR_TEST_E01=/sciezka/obraz.E01 ANALIZATOR_TEST_E01_SHA256=<hex> pytest -m integration tests/test_ewf_real.py -v`
+Test sprawdza hash danych przez EwfImage i zgodnosc zapisanych w obrazie MD5/SHA-1 (jesli pyewf je zwraca).
+Niepotwierdzone bez tego testu: nazwy metod pyewf (seek_offset, read_buffer, get_hash_value, get_bytes_per_sector) i zachowanie na prawdziwych, wielosegmentowych obrazach oraz Ex01.
+
+## Nadal niezwalidowane
+NTFS (ADS, $I30, usuniete wpisy), FAT/exFAT (czasy 2 s, LFN), HFS+ (resource forks, xattr), ext4 xattr, APFS (poza zakresem pytsk3), DMG/sparsebundle (T-008b).
 Obrazy do tych formatow trzeba przygotowac na maszynie z odpowiednimi narzedziami (mkntfs/ntfs-3g, mkfs.vfat+mtools, hdiutil); wklej wynik `pytest -m integration -v`, a dopisze testy.
