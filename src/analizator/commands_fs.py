@@ -16,7 +16,7 @@ from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.detect.hashlist import HashDB, scan_hashes
 from analizator.detect.persistence_launchd import scan_launchd
 from analizator.detect.signatures import scan_signatures
-from analizator.imageio import RawImage
+from analizator.imageio import open_image
 from analizator.partitions import scan as scan_partitions
 from analizator.timeutil import to_iso
 
@@ -61,7 +61,7 @@ def _check_tz(tz: str | None) -> None:
 @contextlib.contextmanager
 def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
     _check_tz(a.tz)
-    with RawImage(a.image) as img:
+    with open_image(a.image) as img:
         part = select_partition(img, a.partition)
         yield img, FS_FACTORY(img, part), part
 

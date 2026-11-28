@@ -12,7 +12,7 @@ from analizator.audit import AuditLog, verify
 from analizator.casedb import CaseDB
 from analizator.detect.hashlist import HashDB
 from analizator.hashing import hash_image
-from analizator.imageio import RawImage
+from analizator.imageio import open_image
 from analizator.partitions import scan
 
 EXIT_OK, EXIT_ERROR, EXIT_INTEGRITY = 0, 1, 3
@@ -58,39 +58,49 @@ def _dump(obj: Any) -> None:
 def cmd_hash(a: argparse.Namespace) -> int:
     case = _case(a)
     try:
-        with RawImage(a.image) as img:
+        with open_image(a.image) as img:
             info = img.info()
             if case:
                 case.audit.append(case.examiner, "hash_start", info.path,
-                                  details={"size": info.size, "tool_version": __version__})
+                                  details={"size": info.size, "format": info.format,
+                                           "tool_version": __version__})
             d = hash_image(img)
+            stored: dict[str, str] = getattr(img, "stored_hashes", dict)()
         expect = a.expect.strip().lower() if a.expect else None
         algo = _ALGO_BY_LEN.get(len(expect)) if expect else None
         if expect and algo is None:
             raise ValueError("--expect must be a 32, 40 or 64 character hex digest")
-        mismatch = bool(expect and getattr(d, algo or "") != expect)
+        exp_bad = bool(expect and getattr(d, algo or "") != expect)
+        stored_bad = [k for k, v in stored.items() if getattr(d, k) != v]
+        mismatch = exp_bad or bool(stored_bad)
         if case:
             case.db.add_evidence(info, d)
             case.audit.append(case.examiner, "hash_mismatch" if mismatch else "hash_done", info.path,
-                              sha256=d.sha256, details={"md5": d.md5, "sha1": d.sha1, "size": d.size})
+                              sha256=d.sha256, details={"md5": d.md5, "sha1": d.sha1, "size": d.size,
+                                                        "stored": stored})
     finally:
         if case:
             case.close()
-    out = {"path": a.image, "size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256}
+    out = {"path": a.image, "format": info.format, "size": d.size, "md5": d.md5, "sha1": d.sha1,
+           "sha256": d.sha256}
     if a.json:
-        _dump({**out, "expect_match": None if not expect else not mismatch})
+        _dump({**out, "expect_match": None if not expect else not exp_bad,
+               "stored": {k: {"value": v, "match": getattr(d, k) == v} for k, v in stored.items()}})
     else:
         print(f"{'size':8}{d.size}\n{'md5':8}{d.md5}\n{'sha1':8}{d.sha1}\n{'sha256':8}{d.sha256}")
-    if mismatch:
+        for k, v in stored.items():
+            print(f"{'stored':8}{k}={v} {'OK' if getattr(d, k) == v else 'MISMATCH'}")
+    if exp_bad:
         print(f"MISMATCH: expected {algo} {expect}", file=sys.stderr)
-        return EXIT_INTEGRITY
-    return EXIT_OK
+    for k in stored_bad:
+        print(f"MISMATCH: stored {k} {stored[k]} != computed {getattr(d, k)}", file=sys.stderr)
+    return EXIT_INTEGRITY if mismatch else EXIT_OK
 
 
 def cmd_partitions(a: argparse.Namespace) -> int:
     case = _case(a)
     try:
-        with RawImage(a.image) as img:
+        with open_image(a.image) as img:
             table = scan(img)
         if case:
             case.audit.append(case.examiner, "partitions_scan", a.image,

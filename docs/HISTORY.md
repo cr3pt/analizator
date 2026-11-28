@@ -16,6 +16,7 @@ fd4513c | T-017b listy hashy (tekst, NSRL CSV, RDSv3) | 8 testow w sandboxie | b
 fdabd95 | T-017d1 launchd persistence | 19 testow w sandboxie | heurystyki nieprzetestowane na prawdziwych plistach
 0fbc95e | T-020a CLI hash/partitions/audit-verify/hashdb + case dir; korekta SPEC 4.3 (.noindex) | 13 testow na kopiach modulow z historii | tylko RAW
 2b372ea | T-020b CLI ls/scan/timeline (PR #1, squash) | 9 testow na FakeFs; detektory signatures/launchd w sandboxie byly zamiennikami | pytsk3 i prawdziwe obrazy niezweryfikowane
-PR t-011v-real-images | T-011v testy integracyjne pytsk3 na prawdziwym ext4 + extra `fs` + docs/VALIDATION.md | w sandboxie przeszedl tylko test stanu wzorcowego (debugfs); 6 testow z pytsk3 pominietych, bo pytsk3 niedostepny | NIE potwierdzono jeszcze, ze adapter dziala z prawdziwym pytsk3; NTFS/FAT/HFS+ otwarte
+9bedd8e | T-011v testy integracyjne pytsk3 na prawdziwym ext4 + extra `fs` + docs/VALIDATION.md (PR #2, squash) | w sandboxie przeszedl tylko test stanu wzorcowego (debugfs); 6 testow z pytsk3 pominietych | NIE potwierdzono, ze adapter dziala z prawdziwym pytsk3; NTFS/FAT/HFS+ otwarte
+PR t-008-ewf | T-008a E01/Ex01 przez pyewf, open_image() po sygnaturze, weryfikacja zapisanych hashy w `hash`, extra `e01` | w sandboxie 11 passed, 1 skipped (test na prawdziwym E01 opt-in); test wspolbieznosci wykrywa brak blokady (sprawdzone mutacja) | pyewf NIE uruchomiony - atrapa wg dokumentacji; sandboxowy cli.py uproszczony; DMG/sparsebundle (T-008b) otwarte
 
 Uwaga: sumy testow z roznych zadan to wyniki lokalne, nie pelny suite. Uzytkownik uruchomi pelne testy po zakonczeniu projektu.
