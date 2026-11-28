@@ -1,11 +1,13 @@
 # SPEC (zrodlo prawdy, max ~150 linii)
 ## §1 Cele
 Read-only DFIR (styl Autopsy/FTK Imager), priorytet macOS/APFS; Linux i Windows w pelni wspierane. Offline.
-Platformy (decyzja 2026-11-28, zastepuje "macOS 13+ arm64 i Intel"):
-- Host analityczny macOS: minimum macOS 27 (Golden Gate), tylko Apple Silicon (arm64). macOS 27 nie instaluje sie na Intelu, a macOS 26 byl ostatnim wydaniem dla Intela i Rosetty (zrodla: Apple). Brak buildow x86_64 dla macOS (Homebrew, .app = arm64).
-- Hosty Linux i Windows 10/11: w pelni wspierane.
-- Analizowane systemy macOS: 13-27, takze obrazy z komputerow Intel (to dane, nie srodowisko uruchomieniowe).
-- Python 3.12 instalowany osobno (wg zrodla nieoficjalnego systemowy python3 z CLT to 3.9.6).
+Platformy hosta analitycznego (decyzja 2026-11-28, zastepuje "macOS 13+ arm64 i Intel; Windows 10/11; Linux bez wersji"):
+- macOS: minimum macOS 27 (Golden Gate), tylko Apple Silicon (arm64). macOS 27 nie instaluje sie na Intelu, a macOS 26 byl ostatnim wydaniem dla Intela i Rosetty (zrodla: Apple). Brak buildow x86_64 dla macOS (Homebrew, .app = arm64).
+- Windows: minimum Windows 11. Windows 10 bez wsparcia od 14.10.2025; 24H2 Home/Pro bez aktualizacji od 13.10.2026, 25H2 wspierany do 12.10.2027 (zrodla: Microsoft). Zalecane 25H2 lub nowszy.
+- Linux: jadro minimum 7.0 (wydane w kwietniu 2026; np. Ubuntu 26.04 LTS). Dystrybucje z jadrem 6.x nieobslugiwane; wymog mozna rozluznic po T-012e2, jesli sandbox bedzie dzialal z nizszym ABI Landlock.
+- Analizowane systemy (dane, nie srodowisko): macOS 13-27 takze z Intela; Windows i Linux dowolne wersje (zalozenie, zmien na zyczenie).
+- Python 3.12 instalowany osobno (wg zrodla nieoficjalnego systemowy python3 z CLT macOS to 3.9.6).
+- CI (ubuntu-latest, windows-latest, xcode-27) nie gwarantuje jadra 7 ani Windows 11 klienckiego - testy na minimalnych wersjach to osobne zadanie.
 ## §2 Architektura
 Rdzen Python 3.12 + CLI; GUI PySide6; Rust (PyO3) tylko dla carvingu i hashowania.
 Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
@@ -29,7 +31,7 @@ ZALOZENIE PROJEKTOWE (obowiazuje niezaleznie od platformy): worker NIE dostaje s
 | Platforma | Mechanizm (warstwa 2) | Stan wg zrodel | Ryzyko / luka |
 |---|---|---|---|
 | macOS | Seatbelt przez `sandbox-exec` z profilem SBPL (deny network*, file-write* poza katalogiem tymczasowym) + `setrlimit` + katalog tymczasowy na uruchomienie | `sandbox-exec` oficjalnie przestarzaly, ale dziala (wg zrodel nieoficjalnych m.in. na macOS 15 i 26.3); jedyny dokumentowany sposob nalozenia profilu Seatbelt na dowolny proces CLI; App Sandbox wymaga podpisu i entitlement `com.apple.security.app-sandbox`, a Apple pcha go dla aplikacji GUI | Apple moze usunac `sandbox-exec` bez ostrzezenia. Alternatywy (XPC service z App Sandbox w .app, osobny uzytkownik systemowy, Apple container) = osobne zadanie po T-021. NIE zweryfikowano na macOS 27 (minimum hosta, §1) |
-| Linux | Landlock (ograniczenie plikow i sieci bez roota) + seccomp-bpf + `setrlimit`/cgroups v2 `pids.max` | Landlock w jadrze (dokumentacja kernel.org); istnieja bindingi Pythona (`py-landlock`) i biblioteka Sandlock (Landlock+seccomp) | Wymagane minimalne wersje jadra/ABI Landlock niezweryfikowane; na starszych jadrach fallback = bubblewrap lub twardy blad (§4.6) |
+| Linux | Landlock (ograniczenie plikow i sieci bez roota) + seccomp-bpf + `setrlimit`/cgroups v2 `pids.max` | Landlock w jadrze (kernel.org, man landlock(7)); jadro 7.0 = Landlock ABI 8, 7.1 = ABI 9, wiec minimum hosta §1 gwarantuje ABI >= 8, o ile jadro ma CONFIG_SECURITY_LANDLOCK i Landlock jest wlaczony przy starcie; istnieja bindingi Pythona (`py-landlock`) i biblioteka Sandlock | Zawsze sprawdzac ABI w czasie dzialania (landlock_create_ruleset), nie numer jadra; brak Landlock = twardy blad (§4.6) lub fallback bubblewrap |
 | Windows | AppContainer bez capabilities (brak sieci, brak wiekszosci plikow) + Job Object (kill-on-close, limit aktywnych procesow, limit pamieci) | AppContainer = dokumentacja Microsoft; wzorzec z Chromium-podobnych renderowan; fallback: restricted token + low integrity + Job Object | Tworzenie AppContainer z Pythona wymaga wywolan WinAPI (ctypes/pywin32) - zlozone i nietestowane; Windows dopiero po macOS |
 Nie rob izolacji "w Pythonie" (exec/eval, ograniczone builtins) - w procesie nie jest to granica bezpieczenstwa.
 ### §4.6 Decyzje domyslne T-012 (przyjete 2026-11-28, uzytkownik nie odpowiedzial na pytania 1-5; zmien na zyczenie)
