@@ -19,6 +19,20 @@ Nie zweryfikowano: istnienia wheeli pyfsapfs na PyPI dla wszystkich platform (T-
 4.3 Katalogi robocze/case poza indeksem Spotlight. KOREKTA (T-020a): plik .metadata_never_index dziala tylko w katalogu glownym woluminu, nie w folderze (od Mojave ignorowany). Dla folderu: nazwa konczaca sie .noindex (dziala nadal wg zrodel); dla woluminu roboczego: .metadata_never_index w korzeniu + mdutil -i off. CLI na macOS wymaga nazwy *.noindex dla --case (obejscie: --allow-indexing).
 4.4 Brak dlopen/LoadLibrary/open/Quick Look na plikach z dowodu.
 4.5 Parsery w osobnych procesach, limity zasobow, bez sieci, komunikacja IPC/JSON.
+### §4.5 Izolacja procesow (spike T-012a, stan na 2026-11-28; zrodla: wyszukiwanie w sieci, glownie nieoficjalne)
+ZALOZENIE PROJEKTOWE (obowiazuje niezaleznie od platformy): worker NIE dostaje sciezki ani deskryptora obrazu. Bajty dowodu pobiera przez IPC od rodzica (`read(offset, len)`), a rodzic trzyma jedyny uchwyt O_RDONLY. Izolacja systemowa jest druga warstwa, nie pierwsza.
+| Platforma | Mechanizm (warstwa 2) | Stan wg zrodel | Ryzyko / luka |
+|---|---|---|---|
+| macOS | Seatbelt przez `sandbox-exec` z profilem SBPL (deny network*, file-write* poza katalogiem tymczasowym) + `setrlimit` + katalog tymczasowy na uruchomienie | `sandbox-exec` oficjalnie przestarzaly, ale dziala (wg zrodel nieoficjalnych m.in. na macOS 15 i 26.3); jedyny dokumentowany sposob nalozenia profilu Seatbelt na dowolny proces CLI; App Sandbox wymaga podpisu i entitlement `com.apple.security.app-sandbox`, a Apple pcha go dla aplikacji GUI | Apple moze usunac `sandbox-exec` bez ostrzezenia. Alternatywy (XPC service z App Sandbox w .app, osobny uzytkownik systemowy, Apple container) = osobne zadanie po T-021. NIE zweryfikowano na naszej wersji macOS |
+| Linux | Landlock (ograniczenie plikow i sieci bez roota) + seccomp-bpf + `setrlimit`/cgroups v2 `pids.max` | Landlock w jadrze (dokumentacja kernel.org); istnieja bindingi Pythona (`py-landlock`) i biblioteka Sandlock (Landlock+seccomp) | Wymagane minimalne wersje jadra/ABI Landlock niezweryfikowane; na starszych jadrach fallback = bubblewrap lub twardy blad (§4.6) |
+| Windows | AppContainer bez capabilities (brak sieci, brak wiekszosci plikow) + Job Object (kill-on-close, limit aktywnych procesow, limit pamieci) | AppContainer = dokumentacja Microsoft; wzorzec z Chromium-podobnych renderowan; fallback: restricted token + low integrity + Job Object | Tworzenie AppContainer z Pythona wymaga wywolan WinAPI (ctypes/pywin32) - zlozone i nietestowane; Windows dopiero po macOS |
+Nie rob izolacji "w Pythonie" (exec/eval, ograniczone builtins) - w procesie nie jest to granica bezpieczenstwa.
+### §4.6 Decyzje domyslne T-012 (przyjete 2026-11-28, uzytkownik nie odpowiedzial na pytania 1-5; zmien na zyczenie)
+1. Kolejnosc: macOS najpierw (T-012e), Linux i Windows jako osobne zadania T-012e2/e3.
+2. Dostep do danych przez IPC od rodzica (zalozenie powyzej); decyzja o deskryptorze dla pytsk3 dopiero po T-022 (benchmark).
+3. Worker w Pythonie (subprocess); Rust dopiero po benchmarku.
+4. Brak izolacji systemowej na platformie = twardy blad; wylaczenie tylko flaga `--unsafe-no-sandbox`, zapisywana w audycie.
+5. Spike T-012a wykonany (ten dokument).
 ## §5 Baza case
 SQLite (opcjonalnie PostgreSQL).
 ## §6 Kolejnosc MVP
