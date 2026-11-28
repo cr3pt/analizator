@@ -23,3 +23,11 @@ messages.py: Hello(module, version) | ReadRequest(id, offset, length) | ReadResu
 encode(msg) -> dict; decode(obj, allowed: frozenset[str]) -> Message; ProtocolError(ValueError) = zamknij polaczenie
 Kierunek: WORKER_TO_PARENT = {hello, read, error, artifact, done}; PARENT_TO_WORKER = {read_result, error}. Rodzic dekoduje z WORKER_TO_PARENT, worker z PARENT_TO_WORKER (podrobiony read_result od workera = blad).
 Typy JSON: hello/read/read_result/error/artifact/done (nazwy `type`); artifact: module, kind, source_path, timestamp_ns (int | null), data (obiekt), attack (lista lancuchow).
+
+## Worker (src/analizator/worker, T-012c; SPEC 4.5)
+Modul workera: plik .py z `main(inp: BinaryIO, out: BinaryIO) -> int` (inp/out = kopie potokow IPC; fd 0 = /dev/null, fd 1 = stderr). Uruchamiany WYLACZNIE przez bootstrap: `python -X utf8 -s -B -m analizator.worker.bootstrap <limits-json> <modul>` (nazwa modulu: kropkowane identyfikatory); limity nakladane PRZED importem modulu.
+limits.py: Limits(memory_bytes=1GiB, cpu_seconds=60, wall_seconds=120.0, max_open_files=64, max_artifacts=100000, max_stderr=65536, address_space_limit=True, rss_poll_seconds=0.1) (frozen, scisla walidacja; to_json()/from_json()); rlimit_plan(limits, platform) -> [(nazwa, soft, hard)]; apply_rlimits(limits) -> [nazwy]; UnsupportedPlatform(RuntimeError) (Windows = twardy blad do T-012e3)
+Plan rlimit (POSIX): CORE=0, FSIZE=0, NOFILE=n, CPU=(s, s+1), NPROC=0; Linux dodatkowo AS=memory_bytes (jesli address_space_limit). macOS: AS/DATA nie sa egzekwowane przez jadro - limit pamieci tylko przez watchdog RSS rodzica.
+rss.py: rss_bytes(pid) -> int | None (Linux /proc/PID/statm, inaczej `/bin/ps -o rss= -p PID`); rss_from_ps(pid, ps="/bin/ps")
+supervisor.py: ReadHandler = Callable[[ReadRequest], bytes]; run_worker(module, limits, on_read, *, extra_pythonpath=(), python=None) -> WorkerResult; WorkerResult(status, artifacts, errors, returncode, signal, stderr_tail, elapsed_s, hello, detail)
+status: ok | timeout | memory | artifacts | protocol | crashed (pierwsza przyczyna zabicia wygrywa). Worker dziala w nowej sesji/grupie procesow; zabicie = SIGKILL calej grupy. stderr_tail to tekst z dowodu/workera: przed wyswietleniem przez printable().
