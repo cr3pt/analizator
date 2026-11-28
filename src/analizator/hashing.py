@@ -1,6 +1,6 @@
 """Single-pass streaming hashing: MD5, SHA-1, SHA-256 (SPEC 6)."""
 import hashlib
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -32,7 +32,7 @@ def hash_chunks(chunks: Iterable[bytes]) -> Digests:
 def hash_image(src: "ImageSource", chunk: int = CHUNK) -> Digests:
     total = src.info().size
 
-    def gen():
+    def gen() -> Iterator[bytes]:
         offset = 0
         while offset < total:
             data = src.read_at(offset, min(chunk, total - offset))

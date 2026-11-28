@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 DISPOSITIONS = ("good", "bad", "info")
 _ALGO_BY_LEN = {32: "md5", 40: "sha1", 64: "sha256"}
+_ALGOS = frozenset(_ALGO_BY_LEN.values())
 _HEX = re.compile(r"^[0-9a-fA-F]+$")
 _CSV_HEADERS = {"sha-1", "sha1", "md5", "sha-256", "sha256"}
 _DISTINCT_HASH_ORDER = {"sha256": 0, "sha1": 1, "md5": 2}
@@ -146,6 +147,9 @@ class HashDB:
         disposition: str = "good",
     ) -> ImportStats:
         """NSRL RDSv3 SQLite, opened read-only and immutable (the input is never modified)."""
+        bad = [a for a in algos if a not in _ALGOS]
+        if not algos or bad:
+            raise ValueError(f"unsupported algorithms {bad or 'none'}: use md5, sha1, sha256")
         self._ensure_list(name, disposition, f"nsrl-rdsv3:{Path(db_path).name}")
         src = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
         try:
