@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.24"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -7,7 +7,7 @@ name = "analizator"
 version = "0.0.1"
 description = "Read-only open-source DFIR tool with macOS/APFS priority"
 requires-python = ">=3.12"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
 dependencies = ["tzdata; sys_platform == 'win32'"]
 
 [project.optional-dependencies]
@@ -25,6 +25,10 @@ packages = ["src/analizator"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["integration: needs real pytsk3/libewf/PySide6 and e2fsprogs images (pytest -m integration)"]
+filterwarnings = ["error::DeprecationWarning:analizator"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["UP", "DTZ", "B"]
