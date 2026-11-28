@@ -1,6 +1,11 @@
 # SPEC (zrodlo prawdy, max ~150 linii)
 ## §1 Cele
 Read-only DFIR (styl Autopsy/FTK Imager), priorytet macOS/APFS; Linux i Windows w pelni wspierane. Offline.
+Platformy (decyzja 2026-11-28, zastepuje "macOS 13+ arm64 i Intel"):
+- Host analityczny macOS: minimum macOS 27 (Golden Gate), tylko Apple Silicon (arm64). macOS 27 nie instaluje sie na Intelu, a macOS 26 byl ostatnim wydaniem dla Intela i Rosetty (zrodla: Apple). Brak buildow x86_64 dla macOS (Homebrew, .app = arm64).
+- Hosty Linux i Windows 10/11: w pelni wspierane.
+- Analizowane systemy macOS: 13-27, takze obrazy z komputerow Intel (to dane, nie srodowisko uruchomieniowe).
+- Python 3.12 instalowany osobno (wg zrodla nieoficjalnego systemowy python3 z CLT to 3.9.6).
 ## §2 Architektura
 Rdzen Python 3.12 + CLI; GUI PySide6; Rust (PyO3) tylko dla carvingu i hashowania.
 Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
@@ -12,7 +17,7 @@ Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
 | libewf-python | 20260924; wheele macOS arm64, cp310-cp315; experimental | LGPL-3 | E01. Dynamiczne linkowanie, bez kopiowania kodu |
 | apfs-fuse | rozwoj wstrzymany od 03.2023; Linux/FUSE; szyfrowanie i Fusion | GPL-2 | NIE zalezmy. Tylko opcjonalna walidacja krzyzowa w osobnym procesie (FUSE = montowanie, sprzeczne z §4.2) |
 Zrodla: PyPI pytsk3, PyPI libewf-python, README libyal/libfsapfs, Wikipedia APFS.
-Nie zweryfikowano: istnienia wheeli pyfsapfs na PyPI dla wszystkich platform (T-010a).
+Nie zweryfikowano: istnienia wheeli pyfsapfs na PyPI dla wszystkich platform (T-010a); dostepnosci wheeli arm64 dla macOS 27 (T-021).
 ## §4 Bezpieczenstwo (krytyczne)
 4.1 Dowod tylko jako strumien bajtow, O_RDONLY.
 4.2 Brak auto-montowania; recznie: ro,nobrowse,noowners,noexec,nosuid.
@@ -23,12 +28,12 @@ Nie zweryfikowano: istnienia wheeli pyfsapfs na PyPI dla wszystkich platform (T-
 ZALOZENIE PROJEKTOWE (obowiazuje niezaleznie od platformy): worker NIE dostaje sciezki ani deskryptora obrazu. Bajty dowodu pobiera przez IPC od rodzica (`read(offset, len)`), a rodzic trzyma jedyny uchwyt O_RDONLY. Izolacja systemowa jest druga warstwa, nie pierwsza.
 | Platforma | Mechanizm (warstwa 2) | Stan wg zrodel | Ryzyko / luka |
 |---|---|---|---|
-| macOS | Seatbelt przez `sandbox-exec` z profilem SBPL (deny network*, file-write* poza katalogiem tymczasowym) + `setrlimit` + katalog tymczasowy na uruchomienie | `sandbox-exec` oficjalnie przestarzaly, ale dziala (wg zrodel nieoficjalnych m.in. na macOS 15 i 26.3); jedyny dokumentowany sposob nalozenia profilu Seatbelt na dowolny proces CLI; App Sandbox wymaga podpisu i entitlement `com.apple.security.app-sandbox`, a Apple pcha go dla aplikacji GUI | Apple moze usunac `sandbox-exec` bez ostrzezenia. Alternatywy (XPC service z App Sandbox w .app, osobny uzytkownik systemowy, Apple container) = osobne zadanie po T-021. NIE zweryfikowano na naszej wersji macOS |
+| macOS | Seatbelt przez `sandbox-exec` z profilem SBPL (deny network*, file-write* poza katalogiem tymczasowym) + `setrlimit` + katalog tymczasowy na uruchomienie | `sandbox-exec` oficjalnie przestarzaly, ale dziala (wg zrodel nieoficjalnych m.in. na macOS 15 i 26.3); jedyny dokumentowany sposob nalozenia profilu Seatbelt na dowolny proces CLI; App Sandbox wymaga podpisu i entitlement `com.apple.security.app-sandbox`, a Apple pcha go dla aplikacji GUI | Apple moze usunac `sandbox-exec` bez ostrzezenia. Alternatywy (XPC service z App Sandbox w .app, osobny uzytkownik systemowy, Apple container) = osobne zadanie po T-021. NIE zweryfikowano na macOS 27 (minimum hosta, §1) |
 | Linux | Landlock (ograniczenie plikow i sieci bez roota) + seccomp-bpf + `setrlimit`/cgroups v2 `pids.max` | Landlock w jadrze (dokumentacja kernel.org); istnieja bindingi Pythona (`py-landlock`) i biblioteka Sandlock (Landlock+seccomp) | Wymagane minimalne wersje jadra/ABI Landlock niezweryfikowane; na starszych jadrach fallback = bubblewrap lub twardy blad (§4.6) |
 | Windows | AppContainer bez capabilities (brak sieci, brak wiekszosci plikow) + Job Object (kill-on-close, limit aktywnych procesow, limit pamieci) | AppContainer = dokumentacja Microsoft; wzorzec z Chromium-podobnych renderowan; fallback: restricted token + low integrity + Job Object | Tworzenie AppContainer z Pythona wymaga wywolan WinAPI (ctypes/pywin32) - zlozone i nietestowane; Windows dopiero po macOS |
 Nie rob izolacji "w Pythonie" (exec/eval, ograniczone builtins) - w procesie nie jest to granica bezpieczenstwa.
 ### §4.6 Decyzje domyslne T-012 (przyjete 2026-11-28, uzytkownik nie odpowiedzial na pytania 1-5; zmien na zyczenie)
-1. Kolejnosc: macOS najpierw (T-012e), Linux i Windows jako osobne zadania T-012e2/e3.
+1. Kolejnosc: macOS najpierw, Linux i Windows jako osobne zadania T-012e2/e3.
 2. Dostep do danych przez IPC od rodzica (zalozenie powyzej); decyzja o deskryptorze dla pytsk3 dopiero po T-022 (benchmark).
 3. Worker w Pythonie (subprocess); Rust dopiero po benchmarku.
 4. Brak izolacji systemowej na platformie = twardy blad; wylaczenie tylko flaga `--unsafe-no-sandbox`, zapisywana w audycie.
