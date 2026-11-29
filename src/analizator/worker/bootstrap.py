@@ -1,9 +1,13 @@
 """Worker entry point: `python -m analizator.worker.bootstrap <limits-json> <module>`.
 
 Order matters: duplicate the IPC pipes, point fd 0/1 elsewhere (stray print() cannot corrupt the
-protocol), apply rlimits, apply Landlock (Linux only), and only THEN import the worker module, so
-parser code and its imports run under the limits and the sandbox. The module must expose
-main(inp, out) -> int.
+protocol), apply rlimits, apply Landlock (Linux only, HARD ERROR if unavailable), and only THEN
+import the worker module, so parser code and its imports run under the limits and the sandbox.
+The module must expose main(inp, out) -> int.
+
+Decision (2026-11-29): Landlock is REQUIRED on Linux (hard error if unavailable). We do NOT fall
+back to seccomp-only, because that would silently weaken isolation (no filesystem path control,
+no TCP control). apply_sandbox() with fallback remains available for future opt-in use.
 """
 import importlib
 import os
