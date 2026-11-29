@@ -5,15 +5,21 @@ Landlock ABI >= 4 also covers TCP bind/connect; we deny all network by not addin
 Seccomp: blocks UDP (Landlock does not cover it), clone (fork), ptrace, and other dangerous
 syscalls. Together: defense in depth (Landlock for paths/TCP, seccomp for UDP/syscalls).
 
+Fallback: if Landlock is unavailable (e.g. kernel without Landlock LSM), apply_sandbox() falls
+back to seccomp-only and prints a warning. This is weaker than Landlock+seccomp (no filesystem
+path control, no TCP control), but better than nothing.
+
 Limitations: Landlock is per-process (not inherited), so it must be applied in the worker before
-importing the parser module. UDP is not covered by Landlock (ABI 4 covers TCP only); seccomp is
-the second layer, but a full BPF filter is complex and is intentionally not implemented here.
+importing the parser module. The seccomp filter below is a minimal deny-list for x86_64 only:
+it kills the process (SIGSYS) on socket(AF_INET/AF_INET6), socketpair(AF_UNIX), clone, fork,
+ptrace. It does NOT cover other dangerous syscalls (execve, bpf, keyctl, ...).
 """
 from __future__ import annotations
 
 import ctypes
 import os
 import struct
+import sys
 
 # Landlock syscalls and ABI (kernel 6.7+ = ABI 4 for TCP network rules)
 LANDLOCK_CREATE_RULESET = 444
@@ -58,7 +64,7 @@ READ_PATHS = ("/usr/lib", "/lib", "/lib64", "/usr/share", "/etc/ssl", "/etc/ca-c
 
 
 class LandlockError(RuntimeError):
-    """Landlock is unavailable, unsupported, or the ruleset could not be applied."""
+    """Landlock/seccomp is unavailable, unsupported, or could not be applied."""
 
 
 def _libc():
@@ -103,6 +109,105 @@ def landlock_ruleset(tmpdir: str, *, read_paths: tuple[str, ...] = READ_PATHS) -
     return ruleset_fd
 
 
+# Seccomp BPF (x86_64 only; aarch64 has different syscall numbers)
+SECCOMP_MODE_FILTER = 2
+SECCOMP_RET_KILL_PROCESS = 0x80000000
+SECCOMP_RET_ALLOW = 0x7FFF0000
+PR_SET_NO_NEW_PRIVS = 38
+PR_SET_SECCOMP = 22
+AUDIT_ARCH_X86_64 = 0xC000003E
+BPF_LD = 0x00
+BPF_W = 0x00
+BPF_ABS = 0x20
+BPF_JMP = 0x05
+BPF_JEQ = 0x10
+BPF_K = 0x00
+BPF_RET = 0x06
+# x86_64 syscall numbers
+SYS_socket = 41
+SYS_socketpair = 53
+SYS_clone = 56
+SYS_fork = 57
+SYS_ptrace = 101
+AF_INET = 2
+AF_INET6 = 10
+AF_UNIX = 1
+# seccomp_data offsets: nr=0, arch=4, args[0]=16
+OFF_ARCH = 4
+OFF_NR = 0
+OFF_ARG0 = 16
+
+
 def seccomp_filter() -> bytes:
-    """Not implemented: a full BPF program is required (arch check, comparisons, jumps)."""
-    raise NotImplementedError("seccomp BPF filter requires a full BPF program; see kernel docs")
+    """Deny-list BPF program for x86_64 (16 instructions). Jumps are relative to the next insn."""
+    prog = [
+        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARCH),              # 0 load arch
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AUDIT_ARCH_X86_64),    # 1 arch == x86_64 ? 2 : 15
+        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_NR),                # 2 load syscall nr
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_clone),            # 3 clone -> 15
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_fork),             # 4 fork -> 15
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_ptrace),           # 5 ptrace -> 15
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_socket),           # 6 socket -> 8
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_socketpair),       # 7 socketpair -> 11 else 14
+        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARG0),              # 8 load domain
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_INET),              # 9 AF_INET -> 15
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_INET6),             # 10 AF_INET6 -> 15 else 14
+        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARG0),              # 11 load domain
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_UNIX),              # 12 AF_UNIX -> 15 else 14
+        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_ALLOW),              # 13 (unreachable)
+        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_ALLOW),              # 14 allow
+        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_KILL_PROCESS),       # 15 kill
+    ]
+    jumps = {1: (13, 0), 3: (11, 0), 4: (10, 0), 5: (9, 0), 6: (1, 0), 7: (3, 6),
+             9: (5, 0), 10: (4, 3), 12: (2, 1)}
+    out = b""
+    for i, (code, jt, jf, k) in enumerate(prog):
+        jt, jf = jumps.get(i, (jt, jf))
+        out += struct.pack("<HBBI", code, jt, jf, k)
+    return out
+
+
+class SockFilter(ctypes.Structure):
+    """struct sock_filter { __u16 code; __u8 jt; __u8 jf; __u32 k; }"""
+    _fields_ = [("code", ctypes.c_uint16), ("jt", ctypes.c_uint8),
+                ("jf", ctypes.c_uint8), ("k", ctypes.c_uint32)]
+
+
+class SockFprog(ctypes.Structure):
+    """struct sock_fprog { unsigned short len; struct sock_filter *filter; }"""
+    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.POINTER(SockFilter))]
+
+
+def apply_seccomp() -> None:
+    """Install the seccomp filter (x86_64 only). Raises LandlockError on failure."""
+    if os.uname().machine != "x86_64":
+        raise LandlockError("seccomp filter is x86_64-only; aarch64 needs its own filter")
+    libc = _libc()
+    prog = seccomp_filter()
+    n = len(prog) // 8
+    arr = (SockFilter * n)()
+    for i in range(n):
+        code, jt, jf, k = struct.unpack_from("<HBBI", prog, i * 8)
+        arr[i] = SockFilter(code, jt, jf, k)
+    fprog = SockFprog(n, arr)
+    libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
+    libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(fprog), 0, 0)
+
+
+def apply_sandbox(tmpdir: str, *, read_paths: tuple[str, ...] = READ_PATHS,
+                  install_seccomp: bool = True) -> str:
+    """Apply Landlock + seccomp; fall back to seccomp-only if Landlock is unavailable.
+
+    Returns "landlock+seccomp" or "seccomp-only". install_seccomp=False tests only the Landlock
+    part and the fallback decision. Raises LandlockError if seccomp itself cannot be applied.
+    """
+    mode = "seccomp-only"
+    try:
+        landlock_ruleset(tmpdir, read_paths=read_paths)
+        mode = "landlock+seccomp"
+    except LandlockError as exc:
+        print(f"warning: Landlock unavailable ({exc}); falling back to seccomp-only",
+              file=sys.stderr)
+    if install_seccomp:
+        apply_seccomp()
+    return mode
