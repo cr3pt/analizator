@@ -2,7 +2,7 @@
 
 The worker never gets a path to the evidence: bytes arrive only through `on_read` (T-012d).
 Everything the worker sends is untrusted. Status values: ok, timeout, memory, artifacts,
-protocol, crashed. The FIRST reason that kills the worker wins.
+protocol, crashed, sandbox. The FIRST reason that kills the worker wins.
 """
 import os
 import signal
@@ -175,12 +175,16 @@ def run_worker(
                 f.close()
     rc = proc.returncode
     reason = guard.reason
+    stderr_text = tail.buf.decode("utf-8", "replace")
     if reason in ("timeout", "memory", "artifacts", "protocol"):
         status = reason
+    elif rc == 3 and "sandbox error" in stderr_text:
+        status = "sandbox"
+        detail = detail or "worker sandbox failed (Landlock/seccomp)"
     elif done and hello is not None and rc == 0:
         status = "ok"
     else:
         status = "crashed"
         detail = detail or ("worker exited without done" if rc == 0 else "")
     return WorkerResult(status, tuple(arts), tuple(errors), rc, -rc if rc and rc < 0 else None,
-                        tail.buf.decode("utf-8", "replace"), time.monotonic() - start, hello, detail)
+                        stderr_text, time.monotonic() - start, hello, detail)
