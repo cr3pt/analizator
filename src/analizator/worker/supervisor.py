@@ -27,7 +27,7 @@ from analizator.ipc.messages import (
     decode,
     encode,
 )
-from analizator.worker.limits import Limits, UnsupportedPlatform
+from analizator.worker.limits import Limits
 from analizator.worker.rss import rss_bytes
 
 ReadHandler = Callable[[ReadRequest], bytes]
@@ -70,10 +70,13 @@ class _Guard:
         with self._lock:
             if self.reason is None:
                 self.reason = reason
-        try:
-            os.killpg(self.proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+        if sys.platform == "win32":
+            self.proc.kill()
+        else:
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
 
 
 def _watch_memory(guard: _Guard, limits: Limits, stop: threading.Event) -> None:
@@ -136,15 +139,18 @@ def run_worker(
     python: str | None = None,
 ) -> WorkerResult:
     if sys.platform == "win32":
-        raise UnsupportedPlatform("worker supervisor is not implemented on Windows (T-012e3)")
+        from analizator.worker.supervisor_win import spawn_windows
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8"}
     if extra_pythonpath:
         env["PYTHONPATH"] = os.pathsep.join(extra_pythonpath)
     cmd = [python or sys.executable, "-X", "utf8", "-s", "-B", "-m", "analizator.worker.bootstrap",
            limits.to_json(), module]
     start = time.monotonic()
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            env=env, close_fds=True, start_new_session=True)
+    if sys.platform == "win32":
+        proc = spawn_windows(cmd, limits, env)
+    else:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                env=env, close_fds=True, start_new_session=True)
     guard, stop = _Guard(proc), threading.Event()
     tail = _StderrTail(proc.stderr, limits.max_stderr)
     timer = threading.Timer(limits.wall_seconds, guard.kill, ("timeout",))
