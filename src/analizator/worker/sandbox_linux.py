@@ -10,9 +10,10 @@ back to seccomp-only and prints a warning. This is weaker than Landlock+seccomp 
 path control, no TCP control), but better than nothing.
 
 Limitations: Landlock is per-process (not inherited), so it must be applied in the worker before
-importing the parser module. The seccomp filter below is a minimal deny-list for x86_64 only:
-it kills the process (SIGSYS) on socket(AF_INET/AF_INET6), socketpair(AF_UNIX), clone, fork,
-ptrace. It does NOT cover other dangerous syscalls (execve, bpf, keyctl, ...).
+importing the parser module. The seccomp filter below is a minimal deny-list for x86_64 and
+aarch64: it kills the process (SIGSYS) on socket(AF_INET/AF_INET6), socketpair(AF_UNIX), clone,
+clone3 (aarch64), fork (x86_64), ptrace. It does NOT cover other dangerous syscalls (execve,
+bpf, keyctl, ...).
 """
 from __future__ import annotations
 
@@ -109,13 +110,14 @@ def landlock_ruleset(tmpdir: str, *, read_paths: tuple[str, ...] = READ_PATHS) -
     return ruleset_fd
 
 
-# Seccomp BPF (x86_64 only; aarch64 has different syscall numbers)
+# Seccomp BPF (x86_64 and aarch64; different syscall numbers per arch)
 SECCOMP_MODE_FILTER = 2
 SECCOMP_RET_KILL_PROCESS = 0x80000000
 SECCOMP_RET_ALLOW = 0x7FFF0000
 PR_SET_NO_NEW_PRIVS = 38
 PR_SET_SECCOMP = 22
 AUDIT_ARCH_X86_64 = 0xC000003E
+AUDIT_ARCH_AARCH64 = 0xC00000B7
 BPF_LD = 0x00
 BPF_W = 0x00
 BPF_ABS = 0x20
@@ -129,6 +131,12 @@ SYS_socketpair = 53
 SYS_clone = 56
 SYS_fork = 57
 SYS_ptrace = 101
+# aarch64 syscall numbers
+SYS_socket_a64 = 198
+SYS_socketpair_a64 = 199
+SYS_clone_a64 = 220
+SYS_clone3_a64 = 435
+SYS_ptrace_a64 = 117
 AF_INET = 2
 AF_INET6 = 10
 AF_UNIX = 1
@@ -167,6 +175,35 @@ def seccomp_filter() -> bytes:
     return out
 
 
+def seccomp_filter_aarch64() -> bytes:
+    """Deny-list BPF program for aarch64 (16 instructions, same layout as x86_64)."""
+    prog = [
+        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARCH),              # 0 load arch
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AUDIT_ARCH_AARCH64),   # 1 arch == aarch64 ? 2 : 15
+        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_NR),                # 2 load syscall nr
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_clone_a64),        # 3 clone -> 15
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_clone3_a64),       # 4 clone3 -> 15
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_ptrace_a64),       # 5 ptrace -> 15
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_socket_a64),       # 6 socket -> 8
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_socketpair_a64),   # 7 socketpair -> 11 else 14
+        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARG0),              # 8 load domain
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_INET),              # 9 AF_INET -> 15
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_INET6),             # 10 AF_INET6 -> 15 else 14
+        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARG0),              # 11 load domain
+        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_UNIX),              # 12 AF_UNIX -> 15 else 14
+        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_ALLOW),              # 13 (unreachable)
+        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_ALLOW),              # 14 allow
+        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_KILL_PROCESS),       # 15 kill
+    ]
+    jumps = {1: (13, 0), 3: (11, 0), 4: (10, 0), 5: (9, 0), 6: (1, 0), 7: (3, 6),
+             9: (5, 0), 10: (4, 3), 12: (2, 1)}
+    out = b""
+    for i, (code, jt, jf, k) in enumerate(prog):
+        jt, jf = jumps.get(i, (jt, jf))
+        out += struct.pack("<HBBI", code, jt, jf, k)
+    return out
+
+
 class SockFilter(ctypes.Structure):
     """struct sock_filter { __u16 code; __u8 jt; __u8 jf; __u32 k; }"""
     _fields_ = [("code", ctypes.c_uint16), ("jt", ctypes.c_uint8),
@@ -179,11 +216,15 @@ class SockFprog(ctypes.Structure):
 
 
 def apply_seccomp() -> None:
-    """Install the seccomp filter (x86_64 only). Raises LandlockError on failure."""
-    if os.uname().machine != "x86_64":
-        raise LandlockError("seccomp filter is x86_64-only; aarch64 needs its own filter")
+    """Install the seccomp filter (x86_64 or aarch64). Raises LandlockError on failure."""
+    machine = os.uname().machine
+    if machine == "x86_64":
+        prog = seccomp_filter()
+    elif machine == "aarch64":
+        prog = seccomp_filter_aarch64()
+    else:
+        raise LandlockError(f"seccomp filter unsupported on {machine}")
     libc = _libc()
-    prog = seccomp_filter()
     n = len(prog) // 8
     arr = (SockFilter * n)()
     for i in range(n):
