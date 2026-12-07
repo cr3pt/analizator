@@ -57,7 +57,10 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-019 | Raport HTML (PDF przez druk w przegladarce) | M | T-014 | Raport z dowodami, stanem lancucha audytu, artefaktami; brak aktywnej tresci | DONE | 2026-12-07; `analizator report`; natywny eksport PDF - osobne zadanie T-019b |
 | T-019b | Eksport PDF bez przegladarki (bez sieci, bez renderowania tresci dowodu) | S | T-019 | Plik PDF | DONE | 2026-12-07; wlasny writer PDF (Courier, WinAnsi, znaki spoza cp1252 jako \\uXXXX); walidacja pypdf strict i qpdf --check |
 | T-020a/b/c | CLI (hash, partitions, ls, scan, timeline, hashdb) i GUI PySide6 | L | T-007 | Testy | DONE | GUI testy offscreen przechodza (2026-12-07); recznie nieuruchomione |
-| T-021 | Pakowanie: Homebrew, .app (App Sandbox, notaryzacja), AppImage | L, do podzialu | T-020 | - | TODO | MSI odlozone razem z Windows |
+| T-021a | Pakowanie Python: wheel/sdist, wersja z jednego zrodla, extras `all`, pipx/uv tool, LICENSE, test instalacji | S | T-020 | scripts/smoke_install.sh: scan w workerze z zainstalowanego wheela | DONE | 2026-12-07; docs/PACKAGING.md; Linux OK, macOS niesprawdzony |
+| T-021b | Homebrew formula (virtualenv + zasoby) | S | T-021a | `brew install --build-from-source` i `brew audit --strict` | TODO | wymaga macOS; potrzebne wydanie (tag + sdist) |
+| T-021c | macOS .app: PySide6, App Sandbox, hardened runtime, podpis Developer ID, notaryzacja | M | T-021a | Gatekeeper akceptuje .app na czystym macOS | TODO | wymaga Maca i konta Apple Developer |
+| T-021d | AppImage (Linux) z Pythonem 3.15 i extras `all` | M | T-021a | AppImage uruchamia `scan` na ext4 | TODO | MSI odlozone razem z Windows |
 | T-022 | Benchmark na obrazie ~100 GB; decyzja co przepisac na Rust | M | T-020b | Raport z liczbami | DONE | 2026-12-07; docs/BENCHMARK.md, scripts/bench.py; zmierzone 2 GiB + ext4 20k plikow, 100 GB ekstrapolowane; cache okien w RemoteImage (scan 12,5x, digests 10x); Rust: nie teraz. Pomiar 100 GB na Macu = uzytkownik |
 | T-023 | Audyt przestarzalych API | S | - | - | DONE | |
 | T-024 | Minima hosta (macOS 27, Linux 7.0) | S | - | SPEC §1 | DONE | Windows odlozony |

@@ -4,10 +4,22 @@ build-backend = "hatchling.build"
 
 [project]
 name = "analizator"
-version = "0.0.1"
+dynamic = ["version"]
 description = "Read-only open-source DFIR tool with macOS/APFS priority"
+readme = "README.md"
 requires-python = ">=3.15"
 license = "Apache-2.0"
+keywords = ["forensics", "dfir", "apfs", "macos", "evidence"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Information Technology",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Security",
+    "Topic :: System :: Recovery Tools",
+]
 # Windows host support deferred (T-012e3); pywin32 removed until it is resumed.
 dependencies = ["tzdata>=2026.6; sys_platform == 'win32'"]
 
@@ -18,9 +30,19 @@ e01 = ["libewf-python>=20260924"]
 apfs = ["libfsapfs-python>=20261030"]
 yara = ["yara-x>=1.25"]
 gui = ["PySide6>=6.12.1"]
+all = ["analizator[fs,e01,apfs,yara,gui]"]
+
+[project.urls]
+Source = "https://github.com/cr3pt/analizator"
 
 [project.scripts]
 analizator = "analizator.cli:main"
+
+[tool.hatch.version]
+path = "src/analizator/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "docs", "scripts", "README.md", "pyproject.toml"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/analizator"]
