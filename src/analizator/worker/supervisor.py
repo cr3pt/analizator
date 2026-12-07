@@ -8,6 +8,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -27,7 +28,8 @@ from analizator.ipc.messages import (
     decode,
     encode,
 )
-from analizator.worker.limits import Limits
+from analizator.worker.bootstrap import SANDBOX_EXIT, TMP_ENV
+from analizator.worker.limits import Limits, UnsupportedPlatform
 from analizator.worker.rss import rss_bytes
 
 ReadHandler = Callable[[ReadRequest], bytes]
@@ -64,19 +66,17 @@ class _Guard:
     """Kill switch shared by the timers and the main loop; the first reason wins."""
 
     def __init__(self, proc: subprocess.Popen[bytes]) -> None:
-        self.proc, self.reason, self._lock = proc, None, threading.Lock()
+        self.proc, self._lock = proc, threading.Lock()
+        self.reason: str | None = None
 
     def kill(self, reason: str) -> None:
         with self._lock:
             if self.reason is None:
                 self.reason = reason
-        if sys.platform == "win32":
-            self.proc.kill()
-        else:
-            try:
-                os.killpg(self.proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+        try:
+            os.killpg(self.proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
 
 
 def _watch_memory(guard: _Guard, limits: Limits, stop: threading.Event) -> None:
@@ -139,18 +139,24 @@ def run_worker(
     python: str | None = None,
 ) -> WorkerResult:
     if sys.platform == "win32":
-        from analizator.worker.supervisor_win import spawn_windows
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8"}
+        raise UnsupportedPlatform("parser worker is not supported on Windows (deferred, T-012e3)")
+    with tempfile.TemporaryDirectory(prefix="analizator-w-") as tmpdir:
+        return _run(module, limits, on_read, extra_pythonpath, python, tmpdir)
+
+
+def _run(
+    module: str, limits: Limits, on_read: ReadHandler, extra_pythonpath: Sequence[str],
+    python: str | None, tmpdir: str,
+) -> WorkerResult:
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
+           TMP_ENV: tmpdir, "TMPDIR": tmpdir}
     if extra_pythonpath:
         env["PYTHONPATH"] = os.pathsep.join(extra_pythonpath)
-    cmd = [python or sys.executable, "-X", "utf8", "-s", "-B", "-m", "analizator.worker.bootstrap",
-           limits.to_json(), module]
+    cmd = [python or sys.executable, "-X", "utf8", "-s", "-B", "-P", "-m",
+           "analizator.worker.bootstrap", limits.to_json(), module]
     start = time.monotonic()
-    if sys.platform == "win32":
-        proc = spawn_windows(cmd, limits, env)
-    else:
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env=env, close_fds=True, start_new_session=True)
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=env, close_fds=True, start_new_session=True, cwd=tmpdir)
     guard, stop = _Guard(proc), threading.Event()
     tail = _StderrTail(proc.stderr, limits.max_stderr)
     timer = threading.Timer(limits.wall_seconds, guard.kill, ("timeout",))
@@ -182,9 +188,9 @@ def run_worker(
     rc = proc.returncode
     reason = guard.reason
     stderr_text = tail.buf.decode("utf-8", "replace")
-    if reason in ("timeout", "memory", "artifacts", "protocol"):
+    if reason is not None and reason in ("timeout", "memory", "artifacts", "protocol"):
         status = reason
-    elif rc == 3 and "sandbox error" in stderr_text:
+    elif rc == SANDBOX_EXIT and "sandbox error" in stderr_text:
         status = "sandbox"
         detail = detail or "worker sandbox failed (Landlock/seccomp)"
     elif done and hello is not None and rc == 0:

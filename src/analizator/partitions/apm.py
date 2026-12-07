@@ -14,7 +14,7 @@ def _cstr(b: bytes) -> str:
     return b.split(b"\0")[0].decode("ascii", "replace")
 
 
-def parse_apm(src: "ImageSource") -> tuple[list[Partition], list[str]] | None:
+def parse_apm(src: ImageSource) -> tuple[list[Partition], list[str]] | None:
     ddm = src.read_at(0, 512)
     if len(ddm) < 512 or ddm[:2] != b"ER":
         return None

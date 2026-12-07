@@ -30,7 +30,7 @@ def load_pytsk3() -> ModuleType:
     return pytsk3
 
 
-def _make_img(tsk: Any, src: "ImageSource") -> Any:
+def _make_img(tsk: Any, src: ImageSource) -> Any:
     size = src.info().size
 
     class _Img(tsk.Img_Info):  # type: ignore[misc]
@@ -61,7 +61,7 @@ def _norm(path: str) -> str:
 
 
 class TskFileSystem:
-    def __init__(self, src: "ImageSource", partition: Partition, tsk: Any = None) -> None:
+    def __init__(self, src: ImageSource, partition: Partition, tsk: Any = None) -> None:
         self._tsk = tsk or load_pytsk3()
         self._img = _make_img(self._tsk, src)
         self.errors: list[str] = []
@@ -156,9 +156,9 @@ class TskFileSystem:
 
 
 class TskVolume:
-    def __init__(self, src: "ImageSource", partition: Partition, tsk: Any = None) -> None:
+    def __init__(self, src: ImageSource, partition: Partition, tsk: Any = None) -> None:
         self.partition = partition
         self._src, self._tsk = src, tsk
 
-    def open_filesystem(self) -> "FileSystem":
+    def open_filesystem(self) -> FileSystem:
         return TskFileSystem(self._src, self.partition, self._tsk)

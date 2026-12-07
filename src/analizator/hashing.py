@@ -29,7 +29,7 @@ def hash_chunks(chunks: Iterable[bytes]) -> Digests:
     return Digests(size, md5.hexdigest(), sha1.hexdigest(), sha256.hexdigest())
 
 
-def hash_image(src: "ImageSource", chunk: int = CHUNK) -> Digests:
+def hash_image(src: ImageSource, chunk: int = CHUNK) -> Digests:
     total = src.info().size
 
     def gen() -> Iterator[bytes]:

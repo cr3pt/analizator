@@ -183,7 +183,7 @@ class HashDB:
         return [m for h in (d.sha256, d.sha1, d.md5) for m in self.lookup(h)]
 
 
-def _chunks(fs: "FileSystem", e: FileEntry) -> Iterator[bytes]:
+def _chunks(fs: FileSystem, e: FileEntry) -> Iterator[bytes]:
     offset = 0
     while offset < e.size:
         data = fs.read(e.path, offset, min(CHUNK, e.size - offset))
@@ -194,7 +194,7 @@ def _chunks(fs: "FileSystem", e: FileEntry) -> Iterator[bytes]:
 
 
 def scan_hashes(
-    fs: "FileSystem", entries: Iterable[FileEntry], db: HashDB, errors: list[str] | None = None,
+    fs: FileSystem, entries: Iterable[FileEntry], db: HashDB, errors: list[str] | None = None,
     max_size: int = MAX_SIZE, include_good: bool = False,
 ) -> Iterator[Artifact]:
     kinds = {"bad": "ioc_hash_match", "info": "hash_list_match", "good": "known_good_hash"}

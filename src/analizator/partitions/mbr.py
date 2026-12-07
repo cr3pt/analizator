@@ -18,7 +18,7 @@ def _entry(data: bytes, slot: int) -> tuple[int, int, int, int]:
     return data[off], data[off + 4], start, count
 
 
-def parse_mbr(src: "ImageSource", sector: int) -> tuple[list[Partition], list[str]] | None:
+def parse_mbr(src: ImageSource, sector: int) -> tuple[list[Partition], list[str]] | None:
     data = src.read_at(0, 512)
     if len(data) < 512 or data[510:512] != SIG:
         return None
@@ -46,7 +46,7 @@ def parse_mbr(src: "ImageSource", sector: int) -> tuple[list[Partition], list[st
     return parts, warns
 
 
-def _logicals(src: "ImageSource", base: int, sector: int, warns: list[str]) -> list[Partition]:
+def _logicals(src: ImageSource, base: int, sector: int, warns: list[str]) -> list[Partition]:
     out: list[Partition] = []
     seen: set[int] = set()
     lba = base

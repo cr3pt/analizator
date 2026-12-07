@@ -99,7 +99,7 @@ def analyze(path: str, scope: str, data: dict[str, Any], missing_target: bool) -
     }
 
 
-def _target_missing(fs: "FileSystem", program: str, scope: str) -> bool:
+def _target_missing(fs: FileSystem, program: str, scope: str) -> bool:
     if scope == "system" or not program.startswith("/"):
         return False
     try:
@@ -110,7 +110,7 @@ def _target_missing(fs: "FileSystem", program: str, scope: str) -> bool:
 
 
 def scan_launchd(
-    fs: "FileSystem", entries: Iterable[FileEntry], errors: list[str] | None = None,
+    fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None,
     include_inventory: bool = True,
 ) -> Iterator[Artifact]:
     for e in entries:

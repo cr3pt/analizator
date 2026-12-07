@@ -6,11 +6,18 @@ from types import SimpleNamespace
 import pytest
 
 from analizator.ipc.messages import MAX_READ, ReadRequest
-from analizator.worker.evidence import EvidenceReadError, EvidenceReadHandler, file_handler, image_handler
+from analizator.worker.evidence import (
+    EvidenceReadError,
+    EvidenceReadHandler,
+    file_handler,
+    image_handler,
+)
 from analizator.worker.limits import Limits
 from analizator.worker.supervisor import run_worker
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX workers only (T-012e3)")
+# Linux: Landlock refuses to create the file; macOS: RLIMIT_FSIZE=0 fails the first write.
+DENIED = "PermissionError" if sys.platform.startswith("linux") else "OSError"
 SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
 DATA = bytes(range(256)) * 16
 
@@ -157,9 +164,10 @@ def test_worker_reads_valid_ranges_and_gets_errors_for_invalid_ones(tmp_path):
 
 
 @posix_only
-def test_worker_is_not_given_the_image_path_or_descriptor(tmp_path):
-    image = tmp_path / "evidence.img"
+def test_worker_is_not_given_the_image_path_or_descriptor(tmp_path, tmp_path_factory):
+    image = tmp_path_factory.mktemp("evidence") / "evidence.img"  # not beneath the worker's sys.path
     image.write_bytes(DATA)
+    st = image.stat()
     fh = open(image, "rb")  # parent keeps the image open while the worker runs
     try:
         class FileImage:
@@ -171,18 +179,24 @@ def test_worker_is_not_given_the_image_path_or_descriptor(tmp_path):
                 return fh.read(size)
 
         body = f"""
-        IMG = {str(image)!r}
+        IMG, DEV, INO = {str(image)!r}, {st.st_dev}, {st.st_ino}
         def main(inp, out):
             say(out, Hello("w", "1"))
             seen = " ".join(sys.argv) + " " + " ".join(os.environ.values())
             fds = []
-            if os.path.isdir("/proc/self/fd"):
-                for f in os.listdir("/proc/self/fd"):
-                    try:
-                        fds.append(os.readlink("/proc/self/fd/" + f))
-                    except OSError:
-                        pass
-            say(out, ErrorMsg(None, "leak" if IMG in seen or IMG in fds else "clean"))
+            for fd in range(256):  # fstat works under Landlock, /proc listing does not
+                try:
+                    s = os.fstat(fd)
+                except OSError:
+                    continue
+                fds.append((s.st_dev, s.st_ino))
+            say(out, ErrorMsg(None, "leak" if IMG in seen or (DEV, INO) in fds else "clean"))
+            try:
+                open(IMG, "rb").close()
+                opened = "opened"
+            except OSError as exc:
+                opened = type(exc).__name__
+            say(out, ErrorMsg(None, opened))
             say(out, ErrorMsg(None, "data=" + ask(inp, out, 1, 0, 4).data.hex()))
             say(out, Done())
             return 0
@@ -190,7 +204,9 @@ def test_worker_is_not_given_the_image_path_or_descriptor(tmp_path):
         res = go(tmp_path, "w_nopath", body, image_handler(FileImage()))
     finally:
         fh.close()
-    assert res.status == "ok" and res.errors == ("clean", "data=" + DATA[:4].hex())
+    # Linux: Landlock denies opening the evidence by path; elsewhere only the IPC design protects.
+    opened = "PermissionError" if sys.platform.startswith("linux") else "opened"
+    assert res.status == "ok" and res.errors == ("clean", opened, "data=" + DATA[:4].hex())
 
 
 @posix_only
@@ -210,5 +226,5 @@ def test_worker_cannot_write_to_disk(tmp_path):
         return 0
     """
     res = go(tmp_path, "w_dump", body, image_handler(FakeImage(DATA)))
-    assert res.status == "ok" and res.errors == ("OSError",)
-    assert target.stat().st_size == 0
+    assert res.status == "ok" and res.errors == (DENIED,)
+    assert not target.exists() or target.stat().st_size == 0

@@ -6,15 +6,16 @@ build-backend = "hatchling.build"
 name = "analizator"
 version = "0.0.1"
 description = "Read-only open-source DFIR tool with macOS/APFS priority"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 license = "Apache-2.0"
-dependencies = ["tzdata; sys_platform == 'win32'", "pywin32; sys_platform == 'win32'"]
+# Windows host support deferred (T-012e3); pywin32 removed until it is resumed.
+dependencies = ["tzdata>=2026.6; sys_platform == 'win32'"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.17", "mypy>=1.10"]
-fs = ["pytsk3"]
-e01 = ["libewf-python"]
-gui = ["PySide6"]
+dev = ["pytest>=9.2", "ruff>=0.17.6", "mypy>=2.4"]
+fs = ["pytsk3>=20260715"]
+e01 = ["libewf-python>=20260924"]
+gui = ["PySide6>=6.12.1"]
 
 [project.scripts]
 analizator = "analizator.cli:main"
@@ -29,7 +30,18 @@ filterwarnings = ["error::DeprecationWarning:analizator"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py314"
+target-version = "py315"
 
 [tool.ruff.lint]
-extend-select = ["UP", "DTZ", "B"]
+# Explicit set: ruff's default rule set changes between releases.
+select = ["E4", "E7", "E9", "F", "I", "UP", "DTZ", "B"]
+
+[tool.mypy]
+python_version = "3.15"
+files = ["src", "tests", "scripts"]
+# Windows host support is deferred (T-012e3): not type-checked on other platforms.
+exclude = ["src/analizator/worker/(supervisor_win|sandbox_windows)\\.py$", "tests/test_supervisor_win\\.py$"]
+
+[[tool.mypy.overrides]]
+module = ["pytsk3", "pyewf", "PySide6.*"]
+ignore_missing_imports = true

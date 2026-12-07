@@ -12,6 +12,8 @@ if TYPE_CHECKING:
 HEADER_LEN = 64
 ATTACK_MASQ = "T1036.008"
 TEXT_EXTS = frozenset({"txt", "csv", "log", "md", "json", "xml", "html", "htm"})
+# Extensions used for many unrelated formats: no "unknown signature" finding for them.
+GENERIC_EXTS = frozenset({"o", "so", "dll", "dat", "bin", "out"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +120,7 @@ def check(path: str, header: bytes) -> Mismatch | None:
         return None
     sig = identify(header)
     if sig is None:
-        if ext in KNOWN_EXTS and ext not in {"o", "so", "dll", "dat"}:
+        if ext in KNOWN_EXTS and ext not in GENERIC_EXTS:
             return Mismatch(path, ext, "unknown", "unknown", "info",
                             f"extension .{ext} has no matching signature")
         return None
@@ -133,7 +135,7 @@ def check(path: str, header: bytes) -> Mismatch | None:
 
 
 def scan_signatures(
-    fs: "FileSystem", entries: Iterable[FileEntry], errors: list[str] | None = None
+    fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None
 ) -> Iterator[Artifact]:
     for e in entries:
         if e.kind != "file" or e.size == 0 or not e.allocated:

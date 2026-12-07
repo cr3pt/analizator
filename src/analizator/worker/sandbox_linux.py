@@ -1,19 +1,16 @@
-"""Linux isolation for the parser worker (SPEC 4.5, T-012e2).
+# FILE: src/analizator/worker/sandbox_linux.py
+"""Linux isolation for the parser worker (SPEC 4.5, T-012e2, T-012e5).
 
-Landlock: filesystem access control (deny default, allow read of libs, write only in tmpdir).
-Landlock ABI >= 4 also covers TCP bind/connect; we deny all network by not adding any net rule.
-Seccomp: blocks UDP (Landlock does not cover it), clone (fork), ptrace, and other dangerous
-syscalls. Together: defense in depth (Landlock for paths/TCP, seccomp for UDP/syscalls).
+Two layers, both REQUIRED (no fallback, SPEC 4.6 p.4):
+- Landlock: deny every filesystem access the running ABI can express, except reading the
+  directories in `read_paths` (Python runtime, sys.path, system libraries) and writing inside a
+  per-run `tmpdir`. TCP bind/connect is denied (ABI >= 4), abstract UNIX sockets and signals are
+  scoped (ABI >= 6).
+- seccomp-bpf deny-list: kills the process on socket/socketpair (any domain: IPC uses inherited
+  pipes), process creation (clone, clone3, fork, vfork), execve/execveat, ptrace and friends, and
+  on x32 syscalls (x86_64). Python must run single-threaded after this point (clone is denied).
 
-Fallback: if Landlock is unavailable (e.g. kernel without Landlock LSM), apply_sandbox() falls
-back to seccomp-only and prints a warning. This is weaker than Landlock+seccomp (no filesystem
-path control, no TCP control), but better than nothing.
-
-Limitations: Landlock is per-process (not inherited), so it must be applied in the worker before
-importing the parser module. The seccomp filter below is a minimal deny-list for x86_64 and
-aarch64: it kills the process (SIGSYS) on socket(AF_INET/AF_INET6), socketpair(AF_UNIX), clone,
-clone3 (aarch64), fork (x86_64), ptrace. It does NOT cover other dangerous syscalls (execve,
-bpf, keyctl, ...).
+Both are inherited by nothing (the worker cannot create processes) and cannot be lifted.
 """
 from __future__ import annotations
 
@@ -21,234 +18,194 @@ import ctypes
 import os
 import struct
 import sys
+from collections.abc import Iterable
 
-# Landlock syscalls and ABI (kernel 6.7+ = ABI 4 for TCP network rules)
-LANDLOCK_CREATE_RULESET = 444
-LANDLOCK_ADD_RULE = 445
-LANDLOCK_RESTRICT_SELF = 446
+# --- Landlock ---------------------------------------------------------------------------------
+SYS_LANDLOCK_CREATE_RULESET = 444  # same number on x86_64 and aarch64
+SYS_LANDLOCK_ADD_RULE = 445
+SYS_LANDLOCK_RESTRICT_SELF = 446
+LANDLOCK_CREATE_RULESET_VERSION = 1
 LANDLOCK_RULE_PATH_BENEATH = 1
 
-LANDLOCK_ACCESS_FS_EXECUTE = 1 << 0
-LANDLOCK_ACCESS_FS_WRITE_FILE = 1 << 1
-LANDLOCK_ACCESS_FS_READ_FILE = 1 << 2
-LANDLOCK_ACCESS_FS_READ_DIR = 1 << 3
-LANDLOCK_ACCESS_FS_REMOVE_DIR = 1 << 4
-LANDLOCK_ACCESS_FS_REMOVE_FILE = 1 << 5
-LANDLOCK_ACCESS_FS_MAKE_CHAR = 1 << 6
-LANDLOCK_ACCESS_FS_MAKE_DIR = 1 << 7
-LANDLOCK_ACCESS_FS_MAKE_REG = 1 << 8
-LANDLOCK_ACCESS_FS_MAKE_SOCK = 1 << 9
-LANDLOCK_ACCESS_FS_MAKE_FIFO = 1 << 10
-LANDLOCK_ACCESS_FS_MAKE_BLOCK = 1 << 11
-LANDLOCK_ACCESS_FS_MAKE_SYM = 1 << 12
-LANDLOCK_ACCESS_FS_REFER = 1 << 13
-LANDLOCK_ACCESS_FS_TRUNCATE = 1 << 14
-LANDLOCK_ACCESS_FS_IOCTL_DEV = 1 << 15
+FS_EXECUTE, FS_WRITE_FILE, FS_READ_FILE, FS_READ_DIR = 1 << 0, 1 << 1, 1 << 2, 1 << 3
+FS_REMOVE_DIR, FS_REMOVE_FILE, FS_MAKE_CHAR, FS_MAKE_DIR = 1 << 4, 1 << 5, 1 << 6, 1 << 7
+FS_MAKE_REG, FS_MAKE_SOCK, FS_MAKE_FIFO, FS_MAKE_BLOCK = 1 << 8, 1 << 9, 1 << 10, 1 << 11
+FS_MAKE_SYM, FS_REFER, FS_TRUNCATE, FS_IOCTL_DEV = 1 << 12, 1 << 13, 1 << 14, 1 << 15
+NET_BIND_TCP, NET_CONNECT_TCP = 1 << 0, 1 << 1
+SCOPE_ABSTRACT_UNIX_SOCKET, SCOPE_SIGNAL = 1 << 0, 1 << 1
 
-LANDLOCK_ACCESS_NET_BIND_TCP = 1 << 0
-LANDLOCK_ACCESS_NET_CONNECT_TCP = 1 << 1
-
-_ALL_FS = (
-    LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_READ_FILE
-    | LANDLOCK_ACCESS_FS_READ_DIR | LANDLOCK_ACCESS_FS_REMOVE_DIR | LANDLOCK_ACCESS_FS_REMOVE_FILE
-    | LANDLOCK_ACCESS_FS_MAKE_CHAR | LANDLOCK_ACCESS_FS_MAKE_DIR | LANDLOCK_ACCESS_FS_MAKE_REG
-    | LANDLOCK_ACCESS_FS_MAKE_SOCK | LANDLOCK_ACCESS_FS_MAKE_FIFO | LANDLOCK_ACCESS_FS_MAKE_BLOCK
-    | LANDLOCK_ACCESS_FS_MAKE_SYM | LANDLOCK_ACCESS_FS_REFER | LANDLOCK_ACCESS_FS_TRUNCATE
-    | LANDLOCK_ACCESS_FS_IOCTL_DEV
-)
-_ALL_NET = LANDLOCK_ACCESS_NET_BIND_TCP | LANDLOCK_ACCESS_NET_CONNECT_TCP
-_READ = LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR
-_WRITE_TMP = (LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_MAKE_REG | LANDLOCK_ACCESS_FS_MAKE_DIR
-              | LANDLOCK_ACCESS_FS_REMOVE_FILE | LANDLOCK_ACCESS_FS_REMOVE_DIR)
-
-READ_PATHS = ("/usr/lib", "/lib", "/lib64", "/usr/share", "/etc/ssl", "/etc/ca-certificates")
+READ = FS_READ_FILE | FS_READ_DIR
+WRITE_TMP = READ | FS_WRITE_FILE | FS_MAKE_REG | FS_MAKE_DIR | FS_REMOVE_FILE | FS_REMOVE_DIR
+SYSTEM_READ_PATHS = ("/usr/lib", "/usr/lib64", "/lib", "/lib64", "/usr/share/zoneinfo")
 
 
 class LandlockError(RuntimeError):
-    """Landlock/seccomp is unavailable, unsupported, or could not be applied."""
+    """Landlock or seccomp is unavailable or could not be applied (hard error)."""
 
 
-def _libc():
+def handled_fs(abi: int) -> int:
+    """Filesystem rights the kernel can restrict at this Landlock ABI."""
+    if abi < 1:
+        raise LandlockError(f"unsupported Landlock ABI {abi}")
+    mask = (1 << 13) - 1  # ABI 1: bits 0..12
+    if abi >= 2:
+        mask |= FS_REFER
+    if abi >= 3:
+        mask |= FS_TRUNCATE
+    if abi >= 5:
+        mask |= FS_IOCTL_DEV
+    return mask
+
+
+def ruleset_attr(abi: int) -> bytes:
+    """struct landlock_ruleset_attr sized for the ABI (fs; net from ABI 4; scoped from ABI 6)."""
+    if abi >= 6:
+        return struct.pack("=QQQ", handled_fs(abi), NET_BIND_TCP | NET_CONNECT_TCP,
+                           SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL)
+    if abi >= 4:
+        return struct.pack("=QQ", handled_fs(abi), NET_BIND_TCP | NET_CONNECT_TCP)
+    return struct.pack("=Q", handled_fs(abi))
+
+
+def _libc() -> ctypes.CDLL:
     try:
-        return ctypes.CDLL("libc.so.6", use_errno=True)
-    except OSError as exc:  # pragma: no cover - depends on the platform
+        return ctypes.CDLL(None, use_errno=True)
+    except OSError as exc:  # pragma: no cover - platform specific
         raise LandlockError(f"libc unavailable: {exc}") from exc
 
 
-def _syscall(libc, number, *args):
-    libc.errno = 0
+def _call(libc: ctypes.CDLL, name: str, number: int, *args: object) -> int:
     result = libc.syscall(ctypes.c_long(number), *args)
     if result < 0:
-        raise LandlockError(f"landlock syscall {number} failed: errno={ctypes.get_errno()}")
-    return result
+        raise LandlockError(f"{name} failed: errno={ctypes.get_errno()}")
+    return int(result)
 
 
-def _add_path_rule(libc, ruleset_fd, path: str, access: int) -> None:
+def landlock_abi() -> int:
+    """Running Landlock ABI version; LandlockError when Landlock is absent or disabled."""
+    libc = _libc()
+    return _call(libc, "landlock_create_ruleset(version)", SYS_LANDLOCK_CREATE_RULESET,
+                 None, ctypes.c_size_t(0), ctypes.c_uint32(LANDLOCK_CREATE_RULESET_VERSION))
+
+
+def python_read_paths() -> tuple[str, ...]:
+    """Directories the interpreter needs after restriction: prefixes and sys.path (no cwd)."""
+    cwd = os.getcwd()
+    cands = [sys.prefix, sys.base_prefix, sys.exec_prefix, *sys.path]
+    out: list[str] = []
+    for p in cands:
+        if p and os.path.isabs(p) and os.path.isdir(p) and p != cwd and p not in out:
+            out.append(p)
+    return tuple(out)
+
+
+def _add_rule(libc: ctypes.CDLL, ruleset_fd: int, path: str, access: int) -> None:
     fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
     try:
-        rule = struct.pack("@QI", access, fd)
-        _syscall(libc, LANDLOCK_ADD_RULE, ruleset_fd, LANDLOCK_RULE_PATH_BENEATH, rule, 0)
+        rule = struct.pack("=QI", access, fd)  # struct landlock_path_beneath_attr is packed
+        _call(libc, f"landlock_add_rule({path})", SYS_LANDLOCK_ADD_RULE,
+              ctypes.c_int(ruleset_fd), ctypes.c_int(LANDLOCK_RULE_PATH_BENEATH), rule,
+              ctypes.c_uint32(0))
     finally:
         os.close(fd)
 
 
-def landlock_ruleset(tmpdir: str, *, read_paths: tuple[str, ...] = READ_PATHS) -> int:
-    """Deny all FS access except reading `read_paths` and writing inside `tmpdir`; deny all TCP."""
+def landlock_restrict(tmpdir: str, read_paths: Iterable[str]) -> int:
+    """Restrict the calling thread (and its future children) for good. Returns the ABI used."""
     if not os.path.isdir(tmpdir):
         raise LandlockError(f"tmpdir does not exist: {tmpdir}")
+    abi = landlock_abi()
     libc = _libc()
-    attr = struct.pack("@QQ", _ALL_FS, _ALL_NET)
-    ruleset_fd = _syscall(libc, LANDLOCK_CREATE_RULESET, attr, len(attr), 0)
+    attr = ruleset_attr(abi)
+    ruleset_fd = _call(libc, "landlock_create_ruleset", SYS_LANDLOCK_CREATE_RULESET, attr,
+                       ctypes.c_size_t(len(attr)), ctypes.c_uint32(0))
     try:
         for path in read_paths:
             if os.path.isdir(path):
-                _add_path_rule(libc, ruleset_fd, path, _READ)
-        _add_path_rule(libc, ruleset_fd, tmpdir, _WRITE_TMP)
-        _syscall(libc, LANDLOCK_RESTRICT_SELF, ruleset_fd, 0)
+                _add_rule(libc, ruleset_fd, path, READ & handled_fs(abi))
+        _add_rule(libc, ruleset_fd, tmpdir, WRITE_TMP & handled_fs(abi))
+        if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+            raise LandlockError(f"prctl(NO_NEW_PRIVS) failed: errno={ctypes.get_errno()}")
+        _call(libc, "landlock_restrict_self", SYS_LANDLOCK_RESTRICT_SELF,
+              ctypes.c_int(ruleset_fd), ctypes.c_uint32(0))
     finally:
         os.close(ruleset_fd)
-    return ruleset_fd
+    return abi
 
 
-# Seccomp BPF (x86_64 and aarch64; different syscall numbers per arch)
+# --- seccomp-bpf ------------------------------------------------------------------------------
+PR_SET_NO_NEW_PRIVS = 38
+PR_SET_SECCOMP = 22
 SECCOMP_MODE_FILTER = 2
 SECCOMP_RET_KILL_PROCESS = 0x80000000
 SECCOMP_RET_ALLOW = 0x7FFF0000
-PR_SET_NO_NEW_PRIVS = 38
-PR_SET_SECCOMP = 22
-AUDIT_ARCH_X86_64 = 0xC000003E
-AUDIT_ARCH_AARCH64 = 0xC00000B7
-BPF_LD = 0x00
-BPF_W = 0x00
-BPF_ABS = 0x20
-BPF_JMP = 0x05
-BPF_JEQ = 0x10
-BPF_K = 0x00
-BPF_RET = 0x06
-# x86_64 syscall numbers
-SYS_socket = 41
-SYS_socketpair = 53
-SYS_clone = 56
-SYS_fork = 57
-SYS_ptrace = 101
-# aarch64 syscall numbers
-SYS_socket_a64 = 198
-SYS_socketpair_a64 = 199
-SYS_clone_a64 = 220
-SYS_clone3_a64 = 435
-SYS_ptrace_a64 = 117
-AF_INET = 2
-AF_INET6 = 10
-AF_UNIX = 1
-# seccomp_data offsets: nr=0, arch=4, args[0]=16
-OFF_ARCH = 4
-OFF_NR = 0
-OFF_ARG0 = 16
+BPF_LD_W_ABS = 0x20
+BPF_JEQ_K = 0x15
+BPF_JGE_K = 0x35
+BPF_RET_K = 0x06
+OFF_NR, OFF_ARCH = 0, 4
+X32_SYSCALL_BIT = 0x40000000
+
+ARCHES: dict[str, tuple[int, dict[str, int]]] = {
+    "x86_64": (0xC000003E, {
+        "socket": 41, "socketpair": 53, "clone": 56, "fork": 57, "vfork": 58, "execve": 59,
+        "ptrace": 101, "mount": 165, "umount2": 166, "kexec_load": 246, "keyctl": 250,
+        "unshare": 272, "process_vm_readv": 310, "process_vm_writev": 311, "execveat": 322,
+        "bpf": 321, "userfaultfd": 323, "io_uring_setup": 425, "clone3": 435, "setns": 308,
+        "perf_event_open": 298,
+    }),
+    "aarch64": (0xC00000B7, {
+        "socket": 198, "socketpair": 199, "clone": 220, "execve": 221, "ptrace": 117,
+        "mount": 40, "umount2": 39, "kexec_load": 104, "keyctl": 219, "unshare": 97,
+        "process_vm_readv": 270, "process_vm_writev": 271, "execveat": 281, "bpf": 280,
+        "userfaultfd": 282, "io_uring_setup": 425, "clone3": 435, "setns": 268,
+        "perf_event_open": 241,
+    }),
+}
 
 
-def seccomp_filter() -> bytes:
-    """Deny-list BPF program for x86_64 (16 instructions). Jumps are relative to the next insn."""
-    prog = [
-        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARCH),              # 0 load arch
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AUDIT_ARCH_X86_64),    # 1 arch == x86_64 ? 2 : 15
-        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_NR),                # 2 load syscall nr
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_clone),            # 3 clone -> 15
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_fork),             # 4 fork -> 15
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_ptrace),           # 5 ptrace -> 15
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_socket),           # 6 socket -> 8
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_socketpair),       # 7 socketpair -> 11 else 14
-        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARG0),              # 8 load domain
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_INET),              # 9 AF_INET -> 15
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_INET6),             # 10 AF_INET6 -> 15 else 14
-        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARG0),              # 11 load domain
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_UNIX),              # 12 AF_UNIX -> 15 else 14
-        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_ALLOW),              # 13 (unreachable)
-        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_ALLOW),              # 14 allow
-        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_KILL_PROCESS),       # 15 kill
-    ]
-    jumps = {1: (13, 0), 3: (11, 0), 4: (10, 0), 5: (9, 0), 6: (1, 0), 7: (3, 6),
-             9: (5, 0), 10: (4, 3), 12: (2, 1)}
-    out = b""
-    for i, (code, jt, jf, k) in enumerate(prog):
-        jt, jf = jumps.get(i, (jt, jf))
-        out += struct.pack("<HBBI", code, jt, jf, k)
-    return out
-
-
-def seccomp_filter_aarch64() -> bytes:
-    """Deny-list BPF program for aarch64 (16 instructions, same layout as x86_64)."""
-    prog = [
-        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARCH),              # 0 load arch
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AUDIT_ARCH_AARCH64),   # 1 arch == aarch64 ? 2 : 15
-        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_NR),                # 2 load syscall nr
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_clone_a64),        # 3 clone -> 15
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_clone3_a64),       # 4 clone3 -> 15
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_ptrace_a64),       # 5 ptrace -> 15
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_socket_a64),       # 6 socket -> 8
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, SYS_socketpair_a64),   # 7 socketpair -> 11 else 14
-        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARG0),              # 8 load domain
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_INET),              # 9 AF_INET -> 15
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_INET6),             # 10 AF_INET6 -> 15 else 14
-        (BPF_LD | BPF_W | BPF_ABS, 0, 0, OFF_ARG0),              # 11 load domain
-        (BPF_JMP | BPF_JEQ | BPF_K, 0, 0, AF_UNIX),              # 12 AF_UNIX -> 15 else 14
-        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_ALLOW),              # 13 (unreachable)
-        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_ALLOW),              # 14 allow
-        (BPF_RET | BPF_K, 0, 0, SECCOMP_RET_KILL_PROCESS),       # 15 kill
-    ]
-    jumps = {1: (13, 0), 3: (11, 0), 4: (10, 0), 5: (9, 0), 6: (1, 0), 7: (3, 6),
-             9: (5, 0), 10: (4, 3), 12: (2, 1)}
-    out = b""
-    for i, (code, jt, jf, k) in enumerate(prog):
-        jt, jf = jumps.get(i, (jt, jf))
-        out += struct.pack("<HBBI", code, jt, jf, k)
-    return out
-
-
-class SockFilter(ctypes.Structure):
-    """struct sock_filter { __u16 code; __u8 jt; __u8 jf; __u32 k; }"""
-    _fields_ = [("code", ctypes.c_uint16), ("jt", ctypes.c_uint8),
-                ("jf", ctypes.c_uint8), ("k", ctypes.c_uint32)]
-
-
-class SockFprog(ctypes.Structure):
-    """struct sock_fprog { unsigned short len; struct sock_filter *filter; }"""
-    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.POINTER(SockFilter))]
-
-
-def apply_seccomp() -> None:
-    """Install the seccomp filter (x86_64 or aarch64). Raises LandlockError on failure."""
-    machine = os.uname().machine
-    if machine == "x86_64":
-        prog = seccomp_filter()
-    elif machine == "aarch64":
-        prog = seccomp_filter_aarch64()
-    else:
+def seccomp_program(machine: str) -> bytes:
+    """Deny-list BPF: wrong arch -> kill; x32 -> kill; listed syscall -> kill; else allow."""
+    if machine not in ARCHES:
         raise LandlockError(f"seccomp filter unsupported on {machine}")
+    arch, numbers = ARCHES[machine]
+    body: list[tuple[int, int, int, int]] = [(BPF_LD_W_ABS, 0, 0, OFF_ARCH)]
+    body.append((BPF_JEQ_K, 0, -1, arch))  # -1 = jump to KILL (resolved below)
+    body.append((BPF_LD_W_ABS, 0, 0, OFF_NR))
+    if machine == "x86_64":
+        body.append((BPF_JGE_K, -1, 0, X32_SYSCALL_BIT))
+    for nr in sorted(numbers.values()):
+        body.append((BPF_JEQ_K, -1, 0, nr))
+    body.append((BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW))
+    kill = len(body)
+    body.append((BPF_RET_K, 0, 0, SECCOMP_RET_KILL_PROCESS))
+    out = bytearray()
+    for i, (code, jt, jf, k) in enumerate(body):
+        jt = kill - i - 1 if jt == -1 else jt
+        jf = kill - i - 1 if jf == -1 else jf
+        out += struct.pack("=HBBI", code, jt, jf, k)
+    return bytes(out)
+
+
+class _SockFprog(ctypes.Structure):
+    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+
+
+def apply_seccomp(machine: str | None = None) -> None:
+    """Install the deny-list for this CPU. Irreversible; raises LandlockError on failure."""
+    prog = seccomp_program(machine or os.uname().machine)
+    buf = ctypes.create_string_buffer(prog, len(prog))
+    fprog = _SockFprog(len(prog) // 8, ctypes.cast(buf, ctypes.c_void_p))
     libc = _libc()
-    n = len(prog) // 8
-    arr = (SockFilter * n)()
-    for i in range(n):
-        code, jt, jf, k = struct.unpack_from("<HBBI", prog, i * 8)
-        arr[i] = SockFilter(code, jt, jf, k)
-    fprog = SockFprog(n, arr)
-    libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
-    libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(fprog), 0, 0)
+    if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+        raise LandlockError(f"prctl(NO_NEW_PRIVS) failed: errno={ctypes.get_errno()}")
+    if libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(fprog), 0, 0) != 0:
+        raise LandlockError(f"prctl(SECCOMP) failed: errno={ctypes.get_errno()}")
 
 
-def apply_sandbox(tmpdir: str, *, read_paths: tuple[str, ...] = READ_PATHS,
-                  install_seccomp: bool = True) -> str:
-    """Apply Landlock + seccomp; fall back to seccomp-only if Landlock is unavailable.
-
-    Returns "landlock+seccomp" or "seccomp-only". install_seccomp=False tests only the Landlock
-    part and the fallback decision. Raises LandlockError if seccomp itself cannot be applied.
-    """
-    mode = "seccomp-only"
-    try:
-        landlock_ruleset(tmpdir, read_paths=read_paths)
-        mode = "landlock+seccomp"
-    except LandlockError as exc:
-        print(f"warning: Landlock unavailable ({exc}); falling back to seccomp-only",
-              file=sys.stderr)
-    if install_seccomp:
-        apply_seccomp()
-    return mode
+def apply_sandbox(tmpdir: str, extra_read: Iterable[str] = ()) -> str:
+    """Landlock (required) then seccomp (required). Returns a description for the audit log."""
+    paths = (*SYSTEM_READ_PATHS, *python_read_paths(), *extra_read)
+    abi = landlock_restrict(tmpdir, paths)
+    apply_seccomp()
+    return f"landlock-abi{abi}+seccomp"
