@@ -44,4 +44,4 @@ Nie rob izolacji "w Pythonie" (exec/eval, ograniczone builtins) - w procesie nie
 ## §5 Baza case
 SQLite (opcjonalnie PostgreSQL).
 ## §6 Kolejnosc MVP
-RAW/E01, GPT/APFS, drzewo plikow, hashe, audyt, os czasu macOS, detekcje, raport.
+RAW/E01/DMG, GPT/APFS, drzewo plikow, hashe, audyt, os czasu macOS, detekcje, raport.
