@@ -61,7 +61,7 @@ sqlite_mem.py: read_all(fs, path, size, limit=256 MiB) -> bytes; open_bytes(data
 macos_quarantine.py: scan_events_db(fs, entries, errors) -> Artifact(module "macos.quarantine", kind "quarantine_event", source = sciezka bazy, ts z Cocoa); scan_xattrs(fs, entries, errors) -> kind "quarantine_xattr" {flags, agent, event_id, where_froms} (tylko fs_type apfs/hfs); parse_quarantine(bytes), parse_where_froms(bytes).
 macos_tcc.py: scan_tcc(fs, entries, errors) -> Artifact("macos.tcc", "tcc_permission", sciezka TCC.db, last_modified) {service, client, decision (allowed|denied|unknown|limited), scope (system|user), severity (medium = wrazliwa usluga dla klienta spoza com.apple.), client_type, auth_reason, ...}.
 macos_dsstore.py: parse(bytes) -> list[str] (unikalne nazwy, kolejnosc B-drzewa; DsStoreError dla wszystkich bledow formatu); scan_dsstore(fs, entries, errors) -> Artifact("macos.dsstore", "dsstore_entry", sciezka .DS_Store, mtime) {folder, name, present}.
-Detektory workera: signatures, launchd, quarantine, tcc, dsstore, yara. CLI scan: --no-quarantine, --no-tcc, --no-dsstore.
+Detektory workera: signatures, launchd, quarantine, tcc, dsstore, macho, yara. CLI scan: --no-quarantine, --no-tcc, --no-dsstore, --no-macho.
 
 ## Raport (T-019)
 report.py: build_html(*, case_name, examiner, generated_ns, evidence, artifacts, notes, bookmarks, audit, verify: VerifyResult, tz=None, max_rows=10000) -> str. Wszystkie wartosci przez esc() (html.escape + widoczne znaki sterujace); CSP default-src 'none' (tylko style inline); brak skryptow.
@@ -74,3 +74,8 @@ gui/model.Session.open_partition(index, volume=0): domyslnie WorkerFs (worker na
 ## YARA (src/analizator/detect/yara_scan.py, T-017c)
 compile_rules(path pliku lub katalogu *.yar/*.yara) -> (bajty skompilowanych regul, sha256 zrodel, liczba plikow); ValueError przy bledzie. scan_yara(fs, entries, rules: bytes, errors, max_size=64 MiB) -> Artifact("detect.yara", "yara_match") {rule, namespace, tags, meta, matches[<=20], severity (meta severity lub high)}.
 run_worker(..., files={nazwa: bajty}): pliki zapisywane w katalogu tymczasowym workera przed startem (nazwy: [A-Za-z0-9][A-Za-z0-9._-]{0,63}). Worker czyta reguly z $ANALIZATOR_WORKER_TMP/rules.yarc. fs.scan(detectors, sink, yara_rules=None). CLI scan --yara RULES; audyt scan_start: details.yara {path, sha256, files}.
+
+## Mach-O i podpis kodu (src/analizator/detect/macho*.py, codesign.py; T-017d2)
+macho.parse(read(off, n) -> bytes, file_size) -> list[Slice{offset, arch, filetype, flags, ncmds, dylibs[(rodzaj, sciezka)], rpaths, signature (dataoff, datasize)|None, encrypted, platform}]; MachOError. macho.kind(naglowek) -> "thin"|"fat"|None (fat odroznia od Java po nfat_arch <= 16).
+codesign.parse_signature(bajty SuperBlob) -> CodeSignature{identifier, team_id, flags[adhoc, runtime, linker_signed, ...], hash_type, cd_version, platform, cms_size, signer_hint, entitlement_keys, risky_entitlements, entitlements_error, ticket}; SignatureError. Nic nie jest weryfikowane kryptograficznie.
+macho_scan.scan_macho(fs, entries, errors) -> Artifact("detect.macho", "macho_binary" {severity, reasons, size, slices[]} | "macho_malformed" {severity, error}). high: unsigned/adhoc/zly podpis w sciezce systemowej lub podejrzanej, albo disable-library-validation/allow-dyld-environment-variables w podejrzanej; medium: unsigned, zly podpis, ryzykowne entitlements, wykonywalny stos; info: tylko glowne pliki wykonywalne poza sciezkami systemowymi. Podpisane pliki systemowe sa pomijane.

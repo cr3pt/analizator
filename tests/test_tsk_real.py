@@ -298,7 +298,7 @@ def test_yara_scan_in_sandboxed_worker(disk_image, tmp_path, capsys):
     rules.write_text('rule hello_rule { strings: $h = "hello world" condition: $h }')
     case = str(tmp_path / "y.noindex")
     assert main(["scan", disk_image, "--partition", "1", "--case", case, "--no-signatures",
-                 "--no-launchd", "--no-quarantine", "--no-tcc", "--no-dsstore",
+                 "--no-launchd", "--no-quarantine", "--no-tcc", "--no-dsstore", "--no-macho",
                  "--yara", str(rules), "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["artifacts"] == {"yara": 1}
@@ -306,3 +306,33 @@ def test_yara_scan_in_sandboxed_worker(disk_image, tmp_path, capsys):
     assert hit["source_path"] == "/hello.txt" and hit["data"]["rule"] == "hello_rule"
     events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
     assert events[0]["details"]["yara"]["files"] == 1
+
+
+@needs_tsk
+@needs_e2fs
+def test_macho_code_signing_in_sandboxed_worker(tmp_path_factory, capsys):
+    """Mach-O headers and signatures parsed inside the worker from a real ext4 image."""
+    from macho_build import X86_64, fat, signature, thin
+
+    from analizator.casedb import CaseDB
+    from analizator.cli import main
+
+    root = tmp_path_factory.mktemp("macho")
+    src = root / "src"
+    files = {"Users/Shared/.hidden/agent": thin(None),
+             "Applications/A.app/Contents/MacOS/A": fat(thin(signature()), thin(signature(), cputype=X86_64))}
+    for rel, data in files.items():
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src / rel).write_bytes(data)
+    img = str(root / "macho.img")
+    subprocess.run([_tool("mke2fs"), "-q", "-t", "ext4", "-F", "-d", str(src), img, "8M"],
+                   check=True, capture_output=True)
+    case = str(root / "case.noindex")
+    assert main(["scan", img, "--case", case, "--no-signatures", "--no-launchd", "--no-quarantine",
+                 "--no-tcc", "--no-dsstore", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["artifacts"] == {"macho": 2} and out["by_severity"] == {"high": 1, "info": 1}
+    arts = {a["source_path"]: a for a in CaseDB(os.path.join(case, "case.db")).artifacts("macho_binary")}
+    assert arts["/Users/Shared/.hidden/agent"]["data"]["reasons"] == ["unsigned"]
+    app = arts["/Applications/A.app/Contents/MacOS/A"]["data"]
+    assert [s["arch"] for s in app["slices"]] == ["arm64", "x86_64"] and app["slices"][0]["team_id"] == "ABCDE12345"

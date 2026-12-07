@@ -44,7 +44,7 @@ def _truthy(value: Any) -> bool:
     return bool(value)
 
 
-def _suspicious_location(program: str) -> bool:
+def suspicious_location(program: str) -> bool:
     low = program.lower()
     low = low[len("/private") :] if low.startswith("/private/") else low
     parts = [c for c in low.split("/") if c]
@@ -70,7 +70,7 @@ def analyze(path: str, scope: str, data: dict[str, Any], missing_target: bool) -
         reasons.append("hidden_plist")
     if program and _PAYLOAD_RE.search(" ".join([program, *args])):
         reasons.append("payload_in_command")
-    if program and _suspicious_location(program):
+    if program and suspicious_location(program):
         reasons.append("suspicious_location")
     if program and program.rsplit("/", 1)[-1] in _INTERPRETERS and any(a in ("-c", "-e") for a in args):
         reasons.append("inline_interpreter")
