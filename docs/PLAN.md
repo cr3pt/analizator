@@ -41,7 +41,10 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-015a | Artefakty macOS: kwarantanna (xattr com.apple.quarantine, kMDItemWhereFroms, QuarantineEventsV2), TCC.db (system i uzytkownik) | M | T-012f1, T-014 | Testy na prawdziwych bazach SQLite przez workera | DONE | 2026-12-07; bazy SQLite w pamieci (bez -wal); xattr tylko dla APFS/HFS+ |
 | T-015b | Artefakty macOS: .DS_Store (nazwy plikow, takze nieobecnych w folderze) | S | T-015a | Testy + fuzzing mutacyjny | DONE | 2026-12-07; brak prawdziwego .DS_Store z macOS w testach (budowany syntetycznie wg formatu Bud1) |
 | T-015c | Artefakty macOS: login items (BTM), Preferences plist, Recent Items, install history | M | T-015b | Testy + fuzz + skan prawdziwego obrazu przez workera | DONE | 2026-12-07; pliki BTM/SFL budowane syntetycznie wg publicznych opisow (plaso, sfltool); bity type/disposition BTM niezweryfikowane na prawdziwym macOS; z Preferences tylko loginwindow i alf |
-| T-016 | Artefakty macOS fala 2: FSEvents, KnowledgeC/Biome, Unified Logs | L, do podzialu | T-015 | - | TODO | |
+| T-016a | FSEvents (.fseventsd, strony 1SLD/2SLD/3SLD) | S | T-015 | Testy + fuzz + skan obrazu przez workera | DONE | 2026-12-07; uklad rekordow i maska flag wg FSEventsParser/fse_dump, niezweryfikowane na prawdziwych plikach z macOS; czas = mtime pliku logu |
+| T-016b | KnowledgeC.db (ZOBJECT: aplikacje, uzycie, ekran) | S | T-016a | Testy na syntetycznej bazie | TODO | |
+| T-016c | Biome (SEGB, protobuf) | M | T-016a | Testy | TODO | format slabo udokumentowany |
+| T-016d | Unified Logs (.tracev3) | L, do podzialu | T-016a | - | TODO | rozwazyc parser zewnetrzny (macos-UnifiedLogs, Rust) uruchamiany w workerze |
 | T-017a | Sygnatura vs rozszerzenie | S | T-011 | Testy | DONE | |
 | T-017b | Listy hashy (NSRL RDSv3, IOC) | S | T-007 | Testy | DONE | brak testu na prawdziwym RDSv3 |
 | T-017c | YARA (yara-x) w workerze, CLI scan --yara | M | T-012f1 | Dopasowania na prawdziwym obrazie przez workera | DONE | 2026-12-07; reguly kompilowane w procesie glownym, przekazywane jako plik w katalogu workera; bez set_timeout (watek = SIGSYS) |

@@ -148,7 +148,7 @@ def test_scan_stores_artifacts_and_audit_links_evidence_hash(blank, factory, tmp
     path = os.path.join(case, "audit.jsonl")
     ev = [json.loads(x)["event"] for x in open(path)]
     assert [e["action"] for e in ev] == ["hash_start", "hash_done", "scan_start", "scan_done"]
-    assert ev[2]["sha256"] == ev[1]["sha256"] and ev[2]["details"]["detectors"] == ["signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm", "system", "hashes"]
+    assert ev[2]["sha256"] == ev[1]["sha256"] and ev[2]["details"]["detectors"] == ["signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm", "system", "fsevents", "hashes"]
     assert ev[3]["details"]["artifacts"]["hashes"] == 1 and verify(path).ok
 
 
@@ -161,7 +161,7 @@ def test_scan_requires_case_hashdb_and_detectors(blank, factory, tmp_path, capsy
     case = str(tmp_path / "c2")
     assert main(["scan", blank, "--case", case, "--no-signatures", "--no-launchd",
                  "--no-quarantine", "--no-tcc", "--no-dsstore", "--no-macho", "--no-profiles",
-                 "--no-btm", "--no-system"]) == 1
+                 "--no-btm", "--no-system", "--no-fsevents"]) == 1
     actions = [json.loads(x)["event"]["action"] for x in open(os.path.join(case, "audit.jsonl"))]
     assert actions == ["scan_failed"]
 
