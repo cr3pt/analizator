@@ -1,0 +1,96 @@
+# FILE: src/analizator/artifacts/unix_auth.py
+"""Linux authentication logs (T-031a): /var/log/auth.log* (Debian/Ubuntu) and /var/log/secure*
+(RHEL), plain or .gz. Lines are classic syslog ("Nov 14 22:13:20 host prog[pid]: msg", year
+inferred from the file mtime) or RFC 3339 ("2023-11-14T22:13:20.123+01:00 host prog[pid]: msg").
+Recognised: sshd accepted/failed/invalid user, sudo commands, su, new users/groups.
+"""
+import gzip
+import re
+import zlib
+from collections.abc import Iterable, Iterator
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+from analizator.contracts.types import Artifact, FileEntry
+
+if TYPE_CHECKING:
+    from analizator.contracts.protocols import FileSystem
+
+MODULE = "linux.auth"
+MAX_FILE = 256 << 20
+MAX_EVENTS = 500_000
+AUTH_LOG = re.compile(r"^(?:/private)?/var/log/(?:auth\.log|secure)(?:\.\d+)?(?:\.gz)?$")
+_SYSLOG = re.compile(r"^(?P<mon>[A-Z][a-z]{2}) +(?P<day>\d{1,2}) (?P<hms>\d\d:\d\d:\d\d) (?P<host>\S+) "
+                     r"(?P<prog>[^\s\[:]+)(?:\[(?P<pid>\d+)\])?: (?P<msg>.*)$")
+_RFC = re.compile(r"^(?P<ts>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)) (?P<host>\S+) "
+                  r"(?P<prog>[^\s\[:]+)(?:\[(?P<pid>\d+)\])?: (?P<msg>.*)$")
+_MONTHS = {m: i for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1)}
+_RULES: tuple[tuple[str, re.Pattern[str], str, tuple[str, ...]], ...] = (
+    ("sshd", re.compile(r"^Accepted (?P<method>\S+) for (?P<user>\S+) from (?P<ip>\S+) port (?P<port>\d+)"),
+     "ssh_login", ("T1078",)),
+    ("sshd", re.compile(r"^Failed (?P<method>\S+) for (?:invalid user )?(?P<user>\S+) from (?P<ip>\S+) port "
+                        r"(?P<port>\d+)"), "ssh_failed", ("T1110.001",)),
+    ("sshd", re.compile(r"^Invalid user (?P<user>\S*) from (?P<ip>\S+)"), "ssh_invalid_user", ("T1110.001",)),
+    ("sudo", re.compile(r"^\s*(?P<user>\S+) : (?:(?P<error>[^;]+?) ; )?TTY=(?P<tty>[^;]*) ; PWD=(?P<pwd>[^;]*) ; "
+                        r"USER=(?P<target>[^;]*) ;(?: [^;]* ;)* COMMAND=(?P<command>.*)$"), "sudo", ("T1548.003",)),
+    ("su", re.compile(r"^(?:\(to (?P<target>\S+)\) (?P<user>\S+) on|pam_unix\(su(?:-l)?:session\): session opened "
+                      r"for user (?P<target2>[^\s(]+)(?:\(uid=\d+\))? by (?P<user2>[^\s(]*))"), "su", ("T1548",)),
+    ("useradd", re.compile(r"^new user: name=(?P<user>[^,]+)"), "user_created", ("T1136.001",)),
+    ("groupadd", re.compile(r"^new group: name=(?P<group>[^,]+)"), "group_created", ()),
+)
+
+
+def parse_time(m: re.Match[str], year: int) -> int | None:
+    try:
+        if "ts" in m.groupdict() and m["ts"]:
+            return int(datetime.fromisoformat(m["ts"].replace("Z", "+00:00")).timestamp() * 10**9)
+        h, mi, s = (int(x) for x in m["hms"].split(":"))
+        return int(datetime(year, _MONTHS[m["mon"]], int(m["day"]), h, mi, s, tzinfo=UTC).timestamp()) * 10**9
+    except (KeyError, ValueError, OverflowError):
+        return None
+
+
+def events(lines: Iterable[str], path: str, year: int, mtime_month: int) -> Iterator[Artifact]:
+    for line in lines:
+        m = _SYSLOG.match(line) or _RFC.match(line)
+        if m is None:
+            continue
+        prog = m["prog"]
+        for want, rx, kind, attack in _RULES:
+            if prog != want or (hit := rx.match(m["msg"])) is None:
+                continue
+            y = year - 1 if "mon" in m.groupdict() and m["mon"] and _MONTHS.get(m["mon"], 0) > mtime_month else year
+            fields = {k.rstrip("2"): v[:1000] for k, v in hit.groupdict().items() if v is not None}
+            sev = "medium" if kind == "ssh_login" and fields.get("user") == "root" or kind == "user_created" else "info"
+            yield Artifact(MODULE, "auth_event", path, parse_time(m, y), {
+                "severity": sev, "event": kind, "host": m["host"][:255], "program": prog,
+                "pid": int(m["pid"]) if m["pid"] else None, **fields, "line": line[:2000]}, attack)
+            break
+
+
+def _text(data: bytes, path: str) -> str:
+    if path.endswith(".gz"):
+        d = zlib.decompressobj(31)
+        data = d.decompress(data, MAX_FILE)
+    return data.decode("utf-8", "backslashreplace")
+
+
+def scan_authlog(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
+    left = MAX_EVENTS
+    for e in entries:
+        if e.kind != "file" or not e.allocated or not AUTH_LOG.match(e.path):
+            continue
+        try:
+            if e.size > MAX_FILE:
+                raise OSError(f"{e.size} bytes exceeds {MAX_FILE}")
+            body = _text(fs.read(e.path, 0, e.size), e.path)
+        except (OSError, zlib.error, gzip.BadGzipFile) as exc:
+            errors.append(f"{e.path}: {exc}")
+            continue
+        ref = datetime.fromtimestamp((e.mtime_ns or 0) / 1e9, UTC)
+        for art in events(body.splitlines(), e.path, ref.year, ref.month):
+            yield art
+            left -= 1
+            if left <= 0:
+                errors.append(f"auth logs: limit of {MAX_EVENTS} events reached")
+                return
