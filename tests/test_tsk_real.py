@@ -10,6 +10,7 @@ import json
 import os
 import plistlib
 import shutil
+import sqlite3
 import struct
 import subprocess
 
@@ -336,6 +337,13 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     for rel, data in files.items():
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
         (src / rel).write_bytes(data)
+    kdb = src / "private/var/db/CoreDuet/Knowledge/knowledgeC.db"
+    kdb.parent.mkdir(parents=True)
+    con = sqlite3.connect(kdb)
+    con.executescript("CREATE TABLE ZOBJECT (ZSTREAMNAME TEXT, ZVALUESTRING TEXT, ZSTARTDATE REAL, ZENDDATE REAL);"
+                      "INSERT INTO ZOBJECT VALUES ('/app/inFocus', 'com.evil', 700000000, 700000060);")
+    con.commit()
+    con.close()
     img = str(root / "macho.img")
     subprocess.run([_tool("mke2fs"), "-q", "-t", "ext4", "-F", "-d", str(src), img, "8M"],
                    check=True, capture_output=True)
@@ -343,8 +351,9 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     assert main(["scan", img, "--case", case, "--no-signatures", "--no-launchd", "--no-quarantine",
                  "--no-tcc", "--no-dsstore", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["artifacts"] == {"macho": 2, "profiles": 1, "btm": 1, "system": 1, "fsevents": 1}
-    assert out["by_severity"] == {"high": 3, "info": 2, "medium": 1}
+    assert out["artifacts"] == {"macho": 2, "profiles": 1, "btm": 1, "system": 1, "fsevents": 1,
+                                "knowledgec": 1}
+    assert out["by_severity"] == {"high": 3, "info": 3, "medium": 1}
     arts = {a["source_path"]: a for a in CaseDB(os.path.join(case, "case.db")).artifacts("macho_binary")}
     assert arts["/Users/Shared/.hidden/agent"]["data"]["reasons"] == ["unsigned"]
     app = arts["/Applications/A.app/Contents/MacOS/A"]["data"]

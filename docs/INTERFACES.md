@@ -103,3 +103,4 @@ collect(source_dir, output.tar, progress=None) -> LogicalResult{source, output, 
 
 ## FSEvents (src/analizator/artifacts/macos_fsevents.py, T-016a)
 gunzip(raw, limit=64 MiB); records(dane) -> {path, event_id, flags, flag_names, version, node_id?}; scan_fsevents(fs, entries, errors) -> Artifact("macos.fsevents", "fsevent", plik logu, mtime pliku, {... , time_source: "log_file_mtime"}); limit 1 000 000 rekordow na skan.
+scan_knowledgec(fs, entries, errors) -> Artifact("macos.knowledgec", "knowledgec_event", baza, ZSTARTDATE, {stream, value, value_int, value_double, start_ns, end_ns, duration_s, seconds_from_gmt, source_bundle, scope}) (T-016b; limit 1 000 000 wierszy na baze).
