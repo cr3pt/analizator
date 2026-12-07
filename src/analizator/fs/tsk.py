@@ -116,6 +116,8 @@ class TskFileSystem:
                 allocated = e.info.name.flags != self._tsk.TSK_FS_NAME_FLAG_UNALLOC
                 entry = self._entry(dpath.rstrip("/") + "/" + name, e.info.meta, allocated)
                 yield entry
+                if self.fs_type == "ntfs" and entry.kind == "file" and allocated:
+                    yield from self._streams(e, entry)
                 if entry.kind == "dir" and allocated and entry.inode not in seen:
                     seen.add(entry.inode)
                     if depth < MAX_DEPTH:
@@ -124,6 +126,33 @@ class TskFileSystem:
                         self.errors.append(f"max depth reached at {entry.path}")
             stack.extend(reversed(subdirs))
 
+    def _named_data(self, f: Any) -> Iterator[tuple[str, Any]]:
+        """NTFS alternate data streams: named $DATA attributes of an open file."""
+        for attr in f:
+            raw = attr.info.name
+            if attr.info.type == self._tsk.TSK_FS_ATTR_TYPE_NTFS_DATA and raw:
+                yield (raw.decode("utf-8", "backslashreplace") if isinstance(raw, bytes) else str(raw)), attr
+
+    def _streams(self, f: Any, entry: FileEntry) -> Iterator[FileEntry]:
+        try:
+            for name, attr in self._named_data(f):
+                yield FileEntry(f"{entry.path}:{name}", entry.inode, "file", int(attr.info.size), True,
+                                entry.mtime_ns, entry.atime_ns, entry.ctime_ns, entry.btime_ns)
+        except OSError as exc:
+            self.errors.append(f"cannot list streams of {entry.path}: {exc}")
+
+    def _stream(self, path: str) -> tuple[Any, Any | None]:
+        """(file, ADS attribute or None). "file:name" addresses a stream only on NTFS, where ':'
+        cannot appear in names; elsewhere ':' is an ordinary character."""
+        base, sep, name = path.rpartition(":")
+        if self.fs_type != "ntfs" or not sep or "/" in name:
+            return self._open(path), None
+        f = self._open(base)
+        for n, attr in self._named_data(f):
+            if n == name:
+                return f, attr
+        raise FileNotFoundError(path)
+
     def _open(self, path: str) -> Any:
         try:
             return self._fs.open(_norm(path))
@@ -131,14 +160,24 @@ class TskFileSystem:
             raise FileNotFoundError(path) from exc
 
     def stat(self, path: str) -> FileEntry:
-        return self._entry(_norm(path), self._open(path).info.meta)
+        f, attr = self._stream(path)
+        e = self._entry(_norm(path), f.info.meta)
+        if attr is None:
+            return e
+        return FileEntry(e.path, e.inode, "file", int(attr.info.size), True,
+                         e.mtime_ns, e.atime_ns, e.ctime_ns, e.btime_ns)
 
     def read(self, path: str, offset: int, size: int) -> bytes:
         if offset < 0 or size < 0:
             raise ValueError("offset and size must be non-negative")
-        f = self._open(path)
-        n = min(size, max(0, int(f.info.meta.size) - offset))
-        return bytes(f.read_random(offset, n)) if n else b""
+        f, attr = self._stream(path)
+        total = int(attr.info.size if attr is not None else f.info.meta.size)
+        n = min(size, max(0, total - offset))
+        if not n:
+            return b""
+        if attr is None:
+            return bytes(f.read_random(offset, n))
+        return bytes(f.read_random(offset, n, attr.info.type, attr.info.id))
 
     def xattrs(self, path: str) -> dict[str, bytes]:
         f = self._open(path)

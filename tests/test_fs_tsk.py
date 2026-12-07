@@ -26,8 +26,12 @@ class _Info:
 
 
 class _Entry:
-    def __init__(self, name, meta, flags=1):
+    def __init__(self, name, meta, flags=1, attrs=()):
         self.info = _Info(_Name(name, flags), meta)
+        self._attrs = list(attrs)
+
+    def __iter__(self):
+        return iter(self._attrs)
 
 
 class _Attr:

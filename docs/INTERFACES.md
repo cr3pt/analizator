@@ -115,3 +115,4 @@ scan_unifiedlog(fs, entries, errors, max_events=500k) -> Artifact("macos.unified
 
 imageio.dmg (T-008b1): DmgImage(path, cache_chunks=8) = ImageSource (format "dmg"); parse_mish(bytes, data_fork) -> [Run(start, count, kind, offset, length)]; adc_decompress(src, limit); DmgError. sniff() zwraca tez "dmg" (trailer koly) i "encrypted-dmg" (encrcdsa/cdsaencr/AEA1; open_image odmawia).
 imageio.sparsebundle (T-008b2): SparseBundleImage(katalog) = ImageSource (format "sparsebundle"), is_sparsebundle(path); dmg.lzfse_raw_size(stream). sniff() zwraca "sparsebundle" dla katalogu z Info.plist.
+fs.tsk (T-011w): na NTFS walk() zwraca tez strumienie ADS jako FileEntry("<plik>:<strumien>", inode pliku, "file", rozmiar strumienia); stat/read przyjmuja te sciezki (tylko NTFS; gdzie indziej ':' to zwykly znak).
