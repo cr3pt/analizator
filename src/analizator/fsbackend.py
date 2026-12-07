@@ -1,0 +1,93 @@
+# FILE: src/analizator/fsbackend.py
+"""Where filesystem parsing runs (T-012f): in the sandboxed worker (default) or in-process.
+
+Both backends expose the same push-style API used by the CLI. The worker backend gives the
+worker only a window over ONE partition, through IPC (SPEC 4.5); pytsk3 and the detectors
+never run in the main process. The in-process backend exists for tests with fake filesystems.
+"""
+from collections.abc import Callable
+from typing import Any
+
+from analizator.contracts.types import Artifact, FileEntry, Partition
+from analizator.worker.evidence import image_handler
+from analizator.worker.limits import Limits
+
+TASK = "analizator.worker.tasks.fs"
+META_MODULE = "worker.fs"
+DAY = 24 * 3600
+# Long jobs on big images: generous time, bounded memory; artifacts are streamed, not kept.
+FS_LIMITS = Limits(memory_bytes=2 << 30, cpu_seconds=DAY, wall_seconds=float(DAY),
+                   max_artifacts=50_000_000)
+
+EntrySink = Callable[[FileEntry], None]
+ArtifactSink = Callable[[Artifact], None]
+
+
+class WorkerFailed(RuntimeError):
+    """The worker did not finish normally (crash, limit, protocol or sandbox error)."""
+
+
+class InProcessFs:
+    def __init__(self, fs: Any) -> None:
+        self._fs = fs
+        self.fs_type = str(fs.fs_type)
+
+    def _errors(self, extra: list[str]) -> list[str]:
+        return [*extra, *getattr(self._fs, "errors", [])]
+
+    def walk(self, path: str, recursive: bool, sink: EntrySink) -> list[str]:
+        from analizator.worker.tasks.fs import children
+
+        for e in self._fs.walk(path) if recursive else children(self._fs, path):
+            sink(e)
+        return self._errors([])
+
+    def scan(self, detectors: list[str], sink: ArtifactSink) -> list[str]:
+        from analizator.worker.tasks.fs import scan_artifacts
+
+        errors: list[str] = []
+        for a in scan_artifacts(self._fs, {"detectors": detectors}, errors):
+            sink(a)
+        return self._errors(errors)
+
+    def digests(self, max_size: int, sink: ArtifactSink) -> list[str]:
+        from analizator.worker.tasks.fs import digest_artifacts
+
+        errors: list[str] = []
+        for a in digest_artifacts(self._fs, {"max_size": max_size}, errors):
+            sink(a)
+        return self._errors(errors)
+
+
+class WorkerFs:
+    def __init__(self, img: Any, part: Partition, limits: Limits = FS_LIMITS) -> None:
+        self._img, self._part, self._limits = img, part, limits
+        self.fs_type = "unknown"
+
+    def _run(self, params: dict[str, Any], on_artifact: ArtifactSink | None = None,
+             on_entry: EntrySink | None = None) -> list[str]:
+        from analizator.worker.supervisor import run_worker
+
+        def arts(a: Artifact) -> None:
+            if a.module == META_MODULE and a.kind == "fs_info":
+                self.fs_type = str(a.data.get("fs_type", "unknown"))[:32]
+            elif on_artifact is not None:
+                on_artifact(a)
+
+        handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
+        res = run_worker(TASK, self._limits, handler, on_artifact=arts, on_entry=on_entry,
+                         params={**params, "size": handler.size})
+        errors = list(res.errors)
+        if res.status != "ok":
+            last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]
+            raise WorkerFailed(f"worker {res.status}: {'; '.join([*errors[-3:], *last])}"[:500])
+        return errors
+
+    def walk(self, path: str, recursive: bool, sink: EntrySink) -> list[str]:
+        return self._run({"op": "walk", "path": path, "recursive": recursive}, on_entry=sink)
+
+    def scan(self, detectors: list[str], sink: ArtifactSink) -> list[str]:
+        return self._run({"op": "scan", "detectors": detectors}, on_artifact=sink)
+
+    def digests(self, max_size: int, sink: ArtifactSink) -> list[str]:
+        return self._run({"op": "digests", "max_size": max_size}, on_artifact=sink)

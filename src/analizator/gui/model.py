@@ -10,11 +10,12 @@ from pathlib import Path
 from typing import Any
 
 from analizator import commands_fs
-from analizator.commands_fs import _check_tz, _children, printable, select_partition
+from analizator.commands_fs import _check_tz, printable, select_partition
 from analizator.contracts.types import FileEntry, Partition
 from analizator.imageio import open_image
 from analizator.partitions import scan as scan_partitions
 from analizator.timeutil import to_iso
+from analizator.worker.tasks.fs import children as _children
 
 MAX_PREVIEW = 1 << 20
 HEX_PAGE = 4096

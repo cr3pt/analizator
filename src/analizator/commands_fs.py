@@ -13,9 +13,9 @@ from analizator import __version__
 from analizator import timeline as tl
 from analizator.commands import EXIT_OK, _case
 from analizator.contracts.types import Artifact, FileEntry, Partition
-from analizator.detect.hashlist import HashDB, scan_hashes
-from analizator.detect.persistence_launchd import scan_launchd
-from analizator.detect.signatures import scan_signatures
+from analizator.detect.hashlist import MAX_SIZE, HashDB, match_digests
+from analizator.fsbackend import InProcessFs, WorkerFs
+from analizator.hashing import Digests
 from analizator.imageio import open_image
 from analizator.partitions import scan as scan_partitions
 from analizator.timeutil import to_iso
@@ -33,6 +33,8 @@ def default_fs_factory(img: Any, part: Partition) -> Any:
 
 
 FS_FACTORY: Callable[[Any, Partition], Any] = default_fs_factory
+# Parsers run in the sandboxed worker (T-012f). Tests with fake filesystems switch this off.
+USE_WORKER = True
 
 
 def select_partition(img: Any, index: int | None) -> Partition:
@@ -63,7 +65,8 @@ def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
     _check_tz(a.tz)
     with open_image(a.image) as img:
         part = select_partition(img, a.partition)
-        yield img, FS_FACTORY(img, part), part
+        fs = WorkerFs(img, part) if USE_WORKER else InProcessFs(FS_FACTORY(img, part))
+        yield img, fs, part
 
 
 def printable(s: str) -> str:
@@ -79,15 +82,6 @@ def _warn(errors: list[str]) -> None:
         print(f"warning: ... {len(uniq) - MAX_WARNINGS} more", file=sys.stderr)
 
 
-def _children(fs: Any, path: str) -> Iterator[FileEntry]:
-    """Direct children only; relies on walk() yielding a directory's entries before descending."""
-    base = path.rstrip("/")
-    for e in fs.walk(path):
-        if e.path.rsplit("/", 1)[0] != base:
-            break
-        yield e
-
-
 def _row(e: FileEntry, tz: str | None) -> dict[str, Any]:
     def t(ns: int | None) -> str | None:
         return None if ns is None else to_iso(ns, tz)
@@ -98,18 +92,44 @@ def _row(e: FileEntry, tz: str | None) -> dict[str, Any]:
 
 def cmd_ls(a: argparse.Namespace) -> int:
     path = "/" + a.path.strip("/")
+    def show(e: FileEntry) -> None:
+        row = _row(e, a.tz)
+        if a.json:
+            print(json.dumps(row))
+        else:
+            flag = " " if e.allocated else "*"
+            print(f"{e.kind[0]}{flag} {e.size:>12} {row['mtime'] or '-':<32} {e.inode:>10} {printable(e.path)}")
+
     with opened(a) as (_, fs, _part):
-        entries = fs.walk(path) if a.recursive else _children(fs, path)
-        for e in entries:
-            row = _row(e, a.tz)
-            if a.json:
-                print(json.dumps(row))
-            else:
-                flag = " " if e.allocated else "*"
-                print(f"{e.kind[0]}{flag} {e.size:>12} {row['mtime'] or '-':<32} {e.inode:>10} {printable(e.path)}")
-        errors = list(getattr(fs, "errors", []))
+        errors = fs.walk(path, a.recursive, show)
     _warn(errors)
     return EXIT_OK
+
+
+_HEX = {"md5": 32, "sha1": 40, "sha256": 64}
+
+
+def digests_from(art: Artifact) -> Digests | None:
+    """Digests from a worker's file_digest artifact; None if malformed (worker data is hostile)."""
+    d = art.data
+    size = d.get("size")
+    if art.kind != "file_digest" or not isinstance(size, int) or type(size) is bool or size < 0:
+        return None
+    hexes: list[str] = []
+    for name, n in _HEX.items():
+        v = d.get(name)
+        if not isinstance(v, str) or len(v) != n or v.strip("0123456789abcdef"):
+            return None
+        hexes.append(v)
+    return Digests(size, *hexes)
+
+
+def _sandbox() -> str:
+    if not USE_WORKER:
+        return "none (in-process)"
+    from analizator.worker.supervisor import sandbox_mode
+
+    return sandbox_mode()
 
 
 def _evidence_sha(case: Any, image: str) -> str | None:
@@ -132,25 +152,37 @@ def cmd_scan(a: argparse.Namespace) -> int:
     severity: Counter[str] = Counter()
     try:
         with opened(a) as (_, fs, part):
-            dets: list[tuple[str, Callable[[], Iterator[Artifact]]]] = []
-            if not a.no_signatures:
-                dets.append(("signatures", lambda: scan_signatures(fs, fs.walk(), errors)))
-            if not a.no_launchd:
-                dets.append(("launchd", lambda: scan_launchd(fs, fs.walk(), errors)))
-            if hdb is not None:
-                dets.append(("hashes", lambda: scan_hashes(fs, fs.walk(), hdb, errors)))
-            if not dets:
+            dets = [n for n, off in (("signatures", a.no_signatures), ("launchd", a.no_launchd)) if not off]
+            if not dets and hdb is None:
                 raise ValueError("no detectors enabled")
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
-                              details={"partition": part.index, "offset": part.offset, "fs_type": fs.fs_type,
-                                       "detectors": [n for n, _ in dets], "hashdb": a.hashdb,
-                                       "tool_version": __version__})
-            for name, run in dets:
-                for art in run():
+                              details={"partition": part.index, "offset": part.offset,
+                                       "detectors": dets + (["hashes"] if hdb else []), "hashdb": a.hashdb,
+                                       "tool_version": __version__, "sandbox": _sandbox(),
+                                       "parser_process": "worker" if USE_WORKER else "in-process"})
+
+            def store(name: str) -> Callable[[Artifact], None]:
+                def sink(art: Artifact) -> None:
                     case.db.add_artifact(art)
                     counts[name] += 1
                     severity[str(art.data.get("severity", "-"))] += 1
-            errors += list(getattr(fs, "errors", []))
+                return sink
+
+            if dets:
+                by_module = {"detect.signature": "signatures", "detect.launchd": "launchd"}
+                errors += fs.scan(dets, lambda art: store(by_module.get(art.module, art.module))(art))
+            if hdb is not None:
+                db = hdb
+
+                def match(art: Artifact) -> None:
+                    d = digests_from(art)
+                    if d is None:
+                        errors.append(f"invalid digest record for {art.source_path}")
+                        return
+                    for hit in match_digests(db, art.source_path, art.timestamp_ns, d):
+                        store("hashes")(hit)
+
+                errors += fs.digests(MAX_SIZE, match)
             fs_type = fs.fs_type
         case.audit.append(case.examiner, "scan_done", a.image,
                           details={"artifacts": dict(counts), "errors": len(dict.fromkeys(errors))})
@@ -187,8 +219,9 @@ def cmd_timeline(a: argparse.Namespace) -> int:
                          tuple(r["attack"])) for r in case.db.artifacts()]
     try:
         with opened(a) as (_, fs, _part):
-            events = tl.build(fs.walk(), arts)
-            errors = list(getattr(fs, "errors", []))
+            entries: list[FileEntry] = []
+            errors = fs.walk("/", True, entries.append)
+            events = tl.build(entries, arts)
         writer = tl.to_csv if a.format == "csv" else tl.to_json
         if a.out:
             with open(a.out, "w" if a.force else "x", encoding="utf-8", newline="") as fp:

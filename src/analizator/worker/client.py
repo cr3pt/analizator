@@ -1,0 +1,104 @@
+# FILE: src/analizator/worker/client.py
+"""Worker-side IPC helpers (SPEC 4.5, T-012f): talk to the parent and read evidence through it.
+
+Runs INSIDE the sandboxed worker. The worker never sees the evidence path: RemoteImage turns
+ImageSource.read_at into ReadRequest messages answered by the parent's EvidenceReadHandler.
+"""
+from typing import BinaryIO
+
+from analizator.contracts.types import Artifact, FileEntry, ImageInfo
+from analizator.ipc.frames import read_frame, write_frame
+from analizator.ipc.messages import (
+    MAX_READ,
+    MAX_STR,
+    PARENT_TO_WORKER,
+    ArtifactMsg,
+    Done,
+    EntryMsg,
+    ErrorMsg,
+    Hello,
+    ReadRequest,
+    ReadResult,
+    decode,
+    encode,
+)
+
+MAX_ERRORS = 1000
+
+
+class RemoteReadError(OSError):
+    """The parent refused or failed a read (the reason stays with the parent)."""
+
+
+class Channel:
+    def __init__(self, inp: BinaryIO, out: BinaryIO) -> None:
+        self._inp, self._out, self._next_id = inp, out, 1
+        self.sent = 0
+        self.errors_sent = 0
+
+    def _send(self, msg: Hello | ReadRequest | ErrorMsg | ArtifactMsg | EntryMsg | Done) -> None:
+        write_frame(self._out, encode(msg))
+        self._out.flush()
+
+    def hello(self, module: str, version: str) -> None:
+        self._send(Hello(module, version))
+
+    def read(self, offset: int, length: int) -> bytes:
+        ident, self._next_id = self._next_id, self._next_id + 1
+        self._send(ReadRequest(ident, offset, length))
+        raw = read_frame(self._inp)
+        if raw is None:
+            raise RemoteReadError("parent closed the channel")
+        msg = decode(raw, PARENT_TO_WORKER)
+        if isinstance(msg, ErrorMsg):
+            raise RemoteReadError(msg.message)
+        if not isinstance(msg, ReadResult) or msg.id != ident:
+            raise RemoteReadError("unexpected reply")
+        return msg.data
+
+    def artifact(self, art: Artifact) -> None:
+        self._send(ArtifactMsg(art))
+        self.sent += 1
+
+    def entry(self, e: FileEntry) -> None:
+        if len(e.path) > MAX_STR:
+            self.error(f"path too long, skipped: {e.path[:200]}...")
+            return
+        self._send(EntryMsg(e))
+        self.sent += 1
+
+    def error(self, message: str) -> None:
+        if self.errors_sent >= MAX_ERRORS:
+            return
+        self.errors_sent += 1
+        self._send(ErrorMsg(None, message[:MAX_STR]))
+
+    def done(self) -> None:
+        self._send(Done(self.sent))
+
+
+class RemoteImage:
+    """ImageSource whose bytes come from the parent, in chunks of at most MAX_READ."""
+
+    def __init__(self, channel: Channel, size: int, sector_size: int = 512) -> None:
+        self._ch, self._size, self._sector = channel, size, sector_size
+
+    def info(self) -> ImageInfo:
+        return ImageInfo("<ipc>", self._size, "ipc", self._sector)
+
+    def read_at(self, offset: int, size: int) -> bytes:
+        if offset < 0 or size < 0:
+            raise ValueError("offset and size must be non-negative")
+        end = min(offset + size, self._size)
+        parts: list[bytes] = []
+        while offset < end:
+            n = min(MAX_READ, end - offset)
+            data = self._ch.read(offset, n)
+            if len(data) != n:
+                raise RemoteReadError(f"short read at {offset}")
+            parts.append(data)
+            offset += n
+        return b"".join(parts)
+
+    def close(self) -> None:
+        pass

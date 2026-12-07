@@ -187,3 +187,43 @@ def test_cli_end_to_end_with_real_pytsk3(disk_image, tmp_path, capsys):
     out = capsys.readouterr().out
     assert ",fs,macb,/docs/big.bin," in out and out.startswith("timestamp,macb")
     assert main(["audit-verify", os.path.join(case, "audit.jsonl")]) == 0
+
+
+@needs_tsk
+@needs_e2fs
+def test_scan_with_hash_list_runs_parsers_in_worker(disk_image, tmp_path, capsys):
+    from analizator import commands_fs
+    from analizator.casedb import CaseDB
+    from analizator.cli import main
+    from analizator.detect.hashlist import HashDB
+
+    assert commands_fs.USE_WORKER is True
+    hdb = str(tmp_path / "h.db")
+    db = HashDB(hdb)
+    db.import_lines("ioc", "bad", [hashlib.sha256(BIG).hexdigest() + " big"])
+    db.close()
+    case = str(tmp_path / "c.noindex")
+    before = sha(disk_image)
+    assert main(["scan", disk_image, "--partition", "1", "--case", case, "--hashdb", hdb, "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["fs_type"] == "ext4" and out["artifacts"].get("hashes") == 1
+    rows = CaseDB(os.path.join(case, "case.db")).artifacts("ioc_hash_match")
+    assert [r["source_path"] for r in rows] == ["/docs/big.bin"]
+    events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
+    start = next(e for e in events if e["action"] == "scan_start")
+    assert start["details"]["parser_process"] == "worker" and start["details"]["sandbox"]
+    assert sha(disk_image) == before
+
+
+@needs_tsk
+def test_worker_reports_unreadable_filesystem(tmp_path):
+    from analizator.contracts.types import Partition
+    from analizator.fsbackend import WorkerFailed, WorkerFs
+    from analizator.imageio import RawImage
+
+    img = tmp_path / "zeros.dd"
+    img.write_bytes(bytes(1 << 20))
+    with RawImage(str(img)) as raw:
+        fs = WorkerFs(raw, Partition(0, 0, 1 << 20, "none", ""))
+        with pytest.raises(WorkerFailed, match="FilesystemOpenError"):
+            fs.walk("/", True, lambda e: None)

@@ -2,7 +2,7 @@ import base64
 
 import pytest
 
-from analizator.contracts.types import Artifact
+from analizator.contracts.types import Artifact, FileEntry
 from analizator.ipc.messages import (
     MAX_READ,
     PARENT_TO_WORKER,
@@ -10,6 +10,7 @@ from analizator.ipc.messages import (
     WORKER_TO_PARENT,
     ArtifactMsg,
     Done,
+    EntryMsg,
     ErrorMsg,
     Hello,
     ProtocolError,
@@ -30,6 +31,8 @@ ART = Artifact("detect.x", "k", "/a/b", 5, {"severity": "high", "n": [1, {"z": N
     (ArtifactMsg(ART), WORKER_TO_PARENT),
     (ArtifactMsg(Artifact("m", "k", "/p")), WORKER_TO_PARENT),
     (Done(12), WORKER_TO_PARENT),
+    (EntryMsg(FileEntry("/a/\u017c", 2**40, "file", 7, False, 1, None, -5, 2**62)), WORKER_TO_PARENT),
+    (EntryMsg(FileEntry("/d", 0, "dir", 0)), WORKER_TO_PARENT),
     (ReadResult(7, bytes(range(256))), PARENT_TO_WORKER),
     (ReadResult(8, b""), PARENT_TO_WORKER),
 ])
@@ -133,3 +136,22 @@ def test_negative_timestamp_allowed_and_error_id_may_be_null():
 def test_encode_rejects_foreign_objects():
     with pytest.raises(ProtocolError, match="cannot encode"):
         encode("hello")
+
+
+ENTRY = encode(EntryMsg(FileEntry("/a", 1, "file", 3)))
+
+
+@pytest.mark.parametrize("patch", [
+    {"kind": "socket"}, {"allocated": 1}, {"size": -1}, {"inode": True}, {"path": "x" * 5000},
+    {"mtime_ns": 1.5}, {"extra": 1},
+])
+def test_entry_rejects_malformed_fields(patch):
+    with pytest.raises(ProtocolError):
+        decode({**ENTRY, **patch}, WORKER_TO_PARENT)
+
+
+def test_entry_missing_field_and_wrong_direction():
+    with pytest.raises(ProtocolError):
+        decode({k: v for k, v in ENTRY.items() if k != "btime_ns"}, WORKER_TO_PARENT)
+    with pytest.raises(ProtocolError):
+        decode(ENTRY, PARENT_TO_WORKER)

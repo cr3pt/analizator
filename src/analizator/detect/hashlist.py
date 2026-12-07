@@ -183,7 +183,7 @@ class HashDB:
         return [m for h in (d.sha256, d.sha1, d.md5) for m in self.lookup(h)]
 
 
-def _chunks(fs: FileSystem, e: FileEntry) -> Iterator[bytes]:
+def file_chunks(fs: FileSystem, e: FileEntry) -> Iterator[bytes]:
     offset = 0
     while offset < e.size:
         data = fs.read(e.path, offset, min(CHUNK, e.size - offset))
@@ -193,11 +193,11 @@ def _chunks(fs: FileSystem, e: FileEntry) -> Iterator[bytes]:
         yield data
 
 
-def scan_hashes(
-    fs: FileSystem, entries: Iterable[FileEntry], db: HashDB, errors: list[str] | None = None,
-    max_size: int = MAX_SIZE, include_good: bool = False,
-) -> Iterator[Artifact]:
-    kinds = {"bad": "ioc_hash_match", "info": "hash_list_match", "good": "known_good_hash"}
+def digest_files(
+    fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None,
+    max_size: int = MAX_SIZE,
+) -> Iterator[tuple[FileEntry, Digests]]:
+    """MD5/SHA-1/SHA-256 of every allocated, non-empty regular file up to max_size."""
     for e in entries:
         if e.kind != "file" or e.size == 0 or not e.allocated:
             continue
@@ -206,19 +206,34 @@ def scan_hashes(
                 errors.append(f"{e.path}: skipped, size {e.size} exceeds {max_size}")
             continue
         try:
-            d = hash_chunks(_chunks(fs, e))
+            yield e, hash_chunks(file_chunks(fs, e))
         except OSError as exc:
             if errors is not None:
                 errors.append(f"{e.path}: {exc}")
+
+
+_KINDS = {"bad": "ioc_hash_match", "info": "hash_list_match", "good": "known_good_hash"}
+
+
+def match_digests(
+    db: HashDB, path: str, timestamp_ns: int | None, d: Digests, include_good: bool = False,
+) -> Iterator[Artifact]:
+    matches = db.lookup_digests(d)
+    for disp in ("bad", "info", "good"):
+        hit = [m for m in matches if m.disposition == disp]
+        if not hit or (disp == "good" and not include_good):
             continue
-        matches = db.lookup_digests(d)
-        for disp in ("bad", "info", "good"):
-            hit = [m for m in matches if m.disposition == disp]
-            if not hit or (disp == "good" and not include_good):
-                continue
-            yield Artifact(
-                "detect.hashlist", kinds[disp], e.path, e.mtime_ns,
-                {"severity": "high" if disp == "bad" else "info", "md5": d.md5,
-                 "sha1": d.sha1, "sha256": d.sha256,
-                 "matches": [{"list": m.list, "algo": m.algo, "label": m.label} for m in hit]},
-            )
+        yield Artifact(
+            "detect.hashlist", _KINDS[disp], path, timestamp_ns,
+            {"severity": "high" if disp == "bad" else "info", "md5": d.md5,
+             "sha1": d.sha1, "sha256": d.sha256,
+             "matches": [{"list": m.list, "algo": m.algo, "label": m.label} for m in hit]},
+        )
+
+
+def scan_hashes(
+    fs: FileSystem, entries: Iterable[FileEntry], db: HashDB, errors: list[str] | None = None,
+    max_size: int = MAX_SIZE, include_good: bool = False,
+) -> Iterator[Artifact]:
+    for e, d in digest_files(fs, entries, errors, max_size):
+        yield from match_digests(db, e.path, e.mtime_ns, d, include_good)
