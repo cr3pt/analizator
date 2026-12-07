@@ -22,7 +22,7 @@ analizator ls obraz.dd -r
 analizator ls mac.dd --partition 2 --volume 0 -r   # APFS: wolumen w kontenerze
 analizator scan obraz.dd --case sprawa.noindex [--hashdb h.db] [--yara reguly/] [--no-<detektor>]
 analizator timeline obraz.dd --case sprawa.noindex
-analizator report --case sprawa.noindex --out raport.html   # PDF: drukuj z przegladarki
+analizator report --case sprawa.noindex --out raport.pdf    # albo raport.html
 analizator acquire /dev/sdX --out dowod.E01 --format e01 --case sprawa.noindex   # albo RAW; docs/ACQUISITION.md
 analizator collect /Volumes/Dane --out dane.tar --case sprawa.noindex   # akwizycja logiczna
 analizator sigma --case sprawa.noindex --out reguly.yml       # reguly Sigma (IOC) z wynikow medium/high

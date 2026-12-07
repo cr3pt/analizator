@@ -53,7 +53,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-017d3 | Profile MDM/konfiguracyjne (.mobileconfig, /Library/Managed Preferences, ConfigurationProfiles) i bilety notaryzacji w pakietach .app | S | T-017d2 | Testy + skan prawdziwego obrazu przez workera | DONE | 2026-12-07; uklad ConfigProfiles.binary nieznany dla kazdej wersji macOS, wiec payloady szukane generycznie; brak testu na prawdziwym magazynie z macOS |
 | T-018 | MITRE ATT&CK i eksport SIGMA | M | T-017 | Testy (YAML parsowany przez PyYAML, wstrzykniecia), sekcja w raporcie | DONE | 2026-12-07; katalog technik offline (tylko uzywane + kilka typowych macOS); reguly Sigma to IOC do przegladu, nie gotowe detekcje |
 | T-019 | Raport HTML (PDF przez druk w przegladarce) | M | T-014 | Raport z dowodami, stanem lancucha audytu, artefaktami; brak aktywnej tresci | DONE | 2026-12-07; `analizator report`; natywny eksport PDF - osobne zadanie T-019b |
-| T-019b | Eksport PDF bez przegladarki (bez sieci, bez renderowania tresci dowodu) | S | T-019 | Plik PDF | TODO | |
+| T-019b | Eksport PDF bez przegladarki (bez sieci, bez renderowania tresci dowodu) | S | T-019 | Plik PDF | DONE | 2026-12-07; wlasny writer PDF (Courier, WinAnsi, znaki spoza cp1252 jako \\uXXXX); walidacja pypdf strict i qpdf --check |
 | T-020a/b/c | CLI (hash, partitions, ls, scan, timeline, hashdb) i GUI PySide6 | L | T-007 | Testy | DONE | GUI testy offscreen przechodza (2026-12-07); recznie nieuruchomione |
 | T-021 | Pakowanie: Homebrew, .app (App Sandbox, notaryzacja), AppImage | L, do podzialu | T-020 | - | TODO | MSI odlozone razem z Windows |
 | T-022 | Benchmark na obrazie ~100 GB; decyzja co przepisac na Rust | M | T-020b | Raport z liczbami | TODO | |
