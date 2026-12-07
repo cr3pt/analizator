@@ -72,7 +72,8 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-028 | iMessage (chat.db), Notes (NoteStore.sqlite, protobuf gzip) | M | T-015a | Testy na bazach testowych | DONE | 2026-12-07; detektory `messages`, `notes`; tekst z attributedBody (typedstream) heurystycznie; zalaczniki jako metadane; brak NotesV7.storedata i notatek zablokowanych haslem; brak testu na prawdziwych bazach z Maca |
 | T-029 | Spotlight (.store.db) i metadane Keychain | L, do podzialu | T-015a | - | TODO | uzupelnienie MVP |
 | T-030 | Kosz (.Trash + put-back z .DS_Store), Time Machine i lokalne snapshoty (metadane), logi sudo/auth | S | T-015b | Testy | TODO | uzupelnienie MVP |
-| T-031 | Linux: auth.log/secure, bash/zsh history, crontab, systemd journal | M | T-011 | Testy na prawdziwych plikach | TODO | uzupelnienie MVP |
+| T-031a | Linux/Unix: auth.log/secure (+ .gz), bash/zsh history, crontab (Linux i macOS) | M | T-011 | Testy na liniach w formacie Ubuntu/RHEL + skan w workerze | DONE | 2026-12-07; detektory `authlog`, `shellhistory`, `cron`; ATT&CK T1078, T1110.001, T1548(.003), T1136.001, T1053.003, T1059.004; rok w syslog z mtime pliku; brak testu na logach z prawdziwego systemu |
+| T-031b | systemd journal (.journal: obiekty, kompresja xz/lz4/zstd) | M | T-031a | Test na pliku z journalctl | TODO | |
 | T-032 | Wyszukiwanie full-text i regex w workerze (limity, kodowania UTF-8/UTF-16) | M | T-012f1 | Test na ext4 | TODO | uzupelnienie MVP |
 | T-033 | Usuniete pliki i przestrzen nieprzydzielona: eksport usunietych (pytsk3), carving sygnatur | M | T-011 | Test na FAT/ext4 z usunietymi plikami | TODO | uzupelnienie MVP |
 | T-034 | Sprawa: notatki, tagi, zakladki (CLI + raport) | S | T-007 | Testy | TODO | uzupelnienie MVP |

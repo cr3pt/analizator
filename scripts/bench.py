@@ -25,7 +25,7 @@ from analizator.imageio import RawImage
 
 ALL_DETECTORS = ["signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm", "system",
                  "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
-                 "notes"]
+                 "notes", "authlog", "shellhistory", "cron"]
 
 
 def timed(fn: Callable[..., Any], *args: Any, **kw: Any) -> tuple[float, Any]:

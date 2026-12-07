@@ -19,7 +19,7 @@ from analizator.worker.client import Channel, RemoteImage
 OPS = frozenset({"walk", "scan", "digests", "stat", "read"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
-                       "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages", "notes", "yara"})
+                       "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages", "notes", "authlog", "shellhistory", "cron", "yara"})
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length"}
@@ -133,6 +133,14 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         from analizator.artifacts.macos_notes import scan_notes
 
         yield from scan_notes(fs, fs.walk(), errors)
+    if "authlog" in p["detectors"]:
+        from analizator.artifacts.unix_auth import scan_authlog
+
+        yield from scan_authlog(fs, fs.walk(), errors)
+    if "shellhistory" in p["detectors"] or "cron" in p["detectors"]:
+        from analizator.artifacts.unix_shell import scan_shell
+
+        yield from scan_shell(fs, fs.walk(), errors, "shellhistory" in p["detectors"], "cron" in p["detectors"])
     if "yara" in p["detectors"]:
         from analizator.detect.yara_scan import scan_yara
 

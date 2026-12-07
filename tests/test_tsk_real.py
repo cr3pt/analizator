@@ -340,6 +340,8 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
                  b"2SLD" + bytes(4) + struct.pack("<I", 12 + 26) + b"tmp/x\x00" + struct.pack("<QIQ", 5, 0x2008000, 9)),
              "Applications/A.app/Contents/MacOS/A": fat(thin(signature()), thin(signature(), cputype=X86_64)),
              "private/var/db/diagnostics/Persist/0000000000000001.tracev3": _tracev3(),
+             "var/log/auth.log": b"Jan  2 08:00:01 web sshd[9]: Accepted password for root from 192.0.2.7 port 22 ssh2\n",
+             "Users/anna/.zsh_history": b": 1700000000:0;ls\n",
              "private/var/db/uuidtext/" + uuidtext_path(MAIN): uuidtext([(0x10, b"login by %s %P\x00")], "/usr/sbin/sshd")}
     for rel, data in files.items():
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -369,8 +371,8 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     out = json.loads(capsys.readouterr().out)
     assert out["artifacts"] == {"macho": 2, "profiles": 1, "btm": 1, "system": 1, "fsevents": 1,
                                 "knowledgec": 1, "biome": 1, "unifiedlog": 1,
-                                "browsers": 1}
-    assert out["by_severity"] == {"high": 3, "info": 6, "medium": 1}
+                                "browsers": 1, "authlog": 1, "shellhistory": 1}
+    assert out["by_severity"] == {"high": 3, "info": 7, "medium": 2}
     arts = {a["source_path"]: a for a in CaseDB(os.path.join(case, "case.db")).artifacts("macho_binary")}
     assert arts["/Users/Shared/.hidden/agent"]["data"]["reasons"] == ["unsigned"]
     app = arts["/Applications/A.app/Contents/MacOS/A"]["data"]
