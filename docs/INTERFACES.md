@@ -108,3 +108,4 @@ run_worker(..., sandbox=True); WorkerFs(..., sandbox=True); sandbox_mode(platfor
 
 ## Raport (T-019, T-019b)
 report_model.blocks(case_name, examiner, generated_ns, evidence, artifacts, notes, bookmarks, audit, verify, tz, max_rows) -> lista blokow ("h1"|"h2", tekst) | ("p", tekst, klasa) | ("table", naglowki, wiersze, klasy). report.build_html(**kw) -> str; report_pdf.build_pdf(**kw) -> bytes. CLI: report --out X.pdf|X.html [--format html|pdf].
+scan_biome(fs, entries, errors) -> Artifact("macos.biome", "biome_record", plik, czas rekordu, {stream, scope, segb_version, state (written|deleted), crc_ok, offset, size, sha256, strings[<=20]}) (T-016c); segb1/segb2(bytes) -> rekordy; proto_strings(bytes, out).

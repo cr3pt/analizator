@@ -317,6 +317,7 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     """Mach-O headers and signatures parsed inside the worker from a real ext4 image."""
     from keyed_build import Obj, archive, bookmark
     from macho_build import X86_64, fat, signature, thin
+    from test_artifacts_biome import payload, v2
 
     from analizator.casedb import CaseDB
     from analizator.cli import main
@@ -331,6 +332,7 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
                  Obj("Item", name="evil", identifier="16.evil", executablePath="/Users/Shared/.hidden/agent",
                      type=0x8, disposition=0x3, bookmark=bookmark(["Users", "Shared", ".hidden", "agent"]))),
              "Library/Preferences/com.apple.loginwindow.plist": plistlib.dumps({"LoginHook": "/tmp/h.sh"}),
+             "Users/anna/Library/Biome/streams/restricted/App.InFocus/local/1": v2([(1, 7e8, payload("com.evil"))]),
              ".fseventsd/0000000000000001": gzip.compress(
                  b"2SLD" + bytes(4) + struct.pack("<I", 12 + 26) + b"tmp/x\x00" + struct.pack("<QIQ", 5, 0x2008000, 9)),
              "Applications/A.app/Contents/MacOS/A": fat(thin(signature()), thin(signature(), cputype=X86_64))}
@@ -352,8 +354,8 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
                  "--no-tcc", "--no-dsstore", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["artifacts"] == {"macho": 2, "profiles": 1, "btm": 1, "system": 1, "fsevents": 1,
-                                "knowledgec": 1}
-    assert out["by_severity"] == {"high": 3, "info": 3, "medium": 1}
+                                "knowledgec": 1, "biome": 1}
+    assert out["by_severity"] == {"high": 3, "info": 4, "medium": 1}
     arts = {a["source_path"]: a for a in CaseDB(os.path.join(case, "case.db")).artifacts("macho_binary")}
     assert arts["/Users/Shared/.hidden/agent"]["data"]["reasons"] == ["unsigned"]
     app = arts["/Applications/A.app/Contents/MacOS/A"]["data"]
