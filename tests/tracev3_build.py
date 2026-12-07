@@ -66,3 +66,31 @@ def timesync(numer: int, denom: int, boot_ns: int, syncs: list[tuple[int, int]])
     for kt, wall in syncs:
         out += b"Ts" + struct.pack("<HIQqiI", 32, 0, kt, wall, 0, 0)
     return out
+
+
+def uuidtext(ranges: list[tuple[int, bytes]], image_path: str) -> bytes:
+    out = struct.pack("<IIII", 0x66778899, 2, 1, len(ranges))
+    out += b"".join(struct.pack("<II", start, len(blob)) for start, blob in ranges)
+    return out + b"".join(blob for _, blob in ranges) + image_path.encode() + b"\x00"
+
+
+def dsc(ranges: list[tuple[int, int, bytes]], images: list[tuple[uuid.UUID, str]], version: int = 2) -> bytes:
+    """ranges = (offset, uuid index, strings)."""
+    rsz, usz = (24, 32) if version >= 2 else (16, 28)
+    data_at = 16 + rsz * len(ranges) + usz * len(images)
+    blobs, paths = b"", b""
+    descs = []
+    for off, ui, blob in ranges:
+        doff = data_at + len(blobs)
+        blobs += blob
+        descs.append(struct.pack("<QIIQ", off, doff, len(blob), ui) if version >= 2
+                     else struct.pack("<IIII", ui, off, doff, len(blob)))
+    path_at = data_at + len(blobs)
+    udescs = []
+    for u, path in images:
+        poff = path_at + len(paths)
+        paths += path.encode() + b"\x00"
+        udescs.append(struct.pack("<QI16sI", 0, 0, u.bytes, poff) if version >= 2
+                      else struct.pack("<II16sI", 0, 0, u.bytes, poff))
+    head = b"hcsd" + struct.pack("<HHII", version, 0, len(ranges), len(images))
+    return head + b"".join(descs) + b"".join(udescs) + blobs + paths

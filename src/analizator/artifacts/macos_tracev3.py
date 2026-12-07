@@ -46,6 +46,7 @@ class Proc:
     main_uuid: str
     dsc_uuid: str | None
     subsystems: dict[int, tuple[str, str]]
+    images: tuple[tuple[str, int, int], ...] = ()  # (uuid, load address, size) for "absolute" formats
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +64,7 @@ class Event:
     category: str | None
     fmt: FormatRef
     args: tuple[Arg, ...]
+    images: tuple[tuple[str, int, int], ...] = ()
 
 
 def _cstr(b: bytes) -> str:
@@ -109,6 +111,11 @@ def parse_catalog(p: bytes) -> dict[tuple[int, int], Proc]:
     pos = base + proc_off
     for _ in range(n_proc):
         _i, _u, main_i, dsc_i, first, second, pid, euid, _pers, n_uuid, _u3 = struct.unpack_from("<HHHHQIIIIII", p, pos)
+        images = []
+        for k in range(n_uuid):
+            size, _u, ui, lo, hi = struct.unpack_from("<IIHIH", p, pos + 40 + 16 * k)
+            if ui < len(uuids):
+                images.append((uuids[ui], lo | (hi << 32), size))
         pos += 40 + 16 * n_uuid
         (n_sub,) = struct.unpack_from("<I", p, pos)
         pos += 8
@@ -119,7 +126,7 @@ def parse_catalog(p: bytes) -> dict[tuple[int, int], Proc]:
             pos += 6
         pos += -(6 * n_sub) % 8
         procs[(first, second)] = Proc(pid, euid, uuids[main_i] if main_i < len(uuids) else "",
-                                      uuids[dsc_i] if dsc_i < len(uuids) else None, subsystems)
+                                      uuids[dsc_i] if dsc_i < len(uuids) else None, subsystems, tuple(images))
     return procs
 
 
@@ -168,7 +175,7 @@ def _chunkset(inner: bytes, procs: dict[tuple[int, int], Proc], clock: Callable[
                 yield Event(clock(e.ct), e.ct, e.record, e.level, proc.pid if proc else None,
                             proc.euid if proc else None, e.thread, proc.main_uuid if proc else None,
                             proc.dsc_uuid if proc else None, sub[0] if sub else None,
-                            sub[1] if sub else None, e.fmt, e.args)
+                            sub[1] if sub else None, e.fmt, e.args, proc.images if proc else ())
     except (ValueError, struct.error) as exc:
         stats["bad_chunk"] += 1
         stats[f"error: {exc}"[:120]] += 1
