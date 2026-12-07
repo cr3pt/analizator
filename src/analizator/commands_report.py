@@ -55,7 +55,7 @@ def cmd_report(a: argparse.Namespace) -> int:
     try:
         kw = dict(case_name=Path(a.case).name, examiner=case.examiner if case else (a.examiner or "-"),
                   generated_ns=time.time_ns(), evidence=db.list_evidence(), artifacts=db.artifacts(),
-                  notes=db.all_notes(), bookmarks=db.list_bookmarks(),
+                  notes=db.all_notes(), bookmarks=db.list_bookmarks(), tags=db.all_tags(),
                   audit=read_audit(audit_path), verify=res, tz=a.tz, max_rows=a.max_rows)
         fmt = a.format or ("pdf" if a.out.lower().endswith(".pdf") else "html")
         data = report_pdf.build_pdf(**kw) if fmt == "pdf" else report.build_html(**kw).encode("utf-8")

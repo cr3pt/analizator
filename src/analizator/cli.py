@@ -6,6 +6,7 @@ from analizator import (
     __version__,
     commands,
     commands_acquire,
+    commands_case,
     commands_fs,
     commands_report,
     commands_search,
@@ -113,6 +114,8 @@ def build_parser() -> argparse.ArgumentParser:
     se.add_argument("--max-size", type=int, default=1 << 30, help="skip larger files (bytes)")
     se.add_argument("--json", action="store_true")
     se.set_defaults(func=commands_search.cmd_search)
+
+    commands_case.add_parsers(sub, case)
 
     gu = sub.add_parser("gui", help="graphical viewer (needs PySide6; read-only)")
     gu.add_argument("image", nargs="?")
