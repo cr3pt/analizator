@@ -94,3 +94,7 @@ macos_system.scan_system(fs, entries, errors) -> Artifact("macos.system", "insta
 attack.TECHNIQUES {id: (nazwa, taktyki)} offline; describe(id) -> {id, name, tactics, url}; summarize(artefakty z CaseDB) -> wiersze {id, name, tactics, url, count, max_severity, examples[<=5]} posortowane wg taktyki. Test pilnuje, by kazde ID w kodzie bylo w katalogu.
 sigma.export(artefakty, case_name, generated_ns) -> (YAML, liczba regul): tylko medium/high; process_creation Image (macho_binary, background_item, login_hook, program launchd), Hashes|contains (zle hashe), file_event TargetFilename (reszta); jedna regula na (modul, rodzaj, kategoria, poziom); id uuid5 (deterministyczne); skalary tylko ASCII w cudzyslowach.
 CLI: analizator sigma --case DIR --out FILE [--force] (audyt sigma_export z sha256); raport HTML ma sekcje MITRE ATT&CK.
+
+## Akwizycja (src/analizator/acquire.py, T-013a)
+acquire(source, output, *, chunk=1 MiB, verify=True, progress=None) -> AcquireResult{source, output, size, sector_size, digests, bad_sectors[<=10000], bad_sector_count, verified, source_mounted, started_ns, finished_ns}. copy(read(off, n), size, sector, out, res, chunk, progress) -> Digests (zle sektory zerowane). source_geometry(fd) -> (size, sector, is_dev). mounted(rdev) -> bool|None. output_on_source(rdev, output) -> bool.
+CLI: analizator acquire SRC --out FILE [--case] [--no-verify] [--json]; FILE.json (sidecar, 0444); audyt acquire_start / acquire_done | acquire_mismatch (exit 3) | acquire_failed; dowod dopisany do case.db.

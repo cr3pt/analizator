@@ -2,7 +2,7 @@
 import argparse
 import sys
 
-from analizator import __version__, commands, commands_fs, commands_report
+from analizator import __version__, commands, commands_acquire, commands_fs, commands_report
 from analizator.gui import launch
 
 
@@ -29,6 +29,13 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("--expect", metavar="HEX", help="expected MD5, SHA-1 or SHA-256; exit 3 on mismatch")
     h.add_argument("--json", action="store_true")
     h.set_defaults(func=commands.cmd_hash)
+
+    aq = sub.add_parser("acquire", parents=[case], help="RAW image of a device or file (read-only source)")
+    aq.add_argument("source", help="block device (Linux /dev/sdX, macOS /dev/rdiskN) or file")
+    aq.add_argument("--out", required=True, metavar="FILE", help="new image file (never overwritten)")
+    aq.add_argument("--no-verify", action="store_true", help="skip re-hashing the written image")
+    aq.add_argument("--json", action="store_true")
+    aq.set_defaults(func=commands_acquire.cmd_acquire)
 
     pt = sub.add_parser("partitions", parents=[case], help="list GPT/APM/MBR partitions")
     pt.add_argument("image")
