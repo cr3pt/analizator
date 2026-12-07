@@ -16,8 +16,9 @@ from typing import Any, BinaryIO
 from analizator import __version__
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.worker.client import Channel, RemoteImage
+from analizator.worker.tasks.fs_carve import run_carve
 
-OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover"})
+OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -26,7 +27,7 @@ MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
-         "max_hits"}
+         "max_hits", "types", "scope"}
 
 
 class TaskParamsError(ValueError):
@@ -37,7 +38,8 @@ def validate(params: Any) -> dict[str, Any]:
     if not isinstance(params, dict) or set(params) - _KEYS or not {"op", "size"} <= set(params):
         raise TaskParamsError(f"invalid params keys: {sorted(params) if isinstance(params, dict) else params!r}")
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
-         "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, **params}
+         "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated",
+         **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -53,6 +55,15 @@ def validate(params: Any) -> dict[str, Any]:
         try:
             p["patterns"] = validate_patterns(p["patterns"])
         except ValueError as exc:
+            raise TaskParamsError(str(exc)) from exc
+    if p["op"] == "carve":
+        from analizator.carve import header_regex
+
+        if type(p["types"]) is not list or p["scope"] not in ("unallocated", "all"):
+            raise TaskParamsError("carve: types must be a list and scope unallocated|all")
+        try:
+            header_regex(p["types"])
+        except (ValueError, TypeError) as exc:
             raise TaskParamsError(str(exc)) from exc
     if type(p["max_hits"]) is not int or not 0 < p["max_hits"] <= MAX_HITS:
         raise TaskParamsError(f"max_hits must be 1..{MAX_HITS}")
@@ -185,6 +196,8 @@ def open_fs(image: Any, size: int, volume: int) -> Any:
 
 def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     image = RemoteImage(ch, p["size"])
+    if p["op"] == "carve" and p["scope"] == "all":
+        return run_carve(ch, image, p, None)
     if fs_factory is None:
         fs = open_fs(image, p["size"], p["volume"])
     else:
@@ -212,6 +225,8 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
 
         for a in search_files(fs, fs.walk(p["path"]), p["patterns"], errors, p["max_hits"], p["max_size"]):
             ch.artifact(a)
+    elif p["op"] == "carve":
+        return run_carve(ch, image, p, fs)
     elif p["op"] == "recover":
         from analizator.recover import recover_messages
 

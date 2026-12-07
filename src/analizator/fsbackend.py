@@ -81,6 +81,9 @@ class InProcessFs:
             sink(a)
         return self._errors(errors)
 
+    def carve(self, types: list[str], scope: str, sink: ArtifactSink) -> list[str]:
+        raise RuntimeError("carving reads the raw partition and needs the worker backend")
+
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
         e = self._fs.stat(path)
         try:
@@ -146,6 +149,11 @@ class WorkerFs:
         from analizator.recover import KIND
 
         return self._run({"op": "recover", "max_size": max_size, "path": path}, on_artifact=sink, meta_kind=KIND)
+
+    def carve(self, types: list[str], scope: str, sink: ArtifactSink) -> list[str]:
+        from analizator.recover import KIND
+
+        return self._run({"op": "carve", "types": types, "scope": scope}, on_artifact=sink, meta_kind=KIND)
 
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
         got: list[FileEntry] = []
