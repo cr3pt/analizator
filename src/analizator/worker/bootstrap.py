@@ -22,11 +22,16 @@ from analizator.worker.limits import Limits, apply_rlimits
 _MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
 TMP_ENV = "ANALIZATOR_WORKER_TMP"
 SANDBOX_EXIT = 3
+# Set ONLY by the supervisor (it builds the worker environment from scratch) for --unsafe-no-sandbox.
+NO_SANDBOX_ENV = "ANALIZATOR_WORKER_UNSAFE_NO_SANDBOX"
 MAX_PARAMS = 64 * 1024
 
 
 def _sandbox() -> None:
     if not sys.platform.startswith("linux"):
+        return
+    if os.environ.get(NO_SANDBOX_ENV) == "1":
+        print("WARNING: worker sandbox disabled (--unsafe-no-sandbox)", file=sys.stderr)
         return
     from analizator.worker.sandbox_linux import LandlockError, apply_sandbox
 

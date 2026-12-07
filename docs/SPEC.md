@@ -39,7 +39,7 @@ Nie rob izolacji "w Pythonie" (exec/eval, ograniczone builtins) - w procesie nie
 1. Kolejnosc: macOS najpierw, Linux i Windows jako osobne zadania T-012e2/e3. Stan 2026-12-07: Linux gotowy, macOS = opcja B (App Sandbox w .app, CLI bez sandboxa), Windows odlozony.
 2. Dostep do danych przez IPC od rodzica (zalozenie powyzej); decyzja o deskryptorze dla pytsk3 dopiero po T-022 (benchmark).
 3. Worker w Pythonie (subprocess); Rust dopiero po benchmarku.
-4. Brak izolacji systemowej na platformie = twardy blad; wylaczenie tylko flaga `--unsafe-no-sandbox`, zapisywana w audycie. WYJATEK: CLI na macOS (decyzja B) dziala bez sandboxa; flaga i wpis w audycie jeszcze nie istnieja (T-012f).
+4. Brak izolacji systemowej na platformie = twardy blad; wylaczenie tylko flaga `--unsafe-no-sandbox`, zapisywana w audycie. WYJATEK: CLI na macOS (decyzja B) dziala bez sandboxa (audyt: "none (macOS CLI, decision B)"). Flaga `--unsafe-no-sandbox` (ls/scan/timeline) wylacza Landlock/seccomp na Linuksie: ostrzezenie na stderr, audyt "DISABLED (--unsafe-no-sandbox)"; zmienna dla workera ustawia wylacznie supervisor (srodowisko budowane od zera, nie dziedziczy sie).
 5. Spike T-012a wykonany (ten dokument).
 ## §5 Baza case
 SQLite (opcjonalnie PostgreSQL).

@@ -23,6 +23,8 @@ def build_parser() -> argparse.ArgumentParser:
     fsp.add_argument("--volume", type=int, default=0, metavar="N",
                      help="APFS volume index inside the container (default 0)")
     fsp.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
+    fsp.add_argument("--unsafe-no-sandbox", action="store_true",
+                     help="DANGEROUS: run evidence parsers without Landlock/seccomp (recorded in the audit log)")
 
     h = sub.add_parser("hash", parents=[case], help="MD5/SHA-1/SHA-256 of an image (RAW or E01, read-only)")
     h.add_argument("image")

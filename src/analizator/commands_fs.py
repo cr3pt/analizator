@@ -74,7 +74,10 @@ def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
     with open_image(a.image) as img:
         part = select_partition(img, a.partition)
         volume = getattr(a, "volume", 0) or 0
-        fs = WorkerFs(img, part, volume=volume) if USE_WORKER else InProcessFs(FS_FACTORY(img, part))
+        safe = not getattr(a, "unsafe_no_sandbox", False)
+        if not safe:
+            print("WARNING: --unsafe-no-sandbox: evidence parsers run WITHOUT OS isolation", file=sys.stderr)
+        fs = WorkerFs(img, part, volume=volume, sandbox=safe) if USE_WORKER else InProcessFs(FS_FACTORY(img, part))
         yield img, fs, part
 
 
@@ -133,12 +136,12 @@ def digests_from(art: Artifact) -> Digests | None:
     return Digests(size, *hexes)
 
 
-def _sandbox() -> str:
+def _sandbox(a: argparse.Namespace | None = None) -> str:
     if not USE_WORKER:
         return "none (in-process)"
     from analizator.worker.supervisor import sandbox_mode
 
-    return sandbox_mode()
+    return sandbox_mode(enabled=not getattr(a, "unsafe_no_sandbox", False))
 
 
 def _evidence_sha(case: Any, image: str) -> str | None:
@@ -169,7 +172,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                               details={"partition": part.index, "offset": part.offset,
                                        "volume": getattr(a, "volume", 0),
                                        "detectors": dets + (["hashes"] if hdb else []), "hashdb": a.hashdb,
-                                       "tool_version": __version__, "sandbox": _sandbox(),
+                                       "tool_version": __version__, "sandbox": _sandbox(a),
                                        "parser_process": "worker" if USE_WORKER else "in-process",
                                        "yara": {"path": a.yara, "sha256": rules[1], "files": rules[2]}
                                        if rules else None})
@@ -243,7 +246,8 @@ def cmd_timeline(a: argparse.Namespace) -> int:
             writer(events, sys.stdout, a.tz)
         if case:
             case.audit.append(case.examiner, "timeline_export", a.image,
-                              details={"format": a.format, "events": len(events), "out": a.out})
+                              details={"format": a.format, "events": len(events), "out": a.out,
+                                       "sandbox": _sandbox(a)})
     finally:
         if case:
             case.close()

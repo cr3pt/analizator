@@ -1,12 +1,14 @@
 # FILE: tests/test_supervisor_sandbox.py
 import os
+import signal
 import subprocess
 import sys
 
 import pytest
 
+from analizator.worker.bootstrap import NO_SANDBOX_ENV
 from analizator.worker.limits import Limits
-from analizator.worker.supervisor import run_worker
+from analizator.worker.supervisor import run_worker, sandbox_mode
 
 SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
 linux_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux sandbox")
@@ -29,3 +31,18 @@ def test_missing_module_after_sandbox_is_a_crash_not_a_sandbox_error():
                      extra_pythonpath=[SRC])
     assert res.status == "crashed"
     assert "ModuleNotFoundError" in res.stderr_tail
+
+
+PROBE = os.path.join(os.path.dirname(__file__), "workerprobe")
+
+
+@linux_only
+def test_unsafe_no_sandbox_is_explicit_and_not_inheritable(monkeypatch):
+    run = lambda **kw: run_worker("net_probe", Limits(wall_seconds=20.0), lambda r: b"",  # noqa: E731
+                                  extra_pythonpath=[SRC, PROBE], **kw)
+    monkeypatch.setenv(NO_SANDBOX_ENV, "1")  # must NOT reach the worker: its env is built from scratch
+    res = run()
+    assert res.status == "crashed" and res.signal == signal.SIGSYS
+    res = run(sandbox=False)
+    assert res.status == "ok" and "sandbox disabled" in res.stderr_tail
+    assert sandbox_mode("linux", enabled=False) == "DISABLED (--unsafe-no-sandbox)"

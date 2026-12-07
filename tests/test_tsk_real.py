@@ -365,3 +365,15 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     assert btm["data"]["path"] == "/Users/Shared/.hidden/agent" and btm["attack"] == ["T1547.015"]
     (fse,) = CaseDB(os.path.join(case, "case.db")).artifacts("fsevent")
     assert fse["data"]["path"] == "/tmp/x" and fse["data"]["flag_names"] == ["FileEvent", "Removed"]
+
+
+@needs_tsk
+@needs_e2fs
+def test_unsafe_no_sandbox_is_recorded_in_audit(disk_image, tmp_path, capsys):
+    from analizator.cli import main
+
+    case = str(tmp_path / "u.noindex")
+    assert main(["scan", disk_image, "--partition", "1", "--case", case, "--unsafe-no-sandbox"]) == 0
+    assert "WITHOUT OS isolation" in capsys.readouterr().err
+    events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
+    assert events[0]["details"]["sandbox"] == "DISABLED (--unsafe-no-sandbox)"
