@@ -64,6 +64,15 @@ class InProcessFs:
         return self._errors(errors)
 
 
+    def search(self, patterns: list[dict[str, Any]], max_hits: int, max_size: int, sink: ArtifactSink,
+               path: str = "/") -> list[str]:
+        from analizator.detect.search import search_files, validate
+
+        errors: list[str] = []
+        for a in search_files(self._fs, self._fs.walk(path), validate(patterns), errors, max_hits, max_size):
+            sink(a)
+        return self._errors(errors)
+
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
         e = self._fs.stat(path)
         try:
@@ -119,6 +128,11 @@ class WorkerFs:
 
     def digests(self, max_size: int, sink: ArtifactSink) -> list[str]:
         return self._run({"op": "digests", "max_size": max_size}, on_artifact=sink)
+
+    def search(self, patterns: list[dict[str, Any]], max_hits: int, max_size: int, sink: ArtifactSink,
+               path: str = "/") -> list[str]:
+        return self._run({"op": "search", "patterns": patterns, "max_hits": max_hits, "max_size": max_size,
+                          "path": path}, on_artifact=sink)
 
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
         got: list[FileEntry] = []

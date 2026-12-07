@@ -5,6 +5,7 @@ The parent exposes ONE partition window as evidence (offsets start at 0). Operat
 - walk:    stream FileEntry records (path, recursive)
 - scan:    run detectors that need file contents (signatures, launchd, macho, ...) and stream artifacts
 - digests: stream "file_digest" artifacts (MD5/SHA-1/SHA-256); the parent matches hash lists
+- search:  full-text / regex hits ("search_hit" artifacts, detect/search.py)
 Params are validated strictly; anything unexpected is a hard error (exit 2).
 """
 import base64
@@ -16,13 +17,16 @@ from analizator import __version__
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.worker.client import Channel, RemoteImage
 
-OPS = frozenset({"walk", "scan", "digests", "stat", "read"})
+OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
-                       "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages", "notes", "authlog", "shellhistory", "cron", "yara"})
+                       "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
+                       "notes", "authlog", "shellhistory", "cron", "yara"})
+MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
-_KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length"}
+_KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
+         "max_hits"}
 
 
 class TaskParamsError(ValueError):
@@ -33,7 +37,7 @@ def validate(params: Any) -> dict[str, Any]:
     if not isinstance(params, dict) or set(params) - _KEYS or not {"op", "size"} <= set(params):
         raise TaskParamsError(f"invalid params keys: {sorted(params) if isinstance(params, dict) else params!r}")
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
-         "offset": 0, "length": 0, **params}
+         "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -43,6 +47,15 @@ def validate(params: Any) -> dict[str, Any]:
             raise TaskParamsError(f"{name} must be a non-negative integer")
     if type(p["path"]) is not str or not p["path"].startswith("/") or type(p["recursive"]) is not bool:
         raise TaskParamsError("path must be absolute and recursive a bool")
+    if p["op"] == "search":
+        from analizator.detect.search import validate as validate_patterns
+
+        try:
+            p["patterns"] = validate_patterns(p["patterns"])
+        except ValueError as exc:
+            raise TaskParamsError(str(exc)) from exc
+    if type(p["max_hits"]) is not int or not 0 < p["max_hits"] <= MAX_HITS:
+        raise TaskParamsError(f"max_hits must be 1..{MAX_HITS}")
     dets = p["detectors"]
     if type(dets) is not list or any(d not in DETECTORS for d in dets) or len(set(dets)) != len(dets):
         raise TaskParamsError(f"detectors must be a subset of {sorted(DETECTORS)}")
@@ -190,6 +203,11 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         data = fs.read(p["path"], p["offset"], p["length"])
         ch.artifact(Artifact(META_MODULE, "file_data", p["path"], None,
                              {"offset": p["offset"], "b64": base64.b64encode(data).decode("ascii")}))
+    elif p["op"] == "search":
+        from analizator.detect.search import search_files
+
+        for a in search_files(fs, fs.walk(p["path"]), p["patterns"], errors, p["max_hits"], p["max_size"]):
+            ch.artifact(a)
     else:
         arts = scan_artifacts(fs, p, errors) if p["op"] == "scan" else digest_artifacts(fs, p, errors)
         for a in arts:
