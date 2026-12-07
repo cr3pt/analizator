@@ -42,7 +42,7 @@ SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launch
                   ("detect.macho", "macho"), ("macos.profiles", "profiles"), ("macos.btm", "btm"),
                   ("macos.system", "system"), ("macos.fsevents", "fsevents"),
                   ("macos.knowledgec", "knowledgec"), ("macos.biome", "biome"),
-                  ("macos.unifiedlog", "unifiedlog"))
+                  ("macos.unifiedlog", "unifiedlog"), ("browser", "browsers"))
 _BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara"}
 
 
