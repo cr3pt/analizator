@@ -1,0 +1,114 @@
+# FILE: tests/test_acquire.py
+import errno
+import hashlib
+import io
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+
+import pytest
+
+from analizator import acquire as aq
+from analizator.cli import main
+from analizator.hashing import Digests
+
+DATA = bytes(range(256)) * 4096 + b"tail"  # 1 MiB + 4 bytes, not sector aligned
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def test_acquire_file_hashes_readonly_and_exclusive(tmp_path):
+    src, out = tmp_path / "src.bin", str(tmp_path / "img.dd")
+    src.write_bytes(DATA)
+    seen = []
+    res = aq.acquire(str(src), out, chunk=64 * 1024, progress=seen.append)
+    assert open(out, "rb").read() == DATA and res.digests.sha256 == sha(DATA) and res.verified is True
+    assert res.digests.md5 == hashlib.md5(DATA).hexdigest() and res.size == len(DATA)
+    assert seen[-1] == len(DATA) and res.bad_sector_count == 0 and res.source_mounted is None
+    assert stat.S_IMODE(os.stat(out).st_mode) == 0o444
+    with pytest.raises(FileExistsError):
+        aq.acquire(str(src), out)
+    with pytest.raises(ValueError, match="regular file or a block"):
+        aq.acquire(str(tmp_path), str(tmp_path / "x.dd"))
+
+
+def faulty(data, bad_sectors, sector=512, err=errno.EIO):
+    def read(off, n):
+        for s in range(off // sector, (off + n + sector - 1) // sector):
+            if s in bad_sectors:
+                raise OSError(err, "media error")
+        return data[off : off + n]
+    return read
+
+
+def test_bad_sectors_zero_filled_and_logged():
+    res = aq.AcquireResult("s", "o", len(DATA), 512, Digests(0, "", "", ""))
+    out = io.BytesIO()
+    d = aq.copy(faulty(DATA, {3, 10, 2048}), len(DATA), 512, out, res, chunk=8192)
+    expected = bytearray(DATA)
+    for s in (3, 10, 2048):
+        expected[s * 512 : s * 512 + 512] = bytes(min(512, len(DATA) - s * 512))
+    assert out.getvalue() == bytes(expected) and d.sha256 == sha(bytes(expected))
+    assert res.bad_sectors == [3, 10, 2048] and res.bad_sector_count == 3
+
+
+def test_other_errors_abort_and_leave_incomplete_marker(tmp_path):
+    res = aq.AcquireResult("s", "o", len(DATA), 512, Digests(0, "", "", ""))
+    with pytest.raises(PermissionError):
+        aq.copy(faulty(DATA, {1}, err=errno.EACCES), len(DATA), 512, io.BytesIO(), res)
+    src, out = tmp_path / "s.bin", str(tmp_path / "o.dd")
+    src.write_bytes(DATA)
+
+    def stop(n):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        aq.acquire(str(src), out, chunk=4096, progress=stop)
+    assert not os.path.exists(out) and os.path.exists(out + ".incomplete")
+
+
+def test_mounted_reads_mountinfo(tmp_path):
+    mi = tmp_path / "mountinfo"
+    mi.write_text("36 35 7:3 / /mnt rw - ext4 /dev/loop3 rw\n")
+    assert aq.mounted(os.makedev(7, 3), str(mi)) is True
+    assert aq.mounted(os.makedev(7, 4), str(mi)) is False
+    assert aq.mounted(os.makedev(7, 3), str(tmp_path / "nope")) is None
+
+
+def test_cli_acquire_with_case(tmp_path, capsys):
+    src, out, case = tmp_path / "s.bin", str(tmp_path / "o.dd"), str(tmp_path / "c.noindex")
+    src.write_bytes(DATA)
+    assert main(["acquire", str(src), "--out", out, "--case", case, "--json"]) == 0
+    meta = json.loads(capsys.readouterr().out)
+    assert meta["digests"]["sha256"] == sha(DATA) and meta["verified"] is True
+    assert json.load(open(out + ".json"))["digests"] == meta["digests"]
+    events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
+    assert [e["action"] for e in events] == ["acquire_start", "acquire_done"] and events[1]["sha256"] == sha(DATA)
+    assert main(["acquire", str(src), "--out", out, "--case", case]) == 1
+    events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
+    assert events[-1]["action"] == "acquire_failed"
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not sys.platform.startswith("linux") or os.geteuid() != 0 or not shutil.which("losetup"),
+                    reason="needs root and losetup on Linux")
+def test_acquire_read_only_loop_device(tmp_path):
+    backing = tmp_path / "disk.bin"
+    backing.write_bytes(DATA[: 1 << 20])
+    try:
+        dev = subprocess.run(["losetup", "--find", "--show", "--read-only", str(backing)],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    except subprocess.CalledProcessError as exc:
+        pytest.skip(f"losetup unavailable: {exc.stderr.strip()}")
+    try:
+        res = aq.acquire(dev, str(tmp_path / "loop.dd"))
+        assert res.size == 1 << 20 and res.sector_size in (512, 4096) and res.verified
+        assert res.digests.sha256 == sha(DATA[: 1 << 20]) and res.source_mounted is False
+    finally:
+        subprocess.run(["losetup", "-d", dev], check=False)
+    assert sha(backing.read_bytes()) == sha(DATA[: 1 << 20])
