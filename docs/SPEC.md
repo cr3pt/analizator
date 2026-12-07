@@ -3,23 +3,23 @@
 Read-only DFIR (styl Autopsy/FTK Imager), priorytet macOS/APFS; Linux i Windows w pelni wspierane. Offline.
 Platformy hosta analitycznego (decyzja 2026-11-28, zastepuje "macOS 13+ arm64 i Intel; Windows 10/11; Linux bez wersji"):
 - macOS: minimum macOS 27 (Golden Gate), tylko Apple Silicon (arm64). macOS 27 nie instaluje sie na Intelu, a macOS 26 byl ostatnim wydaniem dla Intela i Rosetty (zrodla: Apple). Brak buildow x86_64 dla macOS (Homebrew, .app = arm64).
-- Windows: minimum Windows 11. Windows 10 bez wsparcia od 14.10.2025; 24H2 Home/Pro bez aktualizacji od 13.10.2026, 25H2 wspierany do 12.10.2027 (zrodla: Microsoft). Zalecane 25H2 lub nowszy.
-- Linux: jadro minimum 7.0 (wydane w kwietniu 2026; np. Ubuntu 26.04 LTS). Dystrybucje z jadrem 6.x nieobslugiwane; wymog mozna rozluznic po T-012e2, jesli sandbox bedzie dzialal z nizszym ABI Landlock.
+- Windows jako host: ODLOZONY (decyzja 2026-12-07). Docelowo minimum Windows 11 (25H2+). Do czasu wznowienia worker odmawia startu na Windows (UnsupportedPlatform), brak runnera Windows w CI.
+- Linux: jadro minimum 7.0 (Landlock ABI 8). Sandbox (T-012e2) dziala od ABI 1 i uzywa tego, co jadro oferuje (zwalidowany na 6.18, ABI 7), wiec wymog mozna rozluznic do jadra z Landlockiem; decyzja uzytkownika.
 - Analizowane systemy (dane, nie srodowisko): macOS 13-27 takze z Intela; Windows i Linux dowolne wersje (zalozenie, zmien na zyczenie).
-- Python: minimum 3.14 (decyzja 2026-11-28; wspierany do 2030). Python 3.15 (wydany 09.10.2026) uzytkownik sprawdzi przy kompilacji pierwszego produktu; wheele pytsk3 dla cp315 niepotwierdzone. Python instalowany osobno (wg zrodla nieoficjalnego systemowy python3 z CLT macOS to 3.9.6).
-- CI (ubuntu-latest, windows-latest, xcode-27) nie gwarantuje jadra 7 ani Windows 11 klienckiego - testy na minimalnych wersjach to osobne zadanie.
+- Python: minimum 3.15 (decyzja 2026-12-07; zwalidowane na 3.15.2). pytsk3 20260715 nie ma wheeli cp315: instalacja buduje ze zrodel (Linux: kompilator C/C++; macOS: Xcode CLT). libewf-python, libfsapfs-python, mypy maja wheele cp315.
+- CI wylaczone (2026-12-07): workflow tylko recznie (xcode-27, ubuntu-latest). Testy uruchamiane lokalnie: `pytest -m "integration or not integration"`, `ruff check .`, `mypy`.
 ## §2 Architektura
-Rdzen Python 3.14 + CLI; GUI PySide6; Rust (PyO3) tylko dla carvingu i hashowania.
+Rdzen Python 3.15 + CLI; GUI PySide6; Rust (PyO3) tylko dla carvingu i hashowania.
 Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
-## §3 Biblioteki (decyzje T-002, stan na 2026-11-24)
+## §3 Biblioteki (stan na 2026-12-07, PyPI)
 | Biblioteka | Wersja / stan | Licencja | Decyzja |
 |---|---|---|---|
-| libfsapfs/pyfsapfs | experimental; APFS v2; kompresja, szyfrowanie, xattr. BRAK: snapshoty, T2, Fusion, APFS v1. Paczki dystrybucji: 20240429 | LGPL-3 | Podstawa APFS (live volume). Snapshoty: luka -> T-010a |
-| pytsk3 | 20260715; wheele macOS arm64/x86_64, Linux, Windows, cp310-cp314 | Apache-2.0 / TSK | NTFS, ext4, FAT/exFAT, HFS+. APFS pool: do weryfikacji w T-010a |
-| libewf-python | 20260924; wheele macOS arm64, cp310-cp315; experimental | LGPL-3 | E01. Dynamiczne linkowanie, bez kopiowania kodu |
-| apfs-fuse | rozwoj wstrzymany od 03.2023; Linux/FUSE; szyfrowanie i Fusion | GPL-2 | NIE zalezmy. Tylko opcjonalna walidacja krzyzowa w osobnym procesie (FUSE = montowanie, sprzeczne z §4.2) |
-Zrodla: PyPI pytsk3, PyPI libewf-python, README libyal/libfsapfs, Wikipedia APFS.
-Nie zweryfikowano: istnienia wheeli pyfsapfs na PyPI dla wszystkich platform (T-010a); dostepnosci wheeli arm64 dla macOS 27 (T-021); nowszego niz 20240429 wydania libfsapfs (T-010a).
+| libfsapfs-python | 20261030, wheele cp310-cp315; experimental. Wg README (2024): brak snapshotow, T2, Fusion, APFS v1 - do sprawdzenia w T-010a | LGPL-3 | Podstawa APFS |
+| pytsk3 | 20260715, wheele do cp314 (cp315: build ze zrodel) | Apache-2.0 / TSK | NTFS, ext4, FAT/exFAT, HFS+ |
+| libewf-python | 20260924, wheele cp310-cp315; experimental | LGPL-3 | E01. Dynamiczne linkowanie |
+| PySide6 | 6.12.1 (Python <3.16) | LGPL-3 | GUI |
+| apfs-fuse | rozwoj wstrzymany od 03.2023; FUSE | GPL-2 | NIE zalezmy (montowanie, §4.2) |
+Narzedzia dev: pytest 9.2, ruff 0.17.6 (jawna lista regul w pyproject), mypy 2.4 (konfiguracja w pyproject).
 ## §4 Bezpieczenstwo (krytyczne)
 4.1 Dowod tylko jako strumien bajtow, O_RDONLY.
 4.2 Brak auto-montowania; recznie: ro,nobrowse,noowners,noexec,nosuid.
@@ -31,14 +31,14 @@ ZALOZENIE PROJEKTOWE (obowiazuje niezaleznie od platformy): worker NIE dostaje s
 | Platforma | Mechanizm (warstwa 2) | Stan wg zrodel | Ryzyko / luka |
 |---|---|---|---|
 | macOS | Seatbelt przez `sandbox-exec` z profilem SBPL (deny network*, file-write* poza katalogiem tymczasowym) + `setrlimit` + katalog tymczasowy na uruchomienie | `sandbox-exec` oficjalnie przestarzaly, ale dziala (wg zrodel nieoficjalnych m.in. na macOS 15 i 26.3); jedyny dokumentowany sposob nalozenia profilu Seatbelt na dowolny proces CLI; App Sandbox wymaga podpisu i entitlement `com.apple.security.app-sandbox`, a Apple pcha go dla aplikacji GUI | Apple moze usunac `sandbox-exec` bez ostrzezenia. Alternatywy (XPC service z App Sandbox w .app, osobny uzytkownik systemowy, Apple container) = osobne zadanie po T-021. NIE zweryfikowano na macOS 27 (minimum hosta, §1) |
-| Linux | Landlock (ograniczenie plikow i sieci bez roota) + seccomp-bpf + `setrlimit`/cgroups v2 `pids.max` | Landlock w jadrze (kernel.org, man landlock(7)); jadro 7.0 = Landlock ABI 8, 7.1 = ABI 9, wiec minimum hosta §1 gwarantuje ABI >= 8, o ile jadro ma CONFIG_SECURITY_LANDLOCK i Landlock jest wlaczony przy starcie; istnieja bindingi Pythona (`py-landlock`) i biblioteka Sandlock | Zawsze sprawdzac ABI w czasie dzialania (landlock_create_ruleset), nie numer jadra; brak Landlock = twardy blad (§4.6) lub fallback bubblewrap |
-| Windows | AppContainer bez capabilities (brak sieci, brak wiekszosci plikow) + Job Object (kill-on-close, limit aktywnych procesow, limit pamieci) | AppContainer = dokumentacja Microsoft; wzorzec z Chromium-podobnych renderowan; fallback: restricted token + low integrity + Job Object | Tworzenie AppContainer z Pythona wymaga wywolan WinAPI (ctypes/pywin32) - zlozone i nietestowane; Windows dopiero po macOS |
+| Linux | ZAIMPLEMENTOWANE (T-012e2/e5): Landlock (odczyt: biblioteki systemowe + Python i sys.path bez cwd; zapis: tylko tmpdir tego uruchomienia; TCP i scope wg ABI) + seccomp-bpf deny-list (wszystkie gniazda, clone/clone3/fork/vfork, execve(at), ptrace, mount, bpf, io_uring, x32 i in.) + `setrlimit`. Sandbox przed importem parsera | Landlock w jadrze (kernel.org, man landlock(7)); jadro 7.0 = Landlock ABI 8, 7.1 = ABI 9, wiec minimum hosta §1 gwarantuje ABI >= 8, o ile jadro ma CONFIG_SECURITY_LANDLOCK i Landlock jest wlaczony przy starcie; istnieja bindingi Pythona (`py-landlock`) i biblioteka Sandlock | Zawsze sprawdzac ABI w czasie dzialania (landlock_create_ruleset), nie numer jadra; brak Landlock = twardy blad (§4.6) lub fallback bubblewrap |
+| Windows (ODLOZONY) | AppContainer bez capabilities (brak sieci, brak wiekszosci plikow) + Job Object (kill-on-close, limit aktywnych procesow, limit pamieci) | AppContainer = dokumentacja Microsoft; wzorzec z Chromium-podobnych renderowan; fallback: restricted token + low integrity + Job Object | Tworzenie AppContainer z Pythona wymaga wywolan WinAPI (ctypes/pywin32) - zlozone i nietestowane; Windows dopiero po macOS |
 Nie rob izolacji "w Pythonie" (exec/eval, ograniczone builtins) - w procesie nie jest to granica bezpieczenstwa.
 ### §4.6 Decyzje domyslne T-012 (przyjete 2026-11-28, uzytkownik nie odpowiedzial na pytania 1-5; zmien na zyczenie)
-1. Kolejnosc: macOS najpierw, Linux i Windows jako osobne zadania T-012e2/e3.
+1. Kolejnosc: macOS najpierw, Linux i Windows jako osobne zadania T-012e2/e3. Stan 2026-12-07: Linux gotowy, macOS = opcja B (App Sandbox w .app, CLI bez sandboxa), Windows odlozony.
 2. Dostep do danych przez IPC od rodzica (zalozenie powyzej); decyzja o deskryptorze dla pytsk3 dopiero po T-022 (benchmark).
 3. Worker w Pythonie (subprocess); Rust dopiero po benchmarku.
-4. Brak izolacji systemowej na platformie = twardy blad; wylaczenie tylko flaga `--unsafe-no-sandbox`, zapisywana w audycie.
+4. Brak izolacji systemowej na platformie = twardy blad; wylaczenie tylko flaga `--unsafe-no-sandbox`, zapisywana w audycie. WYJATEK: CLI na macOS (decyzja B) dziala bez sandboxa; flaga i wpis w audycie jeszcze nie istnieja (T-012f).
 5. Spike T-012a wykonany (ten dokument).
 ## §5 Baza case
 SQLite (opcjonalnie PostgreSQL).

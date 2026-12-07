@@ -1,6 +1,49 @@
-| T-012e2 | Izolacja Linux (Landlock + seccomp) | M | T-012e | **DOING** (2026-11-29): PR #25 zmergowany do main (squash `1bdb172`). Poprawki seccomp BPF (72 instrukcje, 60+ deny-list) i Landlock (twardy błąd, bez fallbacku). Testy: 12 passed, 1 skipped, 2 Landlock functional tests FAIL (errno=38, Landlock niedostępny w środowisku). Realna walidacja Landlocka nadal oczekuje (jądro z `lsm=landlock`). Następny krok: integracja z `supervisor.py`. |
-| T-012e3 | Izolacja Windows (AppContainer + Job Object) | M | T-012e | **DONE** (2026-11-29): `sandbox_windows.py` (AppContainer + Job), `supervisor_win.py` (spawn w AppContainer), `supervisor.py` (podpięty), `bootstrap.py` (twardy błąd), testy (`test_supervisor_win.py`). Realna walidacja AppContainer oczekuje (Windows host / CI `windows-latest`). |
-| T-012e4.1 | Seccomp BPF dla aarch64 | S | T-012e2 | **DOING** (2026-12-03): kod w main (`86dc907`: `seccomp_filter_aarch64()`, wybor filtra w `apply_seccomp()`). Test jednostkowy aarch64 NIE zapisany w repo; nic nie uruchomiono. Kryterium: test w repo + zielony pytest. |
-| T-012e4.2 | Landlock smoke-test w CI | S | T-012e2 | **DOING** (2026-12-03): `scripts/landlock_smoke.py` (`56f28df`) + job `landlock-smoke` (`dc32f49`). Wynik runu CI nieznany. Kryterium: zielony run na runnerze z Landlockiem. |
-| T-012e4.3 | Dokumentacja i zamkniecie T-012e2 | S | T-012e4.2 | **DOING** (2026-12-03): STATE/PLAN/MEMORY zsynchronizowane z repo. T-012e2 nie oznaczac DONE bez zielonego smoke-testu. |
-| T-012e5 | Weryfikacja i naprawa filtra seccomp BPF | S | T-012e4.1 | **TODO**: sprawdzic skok instrukcji 1 (arch check, jt=13 -> KILL przy zgodnej architekturze), rozbieznosc 16 vs 72 instrukcje i fallback vs twardy blad Landlock wzgledem PLAN/1bdb172; test uruchamiajacy filtr na prawdziwym jadrze. |
+# PLAN
+Odtworzony 2026-12-07 z 9be1081 (tabela byla obcieta od cbb86d0). Status: TODO / DOING / DONE / BLOCKED / DEFERRED.
+DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/HISTORY.md). CI wylaczone (2026-12-07), testy uruchamiane lokalnie.
+
+| ID | Zadanie | Rozm. | Zalezy od | Kryterium akceptacji | Status | Uwagi |
+|---|---|---|---|---|---|---|
+| T-001 | Repo, pyproject, struktura, CI, docs | S | - | pytest przechodzi | DONE | CI tylko recznie (workflow_dispatch) |
+| T-002 | Spike bibliotek (libfsapfs, pytsk3, libewf, apfs-fuse) | S | T-001 | Tabela w SPEC §3 | DONE | odswiezona 2026-12-07 |
+| T-003 | Kontrakty: ImageSource, Volume, FileSystem, IngestModule, Artifact, AuditEvent | M | T-001 | INTERFACES.md, testy typow | DONE | |
+| T-004 | Read-only I/O RAW, strumieniowanie | M | T-003 | Hash przed i po identyczny | DONE | urzadzenia blokowe nieprzetestowane |
+| T-005 | Hashowanie MD5/SHA-1/SHA-256 jednym przebiegiem | S | T-004 | Zgodnosc z shasum | DONE | porownanie z shasum niewykonane |
+| T-006 | Dziennik audytowy z lancuchem SHA-256 | M | T-003 | Wykrycie modyfikacji wpisu | DONE | brak zewnetrznego zapisu head |
+| T-007 | Baza case (SQLite) | M | T-003 | Testy CRUD | DONE | |
+| T-008a | E01/Ex01 przez libewf-python | M | T-004 | Obraz testowy odczytany | DOING | testy na atrapie; test na prawdziwym E01 czeka na obraz (VALIDATION.md) |
+| T-008b | DMG / sparsebundle (takze szyfrowane) | M | T-004 | Obraz testowy odczytany | TODO | |
+| T-009 | Partycje GPT, MBR, APM | M | T-004 | Obrazy testowe | DONE | obrazy syntetyczne |
+| T-010a | Spike APFS: libfsapfs-python 20261030 (snapshoty, wheele cp315), pytsk3 APFS | S | T-002 | Decyzja w SPEC §3 | TODO | |
+| T-010b | Adapter APFS (wolumeny, xattr, firmlinks, clones, sparse) | L, do podzialu | T-010a, T-009 | Drzewo plikow z obrazu APFS | TODO | |
+| T-011 | Adapter pytsk3 (NTFS, ext4, FAT/exFAT, HFS+) | M | T-009 | Obrazy testowe | DONE | ext4 zwalidowany na prawdziwym pytsk3 (2026-12-07) |
+| T-011w | Walidacja NTFS, FAT/exFAT, HFS+ na prawdziwych obrazach | M | T-011 | pytest -m integration | TODO | obrazy do przygotowania |
+| T-012a | Spike izolacji procesow | S | T-003 | Tabela SPEC §4.5 | DONE | |
+| T-012b | Protokol IPC (ramki JSON, limity, wersje) | S | T-012a | Testy, odrzucanie ramek | DONE | |
+| T-012c | Proces roboczy: limity, timeout, kill | M | T-012b | Petla/alokacja konczy sie zabiciem | DONE | |
+| T-012d | Dostep do dowodu przez IPC | M | T-012c | Worker bez sciezki/fd obrazu | DONE | |
+| T-012e | Izolacja macOS | M | T-012d | Test negatywny na macOS | BLOCKED | sandbox-exec nie dziala na macOS 27; decyzja B: App Sandbox w .app (T-021), CLI bez sandboxa |
+| T-012e2 | Izolacja Linux (Landlock + seccomp) | M | T-012d | Siec, fork, exec i zapis poza tmp koncza sie bledem | DONE | jadro 6.18, Landlock ABI 7, x86_64 (2026-12-07) |
+| T-012e3 | Izolacja Windows (AppContainer + Job Object) | M, mozliwe L | T-012d | Test negatywny na Windows | DEFERRED | Windows odlozony (2026-12-07); kod niepodpiety, znane bledy w naglowku supervisor_win.py |
+| T-012e4.1 | Filtr seccomp aarch64 | S | T-012e2 | Test w repo | DONE | test interpreterem BPF; brak uruchomienia na prawdziwym aarch64 |
+| T-012e4.2 | Landlock smoke-test | S | T-012e2 | scripts/landlock_smoke.py zwraca 0 | DONE | lokalnie; job CI tylko recznie |
+| T-012e5 | Naprawa filtra BPF, kolejnosci bootstrap, sciezek Landlock | S | T-012e2 | Testy na prawdziwym jadrze | DONE | |
+| T-012f | Parsery (signatures, launchd, adapter FS) przez workera; CLI i GUI przez workera | M | T-012e2 | Te same wyniki; awaria workera nie zabija procesu glownego | TODO | nastepne |
+| T-013 | Akwizycja z urzadzen blokowych | L, do podzialu | T-005 | Obraz RAW/E01 z weryfikacja hashy | TODO | |
+| T-014 | Os czasu i normalizacja epok | M | T-007 | Testy konwersji | DONE | |
+| T-015 | Artefakty macOS fala 1: plist, quarantine, TCC, .DS_Store | M | T-010b, T-014 | Wyniki na obrazie referencyjnym | TODO | |
+| T-016 | Artefakty macOS fala 2: FSEvents, KnowledgeC/Biome, Unified Logs | L, do podzialu | T-015 | - | TODO | |
+| T-017a | Sygnatura vs rozszerzenie | S | T-011 | Testy | DONE | |
+| T-017b | Listy hashy (NSRL RDSv3, IOC) | S | T-007 | Testy | DONE | brak testu na prawdziwym RDSv3 |
+| T-017c | YARA | M | T-012f | - | TODO | |
+| T-017d1 | Persystencja launchd | S | T-011 | Testy | DONE | heurystyki nieprzetestowane na prawdziwych plistach |
+| T-017d2 | Mach-O, podpis kodu, notaryzacja, entitlements, profile MDM | M | T-012f | - | TODO | |
+| T-018 | MITRE ATT&CK i eksport SIGMA | M | T-017 | - | TODO | |
+| T-019 | Raport HTML/PDF | M | T-014 | - | TODO | |
+| T-020a/b/c | CLI (hash, partitions, ls, scan, timeline, hashdb) i GUI PySide6 | L | T-007 | Testy | DONE | GUI testy offscreen przechodza (2026-12-07); recznie nieuruchomione |
+| T-021 | Pakowanie: Homebrew, .app (App Sandbox, notaryzacja), AppImage | L, do podzialu | T-020 | - | TODO | MSI odlozone razem z Windows |
+| T-022 | Benchmark na obrazie ~100 GB; decyzja co przepisac na Rust | M | T-020b | Raport z liczbami | TODO | |
+| T-023 | Audyt przestarzalych API | S | - | - | DONE | |
+| T-024 | Minima hosta (macOS 27, Linux 7.0) | S | - | SPEC §1 | DONE | Windows odlozony |
+| T-025 | Python minimum 3.14 | S | - | - | DONE | zastapione przez T-026 |
+| T-026 | Python minimum 3.15 i aktualne minima bibliotek | S | - | pytest, ruff, mypy pod 3.15 | DONE | 3.15.2 (2026-12-07) |

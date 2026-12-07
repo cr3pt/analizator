@@ -1,0 +1,36 @@
+# analizator
+
+Otwarte narzedzie DFIR w stylu Autopsy / FTK Imager: tylko odczyt, offline, priorytet macOS i APFS.
+Stan projektu: `docs/STATE.md`; zadania: `docs/PLAN.md`; specyfikacja: `docs/SPEC.md`.
+
+## Wymagania
+- Python 3.15+
+- Host: macOS 27+ (Apple Silicon) lub Linux z Landlockiem. Windows jako host jest odlozony.
+- Opcjonalnie: `pytsk3` (systemy plikow; dla Pythona 3.15 kompiluje sie ze zrodel), `libewf-python` (E01), `PySide6` (GUI).
+
+## Instalacja
+```
+python3.15 -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev,fs,e01,gui]"
+```
+
+## Uzycie (przyklady)
+```
+analizator hash obraz.dd --case sprawa.noindex
+analizator partitions obraz.dd
+analizator ls obraz.dd -r
+analizator scan obraz.dd --case sprawa.noindex
+analizator timeline obraz.dd --case sprawa.noindex
+analizator gui obraz.dd --case sprawa.noindex
+```
+Na macOS katalog sprawy musi konczyc sie na `.noindex` (wylaczenie Spotlight, SPEC §4.3).
+
+## Testy
+```
+pytest -m "integration or not integration"
+ruff check .
+mypy
+python -P scripts/landlock_smoke.py   # tylko Linux
+```
+CI w GitHub Actions uruchamia sie tylko recznie (zakladka Actions, workflow `ci`).
+Walidacja na prawdziwych bibliotekach i obrazach: `docs/VALIDATION.md`.

@@ -25,12 +25,13 @@ Kierunek: WORKER_TO_PARENT = {hello, read, error, artifact, done}; PARENT_TO_WOR
 Typy JSON: hello/read/read_result/error/artifact/done (nazwy `type`); artifact: module, kind, source_path, timestamp_ns (int | null), data (obiekt), attack (lista lancuchow).
 
 ## Worker (src/analizator/worker, T-012c; SPEC 4.5)
-Modul workera: plik .py z `main(inp: BinaryIO, out: BinaryIO) -> int` (inp/out = kopie potokow IPC; fd 0 = /dev/null, fd 1 = stderr). Uruchamiany WYLACZNIE przez bootstrap: `python -X utf8 -s -B -m analizator.worker.bootstrap <limits-json> <modul>` (nazwa modulu: kropkowane identyfikatory); limity nakladane PRZED importem modulu.
+Modul workera: plik .py z `main(inp: BinaryIO, out: BinaryIO) -> int` (inp/out = kopie potokow IPC; fd 0 = /dev/null, fd 1 = stderr). Uruchamiany WYLACZNIE przez bootstrap: `python -X utf8 -s -B -P -m analizator.worker.bootstrap <limits-json> <modul>` (nazwa modulu: kropkowane identyfikatory), cwd = tmpdir. Kolejnosc: rlimity, sandbox (Linux), dopiero potem import modulu. Wyjscie 3 + "sandbox error" na stderr = blad sandboxa (status `sandbox`).
+bootstrap.py: TMP_ENV = "ANALIZATOR_WORKER_TMP" (katalog zapisu tego uruchomienia, tworzy i usuwa nadzorca), SANDBOX_EXIT = 3.
 limits.py: Limits(memory_bytes=1GiB, cpu_seconds=60, wall_seconds=120.0, max_open_files=64, max_artifacts=100000, max_stderr=65536, address_space_limit=True, rss_poll_seconds=0.1) (frozen, scisla walidacja; to_json()/from_json()); rlimit_plan(limits, platform) -> [(nazwa, soft, hard)]; apply_rlimits(limits) -> [nazwy]; UnsupportedPlatform(RuntimeError) (Windows = twardy blad do T-012e3)
 Plan rlimit (POSIX): CORE=0, FSIZE=0, NOFILE=n, CPU=(s, s+1), NPROC=0; Linux dodatkowo AS=memory_bytes (jesli address_space_limit). macOS: AS/DATA nie sa egzekwowane przez jadro - limit pamieci tylko przez watchdog RSS rodzica.
 rss.py: rss_bytes(pid) -> int | None (Linux /proc/PID/statm, inaczej `/bin/ps -o rss= -p PID`); rss_from_ps(pid, ps="/bin/ps")
-supervisor.py: ReadHandler = Callable[[ReadRequest], bytes]; run_worker(module, limits, on_read, *, extra_pythonpath=(), python=None) -> WorkerResult; WorkerResult(status, artifacts, errors, returncode, signal, stderr_tail, elapsed_s, hello, detail)
-status: ok | timeout | memory | artifacts | protocol | crashed (pierwsza przyczyna zabicia wygrywa). Worker dziala w nowej sesji/grupie procesow; zabicie = SIGKILL calej grupy. stderr_tail to tekst z dowodu/workera: przed wyswietleniem przez printable().
+supervisor.py: ReadHandler = Callable[[ReadRequest], bytes]; run_worker(module, limits, on_read, *, extra_pythonpath=(), python=None) -> WorkerResult (Windows: UnsupportedPlatform; T-012e3 odlozone); WorkerResult(status, artifacts, errors, returncode, signal, stderr_tail, elapsed_s, hello, detail)
+status: ok | timeout | memory | artifacts | protocol | sandbox | crashed (pierwsza przyczyna zabicia wygrywa). Worker dziala w nowej sesji/grupie procesow; zabicie = SIGKILL calej grupy. stderr_tail to tekst z dowodu/workera: przed wyswietleniem przez printable().
 
 ## Evidence (src/analizator/worker/evidence.py, T-012d; SPEC 4.5)
 Worker nie dostaje sciezki ani deskryptora dowodu: wysyla ReadRequest(id, offset, length), rodzic odpowiada z handlera podanego jako `on_read` do run_worker.
@@ -38,3 +39,9 @@ EvidenceReadHandler(size, read: Callable[[offset, length], bytes], max_read=MAX_
 image_handler(source: ImageSource, *, offset=0, length=None, max_read=MAX_READ) -> EvidenceReadHandler: okno [offset, offset+length) obrazu (np. jedna partycja), offsety workera liczone od 0; ValueError gdy okno poza obrazem.
 file_handler(fs: FileSystem, path, *, max_read=MAX_READ) -> EvidenceReadHandler: tresc jednego zwyklego pliku (kind == "file", inaczej EvidenceReadError); rozmiar ustalany przy tworzeniu.
 UWAGA: handler NIE zapobiega otwarciu obrazu przez worker, ktory pozna sciezke inna droga - to zadanie sandboxa (T-012e, e2, e3).
+
+## Sandbox Linux (src/analizator/worker/sandbox_linux.py, T-012e2/e5; SPEC 4.5)
+apply_sandbox(tmpdir, extra_read=()) -> str ("landlock-abiN+seccomp"); nieodwracalne, LandlockError(RuntimeError) = twardy blad.
+landlock_abi() -> int; handled_fs(abi) -> int; ruleset_attr(abi) -> bytes; python_read_paths() -> tuple[str, ...] (prefiksy + sys.path, bez cwd i sciezek wzglednych); landlock_restrict(tmpdir, read_paths) -> abi.
+seccomp_program(machine: "x86_64" | "aarch64") -> bytes (BPF: zla arch -> KILL, x32 -> KILL, ARCHES[machine] -> KILL, reszta ALLOW); apply_seccomp(machine=None).
+SYSTEM_READ_PATHS = /usr/lib, /usr/lib64, /lib, /lib64, /usr/share/zoneinfo. Po sandboxie worker jest jednowatkowy (clone zabija proces).
