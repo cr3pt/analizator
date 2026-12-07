@@ -92,11 +92,12 @@ def build_parser() -> argparse.ArgumentParser:
     gu.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
     gu.set_defaults(func=launch.cmd_gui)
 
-    rp = sub.add_parser("report", parents=[case], help="HTML report of a case (print to PDF in a browser)")
+    rp = sub.add_parser("report", parents=[case], help="HTML or PDF report of a case (offline, no browser)")
     rp.add_argument("--out", required=True, metavar="FILE", help="output .html file")
     rp.add_argument("--force", action="store_true", help="overwrite --out if it exists")
     rp.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
     rp.add_argument("--max-rows", type=int, default=10_000, help="artifact rows in the report")
+    rp.add_argument("--format", choices=("html", "pdf"), help="default: from --out extension (.pdf), else html")
     rp.set_defaults(func=commands_report.cmd_report)
 
     sg = sub.add_parser("sigma", parents=[case], help="export medium/high findings as Sigma rules (YAML)")

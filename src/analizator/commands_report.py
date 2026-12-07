@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from analizator import report
+from analizator import report, report_pdf
 from analizator.audit import verify
 from analizator.casedb import CaseDB
 from analizator.commands import EXIT_INTEGRITY, EXIT_OK, _case
@@ -53,17 +53,17 @@ def cmd_report(a: argparse.Namespace) -> int:
     _check_tz(a.tz)
     case, db, res, audit_path = _open(a, "report")
     try:
-        page = report.build_html(
-            case_name=Path(a.case).name, examiner=case.examiner if case else (a.examiner or "-"),
-            generated_ns=time.time_ns(), evidence=db.list_evidence(), artifacts=db.artifacts(),
-            notes=db.all_notes(), bookmarks=db.list_bookmarks(),
-            audit=read_audit(audit_path), verify=res, tz=a.tz, max_rows=a.max_rows)
-        data = page.encode("utf-8")
+        kw = dict(case_name=Path(a.case).name, examiner=case.examiner if case else (a.examiner or "-"),
+                  generated_ns=time.time_ns(), evidence=db.list_evidence(), artifacts=db.artifacts(),
+                  notes=db.all_notes(), bookmarks=db.list_bookmarks(),
+                  audit=read_audit(audit_path), verify=res, tz=a.tz, max_rows=a.max_rows)
+        fmt = a.format or ("pdf" if a.out.lower().endswith(".pdf") else "html")
+        data = report_pdf.build_pdf(**kw) if fmt == "pdf" else report.build_html(**kw).encode("utf-8")
         _write(a, data)
         if case:
             case.audit.append(case.examiner, "report_export", a.out,
                               sha256=hashlib.sha256(data).hexdigest(),
-                              details={"audit_ok": res.ok, "audit_entries": res.entries})
+                              details={"audit_ok": res.ok, "audit_entries": res.entries, "format": fmt})
     finally:
         db.close()
     print(f"{a.out}: {len(data)} bytes, audit chain {'OK' if res.ok else 'BROKEN'}")
