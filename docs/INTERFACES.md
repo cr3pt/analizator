@@ -131,3 +131,10 @@ macos_trash: scan_trash(fs, entries, errors) -> Iterator[Artifact] (module macos
 macos_dsstore: records(data) -> list[(name, code, type, value)], put_back(data) -> {name: (ptbL, ptbN)}.
 macos_timemachine: timemachine(path, ts, plist) -> timemachine_settings / timemachine_destination / timemachine_backup (module macos.system); redact_url(url).
 unix_auth: takze /private/var/log/system.log* i secure.log* (.gz, .bz2) -> module macos.auth.
+
+## Odzyskiwanie usunietych plikow (src/analizator/recover.py, T-033a)
+TskFileSystem.deleted_size(inode) -> int | None (None = metadane uzyte ponownie), read_inode(inode, offset, size) -> bytes.
+recover_messages(fs, entries, max_size, errors) -> worker.fs/recover_data {seq, inode, offset, b64 (<= 512 KiB), last, error?, size?, mtime_ns?, ...}.
+RecoveryWriter(out_dir, max_size, max_total).feed(artifact) -> rekord | None; close(); records. Weryfikuje kolejnosc, ciaglosc, limity (worker niezaufany).
+Worker op "recover" (path, max_size); InProcessFs/WorkerFs.recover(max_size, sink, path="/").
+CLI: `recover IMAGE --case C [--partition N] [--path /] [--max-size] [--max-total] [--json]`; audyt recover_start / recover_done (sha256 manifestu) / recover_failed.

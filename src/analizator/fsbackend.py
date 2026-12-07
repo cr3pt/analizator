@@ -73,6 +73,14 @@ class InProcessFs:
             sink(a)
         return self._errors(errors)
 
+    def recover(self, max_size: int, sink: ArtifactSink, path: str = "/") -> list[str]:
+        from analizator.recover import recover_messages
+
+        errors: list[str] = []
+        for a in recover_messages(self._fs, self._fs.walk(path), max_size, errors):
+            sink(a)
+        return self._errors(errors)
+
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
         e = self._fs.stat(path)
         try:
@@ -133,6 +141,11 @@ class WorkerFs:
                path: str = "/") -> list[str]:
         return self._run({"op": "search", "patterns": patterns, "max_hits": max_hits, "max_size": max_size,
                           "path": path}, on_artifact=sink)
+
+    def recover(self, max_size: int, sink: ArtifactSink, path: str = "/") -> list[str]:
+        from analizator.recover import KIND
+
+        return self._run({"op": "recover", "max_size": max_size, "path": path}, on_artifact=sink, meta_kind=KIND)
 
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
         got: list[FileEntry] = []

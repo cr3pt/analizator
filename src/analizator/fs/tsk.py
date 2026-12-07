@@ -179,6 +179,23 @@ class TskFileSystem:
             return bytes(f.read_random(offset, n))
         return bytes(f.read_random(offset, n, attr.info.type, attr.info.id))
 
+    def deleted_size(self, inode: int) -> int | None:
+        """Size of a deleted file's content, or None if its metadata entry was reused (T-033)."""
+        try:
+            meta = self._fs.open_meta(inode=inode).info.meta
+        except OSError:
+            return None
+        if meta is None or not int(meta.flags) & int(self._tsk.TSK_FS_META_FLAG_UNALLOC):
+            return None
+        return int(meta.size)
+
+    def read_inode(self, inode: int, offset: int, size: int) -> bytes:
+        if offset < 0 or size < 0:
+            raise ValueError("offset and size must be non-negative")
+        f = self._fs.open_meta(inode=inode)
+        n = min(size, max(0, int(f.info.meta.size) - offset))
+        return bytes(f.read_random(offset, n)) if n else b""
+
     def xattrs(self, path: str) -> dict[str, bytes]:
         f = self._open(path)
         out: dict[str, bytes] = {}
