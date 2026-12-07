@@ -34,6 +34,10 @@ def build_parser() -> argparse.ArgumentParser:
     aq.add_argument("source", help="block device (Linux /dev/sdX, macOS /dev/rdiskN) or file")
     aq.add_argument("--out", required=True, metavar="FILE", help="new image file (never overwritten)")
     aq.add_argument("--no-verify", action="store_true", help="skip re-hashing the written image")
+    aq.add_argument("--format", choices=("raw", "e01"), default="raw", help="raw (default) or e01 (--out X.E01)")
+    aq.add_argument("--segment-size", type=int, default=1500, metavar="MiB", help="E01 segment size (default 1500)")
+    for name in ("case-number", "evidence-number", "description", "notes"):
+        aq.add_argument(f"--{name}", default="", help=f"E01 header: {name.replace('-', ' ')}")
     aq.add_argument("--json", action="store_true")
     aq.set_defaults(func=commands_acquire.cmd_acquire)
 

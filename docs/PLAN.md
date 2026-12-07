@@ -34,7 +34,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-012f2 | GUI: drzewo, podglad i metadane przez workera | M | T-012f1 | GUI nie laduje pytsk3 w procesie glownym | DONE | 2026-12-07; krotki worker na kazde zadanie (prosto, wolniej); stala sesja workera = T-022 jesli benchmark pokaze potrzebe |
 | T-012f3 | Flaga `--unsafe-no-sandbox` i twardy blad bez sandboxa (poza macOS CLI) | S | T-012f1 | Test + wpis w audycie | TODO | |
 | T-013a | Akwizycja RAW z pliku/urzadzenia: O_RDONLY, hashe w jednym przebiegu, zle sektory (zerowanie + log), weryfikacja, sidecar JSON, audyt | M | T-005 | Testy + losetup --read-only | DONE | 2026-12-07; brak testu na sprzecie z uszkodzonymi sektorami (symulacja EIO); docs/ACQUISITION.md |
-| T-013b | Wyjscie E01 (libewf zapis, metadane sprawy, hashe w kontenerze) | M | T-013a | Obraz E01 czytany przez ewfverify i nasz odczyt | TODO | sprawdzic, czy libewf-python wspiera zapis |
+| T-013b | Wyjscie E01 (wlasny writer EWF-E01, metadane sprawy, hashe w kontenerze, error2) | M | T-013a | Obraz E01 czytany przez ewfverify i nasz odczyt | DONE | 2026-12-07; libewf-python nie zapisuje (brak zlib w kolach), wiec writer w czystym Pythonie; zweryfikowany libewf 20261030 i ewfverify 20140814; brak testu w EnCase/FTK |
 | T-013c | macOS: /dev/rdiskN, diskutil info/plist, odmowa przy zamontowanych wolumenach, wyrownanie odczytu | S | T-013a | Test na macOS z obrazem DMG podpietym jako urzadzenie (hdiutil attach -nomount) | TODO | wymaga macOS |
 | T-013d | Akwizycja logiczna (pliki z wolumenu, manifest z hashami, xattrs) | M | T-013a | Testy | TODO | |
 | T-014 | Os czasu i normalizacja epok | M | T-007 | Testy konwersji | DONE | |
