@@ -138,3 +138,9 @@ recover_messages(fs, entries, max_size, errors) -> worker.fs/recover_data {seq, 
 RecoveryWriter(out_dir, max_size, max_total).feed(artifact) -> rekord | None; close(); records. Weryfikuje kolejnosc, ciaglosc, limity (worker niezaufany).
 Worker op "recover" (path, max_size); InProcessFs/WorkerFs.recover(max_size, sink, path="/").
 CLI: `recover IMAGE --case C [--partition N] [--path /] [--max-size] [--max-total] [--json]`; audyt recover_start / recover_done (sha256 manifestu) / recover_failed.
+
+## Carving (src/analizator/carve.py, fs/tsk_alloc.py, worker/tasks/fs_carve.py; T-033b)
+carve.TYPES {jpeg, png, gif, pdf, zip} -> (regex naglowka, funkcja konca, max rozmiar); header_regex(types); carve_range(read, start, end, types) -> (typ, offset, dlugosc); carve_messages(...) -> strumien recover_data ze sciezka "carved/<typ>@<offset w partycji>".
+tsk_alloc.unallocated_ranges(TskFileSystem) -> [(start, end)] bajtow; merge(), complement().
+Worker op "carve" (types, scope unallocated|all; scope all nie otwiera FS). WorkerFs.carve(types, scope, sink); InProcessFs.carve -> RuntimeError.
+CLI: `carve IMAGE --case C [--types jpeg,png,...] [--all] [--max-size] [--max-total] [--json]` -> <case>/carved/<czas>/NNNNNN.bin + manifest.json; artefakty `carved_file` (type, partition_offset, image_offset, hashe); audyt carve_start/done/failed.
