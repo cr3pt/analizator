@@ -2,7 +2,14 @@
 import argparse
 import sys
 
-from analizator import __version__, commands, commands_acquire, commands_fs, commands_report
+from analizator import (
+    __version__,
+    commands,
+    commands_acquire,
+    commands_fs,
+    commands_report,
+    commands_search,
+)
 from analizator.gui import launch
 
 
@@ -95,6 +102,17 @@ def build_parser() -> argparse.ArgumentParser:
     tm.add_argument("--out", metavar="FILE", help="output file (default: stdout)")
     tm.add_argument("--force", action="store_true", help="overwrite --out if it exists")
     tm.set_defaults(func=commands_fs.cmd_timeline)
+
+    se = sub.add_parser("search", parents=[case, fsp], help="full-text / regex search in file contents")
+    se.add_argument("image")
+    se.add_argument("--text", action="append", metavar="STRING", help="literal text (UTF-8 and UTF-16LE); repeatable")
+    se.add_argument("--regex", action="append", metavar="RE", help="Python regex over raw bytes; repeatable")
+    se.add_argument("-i", "--ignore-case", action="store_true", help="ASCII case-insensitive")
+    se.add_argument("--path", default="/", help="search under this directory (default /)")
+    se.add_argument("--max-hits", type=int, default=10_000)
+    se.add_argument("--max-size", type=int, default=1 << 30, help="skip larger files (bytes)")
+    se.add_argument("--json", action="store_true")
+    se.set_defaults(func=commands_search.cmd_search)
 
     gu = sub.add_parser("gui", help="graphical viewer (needs PySide6; read-only)")
     gu.add_argument("image", nargs="?")

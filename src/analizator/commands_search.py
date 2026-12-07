@@ -1,0 +1,57 @@
+# FILE: src/analizator/commands_search.py
+"""CLI `search` (T-032): full-text / regex search in the worker; hits stored as case artifacts."""
+import argparse
+import json
+from typing import Any
+
+from analizator import __version__
+from analizator.commands import EXIT_OK, _case
+from analizator.commands_fs import _evidence_sha, _sandbox, _warn, opened
+from analizator.contracts.types import Artifact
+from analizator.detect.search import validate
+
+
+def patterns(a: argparse.Namespace) -> list[dict[str, Any]]:
+    specs = [{"kind": "text", "value": v, "ignore_case": a.ignore_case} for v in a.text or []]
+    specs += [{"kind": "regex", "value": v, "ignore_case": a.ignore_case} for v in a.regex or []]
+    if not specs:
+        raise ValueError("give at least one --text or --regex")
+    return validate(specs)
+
+
+def cmd_search(a: argparse.Namespace) -> int:
+    if not a.case:
+        raise ValueError("--case is required for search")
+    specs = patterns(a)
+    case = _case(a)
+    assert case is not None
+    hits: list[Artifact] = []
+    try:
+        with opened(a) as (_, fs, part):
+            case.audit.append(case.examiner, "search_start", a.image, sha256=_evidence_sha(case, a.image),
+                              details={"partition": part.index, "volume": getattr(a, "volume", 0),
+                                       "patterns": specs, "max_hits": a.max_hits, "tool_version": __version__,
+                                       "sandbox": _sandbox(a)})
+
+            def sink(art: Artifact) -> None:
+                case.db.add_artifact(art)
+                hits.append(art)
+
+            errors = fs.search(specs, a.max_hits, a.max_size, sink, a.path)
+        case.audit.append(case.examiner, "search_done", a.image,
+                          details={"hits": len(hits), "errors": len(dict.fromkeys(errors))})
+    except Exception as exc:
+        case.audit.append(case.examiner, "search_failed", a.image, details={"error": str(exc)[:300]})
+        raise
+    finally:
+        case.close()
+    rows = [{"path": h.source_path, **{k: h.data.get(k) for k in ("pattern", "encoding", "offset", "context")}}
+            for h in hits]
+    if a.json:
+        print(json.dumps({"hits": rows, "errors": len(dict.fromkeys(errors))}, indent=2, ensure_ascii=False))
+    else:
+        for r in rows:
+            print(f"{r['path']}\t{r['offset']}\t{r['pattern']} [{r['encoding']}]\t{r['context']}")
+        print(f"hits={len(rows)}")
+    _warn(errors)
+    return EXIT_OK

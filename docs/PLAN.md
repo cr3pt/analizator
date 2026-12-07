@@ -74,7 +74,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-030 | Kosz (.Trash + put-back z .DS_Store), Time Machine i lokalne snapshoty (metadane), logi sudo/auth | S | T-015b | Testy | TODO | uzupelnienie MVP |
 | T-031a | Linux/Unix: auth.log/secure (+ .gz), bash/zsh history, crontab (Linux i macOS) | M | T-011 | Testy na liniach w formacie Ubuntu/RHEL + skan w workerze | DONE | 2026-12-07; detektory `authlog`, `shellhistory`, `cron`; ATT&CK T1078, T1110.001, T1548(.003), T1136.001, T1053.003, T1059.004; rok w syslog z mtime pliku; brak testu na logach z prawdziwego systemu |
 | T-031b | systemd journal (.journal: obiekty, kompresja xz/lz4/zstd) | M | T-031a | Test na pliku z journalctl | TODO | |
-| T-032 | Wyszukiwanie full-text i regex w workerze (limity, kodowania UTF-8/UTF-16) | M | T-012f1 | Test na ext4 | TODO | uzupelnienie MVP |
+| T-032 | Wyszukiwanie full-text i regex w workerze (limity, kodowania UTF-8/UTF-16) | M | T-012f1 | Test na ext4 | DONE | 2026-12-07; CLI `search` (--text, --regex, -i, --path, --max-hits), trafienia jako artefakty `search_hit` + audyt; regex tylko na bajtach UTF-8; dopasowania dluzsze niz 4 KiB na granicy okna moga umknac; bez nieprzydzielonej przestrzeni (T-033) |
 | T-033 | Usuniete pliki i przestrzen nieprzydzielona: eksport usunietych (pytsk3), carving sygnatur | M | T-011 | Test na FAT/ext4 z usunietymi plikami | TODO | uzupelnienie MVP |
 | T-034 | Sprawa: notatki, tagi, zakladki (CLI + raport) | S | T-007 | Testy | TODO | uzupelnienie MVP |
 | T-035 | Artefakty Windows (Registry, Prefetch, EVTX, LNK, Jump Lists, $MFT, USN, Amcache) | L | T-011 | - | DEFERRED | Windows odlozony (decyzja Marcina 2026-12-07) |
