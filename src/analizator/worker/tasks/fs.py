@@ -19,7 +19,7 @@ from analizator.worker.client import Channel, RemoteImage
 OPS = frozenset({"walk", "scan", "digests", "stat", "read"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
-                       "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "yara"})
+                       "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages", "notes", "yara"})
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length"}
@@ -125,6 +125,14 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         from analizator.artifacts.browsers import scan_browsers
 
         yield from scan_browsers(fs, fs.walk(), errors)
+    if "messages" in p["detectors"]:
+        from analizator.artifacts.macos_messages import scan_messages
+
+        yield from scan_messages(fs, fs.walk(), errors)
+    if "notes" in p["detectors"]:
+        from analizator.artifacts.macos_notes import scan_notes
+
+        yield from scan_notes(fs, fs.walk(), errors)
     if "yara" in p["detectors"]:
         from analizator.detect.yara_scan import scan_yara
 
