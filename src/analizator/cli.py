@@ -20,6 +20,8 @@ def build_parser() -> argparse.ArgumentParser:
     fsp = argparse.ArgumentParser(add_help=False)
     fsp.add_argument("--partition", type=int, metavar="N",
                      help="partition index from 'partitions' (omit if the image has no partition table)")
+    fsp.add_argument("--volume", type=int, default=0, metavar="N",
+                     help="APFS volume index inside the container (default 0)")
     fsp.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
 
     h = sub.add_parser("hash", parents=[case], help="MD5/SHA-1/SHA-256 of an image (RAW or E01, read-only)")
@@ -33,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     pt.add_argument("--json", action="store_true")
     pt.set_defaults(func=commands.cmd_partitions)
 
-    ls = sub.add_parser("ls", parents=[fsp], help="list files in a filesystem (needs pytsk3)")
+    ls = sub.add_parser("ls", parents=[fsp], help="list files in a filesystem (pytsk3; APFS: libfsapfs-python)")
     ls.add_argument("image")
     ls.add_argument("--path", default="/")
     ls.add_argument("-r", "--recursive", action="store_true")

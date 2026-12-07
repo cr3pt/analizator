@@ -22,6 +22,11 @@ Niepotwierdzone bez tego testu: nazwy metod pyewf (seek_offset, read_buffer, get
 Nieweryfikowane bez uruchomienia: sam kod app.py (nie byl uruchomiony nigdzie), wyglad, zachowanie na macOS (Retina, natywne dialogi), duze katalogi (UI laduje dzieci w watku glownym).
 Reczny test: `analizator gui obraz.dd --case katalog_case.noindex`, wybierz partycje, rozwin katalogi, zaznacz plik, sprawdz karty Hex/Text/Metadata/Artifacts.
 
+## T-010b: tests/test_apfs_real.py (APFS, opt-in, obraz tworzony na macOS)
+`sh scripts/make_apfs_fixture.sh /tmp/apfs-fixture` (hdiutil: GPT + kontener APFS z plikami syntetycznymi, wynik raw `.cdr`), potem:
+`pip install -e ".[dev,apfs]" && ANALIZATOR_TEST_APFS=/tmp/apfs-fixture/apfs.cdr pytest -m integration tests/test_apfs_real.py -v`
+Sprawdza: wykrycie APFS w partycji GPT, listing przez workera, odczyt pliku, xattr com.apple.quarantine, czasy (mtime, btime, added time), brak zmian obrazu.
+
 ## Nadal niezwalidowane
-NTFS (ADS, $I30, usuniete wpisy), FAT/exFAT (czasy 2 s, LFN), HFS+ (resource forks, xattr), ext4 xattr, APFS (poza zakresem pytsk3), DMG/sparsebundle (T-008b).
+NTFS (ADS, $I30, usuniete wpisy), FAT/exFAT (czasy 2 s, LFN), HFS+ (resource forks, xattr), ext4 xattr, APFS na prawdziwym obrazie (test gotowy, czeka na uruchomienie na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle (T-008b).
 Obrazy do tych formatow trzeba przygotowac na maszynie z odpowiednimi narzedziami (mkntfs/ntfs-3g, mkfs.vfat+mtools, hdiutil); wklej wynik `pytest -m integration -v`, a dopisze testy.

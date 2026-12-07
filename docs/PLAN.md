@@ -14,8 +14,10 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-008a | E01/Ex01 przez libewf-python | M | T-004 | Obraz testowy odczytany | DOING | testy na atrapie; test na prawdziwym E01 czeka na obraz (VALIDATION.md) |
 | T-008b | DMG / sparsebundle (takze szyfrowane) | M | T-004 | Obraz testowy odczytany | TODO | |
 | T-009 | Partycje GPT, MBR, APM | M | T-004 | Obrazy testowe | DONE | obrazy syntetyczne |
-| T-010a | Spike APFS: libfsapfs-python 20261030 (snapshoty, wheele cp315), pytsk3 APFS | S | T-002 | Decyzja w SPEC §3 | TODO | |
-| T-010b | Adapter APFS (wolumeny, xattr, firmlinks, clones, sparse) | L, do podzialu | T-010a, T-009 | Drzewo plikow z obrazu APFS | TODO | |
+| T-010a | Spike APFS: libfsapfs-python 20261030 (snapshoty, wheele cp315), pytsk3 APFS | S | T-002 | Decyzja w SPEC §3 | DONE | 2026-12-07: API sprawdzone na zainstalowanej paczce; brak API snapshotow i usunietych plikow |
+| T-010b | Adapter APFS: wolumen, drzewo, odczyt, xattr, czasy (w tym added time), CLI --volume, przez workera | M | T-010a, T-009 | Drzewo plikow z prawdziwego obrazu APFS | DOING | kod + testy na atrapie API; test na prawdziwym obrazie gotowy (VALIDATION.md), czeka na uruchomienie na macOS (budowanie obrazu APFS w chmurze zablokowane) |
+| T-010c | Zaszyfrowane wolumeny APFS (haslo/klucz odzyskiwania bez argv, np. przez IPC) | S | T-010b | Test na zaszyfrowanym obrazie | TODO | tylko za zgoda/prawnie |
+| T-010d | Snapshoty APFS, firmlinks, clones, sparse | L, do podzialu | T-010b | - | TODO | libfsapfs-python nie ma API snapshotow: wlasny parser lub inna biblioteka |
 | T-011 | Adapter pytsk3 (NTFS, ext4, FAT/exFAT, HFS+) | M | T-009 | Obrazy testowe | DONE | ext4 zwalidowany na prawdziwym pytsk3 (2026-12-07) |
 | T-011w | Walidacja NTFS, FAT/exFAT, HFS+ na prawdziwych obrazach | M | T-011 | pytest -m integration | TODO | obrazy do przygotowania |
 | T-012a | Spike izolacji procesow | S | T-003 | Tabela SPEC §4.5 | DONE | |

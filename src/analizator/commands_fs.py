@@ -65,7 +65,8 @@ def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
     _check_tz(a.tz)
     with open_image(a.image) as img:
         part = select_partition(img, a.partition)
-        fs = WorkerFs(img, part) if USE_WORKER else InProcessFs(FS_FACTORY(img, part))
+        volume = getattr(a, "volume", 0) or 0
+        fs = WorkerFs(img, part, volume=volume) if USE_WORKER else InProcessFs(FS_FACTORY(img, part))
         yield img, fs, part
 
 
@@ -157,6 +158,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                 raise ValueError("no detectors enabled")
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, "offset": part.offset,
+                                       "volume": getattr(a, "volume", 0),
                                        "detectors": dets + (["hashes"] if hdb else []), "hashdb": a.hashdb,
                                        "tool_version": __version__, "sandbox": _sandbox(),
                                        "parser_process": "worker" if USE_WORKER else "in-process"})
