@@ -6,12 +6,12 @@ Stan projektu: `docs/STATE.md`; zadania: `docs/PLAN.md`; specyfikacja: `docs/SPE
 ## Wymagania
 - Python 3.15+
 - Host: macOS 27+ (Apple Silicon) lub Linux z Landlockiem. Windows jako host jest odlozony.
-- Opcjonalnie: `pytsk3` (systemy plikow; dla Pythona 3.15 kompiluje sie ze zrodel), `libewf-python` (E01), `PySide6` (GUI).
+- Opcjonalnie: `pytsk3` (NTFS, ext4, FAT, HFS+; dla Pythona 3.15 kompiluje sie ze zrodel), `libfsapfs-python` (APFS), `libewf-python` (E01), `PySide6` (GUI).
 
 ## Instalacja
 ```
 python3.15 -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev,fs,e01,gui]"
+pip install -e ".[dev,fs,apfs,e01,gui]"
 ```
 
 ## Uzycie (przyklady)
@@ -19,6 +19,7 @@ pip install -e ".[dev,fs,e01,gui]"
 analizator hash obraz.dd --case sprawa.noindex
 analizator partitions obraz.dd
 analizator ls obraz.dd -r
+analizator ls mac.dd --partition 2 --volume 0 -r   # APFS: wolumen w kontenerze
 analizator scan obraz.dd --case sprawa.noindex
 analizator timeline obraz.dd --case sprawa.noindex
 analizator gui obraz.dd --case sprawa.noindex

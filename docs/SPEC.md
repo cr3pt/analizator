@@ -14,7 +14,7 @@ Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
 ## §3 Biblioteki (stan na 2026-12-07, PyPI)
 | Biblioteka | Wersja / stan | Licencja | Decyzja |
 |---|---|---|---|
-| libfsapfs-python | 20261030, wheele cp310-cp315; experimental. Wg README (2024): brak snapshotow, T2, Fusion, APFS v1 - do sprawdzenia w T-010a | LGPL-3 | Podstawa APFS |
+| libfsapfs-python | 20261030, wheele cp310-cp315; experimental. API (T-010a, sprawdzone): container (open_file_object, wolumeny), volume (sciezki, set_password/set_recovery_password + unlock), file_entry (mode, rozmiar, czasy ns od 1970 w tym added time, xattr, odczyt). BRAK API: snapshoty, usuniete pliki, firmlinks/clones | LGPL-3 | Podstawa APFS (live volume), extra `apfs` |
 | pytsk3 | 20260715, wheele do cp314 (cp315: build ze zrodel) | Apache-2.0 / TSK | NTFS, ext4, FAT/exFAT, HFS+ |
 | libewf-python | 20260924, wheele cp310-cp315; experimental | LGPL-3 | E01. Dynamiczne linkowanie |
 | PySide6 | 6.12.1 (Python <3.16) | LGPL-3 | GUI |

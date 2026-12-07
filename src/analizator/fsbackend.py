@@ -60,8 +60,8 @@ class InProcessFs:
 
 
 class WorkerFs:
-    def __init__(self, img: Any, part: Partition, limits: Limits = FS_LIMITS) -> None:
-        self._img, self._part, self._limits = img, part, limits
+    def __init__(self, img: Any, part: Partition, limits: Limits = FS_LIMITS, volume: int = 0) -> None:
+        self._img, self._part, self._limits, self._volume = img, part, limits, volume
         self.fs_type = "unknown"
 
     def _run(self, params: dict[str, Any], on_artifact: ArtifactSink | None = None,
@@ -76,7 +76,7 @@ class WorkerFs:
 
         handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
         res = run_worker(TASK, self._limits, handler, on_artifact=arts, on_entry=on_entry,
-                         params={**params, "size": handler.size})
+                         params={**params, "size": handler.size, "volume": self._volume})
         errors = list(res.errors)
         if res.status != "ok":
             last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]

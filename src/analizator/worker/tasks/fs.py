@@ -17,7 +17,7 @@ from analizator.worker.client import Channel, RemoteImage
 OPS = frozenset({"walk", "scan", "digests"})
 DETECTORS = frozenset({"signatures", "launchd"})
 META_MODULE = "worker.fs"
-_KEYS = {"op", "size", "path", "recursive", "detectors", "max_size"}
+_KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume"}
 
 
 class TaskParamsError(ValueError):
@@ -27,10 +27,10 @@ class TaskParamsError(ValueError):
 def validate(params: Any) -> dict[str, Any]:
     if not isinstance(params, dict) or set(params) - _KEYS or not {"op", "size"} <= set(params):
         raise TaskParamsError(f"invalid params keys: {sorted(params) if isinstance(params, dict) else params!r}")
-    p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, **params}
+    p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
-    for name in ("size", "max_size"):
+    for name in ("size", "max_size", "volume"):
         if type(p[name]) is not int or p[name] < 0:
             raise TaskParamsError(f"{name} must be a non-negative integer")
     if type(p["path"]) is not str or not p["path"].startswith("/") or type(p["recursive"]) is not bool:
@@ -69,11 +69,23 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[
                        {"size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256})
 
 
+def open_fs(image: Any, size: int, volume: int) -> Any:
+    """APFS container -> libfsapfs (one volume); anything else -> pytsk3."""
+    from analizator.fs.apfs import ApfsFileSystem, is_apfs
+
+    if size >= 4096 and is_apfs(image):
+        return ApfsFileSystem(image, 0, size, volume)
+    from analizator.fs.tsk import TskFileSystem
+
+    return TskFileSystem(image, Partition(0, 0, size, "none", ""))
+
+
 def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
-    if fs_factory is None:
-        from analizator.fs.tsk import TskFileSystem as fs_factory
     image = RemoteImage(ch, p["size"])
-    fs = fs_factory(image, Partition(0, 0, p["size"], "none", ""))
+    if fs_factory is None:
+        fs = open_fs(image, p["size"], p["volume"])
+    else:
+        fs = fs_factory(image, Partition(0, 0, p["size"], "none", ""))
     # first message after hello: metadata for the parent, never stored as evidence
     ch.artifact(Artifact(META_MODULE, "fs_info", "/", None, {"fs_type": str(fs.fs_type)}))
     errors: list[str] = []
