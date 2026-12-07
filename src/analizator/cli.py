@@ -78,6 +78,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--no-biome", action="store_true", help="skip Biome (SEGB) stream records")
     sc.add_argument("--no-unifiedlog", action="store_true",
                     help="skip Unified Logs (.tracev3; up to 500k events per scan)")
+    sc.add_argument("--no-browsers", action="store_true",
+                    help="skip browser history and downloads (Safari, Chromium family, Firefox)")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x)")
     sc.add_argument("--json", action="store_true")
     sc.set_defaults(func=commands_fs.cmd_scan)

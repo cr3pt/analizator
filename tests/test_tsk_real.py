@@ -344,6 +344,15 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     for rel, data in files.items():
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
         (src / rel).write_bytes(data)
+    hdb = src / "Users/anna/Library/Application Support/Google/Chrome/Default/History"
+    hdb.parent.mkdir(parents=True)
+    con = sqlite3.connect(hdb)
+    con.executescript("CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER);"
+                      "CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER, visit_time INTEGER, transition INT);"
+                      "INSERT INTO urls VALUES (1, 'https://evil.test/', 'e', 1);"
+                      "INSERT INTO visits VALUES (1, 1, 13340000000000000, 1);")
+    con.commit()
+    con.close()
     kdb = src / "private/var/db/CoreDuet/Knowledge/knowledgeC.db"
     kdb.parent.mkdir(parents=True)
     con = sqlite3.connect(kdb)
@@ -359,8 +368,9 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
                  "--no-tcc", "--no-dsstore", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["artifacts"] == {"macho": 2, "profiles": 1, "btm": 1, "system": 1, "fsevents": 1,
-                                "knowledgec": 1, "biome": 1, "unifiedlog": 1}
-    assert out["by_severity"] == {"high": 3, "info": 5, "medium": 1}
+                                "knowledgec": 1, "biome": 1, "unifiedlog": 1,
+                                "browsers": 1}
+    assert out["by_severity"] == {"high": 3, "info": 6, "medium": 1}
     arts = {a["source_path"]: a for a in CaseDB(os.path.join(case, "case.db")).artifacts("macho_binary")}
     assert arts["/Users/Shared/.hidden/agent"]["data"]["reasons"] == ["unsigned"]
     app = arts["/Applications/A.app/Contents/MacOS/A"]["data"]

@@ -24,7 +24,7 @@ from analizator.hashing import hash_image
 from analizator.imageio import RawImage
 
 ALL_DETECTORS = ["signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm", "system",
-                 "fsevents", "knowledgec", "biome", "unifiedlog"]
+                 "fsevents", "knowledgec", "biome", "unifiedlog", "browsers"]
 
 
 def timed(fn: Callable[..., Any], *args: Any, **kw: Any) -> tuple[float, Any]:
