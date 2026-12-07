@@ -154,7 +154,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
     try:
         with opened(a) as (_, fs, part):
             flags = (("signatures", a.no_signatures), ("launchd", a.no_launchd),
-                     ("quarantine", a.no_quarantine), ("tcc", a.no_tcc))
+                     ("quarantine", a.no_quarantine), ("tcc", a.no_tcc), ("dsstore", a.no_dsstore))
             dets = [n for n, off in flags if not off]
             if not dets and hdb is None:
                 raise ValueError("no detectors enabled")
@@ -174,7 +174,8 @@ def cmd_scan(a: argparse.Namespace) -> int:
 
             if dets:
                 by_module = {"detect.signature": "signatures", "detect.launchd": "launchd",
-                             "macos.quarantine": "quarantine", "macos.tcc": "tcc"}
+                             "macos.quarantine": "quarantine", "macos.tcc": "tcc",
+                             "macos.dsstore": "dsstore"}
                 errors += fs.scan(dets, lambda art: store(by_module.get(art.module, art.module))(art))
             if hdb is not None:
                 db = hdb

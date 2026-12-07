@@ -36,7 +36,8 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-013 | Akwizycja z urzadzen blokowych | L, do podzialu | T-005 | Obraz RAW/E01 z weryfikacja hashy | TODO | |
 | T-014 | Os czasu i normalizacja epok | M | T-007 | Testy konwersji | DONE | |
 | T-015a | Artefakty macOS: kwarantanna (xattr com.apple.quarantine, kMDItemWhereFroms, QuarantineEventsV2), TCC.db (system i uzytkownik) | M | T-012f1, T-014 | Testy na prawdziwych bazach SQLite przez workera | DONE | 2026-12-07; bazy SQLite w pamieci (bez -wal); xattr tylko dla APFS/HFS+ |
-| T-015b | Artefakty macOS: .DS_Store, login items (BTM), Preferences plist, Recent Items, install history | M | T-015a | Wyniki na obrazie referencyjnym | TODO | |
+| T-015b | Artefakty macOS: .DS_Store (nazwy plikow, takze nieobecnych w folderze) | S | T-015a | Testy + fuzzing mutacyjny | DONE | 2026-12-07; brak prawdziwego .DS_Store z macOS w testach (budowany syntetycznie wg formatu Bud1) |
+| T-015c | Artefakty macOS: login items (BTM), Preferences plist, Recent Items, install history | M | T-015b | Wyniki na obrazie referencyjnym | TODO | |
 | T-016 | Artefakty macOS fala 2: FSEvents, KnowledgeC/Biome, Unified Logs | L, do podzialu | T-015 | - | TODO | |
 | T-017a | Sygnatura vs rozszerzenie | S | T-011 | Testy | DONE | |
 | T-017b | Listy hashy (NSRL RDSv3, IOC) | S | T-007 | Testy | DONE | brak testu na prawdziwym RDSv3 |
