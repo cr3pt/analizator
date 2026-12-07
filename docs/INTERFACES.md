@@ -100,3 +100,6 @@ acquire(source, output, *, fmt="raw"|"e01", meta: EwfMeta|None, segment_size=150
 CLI: analizator acquire SRC --out FILE [--case] [--no-verify] [--json]; FILE.json (sidecar, 0444); audyt acquire_start / acquire_done | acquire_mismatch (exit 3) | acquire_failed; dowod dopisany do case.db.
 EwfWriter(path *.E01, media_size, sector=512, meta=EwfMeta{case_number, evidence_number, description, examiner, notes, version, platform, acquired_s}, segment_size, physical=False, level=1): write(bytes), finish(md5, sha1, bad_sectors) -> lista segmentow. segment_name(base, n).
 collect(source_dir, output.tar, progress=None) -> LogicalResult{source, output, manifest, files, bytes, skipped[], errors[], tar_sha256, manifest_sha256, started_ns, finished_ns} (acquire_logical.py, T-013d). CLI: analizator collect DIR --out FILE.tar [--case]; audyt collect_start / collect_done / collect_failed.
+
+## FSEvents (src/analizator/artifacts/macos_fsevents.py, T-016a)
+gunzip(raw, limit=64 MiB); records(dane) -> {path, event_id, flags, flag_names, version, node_id?}; scan_fsevents(fs, entries, errors) -> Artifact("macos.fsevents", "fsevent", plik logu, mtime pliku, {... , time_source: "log_file_mtime"}); limit 1 000 000 rekordow na skan.

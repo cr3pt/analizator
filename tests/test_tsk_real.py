@@ -3,6 +3,7 @@
 Needs pytsk3 plus e2fsprogs (mke2fs, debugfs). Tests skip when a prerequisite is missing, so
 the default suite stays green everywhere. Images are built from synthetic files; no evidence.
 """
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -329,6 +330,8 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
                  Obj("Item", name="evil", identifier="16.evil", executablePath="/Users/Shared/.hidden/agent",
                      type=0x8, disposition=0x3, bookmark=bookmark(["Users", "Shared", ".hidden", "agent"]))),
              "Library/Preferences/com.apple.loginwindow.plist": plistlib.dumps({"LoginHook": "/tmp/h.sh"}),
+             ".fseventsd/0000000000000001": gzip.compress(
+                 b"2SLD" + bytes(4) + struct.pack("<I", 12 + 26) + b"tmp/x\x00" + struct.pack("<QIQ", 5, 0x2008000, 9)),
              "Applications/A.app/Contents/MacOS/A": fat(thin(signature()), thin(signature(), cputype=X86_64))}
     for rel, data in files.items():
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -340,8 +343,8 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     assert main(["scan", img, "--case", case, "--no-signatures", "--no-launchd", "--no-quarantine",
                  "--no-tcc", "--no-dsstore", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["artifacts"] == {"macho": 2, "profiles": 1, "btm": 1, "system": 1}
-    assert out["by_severity"] == {"high": 3, "info": 1, "medium": 1}
+    assert out["artifacts"] == {"macho": 2, "profiles": 1, "btm": 1, "system": 1, "fsevents": 1}
+    assert out["by_severity"] == {"high": 3, "info": 2, "medium": 1}
     arts = {a["source_path"]: a for a in CaseDB(os.path.join(case, "case.db")).artifacts("macho_binary")}
     assert arts["/Users/Shared/.hidden/agent"]["data"]["reasons"] == ["unsigned"]
     app = arts["/Applications/A.app/Contents/MacOS/A"]["data"]
@@ -351,3 +354,5 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     assert prof["attack"] == ["T1553.004"] and prof["data"]["payloads"][1]["identifier"] == "x.ca"
     (btm,) = CaseDB(os.path.join(case, "case.db")).artifacts("background_item")
     assert btm["data"]["path"] == "/Users/Shared/.hidden/agent" and btm["attack"] == ["T1547.015"]
+    (fse,) = CaseDB(os.path.join(case, "case.db")).artifacts("fsevent")
+    assert fse["data"]["path"] == "/tmp/x" and fse["data"]["flag_names"] == ["FileEvent", "Removed"]

@@ -40,7 +40,7 @@ USE_WORKER = True
 SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launchd"),
                   ("macos.quarantine", "quarantine"), ("macos.tcc", "tcc"), ("macos.dsstore", "dsstore"),
                   ("detect.macho", "macho"), ("macos.profiles", "profiles"), ("macos.btm", "btm"),
-                  ("macos.system", "system"))
+                  ("macos.system", "system"), ("macos.fsevents", "fsevents"))
 _BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara"}
 
 

@@ -71,6 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--no-profiles", action="store_true", help="skip configuration profiles / MDM")
     sc.add_argument("--no-btm", action="store_true", help="skip login/background items and Recent Items")
     sc.add_argument("--no-system", action="store_true", help="skip install history and loginwindow/firewall")
+    sc.add_argument("--no-fsevents", action="store_true", help="skip .fseventsd records (can be millions)")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x)")
     sc.add_argument("--json", action="store_true")
     sc.set_defaults(func=commands_fs.cmd_scan)
