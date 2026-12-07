@@ -20,7 +20,7 @@ analizator hash obraz.dd --case sprawa.noindex
 analizator partitions obraz.dd
 analizator ls obraz.dd -r
 analizator ls mac.dd --partition 2 --volume 0 -r   # APFS: wolumen w kontenerze
-analizator scan obraz.dd --case sprawa.noindex [--hashdb h.db] [--yara reguly/] [--no-macho]
+analizator scan obraz.dd --case sprawa.noindex [--hashdb h.db] [--yara reguly/] [--no-macho] [--no-profiles]
 analizator timeline obraz.dd --case sprawa.noindex
 analizator report --case sprawa.noindex --out raport.html   # PDF: drukuj z przegladarki
 analizator gui obraz.dd --case sprawa.noindex

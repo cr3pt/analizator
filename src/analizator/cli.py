@@ -51,6 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--no-tcc", action="store_true", help="skip TCC.db privacy permissions")
     sc.add_argument("--no-dsstore", action="store_true", help="skip Finder .DS_Store file names")
     sc.add_argument("--no-macho", action="store_true", help="skip Mach-O code-signing checks")
+    sc.add_argument("--no-profiles", action="store_true", help="skip configuration profiles / MDM")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x)")
     sc.add_argument("--json", action="store_true")
     sc.set_defaults(func=commands_fs.cmd_scan)

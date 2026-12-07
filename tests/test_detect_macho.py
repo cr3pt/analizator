@@ -151,3 +151,13 @@ def test_mutation_fuzz_never_raises_unexpected():
         except MachOError:
             pass
         run({"/tmp/f": bytes(data)})
+
+
+def test_bundle_ticket_presence():
+    exe = "/Applications/A.app/Contents/MacOS/A"
+    arts, _ = run({exe: thin(signature()), "/Applications/A.app/Contents/CodeResources": b"s8chTICKET"})
+    assert arts[exe].data["bundle_ticket"] is True
+    arts, _ = run({exe: thin(signature()), "/Applications/A.app/Contents/CodeResources": b"<?xml ..."})
+    assert arts[exe].data["bundle_ticket"] is False
+    arts, _ = run({exe: thin(signature()), "/opt/tool": thin(signature())})
+    assert arts[exe].data["bundle_ticket"] is False and "bundle_ticket" not in arts["/opt/tool"].data
