@@ -1,9 +1,12 @@
 # FILE: src/analizator/artifacts/unix_auth.py
-"""Linux authentication logs (T-031a): /var/log/auth.log* (Debian/Ubuntu) and /var/log/secure*
-(RHEL), plain or .gz. Lines are classic syslog ("Nov 14 22:13:20 host prog[pid]: msg", year
+"""Authentication logs (T-031a, T-030): Linux /var/log/auth.log* (Debian/Ubuntu) and
+/var/log/secure* (RHEL); macOS /private/var/log/system.log* and secure.log* (sudo before 10.12;
+later sudo goes to Unified Logs). Plain, .gz or .bz2.
+Lines are classic syslog ("Nov 14 22:13:20 host prog[pid]: msg", year
 inferred from the file mtime) or RFC 3339 ("2023-11-14T22:13:20.123+01:00 host prog[pid]: msg").
 Recognised: sshd accepted/failed/invalid user, sudo commands, su, new users/groups.
 """
+import bz2
 import gzip
 import re
 import zlib
@@ -17,9 +20,12 @@ if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "linux.auth"
+MAC_MODULE = "macos.auth"
 MAX_FILE = 256 << 20
 MAX_EVENTS = 500_000
-AUTH_LOG = re.compile(r"^(?:/private)?/var/log/(?:auth\.log|secure)(?:\.\d+)?(?:\.gz)?$")
+AUTH_LOG = re.compile(r"^(?:/private)?/var/log/(?:auth\.log|secure|secure\.log|system\.log)(?:\.\d+)?"
+                      r"(?:\.gz|\.bz2)?$")
+_MAC_LOG = re.compile(r"/(?:system|secure)\.log[^/]*$")
 _SYSLOG = re.compile(r"^(?P<mon>[A-Z][a-z]{2}) +(?P<day>\d{1,2}) (?P<hms>\d\d:\d\d:\d\d) (?P<host>\S+) "
                      r"(?P<prog>[^\s\[:]+)(?:\[(?P<pid>\d+)\])?: (?P<msg>.*)$")
 _RFC = re.compile(r"^(?P<ts>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)) (?P<host>\S+) "
@@ -62,7 +68,7 @@ def events(lines: Iterable[str], path: str, year: int, mtime_month: int) -> Iter
             y = year - 1 if "mon" in m.groupdict() and m["mon"] and _MONTHS.get(m["mon"], 0) > mtime_month else year
             fields = {k.rstrip("2"): v[:1000] for k, v in hit.groupdict().items() if v is not None}
             sev = "medium" if kind == "ssh_login" and fields.get("user") == "root" or kind == "user_created" else "info"
-            yield Artifact(MODULE, "auth_event", path, parse_time(m, y), {
+            yield Artifact(MAC_MODULE if _MAC_LOG.search(path) else MODULE, "auth_event", path, parse_time(m, y), {
                 "severity": sev, "event": kind, "host": m["host"][:255], "program": prog,
                 "pid": int(m["pid"]) if m["pid"] else None, **fields, "line": line[:2000]}, attack)
             break
@@ -72,6 +78,8 @@ def _text(data: bytes, path: str) -> str:
     if path.endswith(".gz"):
         d = zlib.decompressobj(31)
         data = d.decompress(data, MAX_FILE)
+    elif path.endswith(".bz2"):
+        data = bz2.BZ2Decompressor().decompress(data, MAX_FILE)
     return data.decode("utf-8", "backslashreplace")
 
 
@@ -84,7 +92,7 @@ def scan_authlog(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]
             if e.size > MAX_FILE:
                 raise OSError(f"{e.size} bytes exceeds {MAX_FILE}")
             body = _text(fs.read(e.path, 0, e.size), e.path)
-        except (OSError, zlib.error, gzip.BadGzipFile) as exc:
+        except (OSError, EOFError, zlib.error, gzip.BadGzipFile) as exc:
             errors.append(f"{e.path}: {exc}")
             continue
         ref = datetime.fromtimestamp((e.mtime_ns or 0) / 1e9, UTC)

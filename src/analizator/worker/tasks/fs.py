@@ -21,7 +21,7 @@ OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
-                       "notes", "authlog", "shellhistory", "cron", "yara"})
+                       "notes", "authlog", "shellhistory", "cron", "trash", "yara"})
 MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
@@ -154,6 +154,10 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         from analizator.artifacts.unix_shell import scan_shell
 
         yield from scan_shell(fs, fs.walk(), errors, "shellhistory" in p["detectors"], "cron" in p["detectors"])
+    if "trash" in p["detectors"]:
+        from analizator.artifacts.macos_trash import scan_trash
+
+        yield from scan_trash(fs, fs.walk(), errors)
     if "yara" in p["detectors"]:
         from analizator.detect.yara_scan import scan_yara
 

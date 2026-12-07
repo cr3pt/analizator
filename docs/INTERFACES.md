@@ -125,3 +125,9 @@ detect.search (T-032): validate(specs) (lista 1..32 {kind text|regex, value 1..1
 CLI: `note --case C (--artifact ID | --evidence ID [--file /PATH]) TEXT`, `tag ... NAME [--remove]`, `bookmark --case C --evidence ID /PATH [--comment]`, `annotations --case C [--json]` (tylko odczyt).
 Cele: `artifact:<id>`, `evidence:<id>`, `file:<evidence_id>:<path>`; cel musi istniec w case.db. Audyt: note_added, tag_added, tag_removed, bookmark_added. Zlamany lancuch audytu = odmowa zmiany (kod 1).
 CaseDB: all_tags() -> [{name, target_type, target}], artifact(id) -> dict | None. report_model.blocks(..., tags=) dodaje sekcje "Tags".
+
+## Kosz, Time Machine, sudo macOS (T-030)
+macos_trash: scan_trash(fs, entries, errors) -> Iterator[Artifact] (module macos.trash, kind trash_item: trash, name, user, uid, present, original_path, allocated, size); trash_owner(folder), original_path(ptbL, ptbN). Detektor `trash`.
+macos_dsstore: records(data) -> list[(name, code, type, value)], put_back(data) -> {name: (ptbL, ptbN)}.
+macos_timemachine: timemachine(path, ts, plist) -> timemachine_settings / timemachine_destination / timemachine_backup (module macos.system); redact_url(url).
+unix_auth: takze /private/var/log/system.log* i secure.log* (.gz, .bz2) -> module macos.auth.
