@@ -13,7 +13,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-007 | Baza case (SQLite) | M | T-003 | Testy CRUD | DONE | |
 | T-008a | E01/Ex01 przez libewf-python | M | T-004 | Obraz testowy odczytany | DOING | testy na atrapie; test na prawdziwym E01 czeka na obraz (VALIDATION.md) |
 | T-008b1 | DMG UDIF (koly, plist blkx, mish; raw/zero/zlib/bzip2/ADC/LZMA) bez montowania | M | T-004 | Odczyt zgodny z dmg2img; ext4 w DMG przez workera | DONE | 2026-12-07; LZFSE (ULFO) jeszcze nie; dekodowanie w procesie rodzica (jak E01), rozmiar kazdego chunka ograniczony; `hash` liczy zawartosc dysku, nie pliku .dmg; brak testu na DMG z hdiutil |
-| T-008b2 | sparsebundle i sparseimage; LZFSE w DMG | S | T-008b1 | Obraz testowy odczytany | TODO | |
+| T-008b2 | sparsebundle; LZFSE w DMG | S | T-008b1 | Obraz testowy odczytany | DONE | 2026-12-07; LZFSE przez opcjonalny pyliblzfse (extra `dmg`), naglowki blokow sprawdzane przed dekoderem C; brakujace pasma = zera; .sparseimage (UDSP) jeszcze nie; brak testu na obrazach z hdiutil |
 | T-008b3 | Szyfrowane DMG (encrcdsa, AEA) - haslo bez argv | M | T-008b1 | Test na zaszyfrowanym obrazie | TODO | tylko za zgoda/prawnie; teraz czytelna odmowa |
 | T-009 | Partycje GPT, MBR, APM | M | T-004 | Obrazy testowe | DONE | obrazy syntetyczne |
 | T-010a | Spike APFS: libfsapfs-python 20261030 (snapshoty, wheele cp315), pytsk3 APFS | S | T-002 | Decyzja w SPEC §3 | DONE | 2026-12-07: API sprawdzone na zainstalowanej paczce; brak API snapshotow i usunietych plikow |

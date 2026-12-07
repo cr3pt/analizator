@@ -5,13 +5,18 @@ import stat
 from analizator.imageio.dmg import KOLY, DmgImage
 from analizator.imageio.ewf import EWF1, EWF2, LOGICAL, EwfImage
 from analizator.imageio.raw import RawImage
+from analizator.imageio.sparsebundle import SparseBundleImage, is_sparsebundle
 
-__all__ = ["DmgImage", "EwfImage", "RawImage", "open_image", "sniff"]
+__all__ = ["DmgImage", "EwfImage", "RawImage", "SparseBundleImage", "open_image", "sniff"]
 ENCRYPTED_DMG = (b"encrcdsa", b"cdsaencr", b"AEA1")
 
 
 def sniff(path: str) -> str:
-    """Return 'e01', 'ex01', 'logical', 'dmg', 'encrypted-dmg' or 'raw'. Devices are always raw."""
+    """Return 'e01', 'ex01', 'logical', 'dmg', 'encrypted-dmg', 'sparsebundle' or 'raw'.
+
+    Devices and other non-regular files are raw."""
+    if is_sparsebundle(path):
+        return "sparsebundle"
     st = os.stat(path)
     if not stat.S_ISREG(st.st_mode):
         return "raw"
@@ -32,8 +37,10 @@ def sniff(path: str) -> str:
     return "logical" if head in LOGICAL else "raw"
 
 
-def open_image(path: str) -> RawImage | EwfImage | DmgImage:
+def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage:
     kind = sniff(path)
+    if kind == "sparsebundle":
+        return SparseBundleImage(path)
     if kind == "encrypted-dmg":
         raise ValueError("encrypted disk image (DMG/AEA): not supported yet (T-008b3)")
     if kind == "dmg":

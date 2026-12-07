@@ -6,7 +6,7 @@
 - Instalacja jako narzedzie: `pipx install "analizator[all]"` lub `uv tool install "analizator[all]"`
   (z pliku: `pipx install "dist/analizator-<wersja>-py3-none-any.whl[fs,yara]"`).
 - Extras: `fs` (pytsk3; dla 3.15 kompilacja ze zrodel, na macOS potrzebne Xcode CLT), `apfs`, `e01`,
-  `yara`, `gui`, `all` = wszystkie, `dev` = testy.
+  `yara`, `gui`, `dmg` (pyliblzfse: DMG z LZFSE), `all` = wszystkie, `dev` = testy.
 - Kontrola: `scripts/smoke_install.sh [python] [extras]` buduje paczki, instaluje wheel w czystym venv,
   uruchamia CLI poza drzewem zrodel (`--version`, `ls`, `scan` w workerze z sandboxem na ext4).
   Wynik 2026-12-07 (Linux, Python 3.15.2, extras `fs`): OK, `signatures: 1`.
