@@ -43,7 +43,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-015c | Artefakty macOS: login items (BTM), Preferences plist, Recent Items, install history | M | T-015b | Testy + fuzz + skan prawdziwego obrazu przez workera | DONE | 2026-12-07; pliki BTM/SFL budowane syntetycznie wg publicznych opisow (plaso, sfltool); bity type/disposition BTM niezweryfikowane na prawdziwym macOS; z Preferences tylko loginwindow i alf |
 | T-016a | FSEvents (.fseventsd, strony 1SLD/2SLD/3SLD) | S | T-015 | Testy + fuzz + skan obrazu przez workera | DONE | 2026-12-07; uklad rekordow i maska flag wg FSEventsParser/fse_dump, niezweryfikowane na prawdziwych plikach z macOS; czas = mtime pliku logu |
 | T-016b | KnowledgeC.db (ZOBJECT: aplikacje, uzycie, ekran) | S | T-016a | Testy na syntetycznej bazie | DONE | 2026-12-07; bez -wal i ZSTRUCTUREDMETADATA; schemat wg publicznych opisow, brak prawdziwej bazy z macOS |
-| T-016c | Biome (SEGB, protobuf) | M | T-016a | Testy | TODO | format slabo udokumentowany |
+| T-016c | Biome (SEGB, protobuf) | M | T-016a | Testy | DONE | 2026-12-07; SEGB v1/v2 wg ccl-segb (MIT); protobuf bez schematu: tylko wyciagniete napisy; brak prawdziwych plikow z macOS w testach |
 | T-016d | Unified Logs (.tracev3) | L, do podzialu | T-016a | - | TODO | rozwazyc parser zewnetrzny (macos-UnifiedLogs, Rust) uruchamiany w workerze |
 | T-017a | Sygnatura vs rozszerzenie | S | T-011 | Testy | DONE | |
 | T-017b | Listy hashy (NSRL RDSv3, IOC) | S | T-007 | Testy | DONE | brak testu na prawdziwym RDSv3 |
