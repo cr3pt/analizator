@@ -7,6 +7,7 @@ The parent exposes ONE partition window as evidence (offsets start at 0). Operat
 - digests: stream "file_digest" artifacts (MD5/SHA-1/SHA-256); the parent matches hash lists
 Params are validated strictly; anything unexpected is a hard error (exit 2).
 """
+import base64
 from collections.abc import Iterator
 from typing import Any, BinaryIO
 
@@ -14,10 +15,12 @@ from analizator import __version__
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.worker.client import Channel, RemoteImage
 
-OPS = frozenset({"walk", "scan", "digests"})
+OPS = frozenset({"walk", "scan", "digests", "stat", "read"})
+MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore"})
 META_MODULE = "worker.fs"
-_KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume"}
+MAX_NAME = 1024
+_KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length"}
 
 
 class TaskParamsError(ValueError):
@@ -27,10 +30,13 @@ class TaskParamsError(ValueError):
 def validate(params: Any) -> dict[str, Any]:
     if not isinstance(params, dict) or set(params) - _KEYS or not {"op", "size"} <= set(params):
         raise TaskParamsError(f"invalid params keys: {sorted(params) if isinstance(params, dict) else params!r}")
-    p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0, **params}
+    p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
+         "offset": 0, "length": 0, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
-    for name in ("size", "max_size", "volume"):
+    if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
+        raise TaskParamsError(f"length must be 0..{MAX_READ_OP}")
+    for name in ("size", "max_size", "volume", "offset"):
         if type(p[name]) is not int or p[name] < 0:
             raise TaskParamsError(f"{name} must be a non-negative integer")
     if type(p["path"]) is not str or not p["path"].startswith("/") or type(p["recursive"]) is not bool:
@@ -106,6 +112,17 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         entries = fs.walk(p["path"]) if p["recursive"] else children(fs, p["path"])
         for e in entries:
             ch.entry(e)
+    elif p["op"] == "stat":
+        ch.entry(fs.stat(p["path"]))
+        try:
+            sizes = {k[:MAX_NAME]: len(v) for k, v in list(fs.xattrs(p["path"]).items())[:256]}
+        except (OSError, ValueError, AttributeError) as exc:
+            sizes, errors = {}, [f"xattrs: {exc}"]
+        ch.artifact(Artifact(META_MODULE, "xattr_sizes", p["path"], None, {"sizes": sizes}))
+    elif p["op"] == "read":
+        data = fs.read(p["path"], p["offset"], p["length"])
+        ch.artifact(Artifact(META_MODULE, "file_data", p["path"], None,
+                             {"offset": p["offset"], "b64": base64.b64encode(data).decode("ascii")}))
     else:
         arts = scan_artifacts(fs, p, errors) if p["op"] == "scan" else digest_artifacts(fs, p, errors)
         for a in arts:

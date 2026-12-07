@@ -63,6 +63,7 @@ class FakeFs:
 @pytest.fixture
 def factory(monkeypatch):
     monkeypatch.setattr(commands_fs, "FS_FACTORY", lambda img, part: FakeFs())
+    monkeypatch.setattr(commands_fs, "USE_WORKER", False)  # FakeFs lives in this process
 
 
 @pytest.fixture

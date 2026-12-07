@@ -50,6 +50,7 @@ def qapp():
 @pytest.fixture
 def window(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(commands_fs, "FS_FACTORY", lambda img, part: FakeFs())
+    monkeypatch.setattr(commands_fs, "USE_WORKER", False)  # FakeFs lives in this process
     img = tmp_path / "blank.dd"
     img.write_bytes(bytes(64 * 512))
     win = MainWindow(str(img))
