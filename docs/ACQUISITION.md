@@ -1,6 +1,15 @@
 # Akwizycja (T-013)
 
 `analizator acquire ZRODLO --out OBRAZ.dd [--case DIR] [--no-verify] [--json]`
+`analizator acquire ZRODLO --out OBRAZ.E01 --format e01 [--segment-size 1500] [--case-number ...] [--evidence-number ...] [--description ...] [--notes ...]`
+
+## E01 (T-013b)
+- Własny zapis EWF-E01 w czystym Pythonie (`imageio/ewf_writer.py`), bo koła libewf-python są zbudowane bez zlib i nie zapisują.
+- Układ jak FTK Imager/EnCase 6: header x2 (zlib, wartości c/n/a/e/t/av/ov/m/u/p/r), volume/data, sectors/table/table2 (do 16375 chunków), error2 (złe sektory), hash (MD5), digest (MD5+SHA-1), done; segmenty .E01..E99, .EAA.. (domyślnie 1500 MiB).
+- Chunki 32 KiB kompresowane zlib (poziom 1) albo zapisane bez kompresji z Adler-32, gdy kompresja nie pomaga.
+- Weryfikacja: obraz czytany przez libewf (pyewf), porównanie MD5/SHA-1/SHA-256 mediów i zapisanego MD5. Testy dodatkowo uruchamiają `ewfverify` (ewf-tools), jeśli jest.
+- E01 wymaga rozmiaru będącego wielokrotnością sektora (urządzenia zawsze to spełniają; dla plików użyj RAW).
+- error2 zawiera co najwyżej 10 000 pierwszych złych sektorów (limit listy akwizycji); licznik w sidecar JSON jest pełny.
 
 - Źródło otwierane tylko `O_RDONLY`. Program nigdy go nie montuje ani do niego nie pisze.
 - MD5, SHA-1 i SHA-256 liczone w jednym przebiegu. Potem obraz jest czytany ponownie i hashe są porównywane (`verified`). Niezgodność daje kod wyjścia 3 i wpis audytu `acquire_mismatch`.
@@ -39,6 +48,5 @@ Sprzętowy blokator zapisu jest nadal zalecany. Blokada programowa jest tylko dr
 - **FileVault:** bez hasła lub klucza odzyskiwania dane wolumenu pozostają zaszyfrowane. Obraz kontenera nadal ma wartość (metadane, liczba wolumenów, snapshoty), a odblokowanie odbywa się później w analizatorze, tylko za zgodą lub na podstawie prawnej.
 
 ## Ograniczenia T-013a
-- Wyjście tylko RAW. E01 (libewf zapis) to T-013b.
 - Na macOS rozmiar urządzenia pochodzi z `lseek(SEEK_END)`. Wyrównanie do sektora, `diskutil info` i odmowa przy zamontowanych wolumenach to T-013c.
 - Test na prawdziwym urządzeniu: pętla `losetup --read-only` (Linux, root). Na sprzęcie z uszkodzonymi sektorami test nie był wykonywany; ścieżka złych sektorów jest testowana symulacją EIO.

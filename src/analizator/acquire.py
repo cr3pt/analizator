@@ -3,7 +3,7 @@
 
 The source is opened O_RDONLY only (never written, never mounted). Unreadable sectors are
 retried one by one, zero-filled and logged; the image is then re-read and its hashes compared.
-The output is created exclusively (never overwritten), fsync'ed and made read-only (0444).
+Output (RAW file or E01 segments) is created exclusively, fsync'ed and made read-only (0444).
 """
 import errno
 import hashlib
@@ -13,9 +13,10 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from typing import BinaryIO
+from typing import Any
 
-from analizator.hashing import CHUNK, Digests
+from analizator.hashing import CHUNK, Digests, hash_image
+from analizator.imageio.ewf_writer import DEFAULT_SEGMENT, EwfMeta, EwfWriter
 
 Reader = Callable[[int, int], bytes]  # (offset, size) -> bytes; raises OSError on media errors
 MAX_BAD_LOGGED = 10_000
@@ -34,6 +35,8 @@ class AcquireResult:
     bad_sector_count: int = 0
     verified: bool | None = None
     source_mounted: bool | None = None
+    format: str = "raw"
+    files: list[str] = field(default_factory=list)
     started_ns: int = 0
     finished_ns: int = 0
 
@@ -86,7 +89,7 @@ def _read_chunk(read: Reader, off: int, n: int, sector: int, res: AcquireResult)
     return bytes(out)
 
 
-def copy(read: Reader, size: int, sector: int, out: BinaryIO, res: AcquireResult,
+def copy(read: Reader, size: int, sector: int, out: Any, res: AcquireResult,
          chunk: int = CHUNK, progress: Callable[[int], None] | None = None) -> Digests:
     chunk = max(sector, chunk - chunk % sector)
     md5, sha1, sha256 = hashlib.md5(), hashlib.sha1(), hashlib.sha256()
@@ -141,8 +144,52 @@ def mounted(source_rdev: int, mountinfo: str = "/proc/self/mountinfo") -> bool |
     return False
 
 
-def acquire(source: str, output: str, *, chunk: int = CHUNK, verify: bool = True,
+def _write_raw(output: str, run: Callable[[Any], Digests]) -> tuple[Digests, list[str]]:
+    with open(output, "xb") as out:
+        try:
+            d = run(out)
+            out.flush()
+            os.fsync(out.fileno())
+        except BaseException:
+            out.close()
+            os.replace(output, output + ".incomplete")
+            raise
+    return d, [output]
+
+
+def _write_e01(output: str, res: AcquireResult, meta: EwfMeta | None, segment_size: int, physical: bool,
+               run: Callable[[Any], Digests]) -> tuple[Digests, list[str]]:
+    if res.size % res.sector_size:
+        raise ValueError(f"E01 needs a size that is a multiple of {res.sector_size} bytes; use RAW")
+    w = EwfWriter(output, res.size, res.sector_size, meta, segment_size, physical)
+    try:
+        d = run(w)
+        return d, w.finish(d.md5, d.sha1, res.bad_sectors)
+    except BaseException:
+        if w.fh is not None:
+            w.fh.close()
+        for name in w.segments:
+            os.replace(name, name + ".incomplete")
+        raise
+
+
+def _verify(fmt: str, files: list[str], expected: Digests) -> bool | None:
+    if fmt == "raw":
+        return hash_file(files[0]) == expected
+    try:
+        from analizator.imageio.ewf import EwfImage
+
+        with EwfImage(files[0]) as img:
+            return hash_image(img) == expected and img.stored_hashes().get("md5") == expected.md5
+    except RuntimeError:  # pyewf not installed: cannot verify here
+        return None
+
+
+def acquire(source: str, output: str, *, fmt: str = "raw", meta: EwfMeta | None = None,
+            segment_size: int = DEFAULT_SEGMENT, chunk: int = CHUNK, verify: bool = True,
             progress: Callable[[int], None] | None = None) -> AcquireResult:
+    if fmt not in ("raw", "e01"):
+        raise ValueError("format must be raw or e01")
     fd = os.open(source, os.O_RDONLY | getattr(os, "O_BINARY", 0))
     try:
         size, sector, is_dev = source_geometry(fd)
@@ -150,20 +197,18 @@ def acquire(source: str, output: str, *, chunk: int = CHUNK, verify: bool = True
         if is_dev and output_on_source(rdev, output):
             raise ValueError("refusing to write the image onto the source device")
         res = AcquireResult(source, output, size, sector, Digests(0, "", "", ""), started_ns=time.time_ns(),
-                            source_mounted=mounted(rdev) if is_dev else None)
-        with open(output, "xb") as out:
-            try:
-                res.digests = copy(lambda off, n: os.pread(fd, n, off), size, sector, out, res, chunk, progress)
-                out.flush()
-                os.fsync(out.fileno())
-            except BaseException:
-                out.close()
-                os.replace(output, output + ".incomplete")
-                raise
+                            source_mounted=mounted(rdev) if is_dev else None, format=fmt)
+
+        def run(sink: Any) -> Digests:
+            return copy(lambda off, n: os.pread(fd, n, off), size, sector, sink, res, chunk, progress)
+
+        res.digests, res.files = (_write_raw(output, run) if fmt == "raw"
+                                  else _write_e01(output, res, meta, segment_size, is_dev, run))
     finally:
         os.close(fd)
-    os.chmod(output, 0o444)
+    for name in res.files:
+        os.chmod(name, 0o444)
     res.finished_ns = time.time_ns()
     if verify:
-        res.verified = hash_file(output) == res.digests
+        res.verified = _verify(fmt, res.files, res.digests)
     return res
