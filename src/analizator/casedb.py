@@ -114,6 +114,15 @@ class CaseDB:
         )
         return [r[0] for r in self._db.execute(q, (target_type, target))]
 
+    def all_tags(self) -> list[dict[str, Any]]:
+        q = ("SELECT t.name, l.target_type, l.target FROM tags t JOIN tag_links l ON l.tag_id = t.id"
+             " ORDER BY t.name, l.target_type, l.target")
+        return [dict(r) for r in self._db.execute(q)]
+
+    def artifact(self, artifact_id: int) -> dict[str, Any] | None:
+        r = self._db.execute("SELECT * FROM artifacts WHERE id = ?", (artifact_id,)).fetchone()
+        return {**dict(r), "data": json.loads(r["data"]), "attack": json.loads(r["attack"])} if r else None
+
     def add_bookmark(self, evidence_id: int, path: str, comment: str = "") -> int:
         with self._db:
             cur = self._db.execute(

@@ -32,7 +32,7 @@ def audit_line(v: VerifyResult) -> tuple[str, str]:
 def blocks(*, case_name: str, examiner: str, generated_ns: int, evidence: list[dict[str, Any]],
            artifacts: list[dict[str, Any]], notes: list[dict[str, Any]], bookmarks: list[dict[str, Any]],
            audit: list[dict[str, Any]], verify: VerifyResult, tz: str | None = None,
-           max_rows: int = 10_000) -> list[Block]:
+           max_rows: int = 10_000, tags: list[dict[str, Any]] | None = None) -> list[Block]:
     sev = Counter(str(a["data"].get("severity", "-")) for a in artifacts)
     by_kind = Counter((a["module"], a["kind"]) for a in artifacts)
     arts = sorted(artifacts, key=lambda a: (a["timestamp_ns"] is None, a["timestamp_ns"] or 0, a["id"]))
@@ -62,6 +62,8 @@ def blocks(*, case_name: str, examiner: str, generated_ns: int, evidence: list[d
         ("h2", "Notes"),
         ("table", ["Created", "Author", "Target", "Note"],
          [[_ts(n["created_ns"], tz), n["author"], f"{n['target_type']}:{n['target']}", n["body"]] for n in notes], []),
+        ("h2", "Tags"),
+        ("table", ["Tag", "Target"], [[t["name"], f"{t['target_type']}:{t['target']}"] for t in tags or []], []),
         ("h2", "Bookmarks"),
         ("table", ["Created", "Evidence", "Path", "Comment"],
          [[_ts(b["created_ns"], tz), b["evidence_id"], b["path"], b["comment"]] for b in bookmarks], []),
