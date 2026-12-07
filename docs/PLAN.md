@@ -43,7 +43,8 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-017b | Listy hashy (NSRL RDSv3, IOC) | S | T-007 | Testy | DONE | brak testu na prawdziwym RDSv3 |
 | T-017c | YARA (yara-x) w workerze, CLI scan --yara | M | T-012f1 | Dopasowania na prawdziwym obrazie przez workera | DONE | 2026-12-07; reguly kompilowane w procesie glownym, przekazywane jako plik w katalogu workera; bez set_timeout (watek = SIGSYS) |
 | T-017d1 | Persystencja launchd | S | T-011 | Testy | DONE | heurystyki nieprzetestowane na prawdziwych plistach |
-| T-017d2 | Mach-O, podpis kodu, notaryzacja, entitlements, profile MDM | M | T-012f | - | TODO | |
+| T-017d2 | Mach-O, podpis kodu, entitlements (parser w workerze, bez codesign) | M | T-012f | Testy + fuzz + skan prawdziwego obrazu przez workera | DONE | 2026-12-07; podpis nie jest weryfikowany kryptograficznie (brak magazynu zaufania Apple offline); bilet notaryzacji tylko jako obecnosc slotu 0x10002; brak testu na prawdziwych binariach macOS |
+| T-017d3 | Profile MDM/konfiguracyjne (.mobileconfig, /Library/Managed Preferences, ConfigurationProfiles) i bilety notaryzacji w pakietach .app | S | T-017d2 | Testy | TODO | |
 | T-018 | MITRE ATT&CK i eksport SIGMA | M | T-017 | - | TODO | |
 | T-019 | Raport HTML (PDF przez druk w przegladarce) | M | T-014 | Raport z dowodami, stanem lancucha audytu, artefaktami; brak aktywnej tresci | DONE | 2026-12-07; `analizator report`; natywny eksport PDF - osobne zadanie T-019b |
 | T-019b | Eksport PDF bez przegladarki (bez sieci, bez renderowania tresci dowodu) | S | T-019 | Plik PDF | TODO | |

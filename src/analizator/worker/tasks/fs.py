@@ -3,7 +3,7 @@
 
 The parent exposes ONE partition window as evidence (offsets start at 0). Operations:
 - walk:    stream FileEntry records (path, recursive)
-- scan:    run detectors that need file contents (signatures, launchd) and stream artifacts
+- scan:    run detectors that need file contents (signatures, launchd, macho, ...) and stream artifacts
 - digests: stream "file_digest" artifacts (MD5/SHA-1/SHA-256); the parent matches hash lists
 Params are validated strictly; anything unexpected is a hard error (exit 2).
 """
@@ -18,7 +18,7 @@ from analizator.worker.client import Channel, RemoteImage
 
 OPS = frozenset({"walk", "scan", "digests", "stat", "read"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
-DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "yara"})
+DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "yara"})
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length"}
@@ -88,6 +88,10 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         from analizator.artifacts.macos_dsstore import scan_dsstore
 
         yield from scan_dsstore(fs, fs.walk(), errors)
+    if "macho" in p["detectors"]:
+        from analizator.detect.macho_scan import scan_macho
+
+        yield from scan_macho(fs, fs.walk(), errors)
     if "yara" in p["detectors"]:
         from analizator.detect.yara_scan import scan_yara
 
