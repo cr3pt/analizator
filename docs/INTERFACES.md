@@ -61,7 +61,7 @@ sqlite_mem.py: read_all(fs, path, size, limit=256 MiB) -> bytes; open_bytes(data
 macos_quarantine.py: scan_events_db(fs, entries, errors) -> Artifact(module "macos.quarantine", kind "quarantine_event", source = sciezka bazy, ts z Cocoa); scan_xattrs(fs, entries, errors) -> kind "quarantine_xattr" {flags, agent, event_id, where_froms} (tylko fs_type apfs/hfs); parse_quarantine(bytes), parse_where_froms(bytes).
 macos_tcc.py: scan_tcc(fs, entries, errors) -> Artifact("macos.tcc", "tcc_permission", sciezka TCC.db, last_modified) {service, client, decision (allowed|denied|unknown|limited), scope (system|user), severity (medium = wrazliwa usluga dla klienta spoza com.apple.), client_type, auth_reason, ...}.
 macos_dsstore.py: parse(bytes) -> list[str] (unikalne nazwy, kolejnosc B-drzewa; DsStoreError dla wszystkich bledow formatu); scan_dsstore(fs, entries, errors) -> Artifact("macos.dsstore", "dsstore_entry", sciezka .DS_Store, mtime) {folder, name, present}.
-Detektory workera: signatures, launchd, quarantine, tcc, dsstore, macho, profiles, yara. CLI scan: --no-quarantine, --no-tcc, --no-dsstore, --no-macho, --no-profiles.
+Detektory workera: signatures, launchd, quarantine, tcc, dsstore, macho, profiles, btm, system, yara. CLI scan: --no-<detektor> dla kazdego (lista: commands_fs.SCAN_DETECTORS).
 
 ## Raport (T-019)
 report.py: build_html(*, case_name, examiner, generated_ns, evidence, artifacts, notes, bookmarks, audit, verify: VerifyResult, tz=None, max_rows=10000) -> str. Wszystkie wartosci przez esc() (html.escape + widoczne znaki sterujace); CSP default-src 'none' (tylko style inline); brak skryptow.
@@ -83,3 +83,9 @@ macho_scan.scan_macho(fs, entries, errors) -> Artifact("detect.macho", "macho_bi
 ## Profile konfiguracyjne i MDM (src/analizator/artifacts/macos_profiles.py, T-017d3)
 classify(path) -> "profile" (*.mobileconfig, *.configprofile) | "store" (/var/db/ConfigurationProfiles/Store/*) | "dep" (Settings/.cloudConfig*) | "managed" (/Library/Managed Preferences/[user/]domena.plist) | None.
 scan_profiles(fs, entries, errors) -> Artifact("macos.profiles", "config_profile" {source, severity, cms_signed, payloads[{type, identifier, displayname, organization, uuid, details}], identifier, payloads_truncated?} | "managed_preferences" {user, domain, keys} | "mdm_enrollment_marker" {marker, size} | "profile_unparseable" {source, error}). Payloady wyszukiwane po kluczu PayloadType (limit 64 payloadow, 20000 wezlow, glebokosc 32). medium: com.apple.mdm, security.root (T1553.004), proxy/DNS/filtr tresci (T1557), VPN, PPPC/TCC, polityki rozszerzen.
+
+## Login items, Recent Items, historia instalacji (T-015c)
+nskeyed.decode(plist) -> wartosci Pythona (NSDictionary/NSArray/NSString/NSData/NSURL/NSUUID; inne klasy -> dict z "$class"); ArchiveError; limity: glebokosc 40, 100000 wezlow.
+bookmark.parse(blob "book"/"alis") -> {path, volume_path, volume_name, created_ns, volume_created_ns, name}; BookmarkError.
+macos_btm.scan_btm(fs, entries, errors) -> Artifact("macos.btm", "background_item" {name, identifier, developerName, teamIdentifier, executablePath, url, type[], type_flags, disposition[], path..., severity} T1547.015 gdy sciezka podejrzana | "recent_item" {user, list, order, path, volume_*, display_name} | "list_unparseable").
+macos_system.scan_system(fs, entries, errors) -> Artifact("macos.system", "install_event" (czas = data instalacji) | "login_hook" (high, T1037.002) | "loginwindow_settings" (autoLoginUser -> medium) | "firewall_state" | "plist_unparseable").
