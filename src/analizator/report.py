@@ -12,6 +12,7 @@ from typing import Any
 
 from analizator import __version__
 from analizator.audit import VerifyResult
+from analizator.detect.attack import summarize
 from analizator.timeutil import to_iso
 
 CSS = """
@@ -81,6 +82,10 @@ def build_html(*, case_name: str, examiner: str, generated_ns: int, evidence: li
               [[_ts(a["timestamp_ns"], tz), a["data"].get("severity", ""), a["module"], a["kind"],
                 a["source_path"], ", ".join(a["attack"]), _details(a["data"])] for a in shown],
               [f"sev-{a['data'].get('severity', '')}" for a in shown]),
+        "<h2>MITRE ATT&amp;CK</h2>",
+        table(["Technique", "Name", "Tactics", "Findings", "Max severity", "Examples"],
+              [[r["id"], r["name"], ", ".join(r["tactics"]), r["count"], r["max_severity"],
+                "; ".join(r["examples"])] for r in summarize(artifacts)]),
         "<h2>Notes</h2>",
         table(["Created", "Author", "Target", "Note"],
               [[_ts(n["created_ns"], tz), n["author"], f"{n['target_type']}:{n['target']}", n["body"]]

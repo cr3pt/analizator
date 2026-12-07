@@ -13,6 +13,7 @@ from analizator.audit import verify
 from analizator.casedb import CaseDB
 from analizator.commands import EXIT_INTEGRITY, EXIT_OK, _case
 from analizator.commands_fs import _check_tz
+from analizator.detect import sigma
 
 
 def read_audit(path: str) -> list[dict[str, Any]]:
@@ -31,17 +32,26 @@ def read_audit(path: str) -> list[dict[str, Any]]:
     return out
 
 
-def cmd_report(a: argparse.Namespace) -> int:
-    _check_tz(a.tz)
+def _open(a: argparse.Namespace, what: str) -> tuple[Any, CaseDB, Any, str]:
     if not a.case:
-        raise ValueError("--case is required for report")
+        raise ValueError(f"--case is required for {what}")
     if not (Path(a.case) / "case.db").is_file():
         raise ValueError(f"no case database in {a.case}")
     audit_path = str(Path(a.case) / "audit.jsonl")
     res = verify(audit_path)
-    # A broken audit log is never appended to: the report is still written, without an entry.
+    # A broken audit log is never appended to: the output is still written, without an entry.
     case = _case(a) if res.ok else None
-    db = case.db if case else CaseDB(str(Path(a.case) / "case.db"))
+    return case, (case.db if case else CaseDB(str(Path(a.case) / "case.db"))), res, audit_path
+
+
+def _write(a: argparse.Namespace, data: bytes) -> None:
+    with open(a.out, "wb" if a.force else "xb") as fh:
+        fh.write(data)
+
+
+def cmd_report(a: argparse.Namespace) -> int:
+    _check_tz(a.tz)
+    case, db, res, audit_path = _open(a, "report")
     try:
         page = report.build_html(
             case_name=Path(a.case).name, examiner=case.examiner if case else (a.examiner or "-"),
@@ -49,8 +59,7 @@ def cmd_report(a: argparse.Namespace) -> int:
             notes=db.all_notes(), bookmarks=db.list_bookmarks(),
             audit=read_audit(audit_path), verify=res, tz=a.tz, max_rows=a.max_rows)
         data = page.encode("utf-8")
-        with open(a.out, "wb" if a.force else "xb") as fh:
-            fh.write(data)
+        _write(a, data)
         if case:
             case.audit.append(case.examiner, "report_export", a.out,
                               sha256=hashlib.sha256(data).hexdigest(),
@@ -58,4 +67,20 @@ def cmd_report(a: argparse.Namespace) -> int:
     finally:
         db.close()
     print(f"{a.out}: {len(data)} bytes, audit chain {'OK' if res.ok else 'BROKEN'}")
+    return EXIT_OK if res.ok else EXIT_INTEGRITY
+
+
+def cmd_sigma(a: argparse.Namespace) -> int:
+    """Sigma rules (YAML) from the case's medium/high findings."""
+    case, db, res, _ = _open(a, "sigma")
+    try:
+        text, n = sigma.export(db.artifacts(), Path(a.case).name, time.time_ns())
+        data = text.encode("ascii")
+        _write(a, data)
+        if case:
+            case.audit.append(case.examiner, "sigma_export", a.out, sha256=hashlib.sha256(data).hexdigest(),
+                              details={"rules": n, "audit_ok": res.ok})
+    finally:
+        db.close()
+    print(f"{a.out}: {n} Sigma rules, audit chain {'OK' if res.ok else 'BROKEN'}")
     return EXIT_OK if res.ok else EXIT_INTEGRITY

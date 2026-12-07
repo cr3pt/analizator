@@ -12,7 +12,7 @@ license = "Apache-2.0"
 dependencies = ["tzdata>=2026.6; sys_platform == 'win32'"]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2", "ruff>=0.17.6", "mypy>=2.4"]
+dev = ["pytest>=9.2", "ruff>=0.17.6", "mypy>=2.4", "pyyaml>=6.0.3"]
 fs = ["pytsk3>=20260715"]
 e01 = ["libewf-python>=20260924"]
 apfs = ["libfsapfs-python>=20261030"]
