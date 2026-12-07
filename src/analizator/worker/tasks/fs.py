@@ -17,7 +17,7 @@ from analizator import __version__
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.worker.client import Channel, RemoteImage
 
-OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search"})
+OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -211,6 +211,11 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         from analizator.detect.search import search_files
 
         for a in search_files(fs, fs.walk(p["path"]), p["patterns"], errors, p["max_hits"], p["max_size"]):
+            ch.artifact(a)
+    elif p["op"] == "recover":
+        from analizator.recover import recover_messages
+
+        for a in recover_messages(fs, fs.walk(p["path"]), p["max_size"], errors):
             ch.artifact(a)
     else:
         arts = scan_artifacts(fs, p, errors) if p["op"] == "scan" else digest_artifacts(fs, p, errors)
