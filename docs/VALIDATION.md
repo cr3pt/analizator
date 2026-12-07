@@ -27,6 +27,9 @@ Reczny test: `analizator gui obraz.dd --case katalog_case.noindex`, wybierz part
 `pip install -e ".[dev,apfs]" && ANALIZATOR_TEST_APFS=/tmp/apfs-fixture/apfs.cdr pytest -m integration tests/test_apfs_real.py -v`
 Sprawdza: wykrycie APFS w partycji GPT, listing przez workera, odczyt pliku, xattr com.apple.quarantine, czasy (mtime, btime, added time), brak zmian obrazu.
 
+## T-011w: tests/test_fs_more_real.py (FAT, NTFS, exFAT, HFS+ przez pytsk3)
+Wymaga: `apt install mtools dosfstools ntfs-3g exfatprogs hfsprogs` (bez montowania). FAT: katalog, plik z zachowanym mtime (porownanie z `mdir`), usuniety plik (nieprzydzielony, pierwsza litera nadpisana), zawartosc przez SHA-256. NTFS: lista zgodna z `ntfsls`, odczyt z offsetem, `scan` przez workera wykrywa PE udajacy PDF. exFAT i HFS+: tylko puste systemy plikow (otwarcie i typ), bo wypelnienie wymaga montowania jadra.
+
 ## Nadal niezwalidowane
-NTFS (ADS, $I30, usuniete wpisy), FAT/exFAT (czasy 2 s, LFN), HFS+ (resource forks, xattr), ext4 xattr, APFS na prawdziwym obrazie (test gotowy, czeka na uruchomienie na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle (T-008b).
+NTFS (ADS, $I30, usuniete wpisy, czasy), FAT (LFN, czasy 2 s), exFAT i HFS+ z plikami (resource forks, xattr), ext4 xattr, APFS na prawdziwym obrazie (test gotowy, czeka na uruchomienie na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle (T-008b).
 Obrazy do tych formatow trzeba przygotowac na maszynie z odpowiednimi narzedziami (mkntfs/ntfs-3g, mkfs.vfat+mtools, hdiutil); wklej wynik `pytest -m integration -v`, a dopisze testy.
