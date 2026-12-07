@@ -21,7 +21,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-010c | Zaszyfrowane wolumeny APFS (haslo/klucz odzyskiwania bez argv, np. przez IPC) | S | T-010b | Test na zaszyfrowanym obrazie | TODO | tylko za zgoda/prawnie |
 | T-010d | Snapshoty APFS, firmlinks, clones, sparse | L, do podzialu | T-010b | - | TODO | libfsapfs-python nie ma API snapshotow: wlasny parser lub inna biblioteka |
 | T-011 | Adapter pytsk3 (NTFS, ext4, FAT/exFAT, HFS+) | M | T-009 | Obrazy testowe | DONE | ext4 zwalidowany na prawdziwym pytsk3 (2026-12-07) |
-| T-011w | Walidacja NTFS, FAT/exFAT, HFS+ na prawdziwych obrazach | M | T-011 | pytest -m integration | DOING | 2026-12-07: FAT i NTFS z plikami (mtools, ntfscp), exFAT/HFS+ tylko puste; brakuje ADS, LFN, wypelnionych exFAT/HFS+ (wymaga montowania, np. na macOS lub VM) |
+| T-011w | Walidacja NTFS, FAT/exFAT, HFS+ na prawdziwych obrazach | M | T-011 | pytest -m integration | DOING | 2026-12-07: FAT i NTFS z plikami (mtools, ntfscp), exFAT/HFS+ tylko puste; 2026-12-07: ADS NTFS (sciezka `plik:strumien`, skan workera widzi PE w ADS) i dlugie nazwy VFAT sprawdzone; brakuje wypelnionych exFAT/HFS+ (wymaga montowania, np. na macOS lub VM) |
 | T-012a | Spike izolacji procesow | S | T-003 | Tabela SPEC §4.5 | DONE | |
 | T-012b | Protokol IPC (ramki JSON, limity, wersje) | S | T-012a | Testy, odrzucanie ramek | DONE | |
 | T-012c | Proces roboczy: limity, timeout, kill | M | T-012b | Petla/alokacja konczy sie zabiciem | DONE | |

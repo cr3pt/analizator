@@ -2,7 +2,7 @@
 """T-011w: FAT, NTFS, exFAT and HFS+ through pytsk3 on images built by the OS tools (no mounting).
 
 FAT: mkfs.vfat + mtools (files, a directory, a deleted file, preserved mtime).
-NTFS: mkntfs + ntfscp. exFAT/HFS+: empty file systems from mkfs.exfat / mkfs.hfsplus (populating
+NTFS: mkntfs + ntfscp (incl. alternate data streams). exFAT/HFS+: empty file systems from mkfs.exfat / mkfs.hfsplus (populating
 them needs a kernel mount, which the test container does not have).
 """
 import hashlib
@@ -66,12 +66,15 @@ def test_fat_against_mtools(src, tmp_path):
         sh("mcopy", "-m", "-i", img, str(src / name), f"::/{name}")
     sh("mcopy", "-i", img, str(src / "a.txt"), "::/gone.txt")
     sh("mdel", "-i", img, "::/gone.txt")
+    lfn = "Raport końcowy – śledztwo 2026.docx"  # VFAT long name, UTF-16 in LFN entries
+    sh("mcopy", "-i", img, str(src / "a.txt"), f"::/docs/{lfn}")
     assert "a        txt         8 2023-11-14  22:13" in sh("mdir", "-i", img, "::/docs").stdout
     raw, fs = open_fs(img)
     try:
         es = user_entries(fs)
         assert fs.fs_type.startswith("fat") and es["/docs"].kind == "dir"
         assert es["/docs/a.txt"].size == 8 and es["/docs/a.txt"].mtime_ns == MTIME * 10**9
+        assert fs.read(f"/docs/{lfn}", 0, 100) == b"hello fs"
         assert hashlib.sha256(fs.read("/big.bin", 0, len(BIG))).digest() == hashlib.sha256(BIG).digest()
         deleted = [e for p, e in es.items() if p.endswith("one.txt")]
         assert len(deleted) == 1 and not deleted[0].allocated  # FAT overwrites the first name byte
@@ -90,6 +93,10 @@ def test_ntfs_against_ntfsls_and_worker_scan(src, tmp_path, capsys):
     sh("mkntfs", "-q", "-F", "-f", img)
     for name in ("a.txt", "big.bin", "fake.pdf"):
         sh("ntfscp", "-f", img, str(src / name), name)
+    zone = tmp_path / "zone"
+    zone.write_bytes(b"[ZoneTransfer]\r\nZoneId=3\r\n")
+    sh("ntfscp", "-f", "-N", "Zone.Identifier", img, str(zone), "a.txt")
+    sh("ntfscp", "-f", "-N", "evil.pdf", img, str(src / "fake.pdf"), "a.txt")  # PE hidden in an ADS
     listed = set(sh("ntfsls", "-f", img).stdout.split())
     raw, fs = open_fs(img)
     try:
@@ -97,14 +104,20 @@ def test_ntfs_against_ntfsls_and_worker_scan(src, tmp_path, capsys):
         assert fs.fs_type == "ntfs" and {p.lstrip("/") for p in es} >= listed >= {"a.txt", "big.bin", "fake.pdf"}
         assert fs.read("/a.txt", 0, 100) == b"hello fs" and es["/big.bin"].size == len(BIG)
         assert fs.read("/big.bin", 100_000, 16) == BIG[100_000:100_016]
+        assert es["/a.txt:Zone.Identifier"].size == len(zone.read_bytes()) and fs.read("/a.txt", 0, 100) == b"hello fs"
+        assert fs.read("/a.txt:Zone.Identifier", 0, 100) == zone.read_bytes()
+        assert fs.stat("/a.txt:evil.pdf").size == (src / "fake.pdf").stat().st_size
+        with pytest.raises(FileNotFoundError):
+            fs.read("/a.txt:missing", 0, 1)
     finally:
         raw.close()
     case = str(tmp_path / "n.noindex")
     assert main(["scan", img, "--case", case, "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["fs_type"] == "ntfs" and out["artifacts"].get("signatures") == 1
-    (hit,) = CaseDB(os.path.join(case, "case.db")).artifacts("extension_mismatch")
-    assert hit["source_path"] == "/fake.pdf" and hit["data"]["detected"] == "pe"
+    assert out["fs_type"] == "ntfs" and out["artifacts"].get("signatures") == 2
+    hits = CaseDB(os.path.join(case, "case.db")).artifacts("extension_mismatch")
+    assert {h["source_path"] for h in hits} == {"/fake.pdf", "/a.txt:evil.pdf"}
+    assert {h["data"]["detected"] for h in hits} == {"pe"}
 
 
 @needs_tsk
