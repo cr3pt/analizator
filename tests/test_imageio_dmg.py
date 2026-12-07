@@ -108,3 +108,20 @@ def test_cli_lists_ext4_inside_dmg_through_worker(tmp_path, capsys):
     path = _image(tmp_path, [(0, chunks)])
     assert main(["ls", path, "-r"]) == 0
     assert "/docs/a.txt" in capsys.readouterr().out
+
+
+def test_lzfse_chunks_with_size_check(tmp_path, monkeypatch):
+    lz = pytest.importorskip("liblzfse")
+    import dmg_build
+
+    monkeypatch.setitem(dmg_build._COMPRESS, d.LZFSE, lz.compress)
+    raw = _blob(16, 9) + bytes(16 * S)
+    path = _image(tmp_path, [(0, [(d.LZFSE, raw)])])
+    with open_image(path) as img:
+        assert img.read_at(0, len(raw)) == raw
+    comp = lz.compress(raw)
+    assert d.lzfse_raw_size(comp) == len(raw)
+    with pytest.raises(d.DmgError, match="does not match"):
+        d._lzfse(comp, len(raw) - S)
+    with pytest.raises(d.DmgError):
+        d.lzfse_raw_size(comp[:20])

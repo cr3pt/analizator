@@ -4,8 +4,9 @@
 Layout: 512-byte "koly" trailer (big-endian) at the end -> XML plist (resource-fork/blkx) whose
 "Data" items are "mish" tables; each table maps sectors to chunks in the data fork:
 zero/ignore (0x0, 0x2), raw (0x1), ADC (0x80000004), zlib (0x80000005), bzip2 (0x80000006),
-LZMA (0x80000008); LZFSE (0x80000007) is not supported yet. Every chunk is decompressed with a
-size cap equal to its declared sector count, so a hostile image cannot inflate memory.
+LZMA (0x80000008) and LZFSE (0x80000007, needs the optional pyliblzfse: extra "dmg"). Every chunk
+is decompressed with a size cap equal to its declared sector count, so a hostile image cannot
+inflate memory; LZFSE block headers are checked against the cap before the C decoder runs.
 """
 import bisect
 import bz2
@@ -104,12 +105,49 @@ def _decode(kind: int, comp: bytes, size: int) -> bytes:
     elif kind == ADC:
         out = adc_decompress(comp, size)
     elif kind == LZFSE:
-        raise DmgError("LZFSE-compressed DMG (ULFO) is not supported yet")
+        out = _lzfse(comp, size)
     else:
         raise DmgError(f"unknown chunk type {kind:#x}")
     if len(out) != size:
         raise DmgError("chunk decompressed to the wrong size")
     return out
+
+
+def lzfse_raw_size(comp: bytes) -> int:
+    """Sum of n_raw_bytes over the blocks of an LZFSE stream (bvx2, bvxn, bvx-, bvx$)."""
+    pos = total = 0
+    while pos + 4 <= len(comp):
+        magic = comp[pos:pos + 4]
+        if magic == b"bvx$":
+            return total
+        if pos + 12 > len(comp):
+            break
+        n_raw, n2 = struct.unpack_from("<II", comp, pos + 4)
+        if magic == b"bvx-":
+            step = 8 + n_raw
+        elif magic == b"bvxn":
+            step = 12 + n2
+        elif magic == b"bvx2" and pos + 32 <= len(comp):
+            v0, v1, v2 = struct.unpack_from("<QQQ", comp, pos + 8)
+            step = (v2 & 0xFFFFFFFF) + ((v0 >> 20) & 0xFFFFF) + ((v1 >> 40) & 0xFFFFF)
+        else:
+            raise DmgError(f"unsupported LZFSE block {magic!r}")
+        total += n_raw
+        pos += step
+    raise DmgError("truncated LZFSE stream")
+
+
+def _lzfse(comp: bytes, size: int) -> bytes:
+    if lzfse_raw_size(comp) != size:
+        raise DmgError("LZFSE stream size does not match the chunk")
+    try:
+        import liblzfse
+    except ImportError as exc:
+        raise DmgError("LZFSE-compressed DMG (ULFO) needs pyliblzfse: pip install 'analizator[dmg]'") from exc
+    try:
+        return bytes(liblzfse.decompress(comp))
+    except Exception as exc:  # the binding raises a plain error type on corrupt input
+        raise DmgError(f"LZFSE decode failed: {exc}") from exc
 
 
 class DmgImage:
