@@ -69,7 +69,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-025 | Python minimum 3.14 | S | - | - | DONE | zastapione przez T-026 |
 | T-026 | Python minimum 3.15 i aktualne minima bibliotek | S | - | pytest, ruff, mypy pod 3.15 | DONE | 3.15.2 (2026-12-07) |
 | T-027 | Przegladarki: Safari (History.db, Downloads.plist), rodzina Chromium (historia, pobrania z lancuchem URL), Firefox (places.sqlite); sciezki macOS i Linux | M | T-015a | Testy na bazach o schemacie przegladarek + skan w workerze | DONE | 2026-12-07; `scan --no-browsers`; -wal nieuwzgledniany; pobrania Firefoksa (moz_annos) i cache - pozniej |
-| T-028 | iMessage (chat.db), Notes (NoteStore.sqlite, protobuf gzip) | M | T-015a | Testy na bazach testowych | TODO | uzupelnienie MVP (2026-12-07) |
+| T-028 | iMessage (chat.db), Notes (NoteStore.sqlite, protobuf gzip) | M | T-015a | Testy na bazach testowych | DONE | 2026-12-07; detektory `messages`, `notes`; tekst z attributedBody (typedstream) heurystycznie; zalaczniki jako metadane; brak NotesV7.storedata i notatek zablokowanych haslem; brak testu na prawdziwych bazach z Maca |
 | T-029 | Spotlight (.store.db) i metadane Keychain | L, do podzialu | T-015a | - | TODO | uzupelnienie MVP |
 | T-030 | Kosz (.Trash + put-back z .DS_Store), Time Machine i lokalne snapshoty (metadane), logi sudo/auth | S | T-015b | Testy | TODO | uzupelnienie MVP |
 | T-031 | Linux: auth.log/secure, bash/zsh history, crontab, systemd journal | M | T-011 | Testy na prawdziwych plikach | TODO | uzupelnienie MVP |
