@@ -111,6 +111,32 @@ def test_remote_image_chunks_reads():
     assert all(n <= 1 << 20 for _, n in ch.calls) and img.read_at(3 << 20, 5) == b""
 
 
+
+def test_remote_image_caches_small_reads_across_window_edges():
+    blob = bytes(range(256)) * 5000  # 1.28 MB, not a multiple of the window
+
+    class Ch:
+        def __init__(self):
+            self.calls: list[tuple[int, int]] = []
+
+        def read(self, offset, length):
+            self.calls.append((offset, length))
+            return blob[offset:offset + length]
+
+    ch = Ch()
+    img = RemoteImage(ch, size=len(blob), window=4096, cache_windows=2)  # type: ignore[arg-type]
+    for off, n in [(0, 10), (4090, 20), (5, 100), (len(blob) - 7, 50)]:
+        assert img.read_at(off, n) == blob[off:off + n]
+    assert ch.calls[:2] == [(0, 4096), (4096, 4096)]
+    assert ch.calls[2] == (len(blob) - len(blob) % 4096, len(blob) % 4096)
+    before = len(ch.calls)
+    img.read_at(len(blob) - 3, 3)
+    assert len(ch.calls) == before  # cache hit
+    img.read_at(4100, 1)  # window 4096 was evicted by the LRU (capacity 2) -> refetch
+    assert ch.calls[-1] == (4096, 4096)
+    with pytest.raises(ValueError):
+        RemoteImage(ch, size=1, window=0)  # type: ignore[arg-type]
+
 @posix_only
 def test_supervisor_streams_and_rejects_unexpected_entries(tmp_path):
     (tmp_path / "w_entries.py").write_text(

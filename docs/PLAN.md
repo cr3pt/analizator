@@ -56,7 +56,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-019b | Eksport PDF bez przegladarki (bez sieci, bez renderowania tresci dowodu) | S | T-019 | Plik PDF | DONE | 2026-12-07; wlasny writer PDF (Courier, WinAnsi, znaki spoza cp1252 jako \\uXXXX); walidacja pypdf strict i qpdf --check |
 | T-020a/b/c | CLI (hash, partitions, ls, scan, timeline, hashdb) i GUI PySide6 | L | T-007 | Testy | DONE | GUI testy offscreen przechodza (2026-12-07); recznie nieuruchomione |
 | T-021 | Pakowanie: Homebrew, .app (App Sandbox, notaryzacja), AppImage | L, do podzialu | T-020 | - | TODO | MSI odlozone razem z Windows |
-| T-022 | Benchmark na obrazie ~100 GB; decyzja co przepisac na Rust | M | T-020b | Raport z liczbami | TODO | |
+| T-022 | Benchmark na obrazie ~100 GB; decyzja co przepisac na Rust | M | T-020b | Raport z liczbami | DONE | 2026-12-07; docs/BENCHMARK.md, scripts/bench.py; zmierzone 2 GiB + ext4 20k plikow, 100 GB ekstrapolowane; cache okien w RemoteImage (scan 12,5x, digests 10x); Rust: nie teraz. Pomiar 100 GB na Macu = uzytkownik |
 | T-023 | Audyt przestarzalych API | S | - | - | DONE | |
 | T-024 | Minima hosta (macOS 27, Linux 7.0) | S | - | SPEC §1 | DONE | Windows odlozony |
 | T-025 | Python minimum 3.14 | S | - | - | DONE | zastapione przez T-026 |

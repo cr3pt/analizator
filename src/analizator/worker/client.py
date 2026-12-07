@@ -4,6 +4,7 @@
 Runs INSIDE the sandboxed worker. The worker never sees the evidence path: RemoteImage turns
 ImageSource.read_at into ReadRequest messages answered by the parent's EvidenceReadHandler.
 """
+from collections import OrderedDict
 from typing import BinaryIO
 
 from analizator.contracts.types import Artifact, FileEntry, ImageInfo
@@ -78,10 +79,19 @@ class Channel:
 
 
 class RemoteImage:
-    """ImageSource whose bytes come from the parent, in chunks of at most MAX_READ."""
+    """ImageSource whose bytes come from the parent, in chunks of at most MAX_READ.
 
-    def __init__(self, channel: Channel, size: int, sector_size: int = 512) -> None:
+    Reads smaller than `window` are served from an LRU cache of aligned windows: TSK issues
+    many small, repeated metadata reads and every miss costs one IPC round trip (T-022).
+    """
+
+    def __init__(self, channel: Channel, size: int, sector_size: int = 512,
+                 window: int = 256 << 10, cache_windows: int = 128) -> None:
+        if not 0 < window <= MAX_READ:
+            raise ValueError("window must be in (0, MAX_READ]")
         self._ch, self._size, self._sector = channel, size, sector_size
+        self._window, self._cap = window, cache_windows
+        self._cache: OrderedDict[int, bytes] = OrderedDict()
 
     def info(self) -> ImageInfo:
         return ImageInfo("<ipc>", self._size, "ipc", self._sector)
@@ -90,6 +100,29 @@ class RemoteImage:
         if offset < 0 or size < 0:
             raise ValueError("offset and size must be non-negative")
         end = min(offset + size, self._size)
+        if offset >= end:
+            return b""
+        if end - offset >= self._window or self._cap <= 0:
+            return self._direct(offset, end)
+        w = self._window
+        parts = []
+        for start in range(offset - offset % w, end, w):
+            data = self._win(start)
+            parts.append(data[max(offset - start, 0):end - start])
+        return b"".join(parts)
+
+    def _win(self, start: int) -> bytes:
+        data = self._cache.get(start)
+        if data is not None:
+            self._cache.move_to_end(start)
+            return data
+        data = self._direct(start, min(start + self._window, self._size))
+        self._cache[start] = data
+        if len(self._cache) > self._cap:
+            self._cache.popitem(last=False)
+        return data
+
+    def _direct(self, offset: int, end: int) -> bytes:
         parts: list[bytes] = []
         while offset < end:
             n = min(MAX_READ, end - offset)
@@ -101,4 +134,4 @@ class RemoteImage:
         return b"".join(parts)
 
     def close(self) -> None:
-        pass
+        self._cache.clear()
