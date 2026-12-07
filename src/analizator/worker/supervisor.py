@@ -4,6 +4,7 @@ The worker never gets a path to the evidence: bytes arrive only through `on_read
 Everything the worker sends is untrusted. Status values: ok, timeout, memory, artifacts,
 protocol, crashed, sandbox. The FIRST reason that kills the worker wins.
 """
+import json
 import os
 import signal
 import subprocess
@@ -13,13 +14,15 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
-from analizator.contracts.types import Artifact
+from analizator.contracts.types import Artifact, FileEntry
 from analizator.ipc.frames import FrameError, read_frame, write_frame
 from analizator.ipc.messages import (
     WORKER_TO_PARENT,
     ArtifactMsg,
     Done,
+    EntryMsg,
     ErrorMsg,
     Hello,
     ProtocolError,
@@ -33,6 +36,15 @@ from analizator.worker.limits import Limits, UnsupportedPlatform
 from analizator.worker.rss import rss_bytes
 
 ReadHandler = Callable[[ReadRequest], bytes]
+ArtifactSink = Callable[[Artifact], None]
+EntrySink = Callable[[FileEntry], None]
+
+
+@dataclass(frozen=True, slots=True)
+class _Sinks:
+    on_read: ReadHandler
+    on_artifact: ArtifactSink | None = None
+    on_entry: EntrySink | None = None
 EXIT_GRACE_S = 5.0
 
 
@@ -99,8 +111,9 @@ def _answer(req: ReadRequest, on_read: ReadHandler) -> ReadResult | ErrorMsg:
     return ReadResult(req.id, data)
 
 
-def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, on_read: ReadHandler):
+def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _Sinks):
     arts: list[Artifact] = []
+    n_arts = 0
     errors: list[str] = []
     hello: Hello | None = None
     done, detail = False, ""
@@ -115,12 +128,20 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, on_read:
                         raise ProtocolError("duplicate hello")
                     hello = msg
                 case ReadRequest():
-                    write_frame(proc.stdin, encode(_answer(msg, on_read)))  # type: ignore[arg-type]
+                    write_frame(proc.stdin, encode(_answer(msg, sinks.on_read)))  # type: ignore[arg-type]
                 case ArtifactMsg(artifact):
-                    if len(arts) >= limits.max_artifacts:
+                    if n_arts >= limits.max_artifacts:
                         guard.kill("artifacts")
                         break
-                    arts.append(artifact)
+                    n_arts += 1
+                    if sinks.on_artifact is None:
+                        arts.append(artifact)
+                    else:
+                        sinks.on_artifact(artifact)
+                case EntryMsg(entry):
+                    if sinks.on_entry is None:
+                        raise ProtocolError("entry messages not expected")
+                    sinks.on_entry(entry)
                 case ErrorMsg(message=text):
                     errors.append(text)
                 case Done():
@@ -136,17 +157,21 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, on_read:
 
 def run_worker(
     module: str, limits: Limits, on_read: ReadHandler, *, extra_pythonpath: Sequence[str] = (),
-    python: str | None = None,
+    python: str | None = None, params: dict[str, Any] | None = None,
+    on_artifact: ArtifactSink | None = None, on_entry: EntrySink | None = None,
 ) -> WorkerResult:
+    """Run `module` in a sandboxed worker. With on_artifact/on_entry results are streamed to the
+    callbacks (not kept in WorkerResult.artifacts); max_artifacts still applies to artifacts."""
     if sys.platform == "win32":
         raise UnsupportedPlatform("parser worker is not supported on Windows (deferred, T-012e3)")
     with tempfile.TemporaryDirectory(prefix="analizator-w-") as tmpdir:
-        return _run(module, limits, on_read, extra_pythonpath, python, tmpdir)
+        sinks = _Sinks(on_read, on_artifact, on_entry)
+        return _run(module, limits, sinks, extra_pythonpath, python, tmpdir, params)
 
 
 def _run(
-    module: str, limits: Limits, on_read: ReadHandler, extra_pythonpath: Sequence[str],
-    python: str | None, tmpdir: str,
+    module: str, limits: Limits, sinks: _Sinks, extra_pythonpath: Sequence[str],
+    python: str | None, tmpdir: str, params: dict[str, Any] | None,
 ) -> WorkerResult:
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
            TMP_ENV: tmpdir, "TMPDIR": tmpdir}
@@ -154,6 +179,8 @@ def _run(
         env["PYTHONPATH"] = os.pathsep.join(extra_pythonpath)
     cmd = [python or sys.executable, "-X", "utf8", "-s", "-B", "-P", "-m",
            "analizator.worker.bootstrap", limits.to_json(), module]
+    if params is not None:
+        cmd.append(json.dumps(params, separators=(",", ":")))
     start = time.monotonic()
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             env=env, close_fds=True, start_new_session=True, cwd=tmpdir)
@@ -165,7 +192,7 @@ def _run(
         t.start()
     timer.start()
     try:
-        arts, errors, hello, done, detail = _pump(proc, guard, limits, on_read)
+        arts, errors, hello, done, detail = _pump(proc, guard, limits, sinks)
         try:
             proc.stdin.close()  # type: ignore[union-attr]
         except OSError:
@@ -200,3 +227,12 @@ def _run(
         detail = detail or ("worker exited without done" if rc == 0 else "")
     return WorkerResult(status, tuple(arts), tuple(errors), rc, -rc if rc and rc < 0 else None,
                         stderr_text, time.monotonic() - start, hello, detail)
+
+
+def sandbox_mode(platform: str = sys.platform) -> str:
+    """What isolates workers on this host, for the audit log (SPEC 4.6)."""
+    if platform.startswith("linux"):
+        return "landlock+seccomp"
+    if platform == "darwin":
+        return "none (macOS CLI, decision B)"
+    return "unsupported"

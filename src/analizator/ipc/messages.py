@@ -8,7 +8,7 @@ import binascii
 from dataclasses import dataclass
 from typing import Any
 
-from analizator.contracts.types import Artifact
+from analizator.contracts.types import Artifact, FileEntry
 
 PROTOCOL_VERSION = 1
 MAX_READ = 1 << 20
@@ -51,12 +51,19 @@ class ArtifactMsg:
 
 
 @dataclass(frozen=True, slots=True)
+class EntryMsg:
+    entry: FileEntry
+
+
+@dataclass(frozen=True, slots=True)
 class Done:
     count: int = 0
 
 
-Message = Hello | ReadRequest | ReadResult | ErrorMsg | ArtifactMsg | Done
-WORKER_TO_PARENT = frozenset({"hello", "read", "error", "artifact", "done"})
+Message = Hello | ReadRequest | ReadResult | ErrorMsg | ArtifactMsg | EntryMsg | Done
+WORKER_TO_PARENT = frozenset({"hello", "read", "error", "artifact", "entry", "done"})
+ENTRY_KINDS = frozenset({"file", "dir", "symlink", "other"})
+TIME_FIELDS = ("mtime_ns", "atime_ns", "ctime_ns", "btime_ns")
 PARENT_TO_WORKER = frozenset({"read_result", "error"})
 
 
@@ -91,6 +98,9 @@ def encode(msg: Message) -> dict[str, Any]:
         case ArtifactMsg(a):
             body = {"type": "artifact", "module": a.module, "kind": a.kind, "source_path": a.source_path,
                     "timestamp_ns": a.timestamp_ns, "data": a.data, "attack": list(a.attack)}
+        case EntryMsg(e):
+            body = {"type": "entry", "path": e.path, "inode": e.inode, "kind": e.kind, "size": e.size,
+                    "allocated": e.allocated, **{f: getattr(e, f) for f in TIME_FIELDS}}
         case Done(count):
             body = {"type": "done", "count": count}
         case _:
@@ -121,6 +131,8 @@ def decode(obj: dict[str, Any], allowed: frozenset[str]) -> Message:
     if kind == "done":
         _keys(obj, {"count"})
         return Done(_int(obj["count"], "count"))
+    if kind == "entry":
+        return _decode_entry(obj)
     return _decode_artifact(obj)
 
 
@@ -146,4 +158,20 @@ def _decode_artifact(obj: dict[str, Any]) -> ArtifactMsg:
         _str(obj["module"], "module"), _str(obj["kind"], "kind"), _str(obj["source_path"], "source_path"),
         None if ts is None else _int(ts, "timestamp_ns", -(1 << 63), (1 << 63) - 1),
         data, tuple(_str(x, "attack") for x in attack),
+    ))
+
+
+def _ts(v: Any, name: str) -> int | None:
+    return None if v is None else _int(v, name, -(1 << 63), (1 << 63) - 1)
+
+
+def _decode_entry(obj: dict[str, Any]) -> EntryMsg:
+    _keys(obj, {"path", "inode", "kind", "size", "allocated", *TIME_FIELDS})
+    kind, alloc = obj["kind"], obj["allocated"]
+    if kind not in ENTRY_KINDS or type(alloc) is not bool:
+        raise ProtocolError("invalid entry kind or allocated flag")
+    return EntryMsg(FileEntry(
+        _str(obj["path"], "path"), _int(obj["inode"], "inode", 0, (1 << 64) - 1), kind,
+        _int(obj["size"], "size", 0, (1 << 63) - 1), alloc,
+        *(_ts(obj[f], f) for f in TIME_FIELDS),
     ))

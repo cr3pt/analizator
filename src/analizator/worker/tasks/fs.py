@@ -1,0 +1,103 @@
+# FILE: src/analizator/worker/tasks/fs.py
+"""Filesystem task run inside the sandboxed worker (T-012f): parse a partition with pytsk3.
+
+The parent exposes ONE partition window as evidence (offsets start at 0). Operations:
+- walk:    stream FileEntry records (path, recursive)
+- scan:    run detectors that need file contents (signatures, launchd) and stream artifacts
+- digests: stream "file_digest" artifacts (MD5/SHA-1/SHA-256); the parent matches hash lists
+Params are validated strictly; anything unexpected is a hard error (exit 2).
+"""
+from collections.abc import Iterator
+from typing import Any, BinaryIO
+
+from analizator import __version__
+from analizator.contracts.types import Artifact, FileEntry, Partition
+from analizator.worker.client import Channel, RemoteImage
+
+OPS = frozenset({"walk", "scan", "digests"})
+DETECTORS = frozenset({"signatures", "launchd"})
+META_MODULE = "worker.fs"
+_KEYS = {"op", "size", "path", "recursive", "detectors", "max_size"}
+
+
+class TaskParamsError(ValueError):
+    pass
+
+
+def validate(params: Any) -> dict[str, Any]:
+    if not isinstance(params, dict) or set(params) - _KEYS or not {"op", "size"} <= set(params):
+        raise TaskParamsError(f"invalid params keys: {sorted(params) if isinstance(params, dict) else params!r}")
+    p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, **params}
+    if p["op"] not in OPS:
+        raise TaskParamsError(f"unknown op {p['op']!r}")
+    for name in ("size", "max_size"):
+        if type(p[name]) is not int or p[name] < 0:
+            raise TaskParamsError(f"{name} must be a non-negative integer")
+    if type(p["path"]) is not str or not p["path"].startswith("/") or type(p["recursive"]) is not bool:
+        raise TaskParamsError("path must be absolute and recursive a bool")
+    dets = p["detectors"]
+    if type(dets) is not list or any(d not in DETECTORS for d in dets) or len(set(dets)) != len(dets):
+        raise TaskParamsError(f"detectors must be a subset of {sorted(DETECTORS)}")
+    return p
+
+
+def children(fs: Any, path: str) -> Iterator[FileEntry]:
+    """Direct children only; relies on walk() yielding a directory's entries before descending."""
+    base = path.rstrip("/")
+    for e in fs.walk(path):
+        if e.path.rsplit("/", 1)[0] != base:
+            break
+        yield e
+
+
+def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[Artifact]:
+    if "signatures" in p["detectors"]:
+        from analizator.detect.signatures import scan_signatures
+
+        yield from scan_signatures(fs, fs.walk(), errors)
+    if "launchd" in p["detectors"]:
+        from analizator.detect.persistence_launchd import scan_launchd
+
+        yield from scan_launchd(fs, fs.walk(), errors)
+
+
+def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[Artifact]:
+    from analizator.detect.hashlist import digest_files
+
+    for e, d in digest_files(fs, fs.walk(), errors, p["max_size"]):
+        yield Artifact("detect.hashlist", "file_digest", e.path, e.mtime_ns,
+                       {"size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256})
+
+
+def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
+    if fs_factory is None:
+        from analizator.fs.tsk import TskFileSystem as fs_factory
+    image = RemoteImage(ch, p["size"])
+    fs = fs_factory(image, Partition(0, 0, p["size"], "none", ""))
+    # first message after hello: metadata for the parent, never stored as evidence
+    ch.artifact(Artifact(META_MODULE, "fs_info", "/", None, {"fs_type": str(fs.fs_type)}))
+    errors: list[str] = []
+    if p["op"] == "walk":
+        entries = fs.walk(p["path"]) if p["recursive"] else children(fs, p["path"])
+        for e in entries:
+            ch.entry(e)
+    else:
+        arts = scan_artifacts(fs, p, errors) if p["op"] == "scan" else digest_artifacts(fs, p, errors)
+        for a in arts:
+            ch.artifact(a)
+    for msg in dict.fromkeys([*errors, *getattr(fs, "errors", [])]):
+        ch.error(msg)
+
+
+def main(inp: BinaryIO, out: BinaryIO, params: Any = None) -> int:
+    p = validate(params)
+    ch = Channel(inp, out)
+    ch.hello("analizator.worker.tasks.fs", __version__)
+    try:
+        run(ch, p)
+    except Exception as exc:  # noqa: BLE001 - reported to the parent, which decides
+        ch.error(f"task failed: {type(exc).__name__}: {exc}")
+        ch.done()
+        return 1
+    ch.done()
+    return 0

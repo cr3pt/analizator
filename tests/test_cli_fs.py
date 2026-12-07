@@ -62,6 +62,7 @@ def factory(monkeypatch):
         return FakeFs()
 
     monkeypatch.setattr(commands_fs, "FS_FACTORY", fake)
+    monkeypatch.setattr(commands_fs, "USE_WORKER", False)  # FakeFs lives in this process
     return calls
 
 
