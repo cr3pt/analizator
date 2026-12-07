@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import platform
+from dataclasses import asdict
 
 from analizator import __version__
 from analizator.acquire import acquire
@@ -59,3 +60,36 @@ def cmd_acquire(a: argparse.Namespace) -> int:
         if res.source_mounted:
             print("warning: source (or a partition of it) was mounted; contents may have changed")
     return EXIT_INTEGRITY if bad else EXIT_OK
+
+
+def cmd_collect(a: argparse.Namespace) -> int:
+    """Logical acquisition of a directory (unlocked volume) into a PAX tar + hashed manifest."""
+    from analizator.acquire_logical import collect
+
+    case = _case(a)
+    try:
+        if case:
+            case.audit.append(case.examiner, "collect_start", a.source,
+                              details={"output": a.out, "tool_version": __version__, "host": platform.node()})
+        try:
+            res = collect(a.source, a.out)
+        except Exception as exc:
+            if case:
+                case.audit.append(case.examiner, "collect_failed", a.source, details={"error": str(exc)[:500]})
+            raise
+        info = {**asdict(res), "errors": res.errors[:1000], "tool_version": __version__, "host": platform.node()}
+        _sidecar(a.out + ".json", info)
+        if case:
+            case.audit.append(case.examiner, "collect_done", a.out, sha256=res.tar_sha256,
+                              details={"source": a.source, "files": res.files, "bytes": res.bytes,
+                                       "manifest": res.manifest, "manifest_sha256": res.manifest_sha256,
+                                       "errors": len(res.errors), "skipped": len(res.skipped)})
+    finally:
+        if case:
+            case.close()
+    if a.json:
+        _dump(info)
+    else:
+        print(f"{a.out}: {res.files} files, {res.bytes} bytes, {len(res.errors)} errors, "
+              f"{len(res.skipped)} special files skipped\nSHA256 {res.tar_sha256}\nmanifest {res.manifest}")
+    return EXIT_OK

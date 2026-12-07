@@ -43,10 +43,25 @@ Sprzętowy blokator zapisu jest nadal zalecany. Blokada programowa jest tylko dr
   - pełny obraz fizyczny wewnętrznego dysku z systemu działającego na tym Macu nie daje odszyfrowanych wolumenów, chyba że są odblokowane.
 - **Możliwe drogi dla wewnętrznego dysku:**
   - Target Disk Mode (Intel z T2) albo „Share Disk” w recoveryOS (Apple Silicon). Dysk widziany na drugim Macu jako urządzenie sieciowe/USB po odblokowaniu hasłem użytkownika daje dostęp do odszyfrowanych danych na poziomie wolumenu;
-  - obraz logiczny (pliki) z odblokowanego wolumenu: `analizator` w przyszłym zadaniu T-013d; do tego czasu np. `ditto`/`asr` na nośnik dowodowy z pełnym logiem;
+  - obraz logiczny (pliki) z odblokowanego wolumenu: `analizator collect` (T-013d, niżej);
   - Apple Configurator: tylko przywracanie i DFU, nie akwizycja danych (DFU kasuje dysk!).
 - **FileVault:** bez hasła lub klucza odzyskiwania dane wolumenu pozostają zaszyfrowane. Obraz kontenera nadal ma wartość (metadane, liczba wolumenów, snapshoty), a odblokowanie odbywa się później w analizatorze, tylko za zgodą lub na podstawie prawnej.
 
 ## Ograniczenia T-013a
 - Na macOS rozmiar urządzenia pochodzi z `lseek(SEEK_END)`. Wyrównanie do sektora, `diskutil info` i odmowa przy zamontowanych wolumenach to T-013c.
 - Test na prawdziwym urządzeniu: pętla `losetup --read-only` (Linux, root). Na sprzęcie z uszkodzonymi sektorami test nie był wykonywany; ścieżka złych sektorów jest testowana symulacją EIO.
+
+## Akwizycja logiczna (T-013d)
+`analizator collect KATALOG --out DOWOD.tar [--case DIR] [--json]`
+
+- Wynik: tar w formacie PAX, `DOWOD.tar.manifest.jsonl` i `DOWOD.tar.json`, wszystkie z uprawnieniami 0444.
+- Manifest ma jeden wiersz na wpis: ścieżka, tryb, uid i gid, rozmiar, czasy mtime/atime/ctime/btime (btime tylko tam, gdzie OS go podaje), MD5/SHA-1/SHA-256, nazwy i rozmiary xattr, cel dowiązania.
+- Pliki są otwierane `O_RDONLY|O_NOFOLLOW|O_NONBLOCK` oraz `O_NOATIME` (Linux, właściciel lub root), więc atime się nie zmienia. Dowiązania są zapisywane jako dowiązania. FIFO, gniazda i urządzenia trafiają tylko do manifestu i nigdy nie są otwierane.
+- Wartości xattr są zapisywane jako rekordy `SCHILY.xattr.*`, w tym `com.apple.quarantine` i `kMDItemWhereFroms` na macOS.
+- Wynik nie może trafić do katalogu źródłowego.
+- Błąd pojedynczego wpisu (np. brak dostępu) jest zapisywany w manifeście i akwizycja trwa dalej.
+- Błąd w trakcie zapisu danych pliku przerywa całość, a pliki wyniku dostają końcówkę `.incomplete`.
+- Ograniczenia:
+  - resource forks (`..namedfork/rsrc`) nie są jeszcze kopiowane, a ich obecność widać w xattr `com.apple.ResourceFork`;
+  - plik, który urośnie w trakcie, jest obcięty do rozmiaru z chwili `lstat`;
+  - źródło powinno być zamontowane tylko do odczytu.

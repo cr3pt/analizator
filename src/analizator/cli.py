@@ -41,6 +41,12 @@ def build_parser() -> argparse.ArgumentParser:
     aq.add_argument("--json", action="store_true")
     aq.set_defaults(func=commands_acquire.cmd_acquire)
 
+    co = sub.add_parser("collect", parents=[case], help="logical acquisition of a directory (PAX tar + manifest)")
+    co.add_argument("source", help="directory on an unlocked, preferably read-only mounted volume")
+    co.add_argument("--out", required=True, metavar="FILE.tar", help="new tar file (never overwritten)")
+    co.add_argument("--json", action="store_true")
+    co.set_defaults(func=commands_acquire.cmd_collect)
+
     pt = sub.add_parser("partitions", parents=[case], help="list GPT/APM/MBR partitions")
     pt.add_argument("image")
     pt.add_argument("--json", action="store_true")

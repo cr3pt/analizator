@@ -1,0 +1,87 @@
+# FILE: tests/test_acquire_logical.py
+import hashlib
+import json
+import os
+import tarfile
+
+import pytest
+
+from analizator.acquire_logical import collect
+from analizator.cli import main
+
+
+@pytest.fixture
+def tree(tmp_path):
+    root = tmp_path / "vol"
+    (root / "Users/anna/Documents").mkdir(parents=True)
+    (root / "Users/anna/Documents/a.txt").write_bytes(b"alpha")
+    (root / "big.bin").write_bytes(os.urandom(3 << 20))
+    (root / "link").symlink_to("/etc/passwd")
+    os.mkfifo(root / "pipe")
+    os.utime(root / "Users/anna/Documents/a.txt", ns=(1_600_000_000 * 10**9, 1_700_000_000 * 10**9))
+    try:
+        os.setxattr(root / "Users/anna/Documents/a.txt", "user.com.apple.quarantine", b"0083;5f;Safari;")
+        xattr = True
+    except OSError:
+        xattr = False
+    return root, xattr
+
+
+def test_collect_tar_manifest_and_read_only(tree, tmp_path):
+    root, xattr = tree
+    out = str(tmp_path / "out" / "ev.tar")
+    os.mkdir(tmp_path / "out")
+    before = os.stat(root / "big.bin")
+    res = collect(str(root), out)
+    assert res.files == 2 and res.bytes == 5 + (3 << 20) and res.skipped == ["pipe"] and res.errors == []
+    assert os.stat(root / "big.bin").st_atime_ns == before.st_atime_ns  # O_NOATIME (owner/root)
+    man = {r["path"]: r for r in map(json.loads, open(res.manifest))}
+    a = man["Users/anna/Documents/a.txt"]
+    assert a["sha256"] == hashlib.sha256(b"alpha").hexdigest() and a["mtime_ns"] == 1_700_000_000 * 10**9
+    assert man["link"]["link_target"] == "/etc/passwd" and "sha256" not in man["link"]
+    assert man["pipe"]["skipped"].startswith("special file")
+    with tarfile.open(out) as tar:
+        assert tar.extractfile("Users/anna/Documents/a.txt").read() == b"alpha"
+        assert tar.extractfile("big.bin").read() == (root / "big.bin").read_bytes()
+        assert tar.getmember("link").issym() and "pipe" not in tar.getnames()
+        if xattr:
+            m = tar.getmember("Users/anna/Documents/a.txt")
+            assert m.pax_headers["SCHILY.xattr.user.com.apple.quarantine"] == "0083;5f;Safari;"
+            assert a["xattrs"] == {"user.com.apple.quarantine": 15}
+    assert oct(os.stat(out).st_mode)[-3:] == "444" and res.tar_sha256 == hashlib.sha256(open(out, "rb").read()).hexdigest()
+
+
+def test_collect_refuses_output_inside_source_and_existing(tree, tmp_path):
+    root, _ = tree
+    with pytest.raises(ValueError, match="inside the source"):
+        collect(str(root), str(root / "x.tar"))
+    out = tmp_path / "e.tar"
+    out.write_bytes(b"")
+    with pytest.raises(FileExistsError):
+        collect(str(root), str(out))
+    with pytest.raises(ValueError, match="must be a directory"):
+        collect(str(root / "big.bin"), str(tmp_path / "f.tar"))
+
+
+def test_collect_aborts_cleanly_on_fatal_error(tree, tmp_path):
+    root, _ = tree
+
+    def boom(rel):
+        if rel == "big.bin":
+            raise KeyboardInterrupt
+
+    out = str(tmp_path / "i.tar")
+    with pytest.raises(KeyboardInterrupt):
+        collect(str(root), out, boom)
+    assert os.path.exists(out + ".incomplete") and os.path.exists(out + ".manifest.jsonl.incomplete")
+    assert not os.path.exists(out)
+
+
+def test_cli_collect_with_case(tree, tmp_path, capsys):
+    root, _ = tree
+    out, case = str(tmp_path / "c.tar"), str(tmp_path / "case.noindex")
+    assert main(["collect", str(root), "--out", out, "--case", case, "--json"]) == 0
+    info = json.loads(capsys.readouterr().out)
+    events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
+    assert [e["action"] for e in events] == ["collect_start", "collect_done"]
+    assert events[1]["sha256"] == info["tar_sha256"] and events[1]["details"]["files"] == 2
