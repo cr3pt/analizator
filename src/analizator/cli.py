@@ -78,6 +78,11 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--max-rows", type=int, default=10_000, help="artifact rows in the report")
     rp.set_defaults(func=commands_report.cmd_report)
 
+    sg = sub.add_parser("sigma", parents=[case], help="export medium/high findings as Sigma rules (YAML)")
+    sg.add_argument("--out", required=True, metavar="FILE", help="output .yml file")
+    sg.add_argument("--force", action="store_true", help="overwrite --out if it exists")
+    sg.set_defaults(func=commands_report.cmd_sigma)
+
     av = sub.add_parser("audit-verify", help="verify the hash chain of an audit log")
     av.add_argument("file")
     av.add_argument("--json", action="store_true")

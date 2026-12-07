@@ -89,3 +89,8 @@ nskeyed.decode(plist) -> wartosci Pythona (NSDictionary/NSArray/NSString/NSData/
 bookmark.parse(blob "book"/"alis") -> {path, volume_path, volume_name, created_ns, volume_created_ns, name}; BookmarkError.
 macos_btm.scan_btm(fs, entries, errors) -> Artifact("macos.btm", "background_item" {name, identifier, developerName, teamIdentifier, executablePath, url, type[], type_flags, disposition[], path..., severity} T1547.015 gdy sciezka podejrzana | "recent_item" {user, list, order, path, volume_*, display_name} | "list_unparseable").
 macos_system.scan_system(fs, entries, errors) -> Artifact("macos.system", "install_event" (czas = data instalacji) | "login_hook" (high, T1037.002) | "loginwindow_settings" (autoLoginUser -> medium) | "firewall_state" | "plist_unparseable").
+
+## ATT&CK i Sigma (src/analizator/detect/attack.py, sigma.py; T-018)
+attack.TECHNIQUES {id: (nazwa, taktyki)} offline; describe(id) -> {id, name, tactics, url}; summarize(artefakty z CaseDB) -> wiersze {id, name, tactics, url, count, max_severity, examples[<=5]} posortowane wg taktyki. Test pilnuje, by kazde ID w kodzie bylo w katalogu.
+sigma.export(artefakty, case_name, generated_ns) -> (YAML, liczba regul): tylko medium/high; process_creation Image (macho_binary, background_item, login_hook, program launchd), Hashes|contains (zle hashe), file_event TargetFilename (reszta); jedna regula na (modul, rodzaj, kategoria, poziom); id uuid5 (deterministyczne); skalary tylko ASCII w cudzyslowach.
+CLI: analizator sigma --case DIR --out FILE [--force] (audyt sigma_export z sha256); raport HTML ma sekcje MITRE ATT&CK.
