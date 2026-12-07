@@ -4,6 +4,7 @@
 Reads headers, load commands and the embedded signature through fs.read(); never executes or
 loads a binary and never calls codesign/spctl. Signed binaries in system locations are skipped.
 """
+import re
 from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
@@ -25,8 +26,24 @@ MAX_MACHO = 1 << 32
 SIGNABLE = {"execute", "dylib", "bundle", "kext_bundle", "dylinker"}
 _SYSTEM = ("/system/", "/usr/bin/", "/usr/sbin/", "/usr/lib/", "/usr/libexec/", "/bin/", "/sbin/",
            "/library/apple/")
+_BUNDLE_MAIN = re.compile(r"^(.+\.app)/Contents/MacOS/[^/]+$", re.I)
 _STRONG_ENT = {"com.apple.security.cs.disable-library-validation",
                "com.apple.security.cs.allow-dyld-environment-variables"}
+
+
+def bundle_ticket(fs: FileSystem, path: str) -> bool | None:
+    """Stapled notarization ticket of an .app: raw ticket bytes in <app>/Contents/CodeResources.
+
+    None when the file is not a bundle's main executable. Presence only; never verified.
+    """
+    m = _BUNDLE_MAIN.match(path)
+    if m is None:
+        return None
+    try:
+        head = fs.read(m.group(1) + "/Contents/CodeResources", 0, 8)
+    except (OSError, ValueError, KeyError):
+        return False
+    return bool(head) and not head.startswith((b"<?xml", b"bplist", b"<plist"))
 
 
 def system_path(path: str) -> bool:
@@ -111,8 +128,11 @@ def analyze_file(fs: FileSystem, e: FileEntry) -> Artifact | None:
     main_exec = any(s["filetype"] == "execute" for s in slices)
     if severity == "info" and (system_path(e.path) or not main_exec):
         return None
-    return Artifact(MODULE, "macho_binary", e.path, ts,
-                    {"severity": severity, "reasons": reasons, "size": e.size, "slices": slices},
+    data = {"severity": severity, "reasons": reasons, "size": e.size, "slices": slices}
+    ticket = bundle_ticket(fs, e.path) if main_exec else None
+    if ticket is not None:
+        data["bundle_ticket"] = ticket
+    return Artifact(MODULE, "macho_binary", e.path, ts, data,
                     _attack(risky) if severity != "info" else ())
 
 
