@@ -12,7 +12,9 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-006 | Dziennik audytowy z lancuchem SHA-256 | M | T-003 | Wykrycie modyfikacji wpisu | DONE | brak zewnetrznego zapisu head |
 | T-007 | Baza case (SQLite) | M | T-003 | Testy CRUD | DONE | |
 | T-008a | E01/Ex01 przez libewf-python | M | T-004 | Obraz testowy odczytany | DOING | testy na atrapie; test na prawdziwym E01 czeka na obraz (VALIDATION.md) |
-| T-008b | DMG / sparsebundle (takze szyfrowane) | M | T-004 | Obraz testowy odczytany | TODO | |
+| T-008b1 | DMG UDIF (koly, plist blkx, mish; raw/zero/zlib/bzip2/ADC/LZMA) bez montowania | M | T-004 | Odczyt zgodny z dmg2img; ext4 w DMG przez workera | DONE | 2026-12-07; LZFSE (ULFO) jeszcze nie; dekodowanie w procesie rodzica (jak E01), rozmiar kazdego chunka ograniczony; `hash` liczy zawartosc dysku, nie pliku .dmg; brak testu na DMG z hdiutil |
+| T-008b2 | sparsebundle i sparseimage; LZFSE w DMG | S | T-008b1 | Obraz testowy odczytany | TODO | |
+| T-008b3 | Szyfrowane DMG (encrcdsa, AEA) - haslo bez argv | M | T-008b1 | Test na zaszyfrowanym obrazie | TODO | tylko za zgoda/prawnie; teraz czytelna odmowa |
 | T-009 | Partycje GPT, MBR, APM | M | T-004 | Obrazy testowe | DONE | obrazy syntetyczne |
 | T-010a | Spike APFS: libfsapfs-python 20261030 (snapshoty, wheele cp315), pytsk3 APFS | S | T-002 | Decyzja w SPEC §3 | DONE | 2026-12-07: API sprawdzone na zainstalowanej paczce; brak API snapshotow i usunietych plikow |
 | T-010b | Adapter APFS: wolumen, drzewo, odczyt, xattr, czasy (w tym added time), CLI --volume, przez workera | M | T-010a, T-009 | Drzewo plikow z prawdziwego obrazu APFS | DOING | kod + testy na atrapie API; test na prawdziwym obrazie gotowy (VALIDATION.md), czeka na uruchomienie na macOS (budowanie obrazu APFS w chmurze zablokowane) |
@@ -60,7 +62,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-021a | Pakowanie Python: wheel/sdist, wersja z jednego zrodla, extras `all`, pipx/uv tool, LICENSE, test instalacji | S | T-020 | scripts/smoke_install.sh: scan w workerze z zainstalowanego wheela | DONE | 2026-12-07; docs/PACKAGING.md; Linux OK, macOS niesprawdzony |
 | T-021b | Homebrew formula (virtualenv + zasoby) | S | T-021a | `brew install --build-from-source` i `brew audit --strict` | TODO | wymaga macOS; potrzebne wydanie (tag + sdist) |
 | T-021c | macOS .app: PySide6, App Sandbox, hardened runtime, podpis Developer ID, notaryzacja | M | T-021a | Gatekeeper akceptuje .app na czystym macOS | TODO | wymaga Maca i konta Apple Developer |
-| T-021d | AppImage (Linux) z Pythonem 3.15 i extras `all` | M | T-021a | AppImage uruchamia `scan` na ext4 | TODO | MSI odlozone razem z Windows |
+| T-021d | AppImage (Linux) z Pythonem 3.15 i extras `all` | M | T-021a | AppImage uruchamia `scan` na ext4 | BLOCKED | 2026-12-07: kontener nie ma dostepu do quay.io ani wydan GitHub (bazowy Python AppImage, appimagetool); MSI odlozone razem z Windows |
 | T-022 | Benchmark na obrazie ~100 GB; decyzja co przepisac na Rust | M | T-020b | Raport z liczbami | DONE | 2026-12-07; docs/BENCHMARK.md, scripts/bench.py; zmierzone 2 GiB + ext4 20k plikow, 100 GB ekstrapolowane; cache okien w RemoteImage (scan 12,5x, digests 10x); Rust: nie teraz. Pomiar 100 GB na Macu = uzytkownik |
 | T-023 | Audyt przestarzalych API | S | - | - | DONE | |
 | T-024 | Minima hosta (macOS 27, Linux 7.0) | S | - | SPEC §1 | DONE | Windows odlozony |
