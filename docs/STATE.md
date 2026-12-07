@@ -1,8 +1,8 @@
 # STATE (checkpoint 2026-12-07; zweryfikowano uruchomieniem lokalnie: Python 3.15.2, Linux 6.18 x86_64, Landlock ABI 7)
 
-- Ostatnie zadania: T-010a DONE, T-010b DOING (adapter APFS gotowy, walidacja na prawdziwym obrazie czeka na macOS: scripts/make_apfs_fixture.sh + tests/test_apfs_real.py). T-012f1 DONE (CLI ls/scan/timeline: pytsk3 i detektory w sandboxowanym workerze, obraz przez IPC). Wczesniej: T-012e5 DONE (naprawa sandboxa Linux), T-026 DONE (Python 3.15 + minima bibliotek), odtworzony PLAN.md. CI wylaczone (tylko workflow_dispatch, bez Windows). Windows jako host ODLOZONY (T-012e3 DEFERRED).
-- Testy: `pytest -m "integration or not integration"` = 330 passed, 4 skipped (Windows, E01 bez obrazu, fork jako root); `ruff check .` czysto; `mypy` czysto (76 plikow). `python -P scripts/landlock_smoke.py` = OK.
-- Struktura: src/analizator/{cli,commands,commands_fs,fsbackend,audit,casedb,hashing,timeutil,timeline}.py; contracts/, imageio/ (raw, ewf), partitions/ (gpt, mbr, apm), fs/{tsk,apfs}.py, detect/ (signatures, hashlist, persistence_launchd), gui/ (model, app, launch), ipc/ (frames, messages), worker/ (bootstrap, limits, rss, supervisor, evidence, client, tasks/fs, sandbox_linux; supervisor_win i sandbox_windows NIEUZYWANE). scripts/landlock_smoke.py. docs/{SPEC,PLAN,STATE,HISTORY,INTERFACES,VALIDATION,MEMORY}.md.
+- Ostatnie zadania: T-015a DONE (kwarantanna + TCC.db w workerze). T-010a DONE, T-010b DOING (adapter APFS gotowy, walidacja na prawdziwym obrazie czeka na macOS: scripts/make_apfs_fixture.sh + tests/test_apfs_real.py). T-012f1 DONE (CLI ls/scan/timeline: pytsk3 i detektory w sandboxowanym workerze, obraz przez IPC). Wczesniej: T-012e5 DONE (naprawa sandboxa Linux), T-026 DONE (Python 3.15 + minima bibliotek), odtworzony PLAN.md. CI wylaczone (tylko workflow_dispatch, bez Windows). Windows jako host ODLOZONY (T-012e3 DEFERRED).
+- Testy: `pytest -m "integration or not integration"` = 337 passed, 4 skipped (Windows, E01 bez obrazu, fork jako root); `ruff check .` czysto; `mypy` czysto (81 plikow). `python -P scripts/landlock_smoke.py` = OK.
+- Struktura: src/analizator/{cli,commands,commands_fs,fsbackend,audit,casedb,hashing,timeutil,timeline}.py; contracts/, imageio/ (raw, ewf), partitions/ (gpt, mbr, apm), fs/{tsk,apfs}.py, artifacts/ (sqlite_mem, macos_quarantine, macos_tcc), detect/ (signatures, hashlist, persistence_launchd), gui/ (model, app, launch), ipc/ (frames, messages), worker/ (bootstrap, limits, rss, supervisor, evidence, client, tasks/fs, sandbox_linux; supervisor_win i sandbox_windows NIEUZYWANE). scripts/landlock_smoke.py. docs/{SPEC,PLAN,STATE,HISTORY,INTERFACES,VALIDATION,MEMORY}.md.
 - Interfejsy: patrz docs/INTERFACES.md (nowa sekcja "Sandbox Linux"; bootstrap: TMP_ENV, SANDBOX_EXIT; run_worker odmawia Windows).
 - Znane problemy:
   1. GUI nadal parsuje FS w procesie glownym (T-012f2). Obraz E01 (pyewf) jest dekodowany w procesie rodzica.
@@ -12,4 +12,4 @@
   4. Filtr seccomp aarch64 sprawdzony tylko interpreterem BPF w tescie, nie na prawdziwym jadrze aarch64.
   5. Brak walidacji na prawdziwym E01, NTFS, FAT, HFS+, APFS. APFS: brak snapshotow, usunietych plikow i zaszyfrowanych wolumenow w CLI (T-010c/d).
   6. GUI: testy offscreen przechodza, aplikacja nie byla uruchomiona recznie.
-- Nastepny krok: uzytkownik: uruchomic tests/test_apfs_real.py na macOS. Kod: T-012f2 (GUI przez workera), T-015 (artefakty macOS fala 1).
+- Nastepny krok: uzytkownik: uruchomic tests/test_apfs_real.py na macOS. Kod: T-012f2 (GUI przez workera), T-015b (.DS_Store, login items, plist).

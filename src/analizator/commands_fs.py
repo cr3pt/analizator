@@ -153,7 +153,9 @@ def cmd_scan(a: argparse.Namespace) -> int:
     severity: Counter[str] = Counter()
     try:
         with opened(a) as (_, fs, part):
-            dets = [n for n, off in (("signatures", a.no_signatures), ("launchd", a.no_launchd)) if not off]
+            flags = (("signatures", a.no_signatures), ("launchd", a.no_launchd),
+                     ("quarantine", a.no_quarantine), ("tcc", a.no_tcc))
+            dets = [n for n, off in flags if not off]
             if not dets and hdb is None:
                 raise ValueError("no detectors enabled")
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
@@ -171,7 +173,8 @@ def cmd_scan(a: argparse.Namespace) -> int:
                 return sink
 
             if dets:
-                by_module = {"detect.signature": "signatures", "detect.launchd": "launchd"}
+                by_module = {"detect.signature": "signatures", "detect.launchd": "launchd",
+                             "macos.quarantine": "quarantine", "macos.tcc": "tcc"}
                 errors += fs.scan(dets, lambda art: store(by_module.get(art.module, art.module))(art))
             if hdb is not None:
                 db = hdb
