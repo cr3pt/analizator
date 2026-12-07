@@ -61,7 +61,7 @@ sqlite_mem.py: read_all(fs, path, size, limit=256 MiB) -> bytes; open_bytes(data
 macos_quarantine.py: scan_events_db(fs, entries, errors) -> Artifact(module "macos.quarantine", kind "quarantine_event", source = sciezka bazy, ts z Cocoa); scan_xattrs(fs, entries, errors) -> kind "quarantine_xattr" {flags, agent, event_id, where_froms} (tylko fs_type apfs/hfs); parse_quarantine(bytes), parse_where_froms(bytes).
 macos_tcc.py: scan_tcc(fs, entries, errors) -> Artifact("macos.tcc", "tcc_permission", sciezka TCC.db, last_modified) {service, client, decision (allowed|denied|unknown|limited), scope (system|user), severity (medium = wrazliwa usluga dla klienta spoza com.apple.), client_type, auth_reason, ...}.
 macos_dsstore.py: parse(bytes) -> list[str] (unikalne nazwy, kolejnosc B-drzewa; DsStoreError dla wszystkich bledow formatu); scan_dsstore(fs, entries, errors) -> Artifact("macos.dsstore", "dsstore_entry", sciezka .DS_Store, mtime) {folder, name, present}.
-Detektory workera: signatures, launchd, quarantine, tcc, dsstore. CLI scan: --no-quarantine, --no-tcc, --no-dsstore.
+Detektory workera: signatures, launchd, quarantine, tcc, dsstore, yara. CLI scan: --no-quarantine, --no-tcc, --no-dsstore.
 
 ## Raport (T-019)
 report.py: build_html(*, case_name, examiner, generated_ns, evidence, artifacts, notes, bookmarks, audit, verify: VerifyResult, tz=None, max_rows=10000) -> str. Wszystkie wartosci przez esc() (html.escape + widoczne znaki sterujace); CSP default-src 'none' (tylko style inline); brak skryptow.
@@ -70,3 +70,7 @@ commands_report.py: cmd_report (CLI `report --case DIR --out FILE [--force] [--t
 ## GUI przez workera (T-012f2)
 fsbackend: WorkerFs/InProcessFs.stat(path) -> (FileEntry, {xattr: rozmiar}); read(path, offset, size<=1 MiB) -> bytes. Odpowiedzi workera jako artefakty metadanych "worker.fs": xattr_sizes {sizes}, file_data {offset, b64}; rodzic waliduje (base64, offset, dlugosc <= zadanej), inaczej WorkerFailed.
 gui/model.Session.open_partition(index, volume=0): domyslnie WorkerFs (worker na kazde zadanie); testy z FakeFs: commands_fs.USE_WORKER = False.
+
+## YARA (src/analizator/detect/yara_scan.py, T-017c)
+compile_rules(path pliku lub katalogu *.yar/*.yara) -> (bajty skompilowanych regul, sha256 zrodel, liczba plikow); ValueError przy bledzie. scan_yara(fs, entries, rules: bytes, errors, max_size=64 MiB) -> Artifact("detect.yara", "yara_match") {rule, namespace, tags, meta, matches[<=20], severity (meta severity lub high)}.
+run_worker(..., files={nazwa: bajty}): pliki zapisywane w katalogu tymczasowym workera przed startem (nazwy: [A-Za-z0-9][A-Za-z0-9._-]{0,63}). Worker czyta reguly z $ANALIZATOR_WORKER_TMP/rules.yarc. fs.scan(detectors, sink, yara_rules=None). CLI scan --yara RULES; audyt scan_start: details.yara {path, sha256, files}.

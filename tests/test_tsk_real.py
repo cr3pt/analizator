@@ -285,3 +285,24 @@ def test_gui_session_reads_through_worker(disk_image):
         assert meta["size"] == "12" and meta["kind"] == "file"
     finally:
         s.close()
+
+
+@needs_tsk
+@needs_e2fs
+@pytest.mark.skipif(importlib.util.find_spec("yara_x") is None, reason="yara-x not installed")
+def test_yara_scan_in_sandboxed_worker(disk_image, tmp_path, capsys):
+    from analizator.casedb import CaseDB
+    from analizator.cli import main
+
+    rules = tmp_path / "r.yar"
+    rules.write_text('rule hello_rule { strings: $h = "hello world" condition: $h }')
+    case = str(tmp_path / "y.noindex")
+    assert main(["scan", disk_image, "--partition", "1", "--case", case, "--no-signatures",
+                 "--no-launchd", "--no-quarantine", "--no-tcc", "--no-dsstore",
+                 "--yara", str(rules), "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["artifacts"] == {"yara": 1}
+    (hit,) = CaseDB(os.path.join(case, "case.db")).artifacts("yara_match")
+    assert hit["source_path"] == "/hello.txt" and hit["data"]["rule"] == "hello_rule"
+    events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
+    assert events[0]["details"]["yara"]["files"] == 1

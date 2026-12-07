@@ -6,13 +6,14 @@ protocol, crashed, sandbox. The FIRST reason that kills the worker wins.
 """
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -46,6 +47,7 @@ class _Sinks:
     on_artifact: ArtifactSink | None = None
     on_entry: EntrySink | None = None
 EXIT_GRACE_S = 5.0
+_FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,12 +161,20 @@ def run_worker(
     module: str, limits: Limits, on_read: ReadHandler, *, extra_pythonpath: Sequence[str] = (),
     python: str | None = None, params: dict[str, Any] | None = None,
     on_artifact: ArtifactSink | None = None, on_entry: EntrySink | None = None,
+    files: Mapping[str, bytes] | None = None,
 ) -> WorkerResult:
     """Run `module` in a sandboxed worker. With on_artifact/on_entry results are streamed to the
-    callbacks (not kept in WorkerResult.artifacts); max_artifacts still applies to artifacts."""
+    callbacks (not kept in WorkerResult.artifacts); max_artifacts still applies to artifacts.
+    files: examiner-side inputs (e.g. compiled rules) written into the worker's per-run
+    directory, readable by the worker under its sandbox; names must be plain file names."""
     if sys.platform == "win32":
         raise UnsupportedPlatform("parser worker is not supported on Windows (deferred, T-012e3)")
     with tempfile.TemporaryDirectory(prefix="analizator-w-") as tmpdir:
+        for name, data in (files or {}).items():
+            if not _FILE_NAME.fullmatch(name):
+                raise ValueError(f"invalid worker file name {name!r}")
+            with open(os.path.join(tmpdir, name), "xb") as fh:
+                fh.write(data)
         sinks = _Sinks(on_read, on_artifact, on_entry)
         return _run(module, limits, sinks, extra_pythonpath, python, tmpdir, params)
 

@@ -41,7 +41,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-016 | Artefakty macOS fala 2: FSEvents, KnowledgeC/Biome, Unified Logs | L, do podzialu | T-015 | - | TODO | |
 | T-017a | Sygnatura vs rozszerzenie | S | T-011 | Testy | DONE | |
 | T-017b | Listy hashy (NSRL RDSv3, IOC) | S | T-007 | Testy | DONE | brak testu na prawdziwym RDSv3 |
-| T-017c | YARA | M | T-012f | - | TODO | |
+| T-017c | YARA (yara-x) w workerze, CLI scan --yara | M | T-012f1 | Dopasowania na prawdziwym obrazie przez workera | DONE | 2026-12-07; reguly kompilowane w procesie glownym, przekazywane jako plik w katalogu workera; bez set_timeout (watek = SIGSYS) |
 | T-017d1 | Persystencja launchd | S | T-011 | Testy | DONE | heurystyki nieprzetestowane na prawdziwych plistach |
 | T-017d2 | Mach-O, podpis kodu, notaryzacja, entitlements, profile MDM | M | T-012f | - | TODO | |
 | T-018 | MITRE ATT&CK i eksport SIGMA | M | T-017 | - | TODO | |
