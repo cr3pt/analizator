@@ -64,7 +64,7 @@ class Dsc:
             else:
                 ui, off, doff, size = struct.unpack_from("<IIII", data, pos)
                 pos += 16
-            self.ranges.append((off, size, ui, data[doff:doff + size]))
+            self.ranges.append((off, size, ui, doff))
         self.uuids = []
         for _ in range(n_uuids):
             if major >= 2:
@@ -74,6 +74,7 @@ class Dsc:
                 _text, _size, ub, path_off = struct.unpack_from("<II16sI", data, pos)
                 pos += 28
             self.uuids.append((str(uuid.UUID(bytes=ub)).upper(), _cstr(data[path_off:])))
+        self._data = data  # ranges point into it: dsc files can be ~100 MB, so no copies
         self._segments = _segments(self.ranges)
         self._starts = [s for s, _, _ in self._segments]
 
@@ -81,11 +82,13 @@ class Dsc:
         i = bisect.bisect_right(self._starts, offset) - 1
         if i < 0 or offset >= self._segments[i][1]:
             return None
-        start, _size, ui, strings = self.ranges[self._segments[i][2]]
-        if ui >= len(self.uuids) or offset - start >= len(strings):
+        start, size, ui, doff = self.ranges[self._segments[i][2]]
+        lo, hi = doff + offset - start, min(doff + size, len(self._data))
+        if ui >= len(self.uuids) or lo >= hi:
             return None
+        end = self._data.find(b"\x00", lo, hi)
         u, path = self.uuids[ui]
-        return DscHit(_cstr(strings[offset - start:]), path, u)
+        return DscHit(self._data[lo:end if end >= 0 else hi].decode("utf-8", "backslashreplace"), path, u)
 
     def fallback_library(self) -> tuple[str, str] | None:
         if not self.ranges or self.ranges[0][2] >= len(self.uuids):
@@ -94,7 +97,7 @@ class Dsc:
         return path, u
 
 
-def _segments(ranges: list[tuple[int, int, int, bytes]]) -> list[tuple[int, int, int]]:
+def _segments(ranges: list[tuple[int, int, int, int]]) -> list[tuple[int, int, int]]:
     """Non-overlapping (start, end, range index); where ranges overlap the lowest index wins."""
     bounds = sorted(b for i, (off, size, _, _) in enumerate(ranges) if size
                     for b in ((off, 1, i), (off + size, 0, i)))
