@@ -1,4 +1,9 @@
-"""Windows worker spawn: AppContainer + Job Object (T-012e3, step 4).
+"""DEFERRED (T-012e3, 2026-12-07): NOT wired into supervisor.run_worker, which refuses Windows.
+Known bugs: DeriveCapabilitySidsFromName is the wrong API (needs CreateAppContainerProfile /
+DeriveAppContainerSidFromAppContainerName), CreateProcessW lacks CREATE_UNICODE_ENVIRONMENT, the
+fallback spawns a plain Popen without a Job Object. Fix before use.
+
+Windows worker spawn: AppContainer + Job Object (T-012e3, step 4).
 
 Worker is created suspended with PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES so the
 AppContainer token is applied before any worker code runs. Job Object enforces

@@ -198,6 +198,11 @@ def test_load_artifacts_errors_and_no_creation(tmp_path):
 
 
 def test_gui_command_without_pyside6_is_a_clear_error(monkeypatch, capsys):
+    import analizator.gui
+
     monkeypatch.setitem(sys.modules, "PySide6", None)
+    # app.py may already be imported by another test; force a fresh (failing) import
+    monkeypatch.setitem(sys.modules, "analizator.gui.app", None)
+    monkeypatch.delattr(analizator.gui, "app", raising=False)
     assert main(["gui"]) == 1
     assert "PySide6 is not installed" in capsys.readouterr().err

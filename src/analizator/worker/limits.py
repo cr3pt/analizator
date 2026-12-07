@@ -44,7 +44,7 @@ class Limits:
         return json.dumps(asdict(self), separators=(",", ":"))
 
     @staticmethod
-    def from_json(text: str) -> "Limits":
+    def from_json(text: str) -> Limits:
         data = json.loads(text)
         names = {f.name for f in fields(Limits)}
         if not isinstance(data, dict) or set(data) - names:

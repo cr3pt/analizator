@@ -61,7 +61,7 @@ class CaseDB:
         row = self._db.execute("SELECT value FROM case_meta WHERE key = ?", (key,)).fetchone()
         return row[0] if row else None
 
-    def add_evidence(self, info: "ImageInfo", digests: "Digests | None" = None) -> int:
+    def add_evidence(self, info: ImageInfo, digests: Digests | None = None) -> int:
         d = digests
         with self._db:
             cur = self._db.execute(
@@ -123,7 +123,7 @@ class CaseDB:
     def list_bookmarks(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self._db.execute("SELECT * FROM bookmarks ORDER BY id")]
 
-    def add_artifact(self, a: "Artifact") -> int:
+    def add_artifact(self, a: Artifact) -> int:
         with self._db:
             cur = self._db.execute(
                 "INSERT INTO artifacts (module, kind, source_path, timestamp_ns, data, attack)"
@@ -134,7 +134,7 @@ class CaseDB:
         return int(cur.lastrowid or 0)
 
     def artifacts(self, kind: str | None = None) -> list[dict[str, Any]]:
-        q, args = "SELECT * FROM artifacts", ()
+        q, args = "SELECT * FROM artifacts", tuple[str, ...]()
         if kind is not None:
             q, args = q + " WHERE kind = ?", (kind,)
         rows = self._db.execute(q + " ORDER BY timestamp_ns, id", args)

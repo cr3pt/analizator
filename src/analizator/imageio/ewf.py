@@ -79,7 +79,7 @@ class EwfImage:
             self._h.close()
             self._h = None
 
-    def __enter__(self) -> "EwfImage":
+    def __enter__(self) -> EwfImage:
         return self
 
     def __exit__(self, et: type[BaseException] | None, ev: BaseException | None,

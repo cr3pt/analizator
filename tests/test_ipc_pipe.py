@@ -5,7 +5,6 @@ import textwrap
 
 from analizator.ipc.frames import read_frame, write_frame
 from analizator.ipc.messages import (
-    PARENT_TO_WORKER,
     WORKER_TO_PARENT,
     Hello,
     ReadRequest,

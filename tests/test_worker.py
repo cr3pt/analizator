@@ -23,6 +23,8 @@ from analizator.contracts.types import Artifact
 def say(out, msg):
     write_frame(out, encode(msg))
 """
+# Linux: Landlock refuses to create the file; macOS: RLIMIT_FSIZE=0 fails the first write.
+DENIED = "PermissionError" if sys.platform.startswith("linux") else "OSError"
 SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
 
 
@@ -124,8 +126,8 @@ def test_worker_cannot_write_file_data(tmp_path):
         return 0
     """
     res = go(tmp_path, "w_fsize", body)
-    assert res.status == "ok" and res.errors == ("OSError",)
-    assert target.stat().st_size == 0
+    assert res.status == "ok" and res.errors == (DENIED,)
+    assert not target.exists() or target.stat().st_size == 0
 
 
 @linux_only

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfoNotFoundError
 
 import pytest
 
@@ -55,5 +56,5 @@ def test_pre_epoch_value():
 
 @pytest.mark.parametrize("bad", ["Not/AZone"])
 def test_unknown_timezone_raises(bad):
-    with pytest.raises(Exception):
+    with pytest.raises(ZoneInfoNotFoundError):
         t.to_iso(0, bad)

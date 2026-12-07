@@ -13,7 +13,7 @@ SIG = b"EFI PART"
 MAX_ENTRIES = 16384
 
 
-def _header(src: "ImageSource", lba: int, sector: int) -> bytes | None:
+def _header(src: ImageSource, lba: int, sector: int) -> bytes | None:
     raw = src.read_at(lba * sector, sector)
     if len(raw) < 92 or raw[:8] != SIG:
         return None
@@ -27,7 +27,7 @@ def _header(src: "ImageSource", lba: int, sector: int) -> bytes | None:
 
 
 def parse_gpt(
-    src: "ImageSource", size: int, sector: int
+    src: ImageSource, size: int, sector: int
 ) -> tuple[list[Partition], list[str]] | None:
     warns: list[str] = []
     hdr = _header(src, 1, sector)

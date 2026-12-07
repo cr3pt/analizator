@@ -18,7 +18,7 @@ class PartitionTable:
     warnings: tuple[str, ...] = ()
 
 
-def scan(src: "ImageSource") -> PartitionTable:
+def scan(src: ImageSource) -> PartitionTable:
     info = src.info()
     for sector in dict.fromkeys([info.sector_size, 512, 4096]):
         res = parse_gpt(src, info.size, sector)

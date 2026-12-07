@@ -1,4 +1,6 @@
-"""Windows sandbox for the parser worker (T-012e3).
+"""DEFERRED (T-012e3, 2026-12-07): NOT used by bootstrap. Hard-coded 512 MiB job limit.
+
+Windows sandbox for the parser worker (T-012e3).
 
 AppContainer (no network, no privileged SIDs) + Job Object (memory limit, kill-on-close).
 The worker process must be started with the AppContainer token by the supervisor; this module

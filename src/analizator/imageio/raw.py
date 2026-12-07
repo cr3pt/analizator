@@ -63,7 +63,7 @@ class RawImage:
             os.close(self._fd)
             self._fd = None
 
-    def __enter__(self) -> "RawImage":
+    def __enter__(self) -> RawImage:
         return self
 
     def __exit__(

@@ -17,7 +17,9 @@ TREE = {
     "/Library/LaunchAgents": ("dir", b"", 1 * NS, True),
     "/Library/LaunchAgents/evil.plist": ("file", b"<plist/>", 2 * NS, True),
     "/docs": ("dir", b"", 1 * NS, True),
-    "/docs/report.pdf": ("file", b"MZ" + bytes(100), 3 * NS, True),
+    # minimal PE: MZ + e_lfanew (0x3C) pointing at 0x80
+    "/docs/report.pdf": ("file", b"MZ" + bytes(58) + (0x80).to_bytes(4, "little") + bytes(64),
+                         3 * NS, True),
     "/readme.txt": ("file", b"hello", 4 * NS, True),
     "/bad.bin": ("file", b"abc", 5 * NS, True),
     "/gone.txt": ("file", b"x", 6 * NS, False),
@@ -135,11 +137,12 @@ def test_scan_stores_artifacts_and_audit_links_evidence_hash(blank, factory, tmp
     cap = capsys.readouterr()
     out = json.loads(cap.out)
     assert out["artifacts"] == {"signatures": 1, "launchd": 1, "hashes": 1}
-    assert out["by_severity"] == {"high": 3} and out["errors"] == 1 and out["fs_type"] == "fake"
+    # high: PE disguised as .pdf + IOC hash; medium: unparsable plist in LaunchAgents
+    assert out["by_severity"] == {"high": 2, "medium": 1} and out["errors"] == 1 and out["fs_type"] == "fake"
     assert "\x1b" not in cap.err
     from analizator.casedb import CaseDB
     rows = CaseDB(os.path.join(case, "case.db")).artifacts()
-    assert {r["kind"] for r in rows} == {"extension_mismatch", "launchd_job", "ioc_hash_match"}
+    assert {r["kind"] for r in rows} == {"extension_mismatch", "launchd_plist_unparseable", "ioc_hash_match"}
     assert [r["source_path"] for r in rows if r["kind"] == "ioc_hash_match"] == ["/bad.bin"]
     path = os.path.join(case, "audit.jsonl")
     ev = [json.loads(x)["event"] for x in open(path)]
