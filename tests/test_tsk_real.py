@@ -318,7 +318,10 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     from keyed_build import Obj, archive, bookmark
     from macho_build import X86_64, fat, signature, thin
     from test_artifacts_biome import payload, v2
+    from test_artifacts_unifiedlog_scan import MAIN, _tracev3
+    from tracev3_build import uuidtext
 
+    from analizator.artifacts.macos_logresolve import uuidtext_path
     from analizator.casedb import CaseDB
     from analizator.cli import main
 
@@ -335,7 +338,9 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
              "Users/anna/Library/Biome/streams/restricted/App.InFocus/local/1": v2([(1, 7e8, payload("com.evil"))]),
              ".fseventsd/0000000000000001": gzip.compress(
                  b"2SLD" + bytes(4) + struct.pack("<I", 12 + 26) + b"tmp/x\x00" + struct.pack("<QIQ", 5, 0x2008000, 9)),
-             "Applications/A.app/Contents/MacOS/A": fat(thin(signature()), thin(signature(), cputype=X86_64))}
+             "Applications/A.app/Contents/MacOS/A": fat(thin(signature()), thin(signature(), cputype=X86_64)),
+             "private/var/db/diagnostics/Persist/0000000000000001.tracev3": _tracev3(),
+             "private/var/db/uuidtext/" + uuidtext_path(MAIN): uuidtext([(0x10, b"login by %s %P\x00")], "/usr/sbin/sshd")}
     for rel, data in files.items():
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
         (src / rel).write_bytes(data)
@@ -354,8 +359,8 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
                  "--no-tcc", "--no-dsstore", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["artifacts"] == {"macho": 2, "profiles": 1, "btm": 1, "system": 1, "fsevents": 1,
-                                "knowledgec": 1, "biome": 1}
-    assert out["by_severity"] == {"high": 3, "info": 4, "medium": 1}
+                                "knowledgec": 1, "biome": 1, "unifiedlog": 1}
+    assert out["by_severity"] == {"high": 3, "info": 5, "medium": 1}
     arts = {a["source_path"]: a for a in CaseDB(os.path.join(case, "case.db")).artifacts("macho_binary")}
     assert arts["/Users/Shared/.hidden/agent"]["data"]["reasons"] == ["unsigned"]
     app = arts["/Applications/A.app/Contents/MacOS/A"]["data"]
@@ -363,6 +368,8 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     assert app["bundle_ticket"] is False
     (prof,) = CaseDB(os.path.join(case, "case.db")).artifacts("config_profile")
     assert prof["attack"] == ["T1553.004"] and prof["data"]["payloads"][1]["identifier"] == "x.ca"
+    (log,) = CaseDB(os.path.join(case, "case.db")).artifacts("log_event")
+    assert log["data"]["message"] == "login by sshd cafe" and log["data"]["process"] == "/usr/sbin/sshd"
     (btm,) = CaseDB(os.path.join(case, "case.db")).artifacts("background_item")
     assert btm["data"]["path"] == "/Users/Shared/.hidden/agent" and btm["attack"] == ["T1547.015"]
     (fse,) = CaseDB(os.path.join(case, "case.db")).artifacts("fsevent")
