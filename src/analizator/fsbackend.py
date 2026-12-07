@@ -47,11 +47,11 @@ class InProcessFs:
             sink(e)
         return self._errors([])
 
-    def scan(self, detectors: list[str], sink: ArtifactSink) -> list[str]:
+    def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None) -> list[str]:
         from analizator.worker.tasks.fs import scan_artifacts
 
         errors: list[str] = []
-        for a in scan_artifacts(self._fs, {"detectors": detectors}, errors):
+        for a in scan_artifacts(self._fs, {"detectors": detectors}, errors, yara_rules):
             sink(a)
         return self._errors(errors)
 
@@ -82,7 +82,8 @@ class WorkerFs:
         self.fs_type = "unknown"
 
     def _run(self, params: dict[str, Any], on_artifact: ArtifactSink | None = None,
-             on_entry: EntrySink | None = None, meta_kind: str | None = None) -> list[str]:
+             on_entry: EntrySink | None = None, meta_kind: str | None = None,
+             files: dict[str, bytes] | None = None) -> list[str]:
         """meta_kind: worker.fs metadata artifact routed to on_artifact (others are dropped)."""
         from analizator.worker.supervisor import run_worker
 
@@ -96,7 +97,7 @@ class WorkerFs:
                 on_artifact(a)
 
         handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
-        res = run_worker(TASK, self._limits, handler, on_artifact=arts, on_entry=on_entry,
+        res = run_worker(TASK, self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
                          params={**params, "size": handler.size, "volume": self._volume})
         errors = list(res.errors)
         if res.status != "ok":
@@ -107,8 +108,11 @@ class WorkerFs:
     def walk(self, path: str, recursive: bool, sink: EntrySink) -> list[str]:
         return self._run({"op": "walk", "path": path, "recursive": recursive}, on_entry=sink)
 
-    def scan(self, detectors: list[str], sink: ArtifactSink) -> list[str]:
-        return self._run({"op": "scan", "detectors": detectors}, on_artifact=sink)
+    def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None) -> list[str]:
+        from analizator.detect.yara_scan import RULES_FILE
+
+        files = {RULES_FILE: yara_rules} if yara_rules is not None else None
+        return self._run({"op": "scan", "detectors": detectors}, on_artifact=sink, files=files)
 
     def digests(self, max_size: int, sink: ArtifactSink) -> list[str]:
         return self._run({"op": "digests", "max_size": max_size}, on_artifact=sink)

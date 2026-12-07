@@ -16,6 +16,7 @@ dev = ["pytest>=9.2", "ruff>=0.17.6", "mypy>=2.4"]
 fs = ["pytsk3>=20260715"]
 e01 = ["libewf-python>=20260924"]
 apfs = ["libfsapfs-python>=20261030"]
+yara = ["yara-x>=1.25"]
 gui = ["PySide6>=6.12.1"]
 
 [project.scripts]
@@ -44,5 +45,5 @@ files = ["src", "tests", "scripts"]
 exclude = ["src/analizator/worker/(supervisor_win|sandbox_windows)\\.py$", "tests/test_supervisor_win\\.py$"]
 
 [[tool.mypy.overrides]]
-module = ["pytsk3", "pyewf", "pyfsapfs", "PySide6.*"]
+module = ["pytsk3", "pyewf", "pyfsapfs", "yara_x", "PySide6.*"]
 ignore_missing_imports = true

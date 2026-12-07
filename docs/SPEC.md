@@ -18,6 +18,7 @@ Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
 | pytsk3 | 20260715, wheele do cp314 (cp315: build ze zrodel) | Apache-2.0 / TSK | NTFS, ext4, FAT/exFAT, HFS+ |
 | libewf-python | 20260924, wheele cp310-cp315; experimental | LGPL-3 | E01. Dynamiczne linkowanie |
 | PySide6 | 6.12.1 (Python <3.16) | LGPL-3 | GUI |
+| yara-x | 1.25.0, wheele abi3 (dzialaja na 3.15); yara-python 4.5.4 bez cp315 | BSD-3 | YARA, extra `yara` |
 | apfs-fuse | rozwoj wstrzymany od 03.2023; FUSE | GPL-2 | NIE zalezmy (montowanie, §4.2) |
 Narzedzia dev: pytest 9.2, ruff 0.17.6 (jawna lista regul w pyproject), mypy 2.4 (konfiguracja w pyproject).
 ## §4 Bezpieczenstwo (krytyczne)

@@ -8,6 +8,7 @@ The parent exposes ONE partition window as evidence (offsets start at 0). Operat
 Params are validated strictly; anything unexpected is a hard error (exit 2).
 """
 import base64
+import os
 from collections.abc import Iterator
 from typing import Any, BinaryIO
 
@@ -17,7 +18,7 @@ from analizator.worker.client import Channel, RemoteImage
 
 OPS = frozenset({"walk", "scan", "digests", "stat", "read"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
-DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore"})
+DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "yara"})
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length"}
@@ -56,7 +57,16 @@ def children(fs: Any, path: str) -> Iterator[FileEntry]:
         yield e
 
 
-def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[Artifact]:
+def _worker_rules() -> bytes:
+    from analizator.detect.yara_scan import RULES_FILE
+    from analizator.worker.bootstrap import TMP_ENV
+
+    with open(os.path.join(os.environ[TMP_ENV], RULES_FILE), "rb") as fh:
+        return fh.read()
+
+
+def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
+                   rules: bytes | None = None) -> Iterator[Artifact]:
     if "signatures" in p["detectors"]:
         from analizator.detect.signatures import scan_signatures
 
@@ -78,6 +88,10 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[Ar
         from analizator.artifacts.macos_dsstore import scan_dsstore
 
         yield from scan_dsstore(fs, fs.walk(), errors)
+    if "yara" in p["detectors"]:
+        from analizator.detect.yara_scan import scan_yara
+
+        yield from scan_yara(fs, fs.walk(), rules if rules is not None else _worker_rules(), errors)
 
 
 def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[Artifact]:

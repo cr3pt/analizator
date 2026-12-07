@@ -14,6 +14,7 @@ from analizator import timeline as tl
 from analizator.commands import EXIT_OK, _case
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.detect.hashlist import MAX_SIZE, HashDB, match_digests
+from analizator.detect.yara_scan import compile_rules
 from analizator.fsbackend import InProcessFs, WorkerFs
 from analizator.hashing import Digests
 from analizator.imageio import open_image
@@ -147,6 +148,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
         raise ValueError(f"hash database not found: {a.hashdb}")
     case = _case(a)
     assert case is not None
+    rules = compile_rules(a.yara) if getattr(a, "yara", None) else None
     hdb = HashDB(a.hashdb) if a.hashdb else None
     errors: list[str] = []
     counts: Counter[str] = Counter()
@@ -155,7 +157,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
         with opened(a) as (_, fs, part):
             flags = (("signatures", a.no_signatures), ("launchd", a.no_launchd),
                      ("quarantine", a.no_quarantine), ("tcc", a.no_tcc), ("dsstore", a.no_dsstore))
-            dets = [n for n, off in flags if not off]
+            dets = [n for n, off in flags if not off] + (["yara"] if rules else [])
             if not dets and hdb is None:
                 raise ValueError("no detectors enabled")
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
@@ -163,7 +165,9 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                        "volume": getattr(a, "volume", 0),
                                        "detectors": dets + (["hashes"] if hdb else []), "hashdb": a.hashdb,
                                        "tool_version": __version__, "sandbox": _sandbox(),
-                                       "parser_process": "worker" if USE_WORKER else "in-process"})
+                                       "parser_process": "worker" if USE_WORKER else "in-process",
+                                       "yara": {"path": a.yara, "sha256": rules[1], "files": rules[2]}
+                                       if rules else None})
 
             def store(name: str) -> Callable[[Artifact], None]:
                 def sink(art: Artifact) -> None:
@@ -175,8 +179,9 @@ def cmd_scan(a: argparse.Namespace) -> int:
             if dets:
                 by_module = {"detect.signature": "signatures", "detect.launchd": "launchd",
                              "macos.quarantine": "quarantine", "macos.tcc": "tcc",
-                             "macos.dsstore": "dsstore"}
-                errors += fs.scan(dets, lambda art: store(by_module.get(art.module, art.module))(art))
+                             "macos.dsstore": "dsstore", "detect.yara": "yara"}
+                errors += fs.scan(dets, lambda art: store(by_module.get(art.module, art.module))(art),
+                                  rules[0] if rules else None)
             if hdb is not None:
                 db = hdb
 

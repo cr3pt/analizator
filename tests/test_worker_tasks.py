@@ -55,7 +55,7 @@ def run_task(params):
 
 @pytest.mark.parametrize("bad", [
     None, [], {"op": "walk"}, {"op": "rm", "size": 1}, {"op": "walk", "size": -1},
-    {"op": "walk", "size": 1, "path": "rel"}, {"op": "scan", "size": 1, "detectors": ["yara"]},
+    {"op": "walk", "size": 1, "path": "rel"}, {"op": "scan", "size": 1, "detectors": ["clamav"]},
     {"op": "scan", "size": 1, "detectors": ["launchd", "launchd"]}, {"op": "walk", "size": 1, "x": 1},
     {"op": "walk", "size": True and 1, "recursive": "yes"},
 ])
@@ -166,7 +166,7 @@ def test_worker_fs_read_rejects_malformed_replies(monkeypatch, data):
     from analizator.contracts.types import Partition
     from analizator.worker import supervisor
 
-    def fake_run_worker(module, limits, handler, *, on_artifact=None, on_entry=None, params=None):
+    def fake_run_worker(module, limits, handler, *, on_artifact=None, **kw):
         on_artifact(Artifact("worker.fs", "file_data", "/p", None, data))
         return supervisor.WorkerResult("ok")
 
