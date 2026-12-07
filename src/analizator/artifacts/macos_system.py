@@ -5,6 +5,7 @@
 - com.apple.loginwindow (system and per-user): LoginHook/LogoutHook (ATT&CK T1037.002, high),
   autoLoginUser (medium), last user name.
 - /Library/Preferences/com.apple.alf.plist: application firewall state.
+- /Library/Preferences/com.apple.TimeMachine.plist: see macos_timemachine (T-030).
 """
 import datetime as dt
 import plistlib
@@ -12,6 +13,8 @@ import re
 from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
+from analizator.artifacts.macos_timemachine import PATH as _TIMEMACHINE
+from analizator.artifacts.macos_timemachine import timemachine
 from analizator.contracts.types import Artifact, FileEntry
 
 if TYPE_CHECKING:
@@ -78,6 +81,8 @@ def _handler(path: str) -> Any:
         return lambda p, ts, root: install_events(p, root)
     if _LOGINWINDOW.match(path):
         return loginwindow
+    if _TIMEMACHINE.match(path):
+        return timemachine
     return alf if _ALF.match(path) else None
 
 
