@@ -62,3 +62,7 @@ macos_quarantine.py: scan_events_db(fs, entries, errors) -> Artifact(module "mac
 macos_tcc.py: scan_tcc(fs, entries, errors) -> Artifact("macos.tcc", "tcc_permission", sciezka TCC.db, last_modified) {service, client, decision (allowed|denied|unknown|limited), scope (system|user), severity (medium = wrazliwa usluga dla klienta spoza com.apple.), client_type, auth_reason, ...}.
 macos_dsstore.py: parse(bytes) -> list[str] (unikalne nazwy, kolejnosc B-drzewa; DsStoreError dla wszystkich bledow formatu); scan_dsstore(fs, entries, errors) -> Artifact("macos.dsstore", "dsstore_entry", sciezka .DS_Store, mtime) {folder, name, present}.
 Detektory workera: signatures, launchd, quarantine, tcc, dsstore. CLI scan: --no-quarantine, --no-tcc, --no-dsstore.
+
+## Raport (T-019)
+report.py: build_html(*, case_name, examiner, generated_ns, evidence, artifacts, notes, bookmarks, audit, verify: VerifyResult, tz=None, max_rows=10000) -> str. Wszystkie wartosci przez esc() (html.escape + widoczne znaki sterujace); CSP default-src 'none' (tylko style inline); brak skryptow.
+commands_report.py: cmd_report (CLI `report --case DIR --out FILE [--force] [--tz] [--max-rows]`); przy poprawnym lancuchu audytu dopisuje `report_export` z SHA-256 raportu; przy zepsutym lancuchu raport powstaje, wpis NIE jest dopisywany, kod wyjscia 3. CaseDB.all_notes().

@@ -88,6 +88,9 @@ class CaseDB:
         q = "SELECT * FROM notes WHERE target_type = ? AND target = ? ORDER BY id"
         return [dict(r) for r in self._db.execute(q, (target_type, target))]
 
+    def all_notes(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self._db.execute("SELECT * FROM notes ORDER BY id")]
+
     def tag(self, target_type: str, target: str, name: str) -> None:
         with self._db:
             self._db.execute("INSERT OR IGNORE INTO tags (name) VALUES (?)", (name,))

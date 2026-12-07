@@ -22,6 +22,7 @@ analizator ls obraz.dd -r
 analizator ls mac.dd --partition 2 --volume 0 -r   # APFS: wolumen w kontenerze
 analizator scan obraz.dd --case sprawa.noindex
 analizator timeline obraz.dd --case sprawa.noindex
+analizator report --case sprawa.noindex --out raport.html   # PDF: drukuj z przegladarki
 analizator gui obraz.dd --case sprawa.noindex
 ```
 Na macOS katalog sprawy musi konczyc sie na `.noindex` (wylaczenie Spotlight, SPEC §4.3).

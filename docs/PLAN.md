@@ -45,7 +45,8 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-017d1 | Persystencja launchd | S | T-011 | Testy | DONE | heurystyki nieprzetestowane na prawdziwych plistach |
 | T-017d2 | Mach-O, podpis kodu, notaryzacja, entitlements, profile MDM | M | T-012f | - | TODO | |
 | T-018 | MITRE ATT&CK i eksport SIGMA | M | T-017 | - | TODO | |
-| T-019 | Raport HTML/PDF | M | T-014 | - | TODO | |
+| T-019 | Raport HTML (PDF przez druk w przegladarce) | M | T-014 | Raport z dowodami, stanem lancucha audytu, artefaktami; brak aktywnej tresci | DONE | 2026-12-07; `analizator report`; natywny eksport PDF - osobne zadanie T-019b |
+| T-019b | Eksport PDF bez przegladarki (bez sieci, bez renderowania tresci dowodu) | S | T-019 | Plik PDF | TODO | |
 | T-020a/b/c | CLI (hash, partitions, ls, scan, timeline, hashdb) i GUI PySide6 | L | T-007 | Testy | DONE | GUI testy offscreen przechodza (2026-12-07); recznie nieuruchomione |
 | T-021 | Pakowanie: Homebrew, .app (App Sandbox, notaryzacja), AppImage | L, do podzialu | T-020 | - | TODO | MSI odlozone razem z Windows |
 | T-022 | Benchmark na obrazie ~100 GB; decyzja co przepisac na Rust | M | T-020b | Raport z liczbami | TODO | |
