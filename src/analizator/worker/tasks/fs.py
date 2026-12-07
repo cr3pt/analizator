@@ -15,7 +15,7 @@ from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.worker.client import Channel, RemoteImage
 
 OPS = frozenset({"walk", "scan", "digests"})
-DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc"})
+DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore"})
 META_MODULE = "worker.fs"
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume"}
 
@@ -68,6 +68,10 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[Ar
         from analizator.artifacts.macos_tcc import scan_tcc
 
         yield from scan_tcc(fs, fs.walk(), errors)
+    if "dsstore" in p["detectors"]:
+        from analizator.artifacts.macos_dsstore import scan_dsstore
+
+        yield from scan_dsstore(fs, fs.walk(), errors)
 
 
 def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[Artifact]:
