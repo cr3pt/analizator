@@ -55,3 +55,9 @@ detect/hashlist.py: file_chunks(fs, e), digest_files(fs, entries, errors, max_si
 ## APFS (src/analizator/fs/apfs.py, T-010b)
 ApfsFileSystem(src: ImageSource, offset, length, volume=0, password=None, lib=None): FileSystem (fs_type "apfs") + volume_name, added_time_ns(path). ApfsOpenError (brak wolumenu, zablokowany, blad kontenera). is_apfs(src, offset=0) (magia NXSB na offset+32). SourceFile(src, offset, length): plik tylko do odczytu dla libyal (read/seek/tell/get_offset/get_size). Wszystkie wpisy allocated=True (brak usunietych).
 worker/tasks/fs.py: open_fs(image, size, volume) wybiera APFS albo pytsk3; params maja `volume` (domyslnie 0). CLI ls/scan/timeline: `--volume N`; WorkerFs(..., volume=N).
+
+## Artefakty macOS (src/analizator/artifacts, T-015a; uruchamiane w workerze)
+sqlite_mem.py: read_all(fs, path, size, limit=256 MiB) -> bytes; open_bytes(data) -> sqlite3.Connection (w pamieci, defensive, trusted_schema off, query_only); columns(con, table); text(v, limit); ArtifactDbError(ValueError).
+macos_quarantine.py: scan_events_db(fs, entries, errors) -> Artifact(module "macos.quarantine", kind "quarantine_event", source = sciezka bazy, ts z Cocoa); scan_xattrs(fs, entries, errors) -> kind "quarantine_xattr" {flags, agent, event_id, where_froms} (tylko fs_type apfs/hfs); parse_quarantine(bytes), parse_where_froms(bytes).
+macos_tcc.py: scan_tcc(fs, entries, errors) -> Artifact("macos.tcc", "tcc_permission", sciezka TCC.db, last_modified) {service, client, decision (allowed|denied|unknown|limited), scope (system|user), severity (medium = wrazliwa usluga dla klienta spoza com.apple.), client_type, auth_reason, ...}.
+Detektory workera: signatures, launchd, quarantine, tcc. CLI scan: --no-quarantine, --no-tcc.

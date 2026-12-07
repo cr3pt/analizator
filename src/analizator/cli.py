@@ -47,6 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--hashdb", metavar="DB", help="hash database from hashdb-import")
     sc.add_argument("--no-signatures", action="store_true")
     sc.add_argument("--no-launchd", action="store_true")
+    sc.add_argument("--no-quarantine", action="store_true", help="skip quarantine xattrs and events DB")
+    sc.add_argument("--no-tcc", action="store_true", help="skip TCC.db privacy permissions")
     sc.add_argument("--json", action="store_true")
     sc.set_defaults(func=commands_fs.cmd_scan)
 

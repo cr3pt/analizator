@@ -227,3 +227,42 @@ def test_worker_reports_unreadable_filesystem(tmp_path):
         fs = WorkerFs(raw, Partition(0, 0, 1 << 20, "none", ""))
         with pytest.raises(WorkerFailed, match="FilesystemOpenError"):
             fs.walk("/", True, lambda e: None)
+
+
+@needs_tsk
+@needs_e2fs
+def test_macos_databases_parsed_in_sandboxed_worker(tmp_path_factory, capsys):
+    """QuarantineEventsV2 and TCC.db on a real ext4 image, parsed by sqlite3 inside the worker."""
+    import sqlite3
+
+    from analizator.casedb import CaseDB
+    from analizator.cli import main
+
+    root = tmp_path_factory.mktemp("macdbs")
+    src = root / "src"
+    qdb = src / "Users/anna/Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2"
+    tdb = src / "Library/Application Support/com.apple.TCC/TCC.db"
+    for p, sql in (
+        (qdb, "CREATE TABLE LSQuarantineEvent (LSQuarantineEventIdentifier TEXT, "
+              "LSQuarantineTimeStamp REAL, LSQuarantineAgentName TEXT, LSQuarantineDataURLString TEXT);"
+              "INSERT INTO LSQuarantineEvent VALUES ('E1', 700000000, 'Safari', 'https://x.example/a.dmg');"),
+        (tdb, "CREATE TABLE access (service TEXT, client TEXT, auth_value INT, last_modified INT);"
+              "INSERT INTO access VALUES ('kTCCServiceAccessibility', 'com.evil.agent', 2, 1700000000);"),
+    ):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(p)
+        con.executescript(sql)
+        con.commit()
+        con.close()
+    img = str(root / "mac.img")
+    subprocess.run([_tool("mke2fs"), "-q", "-t", "ext4", "-F", "-d", str(src), img, "8M"],
+                   check=True, capture_output=True)
+    case = str(root / "case.noindex")
+    assert main(["scan", img, "--case", case, "--no-signatures", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["artifacts"] == {"quarantine": 1, "tcc": 1} and out["by_severity"] == {"info": 1, "medium": 1}
+    db = CaseDB(os.path.join(case, "case.db"))
+    (ev,) = db.artifacts("quarantine_event")
+    (perm,) = db.artifacts("tcc_permission")
+    assert ev["data"]["data_url"] == "https://x.example/a.dmg"
+    assert perm["data"]["client"] == "com.evil.agent" and perm["data"]["severity"] == "medium"
