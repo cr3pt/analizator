@@ -9,9 +9,12 @@ Stan projektu: `docs/STATE.md`; zadania: `docs/PLAN.md`; specyfikacja: `docs/SPE
 - Opcjonalnie: `pytsk3` (NTFS, ext4, FAT, HFS+; dla Pythona 3.15 kompiluje sie ze zrodel), `libfsapfs-python` (APFS), `yara-x` (YARA), `libewf-python` (E01), `PySide6` (GUI).
 
 ## Instalacja
+Jako narzedzie: `pipx install "analizator[all]"` (albo `uv tool install "analizator[all]"`); szczegoly: `docs/PACKAGING.md`.
+
+Do rozwoju:
 ```
 python3.15 -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev,fs,apfs,yara,e01,gui]"
+pip install -e ".[dev,all]"
 ```
 
 ## Uzycie (przyklady)
