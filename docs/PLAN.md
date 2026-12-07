@@ -31,7 +31,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-012e4.2 | Landlock smoke-test | S | T-012e2 | scripts/landlock_smoke.py zwraca 0 | DONE | lokalnie; job CI tylko recznie |
 | T-012e5 | Naprawa filtra BPF, kolejnosci bootstrap, sciezek Landlock | S | T-012e2 | Testy na prawdziwym jadrze | DONE | |
 | T-012f1 | CLI ls, scan (signatures, launchd, hashe), timeline: pytsk3 i detektory w workerze | M | T-012e2 | Te same wyniki; awaria workera nie zabija procesu glownego | DONE | 2026-12-07; prawdziwy ext4 przez workera w sandboxie; tryb sandboxa w audycie |
-| T-012f2 | GUI: drzewo i podglad przez workera (sesja workera lub zadania na zadanie) | M | T-012f1 | GUI nie laduje pytsk3 w procesie glownym | TODO | nastepne |
+| T-012f2 | GUI: drzewo, podglad i metadane przez workera | M | T-012f1 | GUI nie laduje pytsk3 w procesie glownym | DONE | 2026-12-07; krotki worker na kazde zadanie (prosto, wolniej); stala sesja workera = T-022 jesli benchmark pokaze potrzebe |
 | T-012f3 | Flaga `--unsafe-no-sandbox` i twardy blad bez sandboxa (poza macOS CLI) | S | T-012f1 | Test + wpis w audycie | TODO | |
 | T-013 | Akwizycja z urzadzen blokowych | L, do podzialu | T-005 | Obraz RAW/E01 z weryfikacja hashy | TODO | |
 | T-014 | Os czasu i normalizacja epok | M | T-007 | Testy konwersji | DONE | |

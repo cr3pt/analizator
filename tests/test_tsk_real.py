@@ -266,3 +266,22 @@ def test_macos_databases_parsed_in_sandboxed_worker(tmp_path_factory, capsys):
     (perm,) = db.artifacts("tcc_permission")
     assert ev["data"]["data_url"] == "https://x.example/a.dmg"
     assert perm["data"]["client"] == "com.evil.agent" and perm["data"]["severity"] == "medium"
+
+
+@needs_tsk
+@needs_e2fs
+def test_gui_session_reads_through_worker(disk_image):
+    from analizator.gui.model import Session
+
+    s = Session(disk_image)
+    try:
+        assert s.open_partition(1) == "ext4"
+        names = [r.name for r in s.children("/")]
+        assert "docs" in names and "hello.txt" in names
+        assert {r.name for r in s.children("/docs")} >= {"big.bin", "zolw-żółw.txt"}
+        assert s.preview("/docs/big.bin", 256, 16) == BIG[256:272]
+        assert s.preview("/docs/big.bin", 0, 10 << 20) == BIG  # capped at 1 MiB, file is smaller
+        meta = s.metadata("/hello.txt")
+        assert meta["size"] == "12" and meta["kind"] == "file"
+    finally:
+        s.close()

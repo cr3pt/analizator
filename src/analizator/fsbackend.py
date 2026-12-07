@@ -5,6 +5,8 @@ Both backends expose the same push-style API used by the CLI. The worker backend
 worker only a window over ONE partition, through IPC (SPEC 4.5); pytsk3 and the detectors
 never run in the main process. The in-process backend exists for tests with fake filesystems.
 """
+import base64
+import binascii
 from collections.abc import Callable
 from typing import Any
 
@@ -21,6 +23,9 @@ FS_LIMITS = Limits(memory_bytes=2 << 30, cpu_seconds=DAY, wall_seconds=float(DAY
 
 EntrySink = Callable[[FileEntry], None]
 ArtifactSink = Callable[[Artifact], None]
+
+
+MAX_READ_OP = 1 << 20
 
 
 class WorkerFailed(RuntimeError):
@@ -59,19 +64,35 @@ class InProcessFs:
         return self._errors(errors)
 
 
+    def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
+        e = self._fs.stat(path)
+        try:
+            sizes = {k: len(v) for k, v in self._fs.xattrs(path).items()}
+        except (OSError, ValueError, AttributeError):
+            sizes = {}
+        return e, sizes
+
+    def read(self, path: str, offset: int, size: int) -> bytes:
+        return bytes(self._fs.read(path, max(0, offset), max(0, min(size, MAX_READ_OP))))
+
+
 class WorkerFs:
     def __init__(self, img: Any, part: Partition, limits: Limits = FS_LIMITS, volume: int = 0) -> None:
         self._img, self._part, self._limits, self._volume = img, part, limits, volume
         self.fs_type = "unknown"
 
     def _run(self, params: dict[str, Any], on_artifact: ArtifactSink | None = None,
-             on_entry: EntrySink | None = None) -> list[str]:
+             on_entry: EntrySink | None = None, meta_kind: str | None = None) -> list[str]:
+        """meta_kind: worker.fs metadata artifact routed to on_artifact (others are dropped)."""
         from analizator.worker.supervisor import run_worker
 
         def arts(a: Artifact) -> None:
-            if a.module == META_MODULE and a.kind == "fs_info":
-                self.fs_type = str(a.data.get("fs_type", "unknown"))[:32]
-            elif on_artifact is not None:
+            if a.module == META_MODULE:
+                if a.kind == "fs_info":
+                    self.fs_type = str(a.data.get("fs_type", "unknown"))[:32]
+                elif a.kind == meta_kind and on_artifact is not None:
+                    on_artifact(a)
+            elif on_artifact is not None and meta_kind is None:
                 on_artifact(a)
 
         handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
@@ -91,3 +112,39 @@ class WorkerFs:
 
     def digests(self, max_size: int, sink: ArtifactSink) -> list[str]:
         return self._run({"op": "digests", "max_size": max_size}, on_artifact=sink)
+
+    def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
+        got: list[FileEntry] = []
+        sizes: dict[str, int] = {}
+
+        def meta(a: Artifact) -> None:
+            raw = a.data.get("sizes")
+            if isinstance(raw, dict):
+                sizes.update({str(k): v for k, v in raw.items() if type(v) is int and v >= 0})
+
+        self._run({"op": "stat", "path": path}, on_artifact=meta, on_entry=got.append, meta_kind="xattr_sizes")
+        if len(got) != 1:
+            raise WorkerFailed("stat: worker returned no entry")
+        return got[0], sizes
+
+    def read(self, path: str, offset: int, size: int) -> bytes:
+        length = max(0, min(size, MAX_READ_OP))
+        chunks: list[bytes] = []
+
+        def meta(a: Artifact) -> None:
+            raw = a.data.get("b64")
+            if not isinstance(raw, str) or a.data.get("offset") != offset:
+                raise WorkerFailed("read: malformed reply")
+            try:
+                data = base64.b64decode(raw.encode("ascii"), validate=True)
+            except (binascii.Error, UnicodeEncodeError) as exc:
+                raise WorkerFailed("read: bad base64") from exc
+            if len(data) > length:
+                raise WorkerFailed("read: more data than requested")
+            chunks.append(data)
+
+        self._run({"op": "read", "path": path, "offset": max(0, offset), "length": length},
+                  on_artifact=meta, meta_kind="file_data")
+        if len(chunks) != 1:
+            raise WorkerFailed("read: worker returned no data")
+        return chunks[0]

@@ -12,10 +12,10 @@ from typing import Any
 from analizator import commands_fs
 from analizator.commands_fs import _check_tz, printable, select_partition
 from analizator.contracts.types import FileEntry, Partition
+from analizator.fsbackend import InProcessFs, WorkerFs
 from analizator.imageio import open_image
 from analizator.partitions import scan as scan_partitions
 from analizator.timeutil import to_iso
-from analizator.worker.tasks.fs import children as _children
 
 MAX_PREVIEW = 1 << 20
 HEX_PAGE = 4096
@@ -87,10 +87,16 @@ class Session:
         self.fs: Any = None
         self.fs_type = ""
 
-    def open_partition(self, index: int | None) -> str:
+    def open_partition(self, index: int | None, volume: int = 0) -> str:
+        """Parsing runs in the sandboxed worker (T-012f2); one short worker per request."""
         part = select_partition(self.img, index)
-        self.fs = commands_fs.FS_FACTORY(self.img, part)
-        self.fs_type = str(self.fs.fs_type)
+        if commands_fs.USE_WORKER:
+            fs: Any = WorkerFs(self.img, part, volume=volume)
+            fs.walk("/", False, lambda e: None)  # opens the filesystem once to fail early
+        else:
+            fs = InProcessFs(commands_fs.FS_FACTORY(self.img, part))
+        self.fs = fs
+        self.fs_type = str(fs.fs_type)
         return self.fs_type
 
     def _need_fs(self) -> Any:
@@ -99,7 +105,9 @@ class Session:
         return self.fs
 
     def children(self, path: str = "/") -> list[Row]:
-        rows = [row_from_entry(e, self.tz) for e in _children(self._need_fs(), path)]
+        entries: list[FileEntry] = []
+        self._need_fs().walk(path, False, entries.append)
+        rows = [row_from_entry(e, self.tz) for e in entries]
         rows.sort(key=lambda r: (not r.is_dir, r.name.lower()))
         return rows
 
@@ -107,8 +115,7 @@ class Session:
         return self._need_fs().read(path, max(0, offset), max(0, min(size, MAX_PREVIEW)))
 
     def metadata(self, path: str) -> dict[str, str]:
-        fs = self._need_fs()
-        e = fs.stat(path)
+        e, xattrs = self._need_fs().stat(path)
 
         def t(ns: int | None) -> str:
             return "" if ns is None else to_iso(ns, self.tz)
@@ -116,11 +123,8 @@ class Session:
         meta = {"path": printable(e.path), "kind": e.kind, "size": str(e.size), "inode": str(e.inode),
                 "allocated": str(e.allocated), "modified": t(e.mtime_ns), "accessed": t(e.atime_ns),
                 "changed": t(e.ctime_ns), "created": t(e.btime_ns)}
-        try:
-            for name, value in fs.xattrs(path).items():
-                meta[f"xattr {printable(name)}"] = f"{len(value)} bytes"
-        except OSError:
-            pass
+        for name, size in xattrs.items():
+            meta[f"xattr {printable(name)}"] = f"{size} bytes"
         return meta
 
     def close(self) -> None:

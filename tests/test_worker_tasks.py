@@ -36,6 +36,9 @@ class FakeFs:
     def read(self, path, offset, size):
         return TREE[path][offset:offset + size]
 
+    def stat(self, path):
+        return FileEntry(path, 1, "file", len(TREE[path]), True, 5)
+
 
 def messages(buf: bytes):
     stream, out = io.BytesIO(buf), []
@@ -142,3 +145,40 @@ def test_bootstrap_rejects_non_object_params():
 def test_sandbox_mode_names():
     assert sandbox_mode("linux") == "landlock+seccomp"
     assert sandbox_mode("darwin").startswith("none")
+
+
+def test_read_and_stat_ops_on_fake_fs():
+    msgs = run_task({"op": "read", "size": 1, "path": "/a.txt", "offset": 1, "length": 3})
+    art = [m.artifact for m in msgs if isinstance(m, ArtifactMsg)][-1]
+    assert art.kind == "file_data" and art.data == {"offset": 1, "b64": "ZWxs"}
+    msgs = run_task({"op": "stat", "size": 1, "path": "/a.txt"})
+    assert [m.entry.path for m in msgs if isinstance(m, EntryMsg)] == ["/a.txt"]
+    with pytest.raises(task.TaskParamsError):
+        task.validate({"op": "read", "size": 1, "length": (1 << 20) + 1})
+
+
+@pytest.mark.parametrize("data", [
+    {"offset": 0, "b64": "!!!"}, {"offset": 5, "b64": "YQ=="}, {"offset": 0, "b64": "YWJjZGVm"},
+    {"offset": 0},
+])
+def test_worker_fs_read_rejects_malformed_replies(monkeypatch, data):
+    from analizator import fsbackend
+    from analizator.contracts.types import Partition
+    from analizator.worker import supervisor
+
+    def fake_run_worker(module, limits, handler, *, on_artifact=None, on_entry=None, params=None):
+        on_artifact(Artifact("worker.fs", "file_data", "/p", None, data))
+        return supervisor.WorkerResult("ok")
+
+    monkeypatch.setattr(supervisor, "run_worker", fake_run_worker)
+
+    class Img:
+        def info(self):
+            return type("I", (), {"size": 100})()
+
+        def read_at(self, o, n):
+            return bytes(n)
+
+    fs = fsbackend.WorkerFs(Img(), Partition(0, 0, 100, "none", ""))
+    with pytest.raises(fsbackend.WorkerFailed):
+        fs.read("/p", 0, 4)

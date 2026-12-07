@@ -48,7 +48,7 @@ SYSTEM_READ_PATHS = /usr/lib, /usr/lib64, /lib, /lib64, /usr/share/zoneinfo. Po 
 
 ## Zadania workera i backend FS (T-012f1)
 worker/client.py (po stronie workera): Channel(inp, out): hello(module, version), read(offset, length) -> bytes (RemoteReadError), artifact(a), entry(e) (sciezka > MAX_STR = error), error(msg) (max 1000), done(). RemoteImage(channel, size) = ImageSource przez IPC, odczyty dzielone na <= MAX_READ.
-worker/tasks/fs.py: main(inp, out, params); params {op: walk|scan|digests, size, path="/", recursive=True, detectors subset {signatures, launchd}, max_size}; validate(params) (TaskParamsError). Pierwszy artefakt: module "worker.fs", kind "fs_info", data {fs_type} (metadane, nie zapisywane). digests -> artefakty kind "file_digest" {size, md5, sha1, sha256}; dopasowanie do HashDB robi rodzic (detect.hashlist.match_digests). children(fs, path), scan_artifacts, digest_artifacts.
+worker/tasks/fs.py: main(inp, out, params); params {op: walk|scan|digests|stat|read, offset, length (<= 1 MiB), size, path="/", recursive=True, detectors subset {signatures, launchd}, max_size}; validate(params) (TaskParamsError). Pierwszy artefakt: module "worker.fs", kind "fs_info", data {fs_type} (metadane, nie zapisywane). digests -> artefakty kind "file_digest" {size, md5, sha1, sha256}; dopasowanie do HashDB robi rodzic (detect.hashlist.match_digests). children(fs, path), scan_artifacts, digest_artifacts.
 fsbackend.py: WorkerFs(img, part, limits=FS_LIMITS) i InProcessFs(fs) z tym samym API: fs_type; walk(path, recursive, sink) / scan(detectors, sink) / digests(max_size, sink) -> list[str] bledow; WorkerFailed(RuntimeError). Worker widzi tylko okno jednej partycji (image_handler). commands_fs.USE_WORKER (domyslnie True; testy z FakeFs = False); commands_fs.digests_from(artifact) waliduje dane z workera.
 detect/hashlist.py: file_chunks(fs, e), digest_files(fs, entries, errors, max_size) -> (FileEntry, Digests), match_digests(db, path, ts, digests, include_good) -> Artifact; scan_hashes = oba.
 
@@ -66,3 +66,7 @@ Detektory workera: signatures, launchd, quarantine, tcc, dsstore. CLI scan: --no
 ## Raport (T-019)
 report.py: build_html(*, case_name, examiner, generated_ns, evidence, artifacts, notes, bookmarks, audit, verify: VerifyResult, tz=None, max_rows=10000) -> str. Wszystkie wartosci przez esc() (html.escape + widoczne znaki sterujace); CSP default-src 'none' (tylko style inline); brak skryptow.
 commands_report.py: cmd_report (CLI `report --case DIR --out FILE [--force] [--tz] [--max-rows]`); przy poprawnym lancuchu audytu dopisuje `report_export` z SHA-256 raportu; przy zepsutym lancuchu raport powstaje, wpis NIE jest dopisywany, kod wyjscia 3. CaseDB.all_notes().
+
+## GUI przez workera (T-012f2)
+fsbackend: WorkerFs/InProcessFs.stat(path) -> (FileEntry, {xattr: rozmiar}); read(path, offset, size<=1 MiB) -> bytes. Odpowiedzi workera jako artefakty metadanych "worker.fs": xattr_sizes {sizes}, file_data {offset, b64}; rodzic waliduje (base64, offset, dlugosc <= zadanej), inaczej WorkerFailed.
+gui/model.Session.open_partition(index, volume=0): domyslnie WorkerFs (worker na kazde zadanie); testy z FakeFs: commands_fs.USE_WORKER = False.
