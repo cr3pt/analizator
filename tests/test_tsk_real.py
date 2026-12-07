@@ -311,8 +311,9 @@ def test_yara_scan_in_sandboxed_worker(disk_image, tmp_path, capsys):
 
 @needs_tsk
 @needs_e2fs
-def test_macho_and_profiles_in_sandboxed_worker(tmp_path_factory, capsys):
+def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsys):
     """Mach-O headers and signatures parsed inside the worker from a real ext4 image."""
+    from keyed_build import Obj, archive, bookmark
     from macho_build import X86_64, fat, signature, thin
 
     from analizator.casedb import CaseDB
@@ -324,6 +325,10 @@ def test_macho_and_profiles_in_sandboxed_worker(tmp_path_factory, capsys):
              "Users/anna/Downloads/corp.mobileconfig": plistlib.dumps(
                  {"PayloadType": "Configuration", "PayloadContent": [
                      {"PayloadType": "com.apple.security.root", "PayloadIdentifier": "x.ca"}]}),
+             "private/var/db/com.apple.backgroundtaskmanagement/BackgroundItems-v8.btm": archive(
+                 Obj("Item", name="evil", identifier="16.evil", executablePath="/Users/Shared/.hidden/agent",
+                     type=0x8, disposition=0x3, bookmark=bookmark(["Users", "Shared", ".hidden", "agent"]))),
+             "Library/Preferences/com.apple.loginwindow.plist": plistlib.dumps({"LoginHook": "/tmp/h.sh"}),
              "Applications/A.app/Contents/MacOS/A": fat(thin(signature()), thin(signature(), cputype=X86_64))}
     for rel, data in files.items():
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -335,8 +340,8 @@ def test_macho_and_profiles_in_sandboxed_worker(tmp_path_factory, capsys):
     assert main(["scan", img, "--case", case, "--no-signatures", "--no-launchd", "--no-quarantine",
                  "--no-tcc", "--no-dsstore", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["artifacts"] == {"macho": 2, "profiles": 1}
-    assert out["by_severity"] == {"high": 1, "info": 1, "medium": 1}
+    assert out["artifacts"] == {"macho": 2, "profiles": 1, "btm": 1, "system": 1}
+    assert out["by_severity"] == {"high": 3, "info": 1, "medium": 1}
     arts = {a["source_path"]: a for a in CaseDB(os.path.join(case, "case.db")).artifacts("macho_binary")}
     assert arts["/Users/Shared/.hidden/agent"]["data"]["reasons"] == ["unsigned"]
     app = arts["/Applications/A.app/Contents/MacOS/A"]["data"]
@@ -344,3 +349,5 @@ def test_macho_and_profiles_in_sandboxed_worker(tmp_path_factory, capsys):
     assert app["bundle_ticket"] is False
     (prof,) = CaseDB(os.path.join(case, "case.db")).artifacts("config_profile")
     assert prof["attack"] == ["T1553.004"] and prof["data"]["payloads"][1]["identifier"] == "x.ca"
+    (btm,) = CaseDB(os.path.join(case, "case.db")).artifacts("background_item")
+    assert btm["data"]["path"] == "/Users/Shared/.hidden/agent" and btm["attack"] == ["T1547.015"]

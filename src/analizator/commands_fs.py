@@ -36,6 +36,12 @@ def default_fs_factory(img: Any, part: Partition) -> Any:
 FS_FACTORY: Callable[[Any, Partition], Any] = default_fs_factory
 # Parsers run in the sandboxed worker (T-012f). Tests with fake filesystems switch this off.
 USE_WORKER = True
+# (artifact module, detector name); every detector has a --no-<name> scan option
+SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launchd"),
+                  ("macos.quarantine", "quarantine"), ("macos.tcc", "tcc"), ("macos.dsstore", "dsstore"),
+                  ("detect.macho", "macho"), ("macos.profiles", "profiles"), ("macos.btm", "btm"),
+                  ("macos.system", "system"))
+_BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara"}
 
 
 def select_partition(img: Any, index: int | None) -> Partition:
@@ -155,11 +161,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
     severity: Counter[str] = Counter()
     try:
         with opened(a) as (_, fs, part):
-            flags = (("signatures", a.no_signatures), ("launchd", a.no_launchd),
-                     ("quarantine", a.no_quarantine), ("tcc", a.no_tcc), ("dsstore", a.no_dsstore),
-                     ("macho", getattr(a, "no_macho", False)),
-                     ("profiles", getattr(a, "no_profiles", False)))
-            dets = [n for n, off in flags if not off] + (["yara"] if rules else [])
+            dets = [n for _, n in SCAN_DETECTORS if not getattr(a, f"no_{n}", False)] + (["yara"] if rules else [])
             if not dets and hdb is None:
                 raise ValueError("no detectors enabled")
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
@@ -179,12 +181,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                 return sink
 
             if dets:
-                by_module = {"detect.signature": "signatures", "detect.launchd": "launchd",
-                             "macos.quarantine": "quarantine", "macos.tcc": "tcc",
-                             "macos.dsstore": "dsstore", "detect.macho": "macho",
-                             "macos.profiles": "profiles",
-                             "detect.yara": "yara"}
-                errors += fs.scan(dets, lambda art: store(by_module.get(art.module, art.module))(art),
+                errors += fs.scan(dets, lambda art: store(_BY_MODULE.get(art.module, art.module))(art),
                                   rules[0] if rules else None)
             if hdb is not None:
                 db = hdb
