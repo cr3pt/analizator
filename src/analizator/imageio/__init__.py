@@ -4,19 +4,20 @@ import stat
 
 from analizator.imageio.dmg import KOLY, DmgImage
 from analizator.imageio.ewf import EWF1, EWF2, LOGICAL, EwfImage
+from analizator.imageio.qcow2 import Qcow2Image, is_qcow2
 from analizator.imageio.raw import RawImage
 from analizator.imageio.sparsebundle import SparseBundleImage, is_sparsebundle
 from analizator.imageio.sparseimage import SparseImage, is_sparseimage
 from analizator.imageio.vhd import VhdImage, is_vhd
 from analizator.imageio.vmdk import VmdkImage, is_vmdk
 
-__all__ = ["DmgImage", "EwfImage", "RawImage", "SparseBundleImage", "SparseImage", "VhdImage", "VmdkImage", "open_image", "sniff"]
+__all__ = ["DmgImage", "EwfImage", "Qcow2Image", "RawImage", "SparseBundleImage", "SparseImage", "VhdImage", "VmdkImage", "open_image", "sniff"]
 ENCRYPTED_DMG = (b"encrcdsa", b"cdsaencr", b"AEA1")
 
 
 def sniff(path: str) -> str:
     """Return 'e01', 'ex01', 'logical', 'dmg', 'encrypted-dmg', 'sparsebundle', 'sparseimage', 'vhd', 'vmdk',
-    'vmdk-descriptor' or 'raw'.
+    'vmdk-descriptor', 'qcow2' or 'raw'.
 
     Devices and other non-regular files are raw."""
     if is_sparsebundle(path):
@@ -36,6 +37,8 @@ def sniff(path: str) -> str:
         return "dmg"
     if is_sparseimage(head):
         return "sparseimage"
+    if is_qcow2(head):
+        return "qcow2"
     if is_vmdk(head):
         return "vmdk"
     if head.startswith(b"# Disk D"):
@@ -49,8 +52,10 @@ def sniff(path: str) -> str:
     return "logical" if head in LOGICAL else "raw"
 
 
-def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage | SparseImage | VhdImage | VmdkImage:
+def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage | SparseImage | VhdImage | VmdkImage | Qcow2Image:
     kind = sniff(path)
+    if kind == "qcow2":
+        return Qcow2Image(path)
     if kind == "vmdk":
         return VmdkImage(path)
     if kind == "vmdk-descriptor":
