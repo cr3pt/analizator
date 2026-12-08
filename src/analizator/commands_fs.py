@@ -49,7 +49,8 @@ SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launch
                   ("linux.auth", "authlog"), ("linux.journal", "journal"),
                   ("unix.shell", "shellhistory"), ("unix.cron", "cron"),
                   ("macos.trash", "trash"))
-_BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "macos.auth": "authlog"}
+_BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "macos.auth": "authlog",
+              "linux.origin": "quarantine"}
 
 
 def select_partition(img: Any, index: int | None) -> Partition:

@@ -1,6 +1,8 @@
 # FILE: src/analizator/artifacts/macos_quarantine.py
-"""macOS download provenance (T-015a): com.apple.quarantine / kMDItemWhereFroms xattrs and the
-LaunchServices QuarantineEventsV2 database. Everything parsed here comes from evidence (hostile).
+"""Download provenance. macOS (T-015a): com.apple.quarantine / kMDItemWhereFroms xattrs and the
+LaunchServices QuarantineEventsV2 database. Linux (T-031c): user.xdg.origin.url / user.xdg.referrer.url
+xattrs (freedesktop "Common Extended Attributes", set by Chromium, Firefox, wget, curl --xattr) on
+ext2/3/4, module "linux.origin". Everything parsed here comes from evidence (hostile).
 """
 import plistlib
 import re
@@ -15,6 +17,9 @@ from analizator.timeutil import from_cocoa, from_unix_s
 
 MODULE = "macos.quarantine"
 XATTR_FS = frozenset({"apfs", "hfs"})
+XDG_FS = frozenset({"ext2", "ext3", "ext4"})
+XDG = {"user.xdg.origin.url": "origin_url", "user.xdg.referrer.url": "referrer_url",
+       "user.xdg.origin.email.from": "email_from", "user.xdg.origin.email.subject": "email_subject"}
 QUARANTINE = "com.apple.quarantine"
 WHERE_FROMS = "com.apple.metadata:kMDItemWhereFroms"
 EVENTS_DB = re.compile(
@@ -51,8 +56,17 @@ def parse_where_froms(value: bytes) -> list[str]:
     return [s[:2048] for s in data if isinstance(s, str)][:16] if isinstance(data, list) else []
 
 
+def _xdg(e: FileEntry, xa: dict[str, bytes]) -> Artifact | None:
+    data: dict[str, object] = {k: xa[x][:2048].decode("utf-8", "backslashreplace").rstrip("\x00")
+                               for x, k in XDG.items() if x in xa}
+    if not data:
+        return None
+    return Artifact("linux.origin", "xdg_origin_xattr", e.path, e.mtime_ns, {**data, "severity": "info"})
+
+
 def scan_xattrs(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
-    if getattr(fs, "fs_type", "") not in XATTR_FS or not hasattr(fs, "xattrs"):
+    fs_type = getattr(fs, "fs_type", "")
+    if fs_type not in XATTR_FS | XDG_FS or not hasattr(fs, "xattrs"):
         return
     for e in entries:
         if e.kind != "file" or not e.allocated:
@@ -61,6 +75,10 @@ def scan_xattrs(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str])
             xa = fs.xattrs(e.path)
         except (OSError, ValueError) as exc:
             errors.append(f"{e.path}: xattrs: {exc}")
+            continue
+        if fs_type in XDG_FS:
+            if (art := _xdg(e, xa)) is not None:
+                yield art
             continue
         q = parse_quarantine(xa[QUARANTINE]) if QUARANTINE in xa else None
         urls = parse_where_froms(xa[WHERE_FROMS]) if WHERE_FROMS in xa else []
