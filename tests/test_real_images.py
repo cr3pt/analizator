@@ -1,7 +1,7 @@
 # FILE: tests/test_real_images.py
 """Real file systems made by their native OS (dfvfs test data, tests/data/README.md), parsed through
 the sandboxed worker: APFS and HFS+ from macOS 12, NTFS, FAT12, ext2 in an EnCase E01, a dynamic VHD
-(qemu) and an HFS+ .sparseimage (GPT inside)."""
+(qemu), VMDK (monolithicSparse and streamOptimized) and an HFS+ .sparseimage (GPT inside)."""
 import gzip
 import hashlib
 import importlib.util
@@ -21,9 +21,11 @@ pytestmark = [pytest.mark.integration,
 DATA = Path(__file__).parent / "data"
 PASSWORDS_SHA256 = "02a2a6af2f1ecf4720d7d49d640f0d0a269a7ec733e41973bdd34f09dad0e252"
 IMAGES = {"apfs.raw.gz": "apfs", "hfsplus.raw.gz": "hfs", "ntfs.raw.gz": "ntfs", "fat12.raw.gz": "fat12",
-          "ext2.E01": "ext2", "image.vhd.gz": "ext2", "hfsplus.sparseimage.gz": "hfs"}
+          "ext2.E01": "ext2", "image.vhd.gz": "ext2", "hfsplus.sparseimage.gz": "hfs",
+          "ext2.vmdk.gz": "ext2", "ext2_stream.vmdk.gz": "ext2"}
 # sha256 of `qemu-img convert -O raw` (header checksums of the sample fixed first: qemu rejects them).
 VHD_SHA256 = "c6db12a7db548e193c29420c1b4533e4708b20c5033db5cc29ef075d48316d25"
+VMDK_SHA256 = "a6c2f0e39afe6c6ab432ca5465349fcefe8dc944398e97b2d957d3f89dbb5d80"  # qemu-img convert -O raw
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +53,15 @@ def test_vhd_reads_like_qemu(images):
     with open_image(images["image.vhd.gz"]) as img:
         assert img.info().size == 104448
         assert hashlib.sha256(img.read_at(0, img.info().size)).hexdigest() == VHD_SHA256
+
+
+@pytest.mark.parametrize("name", ["ext2.vmdk.gz", "ext2_stream.vmdk.gz"])
+def test_vmdk_reads_like_qemu(images, name):
+    assert sniff(images[name]) == "vmdk"
+    with open_image(images[name]) as img:
+        size = img.info().size
+        assert size == 4 << 20
+        assert hashlib.sha256(img.read_at(0, size)).hexdigest() == VMDK_SHA256
 
 
 def test_sparseimage_has_gpt_with_hfs(images):

@@ -8,13 +8,15 @@ from analizator.imageio.raw import RawImage
 from analizator.imageio.sparsebundle import SparseBundleImage, is_sparsebundle
 from analizator.imageio.sparseimage import SparseImage, is_sparseimage
 from analizator.imageio.vhd import VhdImage, is_vhd
+from analizator.imageio.vmdk import VmdkImage, is_vmdk
 
-__all__ = ["DmgImage", "EwfImage", "RawImage", "SparseBundleImage", "SparseImage", "VhdImage", "open_image", "sniff"]
+__all__ = ["DmgImage", "EwfImage", "RawImage", "SparseBundleImage", "SparseImage", "VhdImage", "VmdkImage", "open_image", "sniff"]
 ENCRYPTED_DMG = (b"encrcdsa", b"cdsaencr", b"AEA1")
 
 
 def sniff(path: str) -> str:
-    """Return 'e01', 'ex01', 'logical', 'dmg', 'encrypted-dmg', 'sparsebundle', 'sparseimage', 'vhd' or 'raw'.
+    """Return 'e01', 'ex01', 'logical', 'dmg', 'encrypted-dmg', 'sparsebundle', 'sparseimage', 'vhd', 'vmdk',
+    'vmdk-descriptor' or 'raw'.
 
     Devices and other non-regular files are raw."""
     if is_sparsebundle(path):
@@ -34,6 +36,10 @@ def sniff(path: str) -> str:
         return "dmg"
     if is_sparseimage(head):
         return "sparseimage"
+    if is_vmdk(head):
+        return "vmdk"
+    if head.startswith(b"# Disk D"):
+        return "vmdk-descriptor"
     if is_vhd(tail):
         return "vhd"
     if head == EWF1:
@@ -43,8 +49,12 @@ def sniff(path: str) -> str:
     return "logical" if head in LOGICAL else "raw"
 
 
-def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage | SparseImage | VhdImage:
+def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage | SparseImage | VhdImage | VmdkImage:
     kind = sniff(path)
+    if kind == "vmdk":
+        return VmdkImage(path)
+    if kind == "vmdk-descriptor":
+        raise ValueError("VMDK descriptor file: open the extent file it names (flat/split extents not supported)")
     if kind == "vhd":
         return VhdImage(path)
     if kind == "sparseimage":
