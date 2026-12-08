@@ -204,6 +204,8 @@ class TskFileSystem:
             if not raw:
                 continue
             key = raw.decode("utf-8", "backslashreplace") if isinstance(raw, bytes) else str(raw)
+            if attr.info.type == getattr(self._tsk, "TSK_FS_ATTR_TYPE_HFS_RSRC", 0x1101):
+                key = "com.apple.ResourceFork"  # same name as APFS (libfsapfs) and the macOS xattr API
             if key == "$I30":
                 continue
             n = min(int(attr.info.size), MAX_ATTR)

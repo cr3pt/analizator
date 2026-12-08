@@ -40,15 +40,15 @@ def run(files):
 
 
 def test_all_versions_and_flags():
-    data = (page(1, rec("Users/a/x.sh", 10, 0x01008000, 1))
-            + page(2, rec("private/tmp/evil", 11, 0x02008000, 2, 77))
-            + page(3, rec("Applications/A.app", 12, 0x80000001, 3, 99), rec("Volumes/USB", 13, 0x2, 3)))
+    data = (page(1, rec("Users/a/x.sh", 10, 0x00800001, 1))
+            + page(2, rec("private/tmp/evil", 11, 0x00800002, 2, 77))
+            + page(3, rec("Applications/A.app", 12, 0x01000080, 3, 99), rec("Volumes/USB", 13, 0x2000000, 3)))
     rs = list(records(data))
     assert [(r["path"], r["event_id"], r["version"]) for r in rs] == [
         ("/Users/a/x.sh", 10, 1), ("/private/tmp/evil", 11, 2), ("/Applications/A.app", 12, 3), ("/Volumes/USB", 13, 3)]
-    assert rs[0]["flag_names"] == ["FileEvent", "Created"] and "node_id" not in rs[0]
-    assert rs[1]["flag_names"] == ["FileEvent", "Removed"] and rs[1]["node_id"] == 77
-    assert rs[2]["flag_names"] == ["FolderEvent", "FolderCreated"] and rs[3]["flag_names"] == ["Mount"]
+    assert rs[0]["flag_names"] == ["Created", "IsFile"] and "node_id" not in rs[0]
+    assert rs[1]["flag_names"] == ["Removed", "IsFile"] and rs[1]["node_id"] == 77
+    assert rs[2]["flag_names"] == ["DirectoryCreated", "IsDirectory"] and rs[3]["flag_names"] == ["Mount"]
 
 
 def test_scan_gzip_files_and_errors():

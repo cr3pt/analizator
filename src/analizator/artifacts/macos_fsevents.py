@@ -24,12 +24,15 @@ MAX_PLAIN = 64 << 20
 MAX_RECORDS = 1_000_000
 _FILE = re.compile(r"/\.fseventsd/([0-9a-fA-F]{16})$")
 _TAIL = {b"1SLD": 12, b"2SLD": 20, b"3SLD": 24}
-FLAGS = {0x1: "FolderEvent", 0x2: "Mount", 0x4: "Unmount", 0x20: "EndOfTransaction",
-         0x800: "LastHardLinkRemoved", 0x1000: "HardLink", 0x4000: "SymbolicLink", 0x8000: "FileEvent",
-         0x10000: "PermissionChange", 0x20000: "ExtendedAttrModified", 0x40000: "ExtendedAttrRemoved",
-         0x100000: "DocumentRevisioning", 0x400000: "ItemCloned", 0x1000000: "Created", 0x2000000: "Removed",
-         0x4000000: "InodeMetaMod", 0x8000000: "Renamed", 0x10000000: "Modified", 0x20000000: "Exchange",
-         0x40000000: "FinderInfoMod", 0x80000000: "FolderCreated"}
+# Bit = 1 << FSE_* constant from sys/fsevents.h, plus item-type bits (libyal/dtformats "MacOS File
+# System Events Disk Log Stream format"); checked against .fseventsd files written by macOS 12.
+FLAGS = {0x1: "Created", 0x2: "Removed", 0x4: "InodeMetadataModified", 0x8: "Renamed", 0x10: "Modified",
+         0x20: "Exchange", 0x40: "FinderInfoModified", 0x80: "DirectoryCreated", 0x100: "PermissionChanged",
+         0x200: "ExtendedAttributeModified", 0x400: "ExtendedAttributeRemoved", 0x800: "DocumentCreated",
+         0x1000: "DocumentRevision", 0x2000: "UnmountPending", 0x4000: "ItemCloned", 0x10000: "NotificationClone",
+         0x20000: "TruncatedPath", 0x40000: "RemoteDirectoryEvent", 0x80000: "LastHardLinkRemoved",
+         0x100000: "IsHardLink", 0x400000: "IsSymbolicLink", 0x800000: "IsFile", 0x1000000: "IsDirectory",
+         0x2000000: "Mount", 0x4000000: "Unmount", 0x20000000: "EndOfTransaction"}
 
 
 class FsEventsError(ValueError):
