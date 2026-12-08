@@ -62,16 +62,25 @@ def events(lines: Iterable[str], path: str, year: int, mtime_month: int) -> Iter
         if m is None:
             continue
         prog = m["prog"]
-        for want, rx, kind, attack in _RULES:
-            if prog != want or (hit := rx.match(m["msg"])) is None:
-                continue
-            y = year - 1 if "mon" in m.groupdict() and m["mon"] and _MONTHS.get(m["mon"], 0) > mtime_month else year
-            fields = {k.rstrip("2"): v[:1000] for k, v in hit.groupdict().items() if v is not None}
-            sev = "medium" if kind == "ssh_login" and fields.get("user") == "root" or kind == "user_created" else "info"
-            yield Artifact(MAC_MODULE if _MAC_LOG.search(path) else MODULE, "auth_event", path, parse_time(m, y), {
-                "severity": sev, "event": kind, "host": m["host"][:255], "program": prog,
-                "pid": int(m["pid"]) if m["pid"] else None, **fields, "line": line[:2000]}, attack)
-            break
+        hit = classify(prog, m["msg"])
+        if hit is None:
+            continue
+        kind, fields, attack, sev = hit
+        y = year - 1 if "mon" in m.groupdict() and m["mon"] and _MONTHS.get(m["mon"], 0) > mtime_month else year
+        yield Artifact(MAC_MODULE if _MAC_LOG.search(path) else MODULE, "auth_event", path, parse_time(m, y), {
+            "severity": sev, "event": kind, "host": m["host"][:255], "program": prog,
+            "pid": int(m["pid"]) if m["pid"] else None, **fields, "line": line[:2000]}, attack)
+
+
+def classify(prog: str, msg: str) -> tuple[str, dict[str, str], tuple[str, ...], str] | None:
+    """(event kind, fields, ATT&CK ids, severity) for a recognised auth message; shared with the journal."""
+    for want, rx, kind, attack in _RULES:
+        if prog != want or (hit := rx.match(msg)) is None:
+            continue
+        fields = {k.rstrip("2"): v[:1000] for k, v in hit.groupdict().items() if v is not None}
+        sev = "medium" if kind == "ssh_login" and fields.get("user") == "root" or kind == "user_created" else "info"
+        return kind, fields, attack, sev
+    return None
 
 
 def _text(data: bytes, path: str) -> str:

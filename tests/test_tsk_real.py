@@ -362,6 +362,11 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
                       "INSERT INTO ZOBJECT VALUES ('/app/inFocus', 'com.evil', 700000000, 700000060);")
     con.commit()
     con.close()
+    from journal_build import build as build_journal
+    from test_artifacts_journal import ENTRIES
+
+    (src / "var/log/journal/0123abcd").mkdir(parents=True)
+    (src / "var/log/journal/0123abcd/system.journal").write_bytes(build_journal(ENTRIES, True, "zstd"))
     (src / "Users/anna/.Trash").mkdir(parents=True)
     (src / "Users/anna/.Trash/evil.dmg").write_bytes(b"koly")
     img = str(root / "macho.img")
@@ -373,8 +378,8 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     out = json.loads(capsys.readouterr().out)
     assert out["artifacts"] == {"macho": 2, "profiles": 1, "btm": 1, "system": 1, "fsevents": 1,
                                 "knowledgec": 1, "biome": 1, "unifiedlog": 1,
-                                "browsers": 1, "authlog": 1, "shellhistory": 1, "trash": 1}
-    assert out["by_severity"] == {"high": 3, "info": 8, "medium": 2}
+                                "browsers": 1, "authlog": 1, "journal": 3, "shellhistory": 1, "trash": 1}
+    assert out["by_severity"] == {"high": 3, "info": 10, "medium": 3}
     arts = {a["source_path"]: a for a in CaseDB(os.path.join(case, "case.db")).artifacts("macho_binary")}
     assert arts["/Users/Shared/.hidden/agent"]["data"]["reasons"] == ["unsigned"]
     app = arts["/Applications/A.app/Contents/MacOS/A"]["data"]
