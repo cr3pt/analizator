@@ -150,3 +150,6 @@ linux_journal_format: header(data) -> Header; Journal(data).entries() -> Iterato
 linux_journal: scan_journal(fs, entries, errors) (detektor `journal`); to_artifact(path, Entry) -> journal_entry | auth_event.
 unix_auth.classify(prog, msg) -> (kind, fields, attack, severity) | None.
 worker/tasks/fs.SIMPLE: tabela detektor -> (modul, funkcje fn(fs, walk, errors)).
+
+## Keychain (src/analizator/artifacts/macos_keychain.py, T-029a)
+parse(data) -> Iterator[(klasa, {atrybut: wartosc})]; to_artifact(path, klasa, atrybuty) -> keychain_item (module macos.keychain); scan_keychain(fs, entries, errors) (detektor `keychain`); KeychainError. Dane testowe: tests/data/login.keychain (dtformats, Apache-2.0).

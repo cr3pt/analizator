@@ -43,7 +43,7 @@ SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launch
                   ("macos.system", "system"), ("macos.fsevents", "fsevents"),
                   ("macos.knowledgec", "knowledgec"), ("macos.biome", "biome"),
                   ("macos.unifiedlog", "unifiedlog"), ("browser", "browsers"),
-                  ("macos.messages", "messages"), ("macos.notes", "notes"),
+                  ("macos.messages", "messages"), ("macos.notes", "notes"), ("macos.keychain", "keychain"),
                   ("linux.auth", "authlog"), ("linux.journal", "journal"),
                   ("unix.shell", "shellhistory"), ("unix.cron", "cron"),
                   ("macos.trash", "trash"))
