@@ -161,13 +161,14 @@ def run_worker(
     module: str, limits: Limits, on_read: ReadHandler, *, extra_pythonpath: Sequence[str] = (),
     python: str | None = None, params: dict[str, Any] | None = None,
     on_artifact: ArtifactSink | None = None, on_entry: EntrySink | None = None,
-    files: Mapping[str, bytes] | None = None, sandbox: bool = True,
+    files: Mapping[str, bytes] | None = None, sandbox: bool = True, secret: str | None = None,
 ) -> WorkerResult:
     """Run `module` in a sandboxed worker. With on_artifact/on_entry results are streamed to the
     callbacks (not kept in WorkerResult.artifacts); max_artifacts still applies to artifacts.
     files: examiner-side inputs (e.g. compiled rules) written into the worker's per-run
     directory, readable by the worker under its sandbox; names must be plain file names.
-    sandbox=False (only from --unsafe-no-sandbox) skips Landlock/seccomp; rlimits still apply."""
+    sandbox=False (only from --unsafe-no-sandbox) skips Landlock/seccomp; rlimits still apply.
+    secret: passed only in the worker's environment (unlock.SECRET_ENV), never in argv or a file."""
     if sys.platform == "win32":
         raise UnsupportedPlatform("parser worker is not supported on Windows (deferred, T-012e3)")
     with tempfile.TemporaryDirectory(prefix="analizator-w-") as tmpdir:
@@ -177,17 +178,22 @@ def run_worker(
             with open(os.path.join(tmpdir, name), "xb") as fh:
                 fh.write(data)
         sinks = _Sinks(on_read, on_artifact, on_entry)
-        return _run(module, limits, sinks, extra_pythonpath, python, tmpdir, params, sandbox)
+        return _run(module, limits, sinks, extra_pythonpath, python, tmpdir, params, sandbox, secret)
 
 
 def _run(
     module: str, limits: Limits, sinks: _Sinks, extra_pythonpath: Sequence[str],
     python: str | None, tmpdir: str, params: dict[str, Any] | None, sandbox: bool = True,
+    secret: str | None = None,
 ) -> WorkerResult:
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
            TMP_ENV: tmpdir, "TMPDIR": tmpdir}
     if not sandbox:
         env[NO_SANDBOX_ENV] = "1"
+    if secret is not None:
+        from analizator.unlock import SECRET_ENV
+
+        env[SECRET_ENV] = secret
     if extra_pythonpath:
         env["PYTHONPATH"] = os.pathsep.join(extra_pythonpath)
     cmd = [python or sys.executable, "-X", "utf8", "-s", "-B", "-P", "-m",

@@ -94,7 +94,7 @@ class ApfsFileSystem:
     fs_type = "apfs"
 
     def __init__(self, src: ImageSource, offset: int, length: int, volume: int = 0,
-                 password: str | None = None, lib: Any = None) -> None:
+                 password: str | None = None, lib: Any = None, recovery_key: str | None = None) -> None:
         self._lib = lib or load_pyfsapfs()
         self.errors: list[str] = []
         self._file = SourceFile(src, offset, length)
@@ -109,9 +109,12 @@ class ApfsFileSystem:
             raise ApfsOpenError(str(exc)) from exc
         self.volume_name = str(self._vol.get_name() or "")
         if self._vol.is_locked():
-            if password is None:
-                raise ApfsOpenError(f"volume {volume} is encrypted and locked")
-            self._vol.set_password(password)
+            if password is None and recovery_key is None:
+                raise ApfsOpenError(f"volume {volume} is encrypted and locked (see --password-prompt)")
+            if recovery_key is not None:
+                self._vol.set_recovery_password(recovery_key)
+            else:
+                self._vol.set_password(password)
             if not self._vol.unlock():
                 raise ApfsOpenError(f"volume {volume}: unlock failed")
 

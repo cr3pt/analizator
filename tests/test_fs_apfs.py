@@ -181,7 +181,7 @@ def test_is_apfs_and_open_fs_dispatch(monkeypatch):
     seen = {}
 
     class FakeApfs:
-        def __init__(self, image, offset, size, volume):
+        def __init__(self, image, offset, size, volume, password=None, recovery_key=None):
             seen.update(offset=offset, size=size, volume=volume)
 
     monkeypatch.setattr("analizator.fs.apfs.ApfsFileSystem", FakeApfs)

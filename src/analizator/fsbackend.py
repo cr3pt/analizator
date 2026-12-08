@@ -98,8 +98,9 @@ class InProcessFs:
 
 class WorkerFs:
     def __init__(self, img: Any, part: Partition, limits: Limits = FS_LIMITS, volume: int = 0,
-                 sandbox: bool = True) -> None:
+                 sandbox: bool = True, unlock: tuple[str, str] | None = None) -> None:
         self._img, self._part, self._limits, self._volume = img, part, limits, volume
+        self._unlock = unlock
         self._sandbox = sandbox
         self.fs_type = "unknown"
 
@@ -120,8 +121,9 @@ class WorkerFs:
 
         handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
         res = run_worker(TASK, self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
-                         sandbox=self._sandbox,
-                         params={**params, "size": handler.size, "volume": self._volume})
+                         sandbox=self._sandbox, secret=self._unlock[1] if self._unlock else None,
+                         params={**params, "size": handler.size, "volume": self._volume,
+                                 "secret_kind": self._unlock[0] if self._unlock else None})
         errors = list(res.errors)
         if res.status != "ok":
             last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]

@@ -20,6 +20,7 @@ from analizator.hashing import Digests
 from analizator.imageio import open_image
 from analizator.partitions import scan as scan_partitions
 from analizator.timeutil import to_iso
+from analizator.unlock import audit_details, secret
 
 MAX_WARNINGS = 20
 
@@ -82,7 +83,9 @@ def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
         safe = not getattr(a, "unsafe_no_sandbox", False)
         if not safe:
             print("WARNING: --unsafe-no-sandbox: evidence parsers run WITHOUT OS isolation", file=sys.stderr)
-        fs = WorkerFs(img, part, volume=volume, sandbox=safe) if USE_WORKER else InProcessFs(FS_FACTORY(img, part))
+        unlock = secret(a)
+        fs = (WorkerFs(img, part, volume=volume, sandbox=safe, unlock=unlock) if USE_WORKER
+              else InProcessFs(FS_FACTORY(img, part)))
         yield img, fs, part
 
 
@@ -177,7 +180,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                               details={"partition": part.index, "offset": part.offset,
                                        "volume": getattr(a, "volume", 0),
                                        "detectors": dets + (["hashes"] if hdb else []), "hashdb": a.hashdb,
-                                       "tool_version": __version__, "sandbox": _sandbox(a),
+                                       "tool_version": __version__, "sandbox": _sandbox(a), **audit_details(a),
                                        "parser_process": "worker" if USE_WORKER else "in-process",
                                        "yara": {"path": a.yara, "sha256": rules[1], "files": rules[2]}
                                        if rules else None})
@@ -252,7 +255,7 @@ def cmd_timeline(a: argparse.Namespace) -> int:
         if case:
             case.audit.append(case.examiner, "timeline_export", a.image,
                               details={"format": a.format, "events": len(events), "out": a.out,
-                                       "sandbox": _sandbox(a)})
+                                       "sandbox": _sandbox(a), **audit_details(a)})
     finally:
         if case:
             case.close()

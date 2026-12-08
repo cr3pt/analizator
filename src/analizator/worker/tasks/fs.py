@@ -27,7 +27,7 @@ MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
-         "max_hits", "types", "scope"}
+         "max_hits", "types", "scope", "secret_kind"}
 
 
 class TaskParamsError(ValueError):
@@ -38,7 +38,7 @@ def validate(params: Any) -> dict[str, Any]:
     if not isinstance(params, dict) or set(params) - _KEYS or not {"op", "size"} <= set(params):
         raise TaskParamsError(f"invalid params keys: {sorted(params) if isinstance(params, dict) else params!r}")
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
-         "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated",
+         "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated", "secret_kind": None,
          **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
@@ -65,6 +65,8 @@ def validate(params: Any) -> dict[str, Any]:
             header_regex(p["types"])
         except (ValueError, TypeError) as exc:
             raise TaskParamsError(str(exc)) from exc
+    if p["secret_kind"] not in (None, "password", "recovery"):
+        raise TaskParamsError("secret_kind must be password or recovery")
     if type(p["max_hits"]) is not int or not 0 < p["max_hits"] <= MAX_HITS:
         raise TaskParamsError(f"max_hits must be 1..{MAX_HITS}")
     dets = p["detectors"]
@@ -146,23 +148,28 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[
                        {"size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256})
 
 
-def open_fs(image: Any, size: int, volume: int) -> Any:
+def open_fs(image: Any, size: int, volume: int, secret: str | None = None, kind: str | None = None) -> Any:
     """APFS container -> libfsapfs (one volume); anything else -> pytsk3."""
     from analizator.fs.apfs import ApfsFileSystem, is_apfs
 
     if size >= 4096 and is_apfs(image):
-        return ApfsFileSystem(image, 0, size, volume)
+        if kind == "recovery":
+            return ApfsFileSystem(image, 0, size, volume, recovery_key=secret)
+        return ApfsFileSystem(image, 0, size, volume, password=secret)
     from analizator.fs.tsk import TskFileSystem
 
     return TskFileSystem(image, Partition(0, 0, size, "none", ""))
 
 
 def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
+    from analizator.unlock import take_from_env
+
+    secret = take_from_env()  # first thing: out of os.environ before any evidence is parsed
     image = RemoteImage(ch, p["size"])
     if p["op"] == "carve" and p["scope"] == "all":
         return run_carve(ch, image, p, None)
     if fs_factory is None:
-        fs = open_fs(image, p["size"], p["volume"])
+        fs = open_fs(image, p["size"], p["volume"], secret, p["secret_kind"])
     else:
         fs = fs_factory(image, Partition(0, 0, p["size"], "none", ""))
     # first message after hello: metadata for the parent, never stored as evidence

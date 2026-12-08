@@ -11,6 +11,7 @@ from analizator import (
     commands_recover,
     commands_report,
     commands_search,
+    unlock,
 )
 from analizator.gui import launch
 
@@ -34,6 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     fsp.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
     fsp.add_argument("--unsafe-no-sandbox", action="store_true",
                      help="DANGEROUS: run evidence parsers without Landlock/seccomp (recorded in the audit log)")
+    unlock.add_arguments(fsp)
 
     h = sub.add_parser("hash", parents=[case], help="MD5/SHA-1/SHA-256 of an image (RAW or E01, read-only)")
     h.add_argument("image")
