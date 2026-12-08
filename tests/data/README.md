@@ -11,3 +11,5 @@
   14F27 boot volume). Header, map, all property tables (167 types, 11745 values) and 3 of its 507 record
   pages are kept, the rest zeroed (566 items, incl. a download with kMDItemWhereFroms). The full file
   (193,192 items) parsed with no errors during development.
+- `image.vhd.gz` (dynamic VHD written by qemu, ext2 inside; its header checksums are wrong, as published)
+  and `hfsplus.sparseimage.gz` (HFS+ in GPT): from log2timeline/dfvfs `test_data/` (Apache-2.0), gzip-compressed.

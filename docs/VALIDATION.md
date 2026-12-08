@@ -36,7 +36,9 @@ Obrazy z log2timeline/dfvfs (Apache-2.0, tests/data/README.md): APFS i HFS+ zapi
 - APFS/HFS+: xattr `myxattr`, resource fork jako `com.apple.ResourceFork`, symlink, nanosekundy w APFS
 - FSEvents z .fseventsd zapisanych przez macOS: flagi zgodne z historia obrazu (tu wykryto i naprawiono blad maski flag)
 - E01: zgodnosc zapisanego w obrazie MD5
+- VHD dynamiczny (qemu): odczyt bajt w bajt zgodny z `qemu-img convert -O raw` (po poprawieniu sum kontrolnych w kopii, bo probka ma bledne), ext2 w srodku przez workera
+- .sparseimage (HFS+ w GPT): partycja GPT i pliki HFS+ przez workera
 
 ## Nadal niezwalidowane
-NTFS (usuniete wpisy, $I30), exFAT z plikami, ext4 xattr, APFS w GPT z hdiutil i added time (tests/test_apfs_real.py na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle (T-008b).
+NTFS (usuniete wpisy, $I30), exFAT z plikami, ext4 xattr, APFS w GPT z hdiutil i added time (tests/test_apfs_real.py na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle/.sparseimage z hdiutil na nowym macOS (T-008b), VHD stalego rozmiaru z Hyper-V.
 Obrazy do tych formatow trzeba przygotowac na maszynie z odpowiednimi narzedziami (mkntfs/ntfs-3g, mkfs.vfat+mtools, hdiutil); wklej wynik `pytest -m integration -v`, a dopisze testy.
