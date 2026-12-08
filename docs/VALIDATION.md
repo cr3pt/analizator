@@ -40,8 +40,9 @@ Obrazy z log2timeline/dfvfs (Apache-2.0, tests/data/README.md): APFS i HFS+ zapi
 - VMDK monolithicSparse (dfvfs) i streamOptimized (z qemu-img): odczyt zgodny z `qemu-img convert -O raw`, ext2 przez workera
 - qcow2 (dfvfs v3; z qemu-img: v3 z kompresja zstd, v2 z klastrem 4 KiB): odczyt zgodny z `qemu-img convert -O raw`
 - VHDX (z qemu-img: dynamiczny, staly, blok 1 MiB): odczyt zgodny z `qemu-img convert -O raw`; obraz z Hyper-V nadal niesprawdzony
+- ext4 (dfvfs): te same pliki; xattr ext4 (w inode) i ext2 (blok zewnetrzny) zgodne z `debugfs ea_list`
 - .sparseimage (HFS+ w GPT): partycja GPT i pliki HFS+ przez workera
 
 ## Nadal niezwalidowane
-NTFS (usuniete wpisy, $I30), exFAT z plikami, ext4 xattr, APFS w GPT z hdiutil i added time (tests/test_apfs_real.py na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle/.sparseimage z hdiutil na nowym macOS (T-008b), VHD stalego rozmiaru z Hyper-V.
+NTFS (usuniete wpisy, $I30), exFAT z plikami, XFS (pytsk3 nie otwiera xfs.raw), APFS w GPT z hdiutil i added time (tests/test_apfs_real.py na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle/.sparseimage z hdiutil na nowym macOS (T-008b), VHD stalego rozmiaru z Hyper-V.
 Obrazy do tych formatow trzeba przygotowac na maszynie z odpowiednimi narzedziami (mkntfs/ntfs-3g, mkfs.vfat+mtools, hdiutil); wklej wynik `pytest -m integration -v`, a dopisze testy.

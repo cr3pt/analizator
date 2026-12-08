@@ -19,3 +19,4 @@
   -o compression_type=zstd`) and `ext2_v2.qcow2.gz` (`-o compat=0.10,cluster_size=4096`) made here from the same disk.
 - `ext2.vhdx.gz`: the dfvfs ext2 disk converted here with `qemu-img convert -O vhdx -o block_size=1M,log_size=1M`
   (no public Hyper-V sample with a known layout yet).
+- `ext4.raw.gz`: dfvfs `test_data/ext4.raw` (Apache-2.0); xattrs inside the inodes (ext2.vmdk keeps them in a block).
