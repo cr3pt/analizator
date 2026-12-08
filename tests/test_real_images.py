@@ -1,6 +1,7 @@
 # FILE: tests/test_real_images.py
 """Real file systems made by their native OS (dfvfs test data, tests/data/README.md), parsed through
-the sandboxed worker: APFS and HFS+ from macOS 12, NTFS, FAT12, ext2 in an EnCase E01."""
+the sandboxed worker: APFS and HFS+ from macOS 12, NTFS, FAT12, ext2 in an EnCase E01, a dynamic VHD
+(qemu) and an HFS+ .sparseimage (GPT inside)."""
 import gzip
 import hashlib
 import importlib.util
@@ -12,14 +13,17 @@ import pytest
 from analizator.cli import main
 from analizator.contracts.types import Partition
 from analizator.fsbackend import WorkerFs
-from analizator.imageio import open_image
+from analizator.imageio import open_image, sniff
+from analizator.partitions import scan
 
 pytestmark = [pytest.mark.integration,
               pytest.mark.skipif(importlib.util.find_spec("pytsk3") is None, reason="pytsk3 not installed")]
 DATA = Path(__file__).parent / "data"
 PASSWORDS_SHA256 = "02a2a6af2f1ecf4720d7d49d640f0d0a269a7ec733e41973bdd34f09dad0e252"
 IMAGES = {"apfs.raw.gz": "apfs", "hfsplus.raw.gz": "hfs", "ntfs.raw.gz": "ntfs", "fat12.raw.gz": "fat12",
-          "ext2.E01": "ext2"}
+          "ext2.E01": "ext2", "image.vhd.gz": "ext2", "hfsplus.sparseimage.gz": "hfs"}
+# sha256 of `qemu-img convert -O raw` (header checksums of the sample fixed first: qemu rejects them).
+VHD_SHA256 = "c6db12a7db548e193c29420c1b4533e4708b20c5033db5cc29ef075d48316d25"
 
 
 @pytest.fixture(scope="module")
@@ -38,7 +42,23 @@ def images(tmp_path_factory):
 
 
 def worker_fs(img):
-    return WorkerFs(img, Partition(0, 0, img.info().size, "none", ""))
+    parts = scan(img).partitions
+    return WorkerFs(img, parts[0] if parts else Partition(0, 0, img.info().size, "none", ""))
+
+
+def test_vhd_reads_like_qemu(images):
+    assert sniff(images["image.vhd.gz"]) == "vhd"
+    with open_image(images["image.vhd.gz"]) as img:
+        assert img.info().size == 104448
+        assert hashlib.sha256(img.read_at(0, img.info().size)).hexdigest() == VHD_SHA256
+
+
+def test_sparseimage_has_gpt_with_hfs(images):
+    assert sniff(images["hfsplus.sparseimage.gz"]) == "sparseimage"
+    with open_image(images["hfsplus.sparseimage.gz"]) as img:
+        assert img.info().size == 4194304
+        (part,) = scan(img).partitions
+        assert (part.scheme, part.offset, part.label) == ("gpt", 20480, "disk image")
 
 
 @pytest.mark.parametrize("name", list(IMAGES))
