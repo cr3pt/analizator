@@ -1,0 +1,91 @@
+# FILE: tests/test_real_images.py
+"""Real file systems made by their native OS (dfvfs test data, tests/data/README.md), parsed through
+the sandboxed worker: APFS and HFS+ from macOS 12, NTFS, FAT12, ext2 in an EnCase E01."""
+import gzip
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+from analizator.cli import main
+from analizator.contracts.types import Partition
+from analizator.fsbackend import WorkerFs
+from analizator.imageio import open_image
+
+pytestmark = [pytest.mark.integration,
+              pytest.mark.skipif(importlib.util.find_spec("pytsk3") is None, reason="pytsk3 not installed")]
+DATA = Path(__file__).parent / "data"
+PASSWORDS_SHA256 = "02a2a6af2f1ecf4720d7d49d640f0d0a269a7ec733e41973bdd34f09dad0e252"
+IMAGES = {"apfs.raw.gz": "apfs", "hfsplus.raw.gz": "hfs", "ntfs.raw.gz": "ntfs", "fat12.raw.gz": "fat12",
+          "ext2.E01": "ext2"}
+
+
+@pytest.fixture(scope="module")
+def images(tmp_path_factory):
+    root = tmp_path_factory.mktemp("real")
+    out = {}
+    for name in IMAGES:
+        src = DATA / name
+        if name.endswith(".gz"):
+            dst = root / name[:-3]
+            dst.write_bytes(gzip.decompress(src.read_bytes()))
+        else:
+            dst = src
+        out[name] = str(dst)
+    return out
+
+
+def worker_fs(img):
+    return WorkerFs(img, Partition(0, 0, img.info().size, "none", ""))
+
+
+@pytest.mark.parametrize("name", list(IMAGES))
+def test_same_files_on_every_file_system(images, name):
+    with open_image(images[name]) as img:
+        fs = worker_fs(img)
+        assert hashlib.sha256(fs.read("/passwords.txt", 0, 4096)).hexdigest() == PASSWORDS_SHA256
+        assert len(fs.read("/a_directory/a_file", 0, 4096)) == 53
+        assert len(fs.read("/a_directory/another_file", 0, 4096)) == 22
+        entries: list = []
+        fs.walk("/", True, entries.append)
+        assert fs.fs_type == IMAGES[name]
+    paths = {e.path for e in entries if e.allocated}
+    assert {"/passwords.txt", "/a_directory/a_file", "/a_directory/another_file"} <= paths
+
+
+@pytest.mark.parametrize("name", ["apfs.raw.gz", "hfsplus.raw.gz"])
+def test_macos_xattrs_resource_fork_and_symlink(images, name):
+    with open_image(images[name]) as img:
+        fs = worker_fs(img)
+        e, sizes = fs.stat("/a_directory/a_file")
+        assert sizes == {"myxattr": len(b"My extended attribute")} and e.btime_ns is not None
+        _, rsrc = fs.stat("/a_directory/a_resourcefork")
+        assert rsrc == {"com.apple.ResourceFork": len(b"My resource fork\n")}
+        link, _ = fs.stat("/a_link")
+        assert link.kind == "symlink"
+    if name.startswith("apfs"):
+        assert e.mtime_ns % 10**9 != 0  # APFS keeps nanoseconds
+
+
+@pytest.mark.parametrize("name", ["apfs.raw.gz", "hfsplus.raw.gz"])
+def test_fsevents_written_by_macos(images, name, tmp_path, capsys):
+    from analizator.artifacts.macos_fsevents import flag_names
+    from analizator.casedb import CaseDB
+
+    case = str(tmp_path / "c.noindex")
+    assert main(["scan", images[name], "--case", case, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["artifacts"] == {"fsevents": 9}
+    ev = {a["data"]["path"]: flag_names(a["data"]["flags"]) for a in CaseDB(f"{case}/case.db").artifacts("fsevent")
+          if a["data"]["path"] != "/"}
+    assert ev["/a_directory"] == ["DirectoryCreated", "IsDirectory"]
+    assert ev["/a_directory/a_file"] == ["Created", "Modified", "ExtendedAttributeModified", "IsFile"]
+    assert ev["/a_link"] == ["Created", "IsSymbolicLink"]
+    assert ev["/passwords.txt"] == ["Created", "Modified", "IsFile"]
+
+
+def test_e01_stored_md5_verifies(images, capsys):
+    assert main(["hash", images["ext2.E01"]]) == 0
+    out = capsys.readouterr().out
+    assert "stored  md5=196066add11fb71c4c49cf1bb50d6d24 OK" in out

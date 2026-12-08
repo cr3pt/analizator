@@ -337,7 +337,7 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
              "Library/Preferences/com.apple.loginwindow.plist": plistlib.dumps({"LoginHook": "/tmp/h.sh"}),
              "Users/anna/Library/Biome/streams/restricted/App.InFocus/local/1": v2([(1, 7e8, payload("com.evil"))]),
              ".fseventsd/0000000000000001": gzip.compress(
-                 b"2SLD" + bytes(4) + struct.pack("<I", 12 + 26) + b"tmp/x\x00" + struct.pack("<QIQ", 5, 0x2008000, 9)),
+                 b"2SLD" + bytes(4) + struct.pack("<I", 12 + 26) + b"tmp/x\x00" + struct.pack("<QIQ", 5, 0x800002, 9)),
              "Applications/A.app/Contents/MacOS/A": fat(thin(signature()), thin(signature(), cputype=X86_64)),
              "private/var/db/diagnostics/Persist/0000000000000001.tracev3": _tracev3(),
              "var/log/auth.log": b"Jan  2 08:00:01 web sshd[9]: Accepted password for root from 192.0.2.7 port 22 ssh2\n",
@@ -392,7 +392,7 @@ def test_macos_persistence_artifacts_in_sandboxed_worker(tmp_path_factory, capsy
     (btm,) = CaseDB(os.path.join(case, "case.db")).artifacts("background_item")
     assert btm["data"]["path"] == "/Users/Shared/.hidden/agent" and btm["attack"] == ["T1547.015"]
     (fse,) = CaseDB(os.path.join(case, "case.db")).artifacts("fsevent")
-    assert fse["data"]["path"] == "/tmp/x" and fse["data"]["flag_names"] == ["FileEvent", "Removed"]
+    assert fse["data"]["path"] == "/tmp/x" and fse["data"]["flag_names"] == ["Removed", "IsFile"]
 
 
 @needs_tsk

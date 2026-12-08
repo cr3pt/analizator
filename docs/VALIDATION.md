@@ -30,6 +30,13 @@ Sprawdza: wykrycie APFS w partycji GPT, listing przez workera, odczyt pliku, xat
 ## T-011w: tests/test_fs_more_real.py (FAT, NTFS, exFAT, HFS+ przez pytsk3)
 Wymaga: `apt install mtools dosfstools ntfs-3g exfatprogs hfsprogs` (bez montowania). FAT: katalog, plik z zachowanym mtime (porownanie z `mdir`), usuniety plik (nieprzydzielony, pierwsza litera nadpisana), zawartosc przez SHA-256. NTFS: lista zgodna z `ntfsls`, odczyt z offsetem, alternatywne strumienie danych (ADS z `ntfscp -N`: `Zone.Identifier`, PE w `a.txt:evil.pdf`) jako wpisy `plik:strumien`, `scan` przez workera wykrywa PE udajacy PDF takze w ADS. FAT: dluga nazwa VFAT z polskimi znakami. exFAT i HFS+: tylko puste systemy plikow (otwarcie i typ), bo wypelnienie wymaga montowania jadra.
 
+## Prawdziwe obrazy z dfvfs: tests/test_real_images.py (2026-12-08)
+Obrazy z log2timeline/dfvfs (Apache-2.0, tests/data/README.md): APFS i HFS+ zapisane przez macOS 12, NTFS, FAT12, ext2 w E01 (EnCase).
+- ten sam passwords.txt (SHA-256 02a2a6af...) i rozmiary plikow na wszystkich 5 systemach plikow, przez workera w sandboksie
+- APFS/HFS+: xattr `myxattr`, resource fork jako `com.apple.ResourceFork`, symlink, nanosekundy w APFS
+- FSEvents z .fseventsd zapisanych przez macOS: flagi zgodne z historia obrazu (tu wykryto i naprawiono blad maski flag)
+- E01: zgodnosc zapisanego w obrazie MD5
+
 ## Nadal niezwalidowane
-NTFS (ADS, $I30, usuniete wpisy, czasy), FAT (LFN, czasy 2 s), exFAT i HFS+ z plikami (resource forks, xattr), ext4 xattr, APFS na prawdziwym obrazie (test gotowy, czeka na uruchomienie na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle (T-008b).
+NTFS (usuniete wpisy, $I30), exFAT z plikami, ext4 xattr, APFS w GPT z hdiutil i added time (tests/test_apfs_real.py na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle (T-008b).
 Obrazy do tych formatow trzeba przygotowac na maszynie z odpowiednimi narzedziami (mkntfs/ntfs-3g, mkfs.vfat+mtools, hdiutil); wklej wynik `pytest -m integration -v`, a dopisze testy.
