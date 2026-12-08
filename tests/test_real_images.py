@@ -23,7 +23,8 @@ PASSWORDS_SHA256 = "02a2a6af2f1ecf4720d7d49d640f0d0a269a7ec733e41973bdd34f09dad0
 IMAGES = {"apfs.raw.gz": "apfs", "hfsplus.raw.gz": "hfs", "ntfs.raw.gz": "ntfs", "fat12.raw.gz": "fat12",
           "ext2.E01": "ext2", "image.vhd.gz": "ext2", "hfsplus.sparseimage.gz": "hfs",
           "ext2.vmdk.gz": "ext2", "ext2_stream.vmdk.gz": "ext2",
-          "ext2.qcow2.gz": "ext2", "ext2_zstd.qcow2.gz": "ext2", "ext2_v2.qcow2.gz": "ext2"}
+          "ext2.qcow2.gz": "ext2", "ext2_zstd.qcow2.gz": "ext2", "ext2_v2.qcow2.gz": "ext2",
+          "ext2.vhdx.gz": "ext2"}
 # sha256 of `qemu-img convert -O raw` (header checksums of the sample fixed first: qemu rejects them).
 VHD_SHA256 = "c6db12a7db548e193c29420c1b4533e4708b20c5033db5cc29ef075d48316d25"
 VMDK_SHA256 = "a6c2f0e39afe6c6ab432ca5465349fcefe8dc944398e97b2d957d3f89dbb5d80"  # qemu-img convert -O raw
