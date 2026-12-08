@@ -38,6 +38,7 @@ Obrazy z log2timeline/dfvfs (Apache-2.0, tests/data/README.md): APFS i HFS+ zapi
 - E01: zgodnosc zapisanego w obrazie MD5
 - VHD dynamiczny (qemu): odczyt bajt w bajt zgodny z `qemu-img convert -O raw` (po poprawieniu sum kontrolnych w kopii, bo probka ma bledne), ext2 w srodku przez workera
 - VMDK monolithicSparse (dfvfs) i streamOptimized (z qemu-img): odczyt zgodny z `qemu-img convert -O raw`, ext2 przez workera
+- qcow2 (dfvfs v3; z qemu-img: v3 z kompresja zstd, v2 z klastrem 4 KiB): odczyt zgodny z `qemu-img convert -O raw`
 - .sparseimage (HFS+ w GPT): partycja GPT i pliki HFS+ przez workera
 
 ## Nadal niezwalidowane
