@@ -88,6 +88,18 @@ def test_quarantine_and_where_froms_xattrs():
     assert list(mq.scan_xattrs(FakeFs(fs.files, "ext4", fs._x), fs.entries(), [])) == []
 
 
+def test_linux_xdg_origin_xattrs():
+    x = {"/home/u/dl.sh": {"user.xdg.origin.url": b"https://evil.example/dl.sh\0",
+                           "user.xdg.referrer.url": b"https://ref.example/\xff", "security.selinux": b"ctx"},
+         "/home/u/plain": {"security.selinux": b"ctx"}}
+    fs = FakeFs({"/home/u/dl.sh": b"x", "/home/u/plain": b"y"}, "ext4", x)
+    (art,) = mq.scan_xattrs(fs, fs.entries(), [])
+    assert (art.module, art.kind, art.timestamp_ns) == ("linux.origin", "xdg_origin_xattr", 1)
+    assert art.data == {"origin_url": "https://evil.example/dl.sh", "referrer_url": "https://ref.example/\\xff",
+                        "severity": "info"}
+    assert list(mq.scan_xattrs(FakeFs(fs.files, "apfs", x), fs.entries(), [])) == []
+
+
 @pytest.mark.parametrize("modern", [True, False])
 def test_tcc_both_schemas_and_severity(tmp_path, modern):
     fs = FakeFs({TCC_SYS: tcc_db(tmp_path, modern, "s"), TCC_USER: tcc_db(tmp_path, modern, "u")})
