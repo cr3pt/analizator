@@ -17,3 +17,5 @@
   disk converted here with `qemu-img convert -O vmdk -o subformat=streamOptimized` (deflate grains).
 - `ext2.qcow2.gz`: dfvfs `test_data/ext2.qcow2` (Apache-2.0). `ext2_zstd.qcow2.gz` (`qemu-img convert -c -O qcow2
   -o compression_type=zstd`) and `ext2_v2.qcow2.gz` (`-o compat=0.10,cluster_size=4096`) made here from the same disk.
+- `ext2.vhdx.gz`: the dfvfs ext2 disk converted here with `qemu-img convert -O vhdx -o block_size=1M,log_size=1M`
+  (no public Hyper-V sample with a known layout yet).

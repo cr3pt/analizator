@@ -39,6 +39,7 @@ Obrazy z log2timeline/dfvfs (Apache-2.0, tests/data/README.md): APFS i HFS+ zapi
 - VHD dynamiczny (qemu): odczyt bajt w bajt zgodny z `qemu-img convert -O raw` (po poprawieniu sum kontrolnych w kopii, bo probka ma bledne), ext2 w srodku przez workera
 - VMDK monolithicSparse (dfvfs) i streamOptimized (z qemu-img): odczyt zgodny z `qemu-img convert -O raw`, ext2 przez workera
 - qcow2 (dfvfs v3; z qemu-img: v3 z kompresja zstd, v2 z klastrem 4 KiB): odczyt zgodny z `qemu-img convert -O raw`
+- VHDX (z qemu-img: dynamiczny, staly, blok 1 MiB): odczyt zgodny z `qemu-img convert -O raw`; obraz z Hyper-V nadal niesprawdzony
 - .sparseimage (HFS+ w GPT): partycja GPT i pliki HFS+ przez workera
 
 ## Nadal niezwalidowane
