@@ -153,3 +153,7 @@ worker/tasks/fs.SIMPLE: tabela detektor -> (modul, funkcje fn(fs, walk, errors))
 
 ## Keychain (src/analizator/artifacts/macos_keychain.py, T-029a)
 parse(data) -> Iterator[(klasa, {atrybut: wartosc})]; to_artifact(path, klasa, atrybuty) -> keychain_item (module macos.keychain); scan_keychain(fs, entries, errors) (detektor `keychain`); KeychainError. Dane testowe: tests/data/login.keychain (dtformats, Apache-2.0).
+
+## Odblokowanie APFS (src/analizator/unlock.py, T-010c)
+add_arguments(parser): --password-env VAR | --password-prompt | --recovery-key-env VAR, --legal-basis TEXT. secret(args) -> (kind, secret) | None (ValueError bez podstawy prawnej); audit_details(args) -> {"unlock": {method, legal_basis}}; take_from_env() (worker). SECRET_ENV.
+run_worker(..., secret=) -> tylko env workera; WorkerFs(..., unlock=(kind, secret)); parametr workera secret_kind; ApfsFileSystem(..., password=, recovery_key=).

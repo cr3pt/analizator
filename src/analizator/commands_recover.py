@@ -15,6 +15,7 @@ from analizator.commands import EXIT_OK, _case
 from analizator.commands_fs import _evidence_sha, _sandbox, _warn, opened
 from analizator.contracts.types import Artifact, Partition
 from analizator.recover import RecoveryWriter
+from analizator.unlock import audit_details
 
 _CARVED = re.compile(r"^carved/([a-z]+)@(\d+)$")
 _TIMES = ("mtime_ns", "ctime_ns", "btime_ns")
@@ -71,7 +72,7 @@ def export(a: argparse.Namespace, action: str, details: dict[str, Any], call: Ca
             case.audit.append(case.examiner, f"{action}_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, **details, "max_size": a.max_size,
                                        "max_total": a.max_total, "out": out_rel, "tool_version": __version__,
-                                       "sandbox": _sandbox(a)})
+                                       "sandbox": _sandbox(a), **audit_details(a)})
             Path(out_dir).parent.mkdir(exist_ok=True)
             writer = RecoveryWriter(out_dir, a.max_size, a.max_total)
 

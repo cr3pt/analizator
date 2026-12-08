@@ -9,6 +9,7 @@ from analizator.commands import EXIT_OK, _case
 from analizator.commands_fs import _evidence_sha, _sandbox, _warn, opened
 from analizator.contracts.types import Artifact
 from analizator.detect.search import validate
+from analizator.unlock import audit_details
 
 
 def patterns(a: argparse.Namespace) -> list[dict[str, Any]]:
@@ -31,7 +32,7 @@ def cmd_search(a: argparse.Namespace) -> int:
             case.audit.append(case.examiner, "search_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, "volume": getattr(a, "volume", 0),
                                        "patterns": specs, "max_hits": a.max_hits, "tool_version": __version__,
-                                       "sandbox": _sandbox(a)})
+                                       "sandbox": _sandbox(a), **audit_details(a)})
 
             def sink(art: Artifact) -> None:
                 case.db.add_artifact(art)

@@ -89,3 +89,51 @@ def test_e01_stored_md5_verifies(images, capsys):
     assert main(["hash", images["ext2.E01"]]) == 0
     out = capsys.readouterr().out
     assert "stored  md5=196066add11fb71c4c49cf1bb50d6d24 OK" in out
+
+
+@pytest.fixture(scope="module")
+def encrypted(tmp_path_factory):
+    dst = tmp_path_factory.mktemp("enc") / "apfs_encrypted.dmg"
+    dst.write_bytes(gzip.decompress((DATA / "apfs_encrypted.dmg.gz").read_bytes()))
+    return str(dst)
+
+
+def test_encrypted_apfs_unlock_through_worker(encrypted, tmp_path, monkeypatch, capsys):
+    """FileVault-style encrypted APFS volume (dfvfs, password "apfs-TEST"); secret never in argv or audit."""
+    import subprocess
+
+    from analizator.unlock import SECRET_ENV
+
+    seen: list = []
+    real = subprocess.Popen
+
+    def spy(cmd, *a, **kw):
+        seen.append((list(cmd), dict(kw.get("env") or {})))
+        return real(cmd, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "Popen", spy)
+    monkeypatch.setenv("EVPW", "apfs-TEST")
+    case = str(tmp_path / "c.noindex")
+    assert main(["ls", encrypted, "--partition", "1", "-r", "--password-env", "EVPW"]) == 1  # no legal basis
+    assert "legal-basis" in capsys.readouterr().err and not seen
+    assert main(["scan", encrypted, "--partition", "1", "--case", case, "--password-env", "EVPW",
+                 "--legal-basis", "test data", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["fs_type"] == "apfs"
+    assert seen and all("apfs-TEST" not in " ".join(cmd) for cmd, _ in seen)
+    assert all(env.get(SECRET_ENV) == "apfs-TEST" for _, env in seen)
+    audit = open(f"{case}/audit.jsonl").read()
+    assert "apfs-TEST" not in audit and '"legal_basis": "test data"' in audit
+    monkeypatch.setenv("EVPW", "wrong")
+    assert main(["ls", encrypted, "--partition", "1", "--password-env", "EVPW", "--legal-basis", "x"]) == 1
+    assert "unlock failed" in capsys.readouterr().err
+    assert main(["ls", encrypted, "--partition", "1"]) == 1
+    assert "encrypted and locked" in capsys.readouterr().err
+
+
+def test_encrypted_apfs_content(encrypted, monkeypatch):
+    from analizator.commands_fs import scan_partitions
+
+    with open_image(encrypted) as img:
+        part = scan_partitions(img).partitions[0]
+        fs = WorkerFs(img, part, unlock=("password", "apfs-TEST"))
+        assert hashlib.sha256(fs.read("/passwords.txt", 0, 4096)).hexdigest() == PASSWORDS_SHA256
