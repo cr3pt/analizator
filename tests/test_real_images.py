@@ -12,6 +12,7 @@ import pytest
 
 from analizator.cli import main
 from analizator.contracts.types import Partition
+from analizator.fs.ext_xattr import ExtXattrs
 from analizator.fsbackend import WorkerFs
 from analizator.imageio import open_image, sniff
 from analizator.partitions import scan
@@ -24,7 +25,7 @@ IMAGES = {"apfs.raw.gz": "apfs", "hfsplus.raw.gz": "hfs", "ntfs.raw.gz": "ntfs",
           "ext2.E01": "ext2", "image.vhd.gz": "ext2", "hfsplus.sparseimage.gz": "hfs",
           "ext2.vmdk.gz": "ext2", "ext2_stream.vmdk.gz": "ext2",
           "ext2.qcow2.gz": "ext2", "ext2_zstd.qcow2.gz": "ext2", "ext2_v2.qcow2.gz": "ext2",
-          "ext2.vhdx.gz": "ext2"}
+          "ext2.vhdx.gz": "ext2", "ext4.raw.gz": "ext4"}
 # sha256 of `qemu-img convert -O raw` (header checksums of the sample fixed first: qemu rejects them).
 VHD_SHA256 = "c6db12a7db548e193c29420c1b4533e4708b20c5033db5cc29ef075d48316d25"
 VMDK_SHA256 = "a6c2f0e39afe6c6ab432ca5465349fcefe8dc944398e97b2d957d3f89dbb5d80"  # qemu-img convert -O raw
@@ -87,6 +88,18 @@ def test_same_files_on_every_file_system(images, name):
         assert fs.fs_type == IMAGES[name]
     paths = {e.path for e in entries if e.allocated}
     assert {"/passwords.txt", "/a_directory/a_file", "/a_directory/another_file"} <= paths
+
+
+@pytest.mark.parametrize("name", ["ext4.raw.gz", "ext2.vmdk.gz"])
+def test_ext_xattrs_match_debugfs(images, name):
+    """ext4 keeps them inside the inode, this ext2 in an external block; values as `debugfs ea_list`."""
+    selinux = {"security.selinux": b"unconfined_u:object_r:unlabeled_t:s0\0"}
+    with open_image(images[name]) as img:
+        fs = worker_fs(img)
+        e, sizes = fs.stat("/a_directory/a_file")
+        assert sizes == {"security.selinux": 37, "user.myxattr": 21}
+        assert ExtXattrs(img, 0).read(e.inode) == {**selinux, "user.myxattr": b"My extended attribute"}
+        assert fs.stat("/passwords.txt")[1] == {"security.selinux": 37}
 
 
 @pytest.mark.parametrize("name", ["apfs.raw.gz", "hfsplus.raw.gz"])

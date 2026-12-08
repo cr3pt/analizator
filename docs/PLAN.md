@@ -27,6 +27,7 @@ DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/
 | T-010d | Snapshoty APFS, firmlinks, clones, sparse | L, do podzialu | T-010b | - | TODO | libfsapfs-python nie ma API snapshotow: wlasny parser lub inna biblioteka |
 | T-011 | Adapter pytsk3 (NTFS, ext4, FAT/exFAT, HFS+) | M | T-009 | Obrazy testowe | DONE | ext4 zwalidowany na prawdziwym pytsk3 (2026-12-07) |
 | T-011w | Walidacja NTFS, FAT/exFAT, HFS+ na prawdziwych obrazach | M | T-011 | pytest -m integration | DOING | 2026-12-07: FAT i NTFS z plikami (mtools, ntfscp), exFAT/HFS+ tylko puste; 2026-12-07: ADS NTFS (sciezka `plik:strumien`, skan workera widzi PE w ADS) i dlugie nazwy VFAT sprawdzone; 2026-12-08: wypelnione HFS+ (macOS 12), NTFS, FAT12 z dfvfs: te same pliki i SHA-256, xattr i resource fork HFS+ (nazwa ujednolicona do com.apple.ResourceFork); brakuje tylko wypelnionego exFAT |
+| T-011x | xattr ext2/3/4 (w inode i w bloku), ktorych pytsk3 nie udostepnia | S | T-011 | Wartosci zgodne z `debugfs ea_list` na ext4.raw i ext2.vmdk (dfvfs) | DONE | 2026-12-08; wartosci w osobnych inode (ea_inode) raportowane jako puste; XFS: pytsk3 nie rozpoznaje xfs.raw z dfvfs |
 | T-012a | Spike izolacji procesow | S | T-003 | Tabela SPEC §4.5 | DONE | |
 | T-012b | Protokol IPC (ramki JSON, limity, wersje) | S | T-012a | Testy, odrzucanie ramek | DONE | |
 | T-012c | Proces roboczy: limity, timeout, kill | M | T-012b | Petla/alokacja konczy sie zabiciem | DONE | |

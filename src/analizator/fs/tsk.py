@@ -8,6 +8,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from analizator.contracts.types import FileEntry, Partition
+from analizator.fs.ext_xattr import ExtXattrError, ExtXattrs
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem, ImageSource
@@ -70,6 +71,8 @@ class TskFileSystem:
         except OSError as exc:
             raise FilesystemOpenError(f"offset {partition.offset}: {exc}") from exc
         self.fs_type = self._type_name()
+        self._src, self._offset = src, partition.offset
+        self._ext: ExtXattrs | None = None
 
     def _type_name(self) -> str:
         ftype = self._fs.info.ftype
@@ -210,7 +213,18 @@ class TskFileSystem:
                 continue
             n = min(int(attr.info.size), MAX_ATTR)
             out[key] = bytes(f.read_random(0, n, attr.info.type, attr.info.id)) if n else b""
+        if self.fs_type.startswith("ext") and f.info.meta is not None:
+            out.update(self._ext_xattrs(path, int(f.info.meta.addr)))
         return out
+
+    def _ext_xattrs(self, path: str, inode: int) -> dict[str, bytes]:
+        try:
+            if self._ext is None:
+                self._ext = ExtXattrs(self._src, self._offset)
+            return self._ext.read(inode)
+        except ExtXattrError as exc:
+            self.errors.append(f"xattrs of {path}: {exc}")
+            return {}
 
 
 class TskVolume:
