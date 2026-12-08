@@ -22,7 +22,7 @@ OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover",
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
-                       "notes", "authlog", "shellhistory", "cron", "trash", "yara"})
+                       "notes", "authlog", "journal", "shellhistory", "cron", "trash", "yara"})
 MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
@@ -90,86 +90,48 @@ def _worker_rules() -> bytes:
         return fh.read()
 
 
+# detector -> (module, functions called as fn(fs, fs.walk(), errors)); order = scan order
+SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
+    "signatures": ("analizator.detect.signatures", ("scan_signatures",)),
+    "launchd": ("analizator.detect.persistence_launchd", ("scan_launchd",)),
+    "quarantine": ("analizator.artifacts.macos_quarantine", ("scan_events_db", "scan_xattrs")),
+    "tcc": ("analizator.artifacts.macos_tcc", ("scan_tcc",)),
+    "dsstore": ("analizator.artifacts.macos_dsstore", ("scan_dsstore",)),
+    "macho": ("analizator.detect.macho_scan", ("scan_macho",)),
+    "profiles": ("analizator.artifacts.macos_profiles", ("scan_profiles",)),
+    "btm": ("analizator.artifacts.macos_btm", ("scan_btm",)),
+    "system": ("analizator.artifacts.macos_system", ("scan_system",)),
+    "fsevents": ("analizator.artifacts.macos_fsevents", ("scan_fsevents",)),
+    "knowledgec": ("analizator.artifacts.macos_knowledgec", ("scan_knowledgec",)),
+    "biome": ("analizator.artifacts.macos_biome", ("scan_biome",)),
+    "unifiedlog": ("analizator.artifacts.macos_unifiedlog", ("scan_unifiedlog",)),
+    "browsers": ("analizator.artifacts.browsers", ("scan_browsers",)),
+    "messages": ("analizator.artifacts.macos_messages", ("scan_messages",)),
+    "notes": ("analizator.artifacts.macos_notes", ("scan_notes",)),
+    "authlog": ("analizator.artifacts.unix_auth", ("scan_authlog",)),
+    "journal": ("analizator.artifacts.linux_journal", ("scan_journal",)),
+}
+
+
 def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                    rules: bytes | None = None) -> Iterator[Artifact]:
-    if "signatures" in p["detectors"]:
-        from analizator.detect.signatures import scan_signatures
+    import importlib
 
-        yield from scan_signatures(fs, fs.walk(), errors)
-    if "launchd" in p["detectors"]:
-        from analizator.detect.persistence_launchd import scan_launchd
-
-        yield from scan_launchd(fs, fs.walk(), errors)
-    if "quarantine" in p["detectors"]:
-        from analizator.artifacts.macos_quarantine import scan_events_db, scan_xattrs
-
-        yield from scan_events_db(fs, fs.walk(), errors)
-        yield from scan_xattrs(fs, fs.walk(), errors)
-    if "tcc" in p["detectors"]:
-        from analizator.artifacts.macos_tcc import scan_tcc
-
-        yield from scan_tcc(fs, fs.walk(), errors)
-    if "dsstore" in p["detectors"]:
-        from analizator.artifacts.macos_dsstore import scan_dsstore
-
-        yield from scan_dsstore(fs, fs.walk(), errors)
-    if "macho" in p["detectors"]:
-        from analizator.detect.macho_scan import scan_macho
-
-        yield from scan_macho(fs, fs.walk(), errors)
-    if "profiles" in p["detectors"]:
-        from analizator.artifacts.macos_profiles import scan_profiles
-
-        yield from scan_profiles(fs, fs.walk(), errors)
-    if "btm" in p["detectors"]:
-        from analizator.artifacts.macos_btm import scan_btm
-
-        yield from scan_btm(fs, fs.walk(), errors)
-    if "system" in p["detectors"]:
-        from analizator.artifacts.macos_system import scan_system
-
-        yield from scan_system(fs, fs.walk(), errors)
-    if "fsevents" in p["detectors"]:
-        from analizator.artifacts.macos_fsevents import scan_fsevents
-
-        yield from scan_fsevents(fs, fs.walk(), errors)
-    if "knowledgec" in p["detectors"]:
-        from analizator.artifacts.macos_knowledgec import scan_knowledgec
-
-        yield from scan_knowledgec(fs, fs.walk(), errors)
-    if "biome" in p["detectors"]:
-        from analizator.artifacts.macos_biome import scan_biome
-
-        yield from scan_biome(fs, fs.walk(), errors)
-    if "unifiedlog" in p["detectors"]:
-        from analizator.artifacts.macos_unifiedlog import scan_unifiedlog
-
-        yield from scan_unifiedlog(fs, fs.walk(), errors)
-    if "browsers" in p["detectors"]:
-        from analizator.artifacts.browsers import scan_browsers
-
-        yield from scan_browsers(fs, fs.walk(), errors)
-    if "messages" in p["detectors"]:
-        from analizator.artifacts.macos_messages import scan_messages
-
-        yield from scan_messages(fs, fs.walk(), errors)
-    if "notes" in p["detectors"]:
-        from analizator.artifacts.macos_notes import scan_notes
-
-        yield from scan_notes(fs, fs.walk(), errors)
-    if "authlog" in p["detectors"]:
-        from analizator.artifacts.unix_auth import scan_authlog
-
-        yield from scan_authlog(fs, fs.walk(), errors)
-    if "shellhistory" in p["detectors"] or "cron" in p["detectors"]:
+    dets = p["detectors"]
+    for name, (module, funcs) in SIMPLE.items():
+        if name in dets:
+            mod = importlib.import_module(module)
+            for fn in funcs:
+                yield from getattr(mod, fn)(fs, fs.walk(), errors)
+    if "shellhistory" in dets or "cron" in dets:
         from analizator.artifacts.unix_shell import scan_shell
 
-        yield from scan_shell(fs, fs.walk(), errors, "shellhistory" in p["detectors"], "cron" in p["detectors"])
-    if "trash" in p["detectors"]:
+        yield from scan_shell(fs, fs.walk(), errors, "shellhistory" in dets, "cron" in dets)
+    if "trash" in dets:
         from analizator.artifacts.macos_trash import scan_trash
 
         yield from scan_trash(fs, fs.walk(), errors)
-    if "yara" in p["detectors"]:
+    if "yara" in dets:
         from analizator.detect.yara_scan import scan_yara
 
         yield from scan_yara(fs, fs.walk(), rules if rules is not None else _worker_rules(), errors)

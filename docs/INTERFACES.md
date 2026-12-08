@@ -144,3 +144,9 @@ carve.TYPES {jpeg, png, gif, pdf, zip} -> (regex naglowka, funkcja konca, max ro
 tsk_alloc.unallocated_ranges(TskFileSystem) -> [(start, end)] bajtow; merge(), complement().
 Worker op "carve" (types, scope unallocated|all; scope all nie otwiera FS). WorkerFs.carve(types, scope, sink); InProcessFs.carve -> RuntimeError.
 CLI: `carve IMAGE --case C [--types jpeg,png,...] [--all] [--max-size] [--max-total] [--json]` -> <case>/carved/<czas>/NNNNNN.bin + manifest.json; artefakty `carved_file` (type, partition_offset, image_offset, hashe); audyt carve_start/done/failed.
+
+## systemd journal (src/analizator/artifacts/linux_journal*.py, T-031b)
+linux_journal_format: header(data) -> Header; Journal(data).entries() -> Iterator[Entry(seqnum, realtime_us, monotonic_us, boot_id, fields: dict[str, bytes])]; Journal.errors; decompress(flags, raw); JournalError.
+linux_journal: scan_journal(fs, entries, errors) (detektor `journal`); to_artifact(path, Entry) -> journal_entry | auth_event.
+unix_auth.classify(prog, msg) -> (kind, fields, attack, severity) | None.
+worker/tasks/fs.SIMPLE: tabela detektor -> (modul, funkcje fn(fs, walk, errors)).
