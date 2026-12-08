@@ -13,3 +13,5 @@
   (193,192 items) parsed with no errors during development.
 - `image.vhd.gz` (dynamic VHD written by qemu, ext2 inside; its header checksums are wrong, as published)
   and `hfsplus.sparseimage.gz` (HFS+ in GPT): from log2timeline/dfvfs `test_data/` (Apache-2.0), gzip-compressed.
+- `ext2.vmdk.gz`: dfvfs `test_data/ext2.vmdk` (monolithicSparse, Apache-2.0). `ext2_stream.vmdk.gz`: the same
+  disk converted here with `qemu-img convert -O vmdk -o subformat=streamOptimized` (deflate grains).
