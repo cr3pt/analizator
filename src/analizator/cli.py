@@ -94,6 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--no-messages", action="store_true", help="skip iMessage/SMS (chat.db)")
     sc.add_argument("--no-notes", action="store_true", help="skip Apple Notes (NoteStore.sqlite)")
     sc.add_argument("--no-keychain", action="store_true", help="skip keychain item metadata (never secrets)")
+    sc.add_argument("--no-spotlight", action="store_true", help="skip Spotlight store.db (can be millions of items)")
     sc.add_argument("--no-authlog", action="store_true", help="skip auth.log/secure and macOS system.log (ssh, sudo, su)")
     sc.add_argument("--no-journal", action="store_true", help="skip systemd journal files")
     sc.add_argument("--no-shellhistory", action="store_true", help="skip bash/zsh history")

@@ -157,3 +157,7 @@ parse(data) -> Iterator[(klasa, {atrybut: wartosc})]; to_artifact(path, klasa, a
 ## Odblokowanie APFS (src/analizator/unlock.py, T-010c)
 add_arguments(parser): --password-env VAR | --password-prompt | --recovery-key-env VAR, --legal-basis TEXT. secret(args) -> (kind, secret) | None (ValueError bez podstawy prawnej); audit_details(args) -> {"unlock": {method, legal_basis}}; take_from_env() (worker). SECRET_ENV.
 run_worker(..., secret=) -> tylko env workera; WorkerFs(..., unlock=(kind, secret)); parametr workera secret_kind; ApfsFileSystem(..., password=, recovery_key=).
+
+## Spotlight (src/analizator/artifacts/macos_spotlight*.py, T-029b)
+macos_spotlight_format: Store(data) (types, values, lists, strings; record_pages(); items(errors) -> Iterator[Item(identifier, flags, item_identifier, parent_identifier, last_updated_us, attrs)]); varint(); decode_value(); SpotlightError.
+macos_spotlight: scan_spotlight(fs, entries, errors) (detektor `spotlight`, kind spotlight_item); paths(names) -> (id, sciezka); cocoa_ns(v); to_artifact(source, Item, path).
