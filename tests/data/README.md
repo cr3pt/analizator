@@ -7,3 +7,7 @@
   Every image holds the same `passwords.txt` (116 bytes), `a_directory/a_file` (53 bytes, xattr `myxattr`
   on APFS/HFS+), `a_directory/another_file` (22 bytes) and, on APFS/HFS+, `a_directory/a_resourcefork`
   and `.fseventsd` written by macOS itself.
+- `spotlight_store.db.gz`: derived from libyal/dtformats `test_data/store.db` (Apache-2.0; OS X 10.10 build
+  14F27 boot volume). Header, map, all property tables (167 types, 11745 values) and 3 of its 507 record
+  pages are kept, the rest zeroed (566 items, incl. a download with kMDItemWhereFroms). The full file
+  (193,192 items) parsed with no errors during development.
