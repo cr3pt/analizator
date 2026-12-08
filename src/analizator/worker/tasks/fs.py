@@ -22,7 +22,7 @@ OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover",
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
-                       "notes", "authlog", "journal", "shellhistory", "cron", "trash", "yara"})
+                       "notes", "keychain", "authlog", "journal", "shellhistory", "cron", "trash", "yara"})
 MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
@@ -108,6 +108,7 @@ SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
     "browsers": ("analizator.artifacts.browsers", ("scan_browsers",)),
     "messages": ("analizator.artifacts.macos_messages", ("scan_messages",)),
     "notes": ("analizator.artifacts.macos_notes", ("scan_notes",)),
+    "keychain": ("analizator.artifacts.macos_keychain", ("scan_keychain",)),
     "authlog": ("analizator.artifacts.unix_auth", ("scan_authlog",)),
     "journal": ("analizator.artifacts.linux_journal", ("scan_journal",)),
 }
