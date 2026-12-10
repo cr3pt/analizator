@@ -2,6 +2,107 @@
 Odtworzony 2026-12-07 z 9be1081 (tabela byla obcieta od cbb86d0). Status: TODO / DOING / DONE / BLOCKED / DEFERRED.
 DONE = kryterium sprawdzone uruchomieniem (gdzie i czym: kolumna Uwagi lub docs/HISTORY.md). CI wylaczone (2026-12-07), testy uruchamiane lokalnie.
 
+## Stan realizacji
+
+Podsumowanie; zrodlem prawdy pozostaja tabela zadan ponizej oraz docs/HISTORY.md
+(i docs/STATE.md na poczatku sesji). Legendy statusow:
+- done  = zadanie zakonczone i sprawdzone uruchomieniem lokalnym (patrz kolumna Uwagi
+  ponizej i docs/HISTORY.md);
+- w toku = w trakcie lub nierozpoczte, bez blokady (DOING/TODO w tabeli zadan);
+- zablokowane = wymaga warunkow poza repo (srodowisko, probki, zgoda, siec) lub
+  odlozone decyzja (BLOCKED/DEFERRED w tabeli zadan).
+Commit = skrocony SHA komita na main (squash-PR-y); "—" = zadanie objete wieloma
+komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.md).
+
+| Punkt | Status | Commit |
+|---|---|---|
+| T-001 repo, pyproject, struktura, docs | done | f310991 |
+| T-002 spike bibliotek | done | 33f0e63 |
+| T-003 kontrakty | done | 7daf02a |
+| T-004 read-only I/O RAW | done | ca7f6bc |
+| T-005 hashowanie MD5/SHA-1/SHA-256 | done | ccee2af |
+| T-006 dziennik audytowy (lancuch SHA-256) | done | 982093b |
+| T-007 baza case (SQLite) | done | 51e7332 |
+| T-008a E01/Ex01 (libewf) | done | 54e26f8 |
+| T-008b1 DMG UDIF | done | 47bd402 |
+| T-008b2 sparsebundle, LZFSE w DMG | done | 4367b7d |
+| T-008b3 szyfrowane DMG (encrcdsa, AEA) | zablokowane | — (wymaga zgody prawnej i zaszyfrowanego obrazu) |
+| T-008d .sparseimage (UDSP) | done | 5c73e93 |
+| T-008e VHD (staly, dynamiczny) | done | 5c73e93 |
+| T-008f VMDK (sparse, streamOptimized) | done | 755a36a |
+| T-008g qcow2 v2/v3 | done | 5e9aa2d |
+| T-008h VHDX | done | 8c9b6b4 |
+| T-009 partycje GPT, MBR, APM | done | 4963a2b |
+| T-010a spike APFS | done | — (PR z HP T-010; patrz HISTORY.md) |
+| T-010b adapter APFS | done | — (PR z HP T-010; patrz HISTORY.md) |
+| T-010c zaszyfrowane wolumeny APFS | done | 59b5a1b |
+| T-010d snapshoty APFS, firmlinks, clones, sparse | zablokowane | — (brak API w libfsapfs-python; wymaga wlasnego parsera) |
+| T-011 adapter pytsk3 | done | 5fe5600 |
+| T-011w walidacja NTFS, FAT/exFAT, HFS+ na prawdziwych obrazach | w toku | 51665a8; c551f72 |
+| T-011x xattr ext2/3/4 | done | 9008bd2 |
+| T-012a spike izolacji procesow | done | 9be1081 |
+| T-012b protokol IPC | done | 25c0e8b |
+| T-012c proces roboczy (limity, timeout, kill) | done | 45fc2af |
+| T-012d dostep do dowodu przez IPC | done | — (PR t-012d; patrz HISTORY.md) |
+| T-012e izolacja macOS | zablokowane | — (sandbox-exec nie dziala na macOS 27; decyzja B) |
+| T-012e2 izolacja Linux (Landlock + seccomp) | done | — (komit w zakresie cbb86d0..b39d693; patrz HISTORY.md) |
+| T-012e3 izolacja Windows (AppContainer + Job Object) | zablokowane | — (Windows odlozony decyzja 2026-12-07) |
+| T-012e4.1 filtr seccomp aarch64 | done | — (test interpreterem BPF; brak prawdziwego aarch64) |
+| T-012e4.2 Landlock smoke-test | done | — (lokalnie; job CI tylko recznie) |
+| T-012e5 naprawa filtra BPF, bootstrap, sciezek Landlock | done | — (patrz HISTORY.md, komit "(ten PR)") |
+| T-012f1 CLI ls, scan, timeline (detektory w workerze) | done | — (PR T-012f1; patrz HISTORY.md) |
+| T-012f2 GUI drzewo, podglad, metadane przez workera | done | — (PR T-012f2; patrz HISTORY.md) |
+| T-012f3 flaga --unsafe-no-sandbox | done | — |
+| T-013a akwizycja RAW | done | — |
+| T-013b wyjscie E01 (wlasny writer EWF-E01) | done | — |
+| T-013c macOS /dev/rdiskN, diskutil | zablokowane | — (wymaga macOS) |
+| T-013d akwizycja logiczna (PAX tar + manifest) | done | — |
+| T-014 os czasu, normalizacja epok | done | 8d37d63 |
+| T-015a artefakty macOS: kwarantanna, TCC.db | done | — (PR T-015a; patrz HISTORY.md) |
+| T-015b .DS_Store | done | — (PR T-015b; patrz HISTORY.md) |
+| T-015c login items (BTM), Preferences, Recent Items | done | — |
+| T-016a FSEvents (.fseventsd) | done | — (flagi naprawione w a7f048b; patrz HISTORY.md) |
+| T-016b KnowledgeC.db | done | — |
+| T-016c Biome (SEGB, protobuf) | done | 7ead102 |
+| T-016d1 Unified Logs: tracev3, LZ4, firehose, timesync | done | da613a1 |
+| T-016d2 Unified Logs: uuidtext, dsc, formatowanie printf | done | 800b988 |
+| T-016d3 Unified Logs: detektor w workerze | done | b52bd01 |
+| T-017a sygnatura vs rozszerzenie | done | c7c0a4a |
+| T-017b listy hashy (NSRL RDSv3, IOC) | done | fd4513c |
+| T-017c YARA (yara-x) w workerze, CLI scan --yara | done | — (PR T-017c; patrz HISTORY.md) |
+| T-017d1 persystencja launchd | done | fdabd95 |
+| T-017d2 Mach-O, podpis kodu, entitlements | done | — |
+| T-017d3 profile MDM/konfiguracyjne, bilety notaryzacji | done | — |
+| T-018 MITRE ATT&CK, eksport SIGMA | done | — |
+| T-019 raport HTML | done | — (PR T-019; patrz HISTORY.md) |
+| T-019b eksport PDF bez przegladarki | done | 49ba775 |
+| T-020a CLI hash/partitions/audit-verify/hashdb + case dir | done | 0fbc95e |
+| T-020b CLI ls/scan/timeline | done | 2b372ea |
+| T-020c GUI PySide6 | done | 33fd133 |
+| T-021a pakowanie Python (wheel/sdist, extras, pipx, LICENSE) | done | 720bf63 |
+| T-021b Homebrew formula | zablokowane | — (wymaga macOS; potrzebne wydanie: tag + sdist) |
+| T-021c macOS .app (App Sandbox, hardened runtime, notaryzacja) | zablokowane | — (wymaga Maca i konta Apple Developer) |
+| T-021d AppImage (Linux) | zablokowane | — (brak dostepu do quay.io i wydan GitHub) |
+| T-022 benchmark ~100 GB, decyzja o Rust | done | 83db898 |
+| T-023 audyt przestarzalych API | done | a830dd6; 10ffc72; d39c596 |
+| T-024 minima hosta (macOS 27, Linux 7.0) | done | 895e5d8 |
+| T-025 Python minimum 3.14 | done | a7b70fd |
+| T-026 Python minimum 3.15 i aktualne minima bibliotek | done | — (komit "(ten PR)" w HISTORY.md) |
+| T-027 przegladarki: Safari, Chromium, Firefox | done | f50d929 |
+| T-028 iMessage (chat.db), Notes (NoteStore.sqlite) | done | 8b6b54b |
+| T-029a metadane Keychain (pliki kych) | done | ccc3656 |
+| T-029b Spotlight store.db | done | 200f261 |
+| T-029c Spotlight: pliki dbStr-*.map | zablokowane | — (brak publicznej probki; obecnie czytelny blad) |
+| T-030 kosz (.Trash + put-back), Time Machine, sudo/auth | done | ea2f7d1 |
+| T-031a Linux/Unix: auth.log, historia powloki, crontab | done | 69c52fc |
+| T-031b systemd journal (.journal, XZ/LZ4/ZSTD) | done | 76c622c |
+| T-031c pochodzenie pobran (xattr user.xdg.origin.url) | done | 91387e3 |
+| T-032 wyszukiwanie full-text i regex w workerze (CLI search) | done | 8081e7c |
+| T-033a eksport usunietych plikow (CLI recover) | done | 9c2771a |
+| T-033b carving sygnatur w przestrzeni nieprzydzielonej (CLI carve) | done | 5a9f772 |
+| T-034 sprawa: notatki, tagi, zakladki (CLI + raport) | done | 15a862b |
+| T-035 artefakty Windows (Registry, Prefetch, EVTX, LNK, ...) | zablokowane | — (Windows odlozony decyzja 2026-12-07) |
+
 | ID | Zadanie | Rozm. | Zalezy od | Kryterium akceptacji | Status | Uwagi |
 |---|---|---|---|---|---|---|
 | T-001 | Repo, pyproject, struktura, CI, docs | S | - | pytest przechodzi | DONE | CI tylko recznie (workflow_dispatch) |
