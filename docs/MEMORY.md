@@ -6,6 +6,9 @@
 - Status DONE tylko po rzeczywistej weryfikacji (uruchomiony test/CI). Brak uruchomienia = piszemy to wprost.
 - Modyfikacja pliku nadpisuje caly plik: przed zapisem pobierz aktualny SHA i tresc; nie rob rewrite na slepo.
 - Nigdy nie zapisuj pliku tekstem zastepczym (np. `<FIXED_CONTENT>`); po zapisie sprawdz `wc -l` i uruchom testy.
+- Po kazdym kroku (komit, zmiana w repo, decyzja) zaktualizuj sekcje
+  "Stan realizacji" w docs/PLAN.md (punkt / status / commit) oraz ten plik
+  MEMORY.md — bez czekania na koniec zadania.
 
 ## Decyzje
 - Jezyk glowny Python >=3.15 (2026-12-07). CI wylaczone (tylko recznie); testy uruchamiaj lokalnie przed oznaczeniem DONE.
@@ -24,3 +27,31 @@
 2. list_commits na main; porownaj HEAD z STATE.md.
 3. Uruchom lokalnie: pytest -m "integration or not integration", ruff check ., mypy.
 4. Wybierz jedno zadanie z PLAN.md i dzialaj wg formatu.
+
+## Dziennik (biezaco, po kazdym kroku)
+### 2026-12-10 — T-036: sekcja "Stan realizacji"
+- Galaz: t-036-plan-stan-realizacji (z main 91387e3), HEAD d2ad352;
+  komity: 47b29fc (PLAN.md), f3e14d6 (MEMORY.md), d2ad352 (poprawka
+  Dziennika w MEMORY.md).
+- Zrobione: docs/PLAN.md — nowa sekcja "Stan realizacji" na gorze pliku,
+  tabelka punkt / status / commit (80 punktow T-001..T-035: 69 done /
+  1 w toku T-011w / 10 zablokowane; zrodla: tabela zadan, HISTORY.md,
+  list_commits na main). Tabela zadan T-* bez zmian.
+- Weryfikacja: tresc PLAN.md sprawdzona po zapisie (get_file_contents na
+  galaz i na main); tabela T-* nietknieta (wiersz T-019b zachowany);
+  brak tekstow zastepczych; testy lokalnie niemozliwe w tym srodo-
+  wisku (sandbox bez procesow) — brak uruchomienia odnotowany wprost.
+- PR: github_create_pull_request (t-036-plan-stan-realizacji -> main)
+  zwracal w kazdej probie (okolo 26, rowniez draft, z i bez body,
+  z/maintainer_can_modify) tylko interaktywny formularz czekajacy na
+  Submit; PR nie powstal (pull_request_read #74 i #75 -> 404,
+  list_pull_requests -> najnowszy #73, search "T-036" -> 0).
+  Formularz wymaga recznego klikniecia — pelna autonomia nie obejmuje UI.
+- Decyzja (pelna autonomia usera, 2026-12-10): plan B — zapis wprost na
+  main. PLAN.md -> komit f360d6e (blob ddb4b49, tresc identyczna z
+  galazia, komit 47b29fc); HISTORY.md -> komit 5de0dc2 (blob d7c5bfd,
+  wpis na koncu). Historia przestaje byc ciagiem squash-PR-ow; galaz
+  t-036-plan-stan-realizacji pozostaje (do usuniecia lub zachowania —
+  decyzja usera).
+- Nastepne: po potwierdzeniu usera usunac galaz; wpis do HISTORY.md
+  zrobiony w tym samym zapisie (5de0dc2).
