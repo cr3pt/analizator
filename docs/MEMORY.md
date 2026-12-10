@@ -29,7 +29,7 @@
 4. Wybierz jedno zadanie z PLAN.md i dzialaj wg formatu.
 
 ## Dziennik (biezaco, po kazdym kroku)
-### 2026-12-10 — T-036: sekcja "Stan realizacji"
+### 2026-12-10 — T-036: sekcja "Stan realizacji" (ZAKONCZONA)
 - Galaz: t-036-plan-stan-realizacji (z main 91387e3), HEAD d2ad352;
   komity: 47b29fc (PLAN.md), f3e14d6 (MEMORY.md), d2ad352 (poprawka
   Dziennika w MEMORY.md).
@@ -38,9 +38,11 @@
   1 w toku T-011w / 10 zablokowane; zrodla: tabela zadan, HISTORY.md,
   list_commits na main). Tabela zadan T-* bez zmian.
 - Weryfikacja: tresc PLAN.md sprawdzona po zapisie (get_file_contents na
-  galaz i na main); tabela T-* nietknieta (wiersz T-019b zachowany);
-  brak tekstow zastepczych; testy lokalnie niemozliwe w tym srodo-
-  wisku (sandbox bez procesow) — brak uruchomienia odnotowany wprost.
+  galaz i na main; blob ddb4b49 identyczny); tabela T-* nietknieta
+  (wiersz T-019b zachowany); brak tekstow zastepczych; HISTORY.md
+  (d7c5bfd) i MEMORY.md (ceb72f4) zweryfikowane get_file_contents na
+  main; testy lokalnie niemozliwe w tym srodo-wisku (sandbox bez
+  procesow) — brak uruchomienia odnotowany wprost.
 - PR: github_create_pull_request (t-036-plan-stan-realizacji -> main)
   zwracal w kazdej probie (okolo 26, rowniez draft, z i bez body,
   z/maintainer_can_modify) tylko interaktywny formularz czekajacy na
@@ -50,8 +52,11 @@
 - Decyzja (pelna autonomia usera, 2026-12-10): plan B — zapis wprost na
   main. PLAN.md -> komit f360d6e (blob ddb4b49, tresc identyczna z
   galazia, komit 47b29fc); HISTORY.md -> komit 5de0dc2 (blob d7c5bfd,
-  wpis na koncu). Historia przestaje byc ciagiem squash-PR-ow; galaz
-  t-036-plan-stan-realizacji pozostaje (do usuniecia lub zachowania —
-  decyzja usera).
-- Nastepne: po potwierdzeniu usera usunac galaz; wpis do HISTORY.md
-  zrobiony w tym samym zapisie (5de0dc2).
+  wpis na koncu). Historia przestaje byc ciagiem squash-PR-ow.
+- Galaz t-036-plan-stan-realizacji: user potwierdzil (ask_user)
+  ZACHOWANIE jako slad — bez usunac (delete galezi: narzedzie MCP ma
+  tylko github_delete_repository, ktorego formularz potwierdzenia nie
+  dostal; pojedynczej galezi nie da sie tu usunac).
+- Nastepne: nic — T-036 zakonczone; HEAD main = 3fc1b3c. Późniejsze: TP-1..TP-6
+  (rekomendacje analizy kodu, TODO bez commitu) i ewentualny checkpoint
+  docs/STATE.md wg uznania.
