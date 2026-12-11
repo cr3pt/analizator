@@ -19,6 +19,8 @@ from analizator.ipc.messages import (
     Hello,
     ReadRequest,
     ReadResult,
+    Stat,
+    StatResult,
     decode,
     encode,
 )
@@ -37,25 +39,42 @@ class Channel:
         self.errors_sent = 0
         self.errors_suppressed = 0
 
-    def _send(self, msg: Hello | ReadRequest | ErrorMsg | ArtifactMsg | EntryMsg | Done) -> None:
+    def _send(self, msg: Hello | ReadRequest | Stat | ErrorMsg | ArtifactMsg | EntryMsg | Done) -> None:
         write_frame(self._out, encode(msg))
         self._out.flush()
 
     def hello(self, module: str, version: str) -> None:
         self._send(Hello(module, version))
 
-    def read(self, offset: int, length: int) -> bytes:
-        ident, self._next_id = self._next_id, self._next_id + 1
-        self._send(ReadRequest(ident, offset, length))
+    def _ask(self, msg: ReadRequest | Stat) -> ReadResult | StatResult:
+        self._send(msg)
         raw = read_frame(self._inp)
         if raw is None:
             raise RemoteReadError("parent closed the channel")
-        msg = decode(raw, PARENT_TO_WORKER)
-        if isinstance(msg, ErrorMsg):
-            raise RemoteReadError(msg.message)
-        if not isinstance(msg, ReadResult) or msg.id != ident:
+        reply = decode(raw, PARENT_TO_WORKER)
+        if isinstance(reply, ErrorMsg):
+            raise RemoteReadError(reply.message)
+        want = ReadResult if isinstance(msg, ReadRequest) else StatResult
+        if not isinstance(reply, want) or reply.id != msg.id:
             raise RemoteReadError("unexpected reply")
-        return msg.data
+        return reply
+
+    def _id(self) -> int:
+        ident, self._next_id = self._next_id, self._next_id + 1
+        return ident
+
+    def read(self, offset: int, length: int, file: int = 0) -> bytes:
+        reply = self._ask(ReadRequest(self._id(), offset, length, file))
+        assert isinstance(reply, ReadResult)
+        if len(reply.data) > length:
+            raise RemoteReadError("parent returned more than requested")
+        return reply.data
+
+    def stat(self, file: int) -> int | None:
+        """Size of evidence file `file`, None when it does not exist (T-037b)."""
+        reply = self._ask(Stat(self._id(), file))
+        assert isinstance(reply, StatResult)
+        return reply.size
 
     def artifact(self, art: Artifact) -> None:
         self._send(ArtifactMsg(art))

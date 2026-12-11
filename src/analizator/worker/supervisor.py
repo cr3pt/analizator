@@ -29,6 +29,8 @@ from analizator.ipc.messages import (
     ProtocolError,
     ReadRequest,
     ReadResult,
+    Stat,
+    StatResult,
     decode,
     encode,
 )
@@ -114,6 +116,16 @@ def _answer(req: ReadRequest, on_read: ReadHandler) -> ReadResult | ErrorMsg:
     return ReadResult(req.id, data)
 
 
+def _answer_stat(req: Stat, on_read: ReadHandler) -> StatResult | ErrorMsg:
+    stat = getattr(on_read, "stat", None)
+    if stat is None:
+        return ErrorMsg(req.id, "stat not supported for this evidence")
+    try:
+        return StatResult(req.id, stat(req.file))
+    except Exception as exc:  # noqa: BLE001 - reported to the worker like a failed read
+        return ErrorMsg(req.id, f"stat failed: {type(exc).__name__}")
+
+
 def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _Sinks):
     arts: list[Artifact] = []
     n_arts = 0
@@ -132,6 +144,8 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _
                     hello = msg
                 case ReadRequest():
                     write_frame(proc.stdin, encode(_answer(msg, sinks.on_read)))  # type: ignore[arg-type]
+                case Stat():
+                    write_frame(proc.stdin, encode(_answer_stat(msg, sinks.on_read)))  # type: ignore[arg-type]
                 case ArtifactMsg(artifact):
                     if n_arts >= limits.max_artifacts:
                         guard.kill("artifacts")

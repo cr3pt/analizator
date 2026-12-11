@@ -351,3 +351,43 @@ def test_error_flood_from_worker_is_a_protocol_violation(tmp_path):
     res = go(tmp_path, "w_errflood", body)
     assert res.status == "protocol" and res.detail == "too many error messages"
     assert len(res.errors) == supervisor.MAX_ERRORS + 1
+
+
+@posix_only
+def test_stat_and_file_reads_over_the_pipe(tmp_path):
+    from analizator.worker.evidence import FileSetHandler
+
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "bands").mkdir()
+    (tmp_path / "b" / "Info.plist").write_bytes(b"PLIST")
+    (tmp_path / "b" / "bands" / "a").write_bytes(b"BAND-A")
+    body = """
+    from analizator.worker.client import Channel
+    def main(inp, out):
+        ch = Channel(inp, out)
+        ch.hello("w", "1")
+        ch.error(repr((ch.stat(0), ch.stat(1), ch.stat(12), ch.read(1, 3, 12), ch.read(0, 99, 0))))
+        ch.done()
+        return 0
+    """
+    res = go(tmp_path, "w_stat", body, on_read=FileSetHandler("sparsebundle", str(tmp_path / "b")))
+    assert res.status == "ok", res
+    assert res.errors == ("(5, None, 6, b'AND', b'PLIST')",)
+
+
+@posix_only
+def test_stat_refused_for_a_single_window(tmp_path):
+    body = """
+    from analizator.worker.client import Channel, RemoteReadError
+    def main(inp, out):
+        ch = Channel(inp, out)
+        ch.hello("w", "1")
+        try:
+            ch.stat(0)
+        except RemoteReadError as exc:
+            ch.error(str(exc))
+        ch.done()
+        return 0
+    """
+    res = go(tmp_path, "w_stat2", body)
+    assert res.status == "ok" and res.errors == ("stat not supported for this evidence",)

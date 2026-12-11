@@ -1,0 +1,106 @@
+# FILE: src/analizator/worker/container.py
+"""Container decoding INSIDE the sandboxed worker (T-037b).
+
+The parent serves only raw bytes of the container's files (worker.evidence.FileSetHandler); the
+DMG/VMDK/qcow2/VHD/VHDX/.sparseimage/sparsebundle decoders run here, so a hostile container
+attacks a sandboxed process, not the examiner's. Window then exposes one partition of the
+decoded disk to the filesystem parsers, with offsets starting at 0.
+"""
+from typing import Any
+
+from analizator.contracts.types import ImageInfo
+from analizator.ipc.messages import MAX_READ
+from analizator.worker.client import Channel, RemoteReadError
+from analizator.worker.evidence import DIR_KINDS, SINGLE_FILE_KINDS, dir_member
+
+KINDS = SINGLE_FILE_KINDS | DIR_KINDS
+
+
+class RemoteBlob:
+    """imageio.blob.Blob for evidence file `index`, read through the parent."""
+
+    def __init__(self, ch: Channel, index: int, size: int) -> None:
+        self._ch, self._index = ch, index
+        self.name, self.size, self.closed = f"<ipc:{index}>", size, False
+
+    def pread(self, n: int, offset: int) -> bytes:
+        if self.closed:
+            raise ValueError("image is closed")
+        if n < 0 or offset < 0:
+            raise ValueError("offset and size must be non-negative")
+        parts: list[bytes] = []
+        while n > 0:
+            data = self._ch.read(offset, min(n, MAX_READ), self._index)
+            if not data:
+                break
+            parts.append(data)
+            offset += len(data)
+            n -= len(data)
+        return b"".join(parts)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class RemoteDir:
+    """imageio.blob.BlobDir of a directory image, members numbered as in worker.evidence."""
+
+    def __init__(self, ch: Channel) -> None:
+        self._ch, self.name = ch, "<ipc>"
+        self._index = {dir_member(i): i for i in range(2)}
+        self._sizes: dict[int, int | None] = {}
+
+    def open(self, member: str) -> RemoteBlob | None:
+        i = self._index.get(member)
+        if i is None:
+            if not member.startswith("bands/"):
+                raise ValueError(f"invalid member name {member!r}")
+            i = 2 + int(member[6:], 16)
+        if i not in self._sizes:
+            if len(self._sizes) > 4096:
+                self._sizes.clear()
+            self._sizes[i] = self._ch.stat(i)
+        size = self._sizes[i]
+        return None if size is None else RemoteBlob(self._ch, i, size)
+
+    def close(self) -> None:
+        self._sizes.clear()
+
+
+def open_container(ch: Channel, kind: str) -> Any:
+    """Decoded ImageSource of a container whose files the parent serves."""
+    from analizator import imageio
+
+    if kind in DIR_KINDS:
+        return imageio.SparseBundleImage(RemoteDir(ch))
+    if kind not in SINGLE_FILE_KINDS:
+        raise ValueError(f"unknown container kind {kind!r}")
+    size = ch.stat(0)
+    if size is None:
+        raise RemoteReadError("container file missing")
+    cls = {"dmg": imageio.DmgImage, "vmdk": imageio.VmdkImage, "qcow2": imageio.Qcow2Image,
+           "vhd": imageio.VhdImage, "vhdx": imageio.VhdxImage, "sparseimage": imageio.SparseImage}[kind]
+    return cls(RemoteBlob(ch, 0, size))
+
+
+class Window:
+    """Bytes [offset, offset + length) of `src`, addressed from 0 (one partition)."""
+
+    def __init__(self, src: Any, offset: int, length: int) -> None:
+        total = src.info().size
+        if offset < 0 or length < 0 or offset + length > total:
+            raise ValueError("partition window outside the decoded image")
+        self._src, self._off, self._len = src, offset, length
+        self._sector = src.info().sector_size
+
+    def info(self) -> ImageInfo:
+        return ImageInfo("<window>", self._len, "window", self._sector)
+
+    def read_at(self, offset: int, size: int) -> bytes:
+        if offset < 0 or size < 0:
+            raise ValueError("offset and size must be non-negative")
+        size = min(size, max(0, self._len - offset))
+        return self._src.read_at(self._off + offset, size) if size else b""
+
+    def close(self) -> None:
+        self._src.close()
