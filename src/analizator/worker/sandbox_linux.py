@@ -1,4 +1,3 @@
-# FILE: src/analizator/worker/sandbox_linux.py
 """Linux isolation for the parser worker (SPEC 4.5, T-012e2, T-012e5).
 
 Two layers, both REQUIRED (no fallback, SPEC 4.6 p.4):
@@ -7,8 +6,14 @@ Two layers, both REQUIRED (no fallback, SPEC 4.6 p.4):
   per-run `tmpdir`. TCP bind/connect is denied (ABI >= 4), abstract UNIX sockets and signals are
   scoped (ABI >= 6).
 - seccomp-bpf deny-list: kills the process on socket/socketpair (any domain: IPC uses inherited
-  pipes), process creation (clone, clone3, fork, vfork), execve/execveat, ptrace and friends, and
-  on x32 syscalls (x86_64). Python must run single-threaded after this point (clone is denied).
+  pipes), process creation (clone, clone3, fork, vfork), execve/execveat, ptrace and friends,
+  the module-loading and namespace escapes (init_module, finit_module, delete_module, unshare,
+  setns, keyctl), io_uring_setup, and on x86_64 the x32 ABI (X32_SYSCALL_BIT) so nothing slips
+  under the table. Audit note (TP-6): the list covers the escapes verified against
+  include/uapi/asm-generic/unistd.h; converting it to an allow-list of what CPython itself
+  needs (brk, mmap family, futex, clock_gettime, getrandom, rt_sig*, ...) is the hardening
+  follow-up, because one missing number is SIGSYS on an untested kernel. Python must run
+  single-threaded after this point (clone is denied).
 
 Both are inherited by nothing (the worker cannot create processes) and cannot be lifted.
 """
