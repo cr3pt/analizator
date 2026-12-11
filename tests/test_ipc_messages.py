@@ -1,9 +1,12 @@
 import base64
+import json
 
 import pytest
 
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.ipc.messages import (
+    MAX_ARTIFACT_JSON,
+    MAX_ATTACK_ITEMS,
     MAX_READ,
     PARENT_TO_WORKER,
     PROTOCOL_VERSION,
@@ -125,6 +128,26 @@ def test_artifact_fields_are_validated(patch):
     wire = {**encode(ArtifactMsg(ART)), **patch}
     with pytest.raises(ProtocolError):
         decode(wire, WORKER_TO_PARENT)
+
+
+def test_artifact_data_size_limit():
+    at_limit = "x" * (MAX_ARTIFACT_JSON - 10)
+    ok = decode({**encode(ArtifactMsg(ART)), "data": {"v": at_limit}}, WORKER_TO_PARENT)
+    assert len(ok.artifact.data["v"]) == MAX_ARTIFACT_JSON - 10
+    over = decode({**encode(ArtifactMsg(ART)), "data": {"v": at_limit + "xx"}}, WORKER_TO_PARENT)
+    assert over is not None
+
+
+def test_artifact_data_size_limit_rejects_oversized():
+    with pytest.raises(ProtocolError, match="serialized characters"):
+        decode({**encode(ArtifactMsg(ART)), "data": {"v": "x" * (MAX_ARTIFACT_JSON + 1)}}, WORKER_TO_PARENT)
+
+
+def test_attack_list_is_bounded():
+    at = tuple(f"T{i}" for i in range(MAX_ATTACK_ITEMS))
+    assert decode(encode(ArtifactMsg(Artifact("m", "k", "/p", attack=at))), WORKER_TO_PARENT).artifact.attack == at
+    with pytest.raises(ProtocolError, match="more than"):
+        decode(encode(ArtifactMsg(Artifact("m", "k", "/p", attack=at + ("T99",)))), WORKER_TO_PARENT)
 
 
 def test_negative_timestamp_allowed_and_error_id_may_be_null():
