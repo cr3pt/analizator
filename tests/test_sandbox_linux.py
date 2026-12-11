@@ -142,3 +142,30 @@ def test_seccomp_kills_network_process_creation_and_exec(tmp_path, code):
     assert res.stdout.startswith("landlock-abi"), res.stderr
     assert "SURVIVED" not in res.stdout
     assert res.returncode == -31  # SIGSYS
+
+
+@needs_landlock
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0, reason="needs root to show the drop")
+def test_root_worker_loses_capabilities(tmp_path):
+    victim = tmp_path / "work" / "victim.txt"
+    res = probe(tmp_path, f"""
+        open({str(victim)!r}, "w").write("x")
+        try:
+            os.chown({str(victim)!r}, 12345, 12345)  # CAP_CHOWN
+            print("CHOWN-ALLOWED")
+        except PermissionError:
+            pass
+        print("done")
+    """)
+    assert res.returncode == 0, res.stderr
+    assert "ALLOWED" not in res.stdout and res.stdout.rstrip().endswith("done")
+    assert victim.stat().st_uid == 0
+
+
+def test_deny_list_covers_documented_escapes():
+    must = {"init_module", "finit_module", "delete_module", "open_by_handle_at", "fsopen", "move_mount",
+            "mount_setattr", "pidfd_getfd", "clock_settime", "settimeofday", "reboot", "chroot"}
+    for machine, (_, numbers) in sl.ARCHES.items():
+        assert must <= set(numbers), machine
+        assert len(set(numbers.values())) == len(numbers), f"duplicate syscall number on {machine}"
+    assert {"iopl", "ioperm"} <= set(sl.ARCHES["x86_64"][1])

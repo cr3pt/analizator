@@ -9,7 +9,7 @@ import sys
 import pytest
 
 pytest.importorskip("msvcrt", reason="Windows-only module (T-012e3, deferred)")
-from analizator.worker import supervisor_win  # noqa: E402
+from analizator.worker import supervisor_win
 
 
 class _FakeLimits:

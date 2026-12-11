@@ -10,3 +10,4 @@ build/
 *.dd
 *.raw
 *.dmg
+!tests/data/ext2.E01

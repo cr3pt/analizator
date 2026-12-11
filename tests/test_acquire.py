@@ -112,3 +112,28 @@ def test_acquire_read_only_loop_device(tmp_path):
     finally:
         subprocess.run(["losetup", "-d", dev], check=False)
     assert sha(backing.read_bytes()) == sha(DATA[: 1 << 20])
+
+
+def test_macos_device_geometry_comes_from_dkioc_ioctls(monkeypatch):
+    """lseek(SEEK_END) on /dev/rdiskN is 0 on macOS: size = DKIOCGETBLOCKCOUNT * DKIOCGETBLOCKSIZE."""
+    import fcntl
+    import stat as st
+    import struct
+    import types
+
+    import analizator.acquire as acq
+
+    calls = []
+
+    def ioctl(fd, req, buf):
+        calls.append(req)
+        return {acq.DKIOCGETBLOCKSIZE: struct.pack("I", 4096),
+                acq.DKIOCGETBLOCKCOUNT: struct.pack("Q", 1000)}[req]
+
+    monkeypatch.setattr(acq.sys, "platform", "darwin")
+    monkeypatch.setattr(fcntl, "ioctl", ioctl)
+    fake_os = types.SimpleNamespace(fstat=lambda fd: types.SimpleNamespace(st_mode=st.S_IFCHR | 0o640),
+                                    lseek=lambda fd, off, how: 0, SEEK_END=2)
+    monkeypatch.setattr(acq, "os", fake_os)
+    assert acq.source_geometry(99) == (4096 * 1000, 4096, True)
+    assert calls == [acq.DKIOCGETBLOCKSIZE, acq.DKIOCGETBLOCKCOUNT]

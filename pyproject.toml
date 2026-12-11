@@ -24,8 +24,8 @@ classifiers = [
 dependencies = ["tzdata>=2026.6; sys_platform == 'win32'"]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2", "ruff>=0.17.6", "mypy>=2.4", "pyyaml>=6.0.3", "pypdf>=7.3", "lz4>=4.4"]
-fs = ["pytsk3>=20260715"]
+dev = ["pytest>=9.2", "ruff>=0.17.7", "mypy>=2.4.1", "pyyaml>=6.0.4", "pypdf>=7.3.1", "lz4>=4.4.5"]
+fs = ["pytsk3>=20261210"]
 e01 = ["libewf-python>=20260924"]
 apfs = ["libfsapfs-python>=20261030"]
 yara = ["yara-x>=1.25"]
@@ -61,6 +61,8 @@ target-version = "py315"
 # Explicit set: ruff's default rule set changes between releases.
 # RUF100 flags stale noqa directives that no longer suppress anything (TP-5).
 select = ["E4", "E7", "E9", "F", "I", "UP", "DTZ", "B", "RUF100"]
+# Codes of rules outside `select`, kept in noqa comments as documentation; RUF100 must not strip them.
+external = ["BLE001", "N802"]
 
 [tool.mypy]
 python_version = "3.15"

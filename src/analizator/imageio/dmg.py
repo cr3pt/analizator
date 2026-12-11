@@ -94,6 +94,8 @@ def _decode(kind: int, comp: bytes, size: int) -> bytes:
     if kind in (ZERO, IGNORE):
         return bytes(size)
     if kind == RAW:
+        if len(comp) < size:
+            raise DmgError("truncated raw chunk")
         return comp[:size]
     if kind == ZLIB:
         d = zlib.decompressobj()
@@ -129,7 +131,10 @@ def lzfse_raw_size(comp: bytes) -> int:
             step = 12 + n2
         elif magic == b"bvx2" and pos + 32 <= len(comp):
             v0, v1, v2 = struct.unpack_from("<QQQ", comp, pos + 8)
-            step = (v2 & 0xFFFFFFFF) + ((v0 >> 20) & 0xFFFFF) + ((v1 >> 40) & 0xFFFFF)
+            header = v2 & 0xFFFFFFFF
+            if header < 32:  # a zero header size would never advance: endless loop
+                raise DmgError("bad LZFSE v2 block header size")
+            step = header + ((v0 >> 20) & 0xFFFFF) + ((v1 >> 40) & 0xFFFFF)
         else:
             raise DmgError(f"unsupported LZFSE block {magic!r}")
         total += n_raw

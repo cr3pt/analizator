@@ -6,7 +6,7 @@ Platformy hosta analitycznego (decyzja 2026-11-28, zastepuje "macOS 13+ arm64 i 
 - Windows jako host: ODLOZONY (decyzja 2026-12-07). Docelowo minimum Windows 11 (25H2+). Do czasu wznowienia worker odmawia startu na Windows (UnsupportedPlatform), brak runnera Windows w CI.
 - Linux: jadro minimum 7.0 (Landlock ABI 8). Sandbox (T-012e2) dziala od ABI 1 i uzywa tego, co jadro oferuje (zwalidowany na 6.18, ABI 7), wiec wymog mozna rozluznic do jadra z Landlockiem; decyzja uzytkownika.
 - Analizowane systemy (dane, nie srodowisko): macOS 13-27 takze z Intela; Windows i Linux dowolne wersje (zalozenie, zmien na zyczenie).
-- Python: minimum 3.15 (decyzja 2026-12-07; zwalidowane na 3.15.2). pytsk3 20260715 nie ma wheeli cp315: instalacja buduje ze zrodel (Linux: kompilator C/C++; macOS: Xcode CLT). libewf-python, libfsapfs-python, mypy maja wheele cp315.
+- Python: minimum 3.15 (decyzja 2026-12-07; zwalidowane na 3.15.2). pytsk3 20261210 ma wheele cp315 (Linux x86_64, macOS arm64; sprawdzone 2026-12-11). libewf-python, libfsapfs-python, mypy maja wheele cp315.
 - CI wylaczone (2026-12-07): workflow tylko recznie (xcode-27, ubuntu-latest). Testy uruchamiane lokalnie: `pytest -m "integration or not integration"`, `ruff check .`, `mypy`.
 ## §2 Architektura
 Rdzen Python 3.15 + CLI; GUI PySide6; Rust (PyO3) tylko dla carvingu i hashowania.
@@ -15,12 +15,12 @@ Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
 | Biblioteka | Wersja / stan | Licencja | Decyzja |
 |---|---|---|---|
 | libfsapfs-python | 20261030, wheele cp310-cp315; experimental. API (T-010a, sprawdzone): container (open_file_object, wolumeny), volume (sciezki, set_password/set_recovery_password + unlock), file_entry (mode, rozmiar, czasy ns od 1970 w tym added time, xattr, odczyt). BRAK API: snapshoty, usuniete pliki, firmlinks/clones | LGPL-3 | Podstawa APFS (live volume), extra `apfs` |
-| pytsk3 | 20260715, wheele do cp314 (cp315: build ze zrodel) | Apache-2.0 / TSK | NTFS, ext4, FAT/exFAT, HFS+ |
+| pytsk3 | 20261210, wheele cp315 | Apache-2.0 / TSK | NTFS, ext4, FAT/exFAT, HFS+ |
 | libewf-python | 20260924, wheele cp310-cp315; experimental | LGPL-3 | E01. Dynamiczne linkowanie |
 | PySide6 | 6.12.1 (Python <3.16) | LGPL-3 | GUI |
 | yara-x | 1.25.0, wheele abi3 (dzialaja na 3.15); yara-python 4.5.4 bez cp315 | BSD-3 | YARA, extra `yara` |
 | apfs-fuse | rozwoj wstrzymany od 03.2023; FUSE | GPL-2 | NIE zalezmy (montowanie, §4.2) |
-Narzedzia dev: pytest 9.2, ruff 0.17.6 (jawna lista regul w pyproject), mypy 2.4 (konfiguracja w pyproject).
+Narzedzia dev: pytest 9.2, ruff 0.17.7 (jawna lista regul w pyproject), mypy 2.4.1 (konfiguracja w pyproject).
 ## §4 Bezpieczenstwo (krytyczne)
 4.1 Dowod tylko jako strumien bajtow, O_RDONLY.
 4.2 Brak auto-montowania; recznie: ro,nobrowse,noowners,noexec,nosuid.

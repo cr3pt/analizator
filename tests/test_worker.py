@@ -338,3 +338,16 @@ def test_apply_rlimits_in_a_throwaway_process():
     p = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
     assert p.returncode == 0, p.stderr
     assert "RLIMIT_NOFILE" in p.stdout and "(33, 33)" in p.stdout
+
+
+@posix_only
+def test_error_flood_from_worker_is_a_protocol_violation(tmp_path):
+    body = """
+    def main(inp, out):
+        say(out, Hello("w", "1"))
+        while True:
+            say(out, ErrorMsg(None, "x" * 4000))
+    """
+    res = go(tmp_path, "w_errflood", body)
+    assert res.status == "protocol" and res.detail == "too many error messages"
+    assert len(res.errors) == supervisor.MAX_ERRORS + 1

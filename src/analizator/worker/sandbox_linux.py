@@ -8,14 +8,17 @@ Two layers, both REQUIRED (no fallback, SPEC 4.6 p.4):
 - seccomp-bpf deny-list: kills the process on socket/socketpair (any domain: IPC uses inherited
   pipes), process creation (clone, clone3, fork, vfork), execve/execveat, ptrace and friends,
   the module-loading and namespace escapes (init_module, finit_module, delete_module, unshare,
-  setns, keyctl), io_uring_setup, and on x86_64 the x32 ABI (X32_SYSCALL_BIT) so nothing slips
+  setns, keyctl, the new mount API, chroot, pivot_root), root-only host changes (clock, reboot,
+  swap, hostname, raw I/O ports, open_by_handle_at), io_uring_setup, and on x86_64 the x32 ABI (X32_SYSCALL_BIT) so nothing slips
   under the table. Audit note (TP-6): the list covers the escapes verified against
   include/uapi/asm-generic/unistd.h; converting it to an allow-list of what CPython itself
   needs (brk, mmap family, futex, clock_gettime, getrandom, rt_sig*, ...) is the hardening
   follow-up, because one missing number is SIGSYS on an untested kernel. Python must run
   single-threaded after this point (clone is denied).
 
-Both are inherited by nothing (the worker cannot create processes) and cannot be lifted.
+Before both, every capability is dropped (drop_capabilities), so a worker of a root analyst
+keeps uid 0 but no privileges. All three are inherited by nothing (the worker cannot create
+processes) and cannot be lifted.
 """
 from __future__ import annotations
 
@@ -151,20 +154,34 @@ BPF_RET_K = 0x06
 OFF_NR, OFF_ARCH = 0, 4
 X32_SYSCALL_BIT = 0x40000000
 
+# Same numbers on x86_64 and aarch64 (syscalls added after the tables were unified).
+_GENERIC_ESCAPES = {"open_tree": 428, "move_mount": 429, "fsopen": 430, "fsconfig": 431, "fsmount": 432,
+                    "fspick": 433, "pidfd_getfd": 438, "process_madvise": 440, "mount_setattr": 442}
+
 ARCHES: dict[str, tuple[int, dict[str, int]]] = {
     "x86_64": (0xC000003E, {
         "socket": 41, "socketpair": 53, "clone": 56, "fork": 57, "vfork": 58, "execve": 59,
         "ptrace": 101, "mount": 165, "umount2": 166, "kexec_load": 246, "keyctl": 250,
         "unshare": 272, "process_vm_readv": 310, "process_vm_writev": 311, "execveat": 322,
         "bpf": 321, "userfaultfd": 323, "io_uring_setup": 425, "clone3": 435, "setns": 308,
-        "perf_event_open": 298,
+        "perf_event_open": 298, "init_module": 175, "delete_module": 176, "finit_module": 313,
+        "open_by_handle_at": 304, "iopl": 172, "ioperm": 173, "reboot": 169, "kexec_file_load": 320,
+        "swapon": 167, "swapoff": 168, "settimeofday": 164, "clock_settime": 227,
+        "clock_adjtime": 305, "adjtimex": 159, "pivot_root": 155, "chroot": 161, "acct": 163,
+        "add_key": 248, "request_key": 249, "fanotify_init": 300, "quotactl": 179,
+        "sethostname": 170, "setdomainname": 171, "syslog": 103, **_GENERIC_ESCAPES,
     }),
     "aarch64": (0xC00000B7, {
         "socket": 198, "socketpair": 199, "clone": 220, "execve": 221, "ptrace": 117,
         "mount": 40, "umount2": 39, "kexec_load": 104, "keyctl": 219, "unshare": 97,
         "process_vm_readv": 270, "process_vm_writev": 271, "execveat": 281, "bpf": 280,
         "userfaultfd": 282, "io_uring_setup": 425, "clone3": 435, "setns": 268,
-        "perf_event_open": 241,
+        "perf_event_open": 241, "init_module": 105, "delete_module": 106, "finit_module": 273,
+        "open_by_handle_at": 265, "reboot": 142, "kexec_file_load": 294, "swapon": 224,
+        "swapoff": 225, "settimeofday": 170, "clock_settime": 112, "clock_adjtime": 266,
+        "adjtimex": 171, "pivot_root": 41, "chroot": 51, "acct": 89, "add_key": 217,
+        "request_key": 218, "fanotify_init": 262, "quotactl": 60, "sethostname": 161,
+        "setdomainname": 162, "syslog": 116, **_GENERIC_ESCAPES,
     }),
 }
 
@@ -208,8 +225,28 @@ def apply_seccomp(machine: str | None = None) -> None:
         raise LandlockError(f"prctl(SECCOMP) failed: errno={ctypes.get_errno()}")
 
 
+_LINUX_CAPABILITY_VERSION_3 = 0x20080522
+
+
+def drop_capabilities() -> None:
+    """Empty the effective, permitted and inheritable capability sets (ambient follows).
+
+    A worker started by root (e.g. `sudo analizator scan /dev/disk4`) keeps uid 0 but loses
+    CAP_DAC_OVERRIDE, CAP_SYS_ADMIN, CAP_SYS_RAWIO, CAP_SYS_TIME and the rest, so a parser
+    exploit cannot use root powers that Landlock and the deny-list do not cover."""
+    libc = _libc()
+    header = struct.pack("=Ii", _LINUX_CAPABILITY_VERSION_3, 0)
+    if libc.capset(header, bytes(24)) != 0:  # two zeroed __user_cap_data_struct (eff, perm, inh)
+        raise LandlockError(f"capset failed: errno={ctypes.get_errno()}")
+    data = ctypes.create_string_buffer(24)
+    if libc.capget(header, data) != 0 or any(data.raw):
+        raise LandlockError("capabilities still present after capset")
+
+
 def apply_sandbox(tmpdir: str, extra_read: Iterable[str] = ()) -> str:
-    """Landlock (required) then seccomp (required). Returns a description for the audit log."""
+    """Capabilities dropped, Landlock (required) then seccomp (required). Returns a description
+    for the audit log."""
+    drop_capabilities()
     paths = (*SYSTEM_READ_PATHS, *python_read_paths(), *extra_read)
     abi = landlock_restrict(tmpdir, paths)
     apply_seccomp()
