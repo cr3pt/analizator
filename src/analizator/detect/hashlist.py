@@ -40,7 +40,6 @@ class Match:
     list: str
     disposition: str
     algo: str
-    algo: str
     label: str | None
 
 
@@ -108,7 +107,7 @@ class HashDB:
         return n
 
     def import_lines(
-        self, name: str, disposition: str, lines: Iterable[str], sort_keys=True,
+        self, name: str, disposition: str, lines: Iterable[str], source: str = ""
     ) -> ImportStats:
         """One hash per line, optional label after whitespace/comma/semicolon, '#' comments."""
         self._ensure_list(name, disposition, source)
