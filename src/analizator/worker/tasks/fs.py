@@ -27,7 +27,7 @@ MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
-         "max_hits", "types", "scope", "secret_kind"}
+         "max_hits", "types", "scope", "secret_kind", "container", "window"}
 
 
 class TaskParamsError(ValueError):
@@ -39,7 +39,7 @@ def validate(params: Any) -> dict[str, Any]:
         raise TaskParamsError(f"invalid params keys: {sorted(params) if isinstance(params, dict) else params!r}")
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
          "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated", "secret_kind": None,
-         **params}
+         "container": None, "window": None, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -65,6 +65,7 @@ def validate(params: Any) -> dict[str, Any]:
             header_regex(p["types"])
         except (ValueError, TypeError) as exc:
             raise TaskParamsError(str(exc)) from exc
+    _validate_container(p)
     if p["secret_kind"] not in (None, "password", "recovery"):
         raise TaskParamsError("secret_kind must be password or recovery")
     if type(p["max_hits"]) is not int or not 0 < p["max_hits"] <= MAX_HITS:
@@ -73,6 +74,20 @@ def validate(params: Any) -> dict[str, Any]:
     if type(dets) is not list or any(d not in DETECTORS for d in dets) or len(set(dets)) != len(dets):
         raise TaskParamsError(f"detectors must be a subset of {sorted(DETECTORS)}")
     return p
+
+
+def _validate_container(p: dict[str, Any]) -> None:
+    """container: kind decoded in this worker (T-037c); window: [offset, length] of the partition."""
+    if p["container"] is None:
+        if p["window"] is not None:
+            raise TaskParamsError("window needs container")
+        return
+    from analizator.worker.container import KINDS
+
+    w = p["window"]
+    if p["container"] not in KINDS or type(w) is not list or len(w) != 2 or \
+            any(type(x) is not int or x < 0 for x in w) or w[1] != p["size"]:
+        raise TaskParamsError("container must be a known kind and window [offset, size]")
 
 
 def children(fs: Any, path: str) -> Iterator[FileEntry]:
@@ -166,7 +181,13 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     from analizator.unlock import take_from_env
 
     secret = take_from_env()  # first thing: out of os.environ before any evidence is parsed
-    image = RemoteImage(ch, p["size"])
+    image: Any
+    if p["container"] is not None:
+        from analizator.worker.container import Window, open_container
+
+        image = Window(open_container(ch, p["container"]), *p["window"])
+    else:
+        image = RemoteImage(ch, p["size"])
     if p["op"] == "carve" and p["scope"] == "all":
         return run_carve(ch, image, p, None)
     if fs_factory is None:

@@ -119,10 +119,19 @@ class WorkerFs:
             elif on_artifact is not None and meta_kind is None:
                 on_artifact(a)
 
-        handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
+        from analizator.isolated import IsolatedImage
+
+        handler: Any
+        if isinstance(self._img, IsolatedImage):  # decoded inside the worker (T-037c)
+            handler = self._img.handler()
+            params = {**params, "size": self._part.length, "container": self._img.kind,
+                      "window": [self._part.offset, self._part.length]}
+        else:
+            handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
+            params = {**params, "size": handler.size}
         res = run_worker(TASK, self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
                          sandbox=self._sandbox, secret=self._unlock[1] if self._unlock else None,
-                         params={**params, "size": handler.size, "volume": self._volume,
+                         params={**params, "volume": self._volume,
                                  "secret_kind": self._unlock[0] if self._unlock else None})
         errors = list(res.errors)
         if res.status != "ok":

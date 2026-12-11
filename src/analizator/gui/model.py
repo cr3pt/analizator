@@ -13,8 +13,8 @@ from analizator import commands_fs
 from analizator.commands_fs import _check_tz, printable, select_partition
 from analizator.contracts.types import FileEntry, Partition
 from analizator.fsbackend import InProcessFs, WorkerFs
-from analizator.imageio import open_image
-from analizator.partitions import scan as scan_partitions
+from analizator.isolated import open_evidence
+from analizator.isolated import partition_table as scan_partitions
 from analizator.timeutil import to_iso
 
 MAX_PREVIEW = 1 << 20
@@ -78,7 +78,7 @@ class Session:
     def __init__(self, image: str, tz: str | None = None) -> None:
         _check_tz(tz)
         self.tz = tz
-        self.img = open_image(image)
+        self.img = open_evidence(image)
         try:
             self.partitions: tuple[Partition, ...] = tuple(scan_partitions(self.img).partitions)
         except Exception:
@@ -94,7 +94,7 @@ class Session:
             fs: Any = WorkerFs(self.img, part, volume=volume)
             fs.walk("/", False, lambda e: None)  # opens the filesystem once to fail early
         else:
-            fs = InProcessFs(commands_fs.FS_FACTORY(self.img, part))
+            fs = InProcessFs(commands_fs.FS_FACTORY(commands_fs._in_process(self.img), part))
         self.fs = fs
         self.fs_type = str(fs.fs_type)
         return self.fs_type

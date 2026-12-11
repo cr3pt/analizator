@@ -8,7 +8,7 @@ from analizator.worker.client import Channel, RemoteImage
 META_MODULE = "worker.fs"
 
 
-def run_carve(ch: Channel, image: RemoteImage, p: dict[str, Any], fs: Any) -> None:
+def run_carve(ch: Channel, image: RemoteImage | Any, p: dict[str, Any], fs: Any) -> None:
     from analizator.carve import carve_messages
 
     errors: list[str] = []

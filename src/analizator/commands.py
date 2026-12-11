@@ -11,9 +11,7 @@ from analizator import __version__
 from analizator.audit import AuditLog, verify
 from analizator.casedb import CaseDB
 from analizator.detect.hashlist import HashDB
-from analizator.hashing import hash_image
-from analizator.imageio import open_image
-from analizator.partitions import scan
+from analizator.isolated import media_digests, open_evidence, partition_table
 
 EXIT_OK, EXIT_ERROR, EXIT_INTEGRITY = 0, 1, 3
 _ALGO_BY_LEN = {32: "md5", 40: "sha1", 64: "sha256"}
@@ -58,13 +56,13 @@ def _dump(obj: Any) -> None:
 def cmd_hash(a: argparse.Namespace) -> int:
     case = _case(a)
     try:
-        with open_image(a.image) as img:
+        with open_evidence(a.image) as img:
             info = img.info()
             if case:
                 case.audit.append(case.examiner, "hash_start", info.path,
                                   details={"size": info.size, "format": info.format,
                                            "tool_version": __version__})
-            d = hash_image(img)
+            d = media_digests(img)
             stored: dict[str, str] = getattr(img, "stored_hashes", dict)()
         expect = a.expect.strip().lower() if a.expect else None
         algo = _ALGO_BY_LEN.get(len(expect)) if expect else None
@@ -100,8 +98,8 @@ def cmd_hash(a: argparse.Namespace) -> int:
 def cmd_partitions(a: argparse.Namespace) -> int:
     case = _case(a)
     try:
-        with open_image(a.image) as img:
-            table = scan(img)
+        with open_evidence(a.image) as img:
+            table = partition_table(img)
         if case:
             case.audit.append(case.examiner, "partitions_scan", a.image,
                               details={"scheme": table.scheme, "count": len(table.partitions)})
