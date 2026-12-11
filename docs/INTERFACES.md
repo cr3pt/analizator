@@ -179,3 +179,8 @@ class BlobDir(Protocol):   # directory image (sparsebundle): members "Info.plist
 def as_blob(src: str | Blob) -> Blob
 ```
 Container readers (DmgImage, VmdkImage, Qcow2Image, VhdImage, VhdxImage, SparseImage) take `str | Blob`; SparseBundleImage takes `str | BlobDir`.
+
+## Pliki kontenera przez IPC (T-037b)
+- `read` ma opcjonalne `file` (0..2^48-1, domyslnie 0); nowe `stat {id, file}` (worker->rodzic) i `stat_result {id, size|null}` (rodzic->worker).
+- Rodzic: `worker.evidence.FileSetHandler(kind, path)`: `__call__(ReadRequest) -> bytes` (krotko za koncem pliku, pusto gdy pliku brak), `stat(i) -> int | None`. Pliki: kontener jednoplikowy = 0; sparsebundle: 0 Info.plist, 1 token, 2+n bands/<hex n> (`dir_member`).
+- Worker: `worker.container.open_container(ch, kind) -> ImageSource`, `Window(src, offset, length)`; `Channel.read(offset, length, file=0)`, `Channel.stat(file)`.

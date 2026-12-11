@@ -34,6 +34,20 @@ class ReadRequest:
     id: int
     offset: int
     length: int
+    file: int = 0  # index into the evidence file set (T-037b); 0 = the only/first file
+
+
+@dataclass(frozen=True, slots=True)
+class Stat:
+    """Worker asks for the size of evidence file `file` (T-037b)."""
+    id: int
+    file: int
+
+
+@dataclass(frozen=True, slots=True)
+class StatResult:
+    id: int
+    size: int | None  # None: the file does not exist
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,11 +77,12 @@ class Done:
     count: int = 0
 
 
-Message = Hello | ReadRequest | ReadResult | ErrorMsg | ArtifactMsg | EntryMsg | Done
-WORKER_TO_PARENT = frozenset({"hello", "read", "error", "artifact", "entry", "done"})
+Message = Hello | ReadRequest | Stat | StatResult | ReadResult | ErrorMsg | ArtifactMsg | EntryMsg | Done
+WORKER_TO_PARENT = frozenset({"hello", "read", "stat", "error", "artifact", "entry", "done"})
 ENTRY_KINDS = frozenset({"file", "dir", "symlink", "other"})
 TIME_FIELDS = ("mtime_ns", "atime_ns", "ctime_ns", "btime_ns")
-PARENT_TO_WORKER = frozenset({"read_result", "error"})
+PARENT_TO_WORKER = frozenset({"read_result", "stat_result", "error"})
+MAX_FILE = (1 << 48) - 1
 
 
 def _int(v: Any, name: str, lo: int = 0, hi: int = MAX_ID) -> int:
@@ -92,8 +107,14 @@ def encode(msg: Message) -> dict[str, Any]:
     match msg:
         case Hello(module, version):
             body: dict[str, Any] = {"type": "hello", "module": module, "version": version}
-        case ReadRequest(id, offset, length):
+        case ReadRequest(id, offset, length, file):
             body = {"type": "read", "id": id, "offset": offset, "length": length}
+            if file:
+                body["file"] = file
+        case Stat(id, file):
+            body = {"type": "stat", "id": id, "file": file}
+        case StatResult(id, size):
+            body = {"type": "stat_result", "id": id, "size": size}
         case ReadResult(id, data):
             body = {"type": "read_result", "id": id, "data": base64.b64encode(data).decode("ascii")}
         case ErrorMsg(id, message):
@@ -121,9 +142,17 @@ def decode(obj: dict[str, Any], allowed: frozenset[str]) -> Message:
         _keys(obj, {"module", "version"})
         return Hello(_str(obj["module"], "module"), _str(obj["version"], "version"))
     if kind == "read":
-        _keys(obj, {"id", "offset", "length"})
+        _keys(obj, {"id", "offset", "length"}, frozenset({"file"}))
         return ReadRequest(_int(obj["id"], "id"), _int(obj["offset"], "offset"),
-                           _int(obj["length"], "length", 0, MAX_READ))
+                           _int(obj["length"], "length", 0, MAX_READ),
+                           _int(obj.get("file", 0), "file", 0, MAX_FILE))
+    if kind == "stat":
+        _keys(obj, {"id", "file"})
+        return Stat(_int(obj["id"], "id"), _int(obj["file"], "file", 0, MAX_FILE))
+    if kind == "stat_result":
+        _keys(obj, {"id", "size"})
+        size = obj["size"]
+        return StatResult(_int(obj["id"], "id"), None if size is None else _int(size, "size", 0, (1 << 63) - 1))
     if kind == "read_result":
         _keys(obj, {"id", "data"})
         return ReadResult(_int(obj["id"], "id"), _decode_data(obj["data"]))
