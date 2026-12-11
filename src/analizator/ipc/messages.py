@@ -5,6 +5,7 @@ cannot forge parent-only messages (e.g. read_result).
 """
 import base64
 import binascii
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,6 +15,8 @@ PROTOCOL_VERSION = 1
 MAX_READ = 1 << 20
 MAX_STR = 4096
 MAX_ID = (1 << 53) - 1
+MAX_ARTIFACT_JSON = 1 << 20
+MAX_ATTACK_ITEMS = 64
 
 
 class ProtocolError(ValueError):
@@ -154,6 +157,14 @@ def _decode_artifact(obj: dict[str, Any]) -> ArtifactMsg:
     data, attack = obj["data"], obj["attack"]
     if type(data) is not dict or type(attack) is not list:
         raise ProtocolError("data must be an object and attack a list")
+    if len(attack) > MAX_ATTACK_ITEMS:
+        raise ProtocolError(f"attack holds more than {MAX_ATTACK_ITEMS} entries")
+    try:
+        blob = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise ProtocolError(f"data is not serializable: {type(exc).__name__}") from exc
+    if len(blob) > MAX_ARTIFACT_JSON:
+        raise ProtocolError(f"data exceeds {MAX_ARTIFACT_JSON} serialized characters")
     return ArtifactMsg(Artifact(
         _str(obj["module"], "module"), _str(obj["kind"], "kind"), _str(obj["source_path"], "source_path"),
         None if ts is None else _int(ts, "timestamp_ns", -(1 << 63), (1 << 63) - 1),
