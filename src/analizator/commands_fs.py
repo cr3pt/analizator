@@ -18,7 +18,8 @@ from analizator.detect.yara_scan import compile_rules
 from analizator.fsbackend import InProcessFs, WorkerFs
 from analizator.hashing import Digests
 from analizator.imageio import open_image
-from analizator.partitions import scan as scan_partitions
+from analizator.isolated import IsolatedImage, open_evidence
+from analizator.isolated import partition_table as scan_partitions
 from analizator.timeutil import to_iso
 from analizator.unlock import audit_details, secret
 
@@ -68,6 +69,11 @@ def select_partition(img: Any, index: int | None) -> Partition:
     raise ValueError(f"no partition {index}")
 
 
+def _in_process(img: Any) -> Any:
+    """Tests without a worker: a container is then decoded here (never the CLI default)."""
+    return open_image(img.path) if isinstance(img, IsolatedImage) else img
+
+
 def _check_tz(tz: str | None) -> None:
     if tz:
         try:
@@ -79,15 +85,15 @@ def _check_tz(tz: str | None) -> None:
 @contextlib.contextmanager
 def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
     _check_tz(a.tz)
-    with open_image(a.image) as img:
+    safe = not getattr(a, "unsafe_no_sandbox", False)
+    with open_evidence(a.image, sandbox=safe) as img:
         part = select_partition(img, a.partition)
         volume = getattr(a, "volume", 0) or 0
-        safe = not getattr(a, "unsafe_no_sandbox", False)
         if not safe:
             print("WARNING: --unsafe-no-sandbox: evidence parsers run WITHOUT OS isolation", file=sys.stderr)
         unlock = secret(a)
         fs = (WorkerFs(img, part, volume=volume, sandbox=safe, unlock=unlock) if USE_WORKER
-              else InProcessFs(FS_FACTORY(img, part)))
+              else InProcessFs(FS_FACTORY(_in_process(img), part)))
         yield img, fs, part
 
 

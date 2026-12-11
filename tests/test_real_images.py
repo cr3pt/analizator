@@ -15,6 +15,7 @@ from analizator.contracts.types import Partition
 from analizator.fs.ext_xattr import ExtXattrs
 from analizator.fsbackend import WorkerFs
 from analizator.imageio import open_image, sniff
+from analizator.isolated import IsolatedImage, open_evidence, partition_table
 from analizator.partitions import scan
 
 pytestmark = [pytest.mark.integration,
@@ -47,7 +48,7 @@ def images(tmp_path_factory):
 
 
 def worker_fs(img):
-    parts = scan(img).partitions
+    parts = partition_table(img).partitions
     return WorkerFs(img, parts[0] if parts else Partition(0, 0, img.info().size, "none", ""))
 
 
@@ -78,7 +79,9 @@ def test_sparseimage_has_gpt_with_hfs(images):
 
 @pytest.mark.parametrize("name", list(IMAGES))
 def test_same_files_on_every_file_system(images, name):
-    with open_image(images[name]) as img:
+    """Through open_evidence: containers are decoded only inside the worker (T-037c)."""
+    with open_evidence(images[name]) as img:
+        assert isinstance(img, IsolatedImage) == (sniff(images[name]) not in ("raw", "e01"))
         fs = worker_fs(img)
         assert hashlib.sha256(fs.read("/passwords.txt", 0, 4096)).hexdigest() == PASSWORDS_SHA256
         assert len(fs.read("/a_directory/a_file", 0, 4096)) == 53
@@ -184,3 +187,17 @@ def test_encrypted_apfs_content(encrypted, monkeypatch):
         part = scan_partitions(img).partitions[0]
         fs = WorkerFs(img, part, unlock=("password", "apfs-TEST"))
         assert hashlib.sha256(fs.read("/passwords.txt", 0, 4096)).hexdigest() == PASSWORDS_SHA256
+
+
+@pytest.mark.parametrize("name", [n for n in IMAGES if n.endswith(".gz") and "raw" not in n])
+def test_cli_hash_and_partitions_of_containers_match_parent_decoder(images, name, capsys):
+    """`hash` and `partitions` of a container come from the worker and equal the in-process decoder."""
+    with open_image(images[name]) as ref:
+        want = hashlib.sha256(ref.read_at(0, ref.info().size)).hexdigest()
+        want_parts = [(p.index, p.offset, p.length) for p in scan(ref).partitions]
+    assert main(["hash", images[name], "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["sha256"] == want and out["format"] == sniff(images[name])
+    assert main(["partitions", images[name], "--json"]) == 0
+    got = json.loads(capsys.readouterr().out)["partitions"]
+    assert [(p["index"], p["offset"], p["length"]) for p in got] == want_parts

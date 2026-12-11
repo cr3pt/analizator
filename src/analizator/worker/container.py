@@ -6,6 +6,7 @@ DMG/VMDK/qcow2/VHD/VHDX/.sparseimage/sparsebundle decoders run here, so a hostil
 attacks a sandboxed process, not the examiner's. Window then exposes one partition of the
 decoded disk to the filesystem parsers, with offsets starting at 0.
 """
+from collections import OrderedDict
 from typing import Any
 
 from analizator.contracts.types import ImageInfo
@@ -17,17 +18,41 @@ KINDS = SINGLE_FILE_KINDS | DIR_KINDS
 
 
 class RemoteBlob:
-    """imageio.blob.Blob for evidence file `index`, read through the parent."""
+    """imageio.blob.Blob for evidence file `index`, read through the parent.
 
-    def __init__(self, ch: Channel, index: int, size: int) -> None:
-        self._ch, self._index = ch, index
+    Small reads (table entries, headers, raw extents read by TSK) are served from an LRU cache of
+    aligned windows, as in client.RemoteImage: every miss is one IPC round trip."""
+
+    WINDOW = 256 << 10
+
+    def __init__(self, ch: Channel, index: int, size: int, cache_windows: int = 64) -> None:
+        self._ch, self._index, self._cap = ch, index, cache_windows
         self.name, self.size, self.closed = f"<ipc:{index}>", size, False
+        self._cache: OrderedDict[int, bytes] = OrderedDict()
 
     def pread(self, n: int, offset: int) -> bytes:
         if self.closed:
             raise ValueError("image is closed")
         if n < 0 or offset < 0:
             raise ValueError("offset and size must be non-negative")
+        w = self.WINDOW
+        if n < w and self._cap > 0:
+            end = min(offset + n, self.size)
+            return b"".join(self._win(s)[max(offset - s, 0):end - s] for s in range(offset - offset % w, end, w))
+        return self._direct(n, offset)
+
+    def _win(self, start: int) -> bytes:
+        data = self._cache.get(start)
+        if data is None:
+            data = self._direct(self.WINDOW, start)
+            self._cache[start] = data
+            if len(self._cache) > self._cap:
+                self._cache.popitem(last=False)
+        else:
+            self._cache.move_to_end(start)
+        return data
+
+    def _direct(self, n: int, offset: int) -> bytes:
         parts: list[bytes] = []
         while n > 0:
             data = self._ch.read(offset, min(n, MAX_READ), self._index)
@@ -40,6 +65,7 @@ class RemoteBlob:
 
     def close(self) -> None:
         self.closed = True
+        self._cache.clear()
 
 
 class RemoteDir:

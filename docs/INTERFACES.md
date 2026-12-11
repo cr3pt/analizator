@@ -184,3 +184,9 @@ Container readers (DmgImage, VmdkImage, Qcow2Image, VhdImage, VhdxImage, SparseI
 - `read` ma opcjonalne `file` (0..2^48-1, domyslnie 0); nowe `stat {id, file}` (worker->rodzic) i `stat_result {id, size|null}` (rodzic->worker).
 - Rodzic: `worker.evidence.FileSetHandler(kind, path)`: `__call__(ReadRequest) -> bytes` (krotko za koncem pliku, pusto gdy pliku brak), `stat(i) -> int | None`. Pliki: kontener jednoplikowy = 0; sparsebundle: 0 Info.plist, 1 token, 2+n bands/<hex n> (`dir_member`).
 - Worker: `worker.container.open_container(ch, kind) -> ImageSource`, `Window(src, offset, length)`; `Channel.read(offset, length, file=0)`, `Channel.stat(file)`.
+
+## Dowod izolowany (T-037c, isolated.py)
+- `open_evidence(path, sandbox=True)` -> `RawImage` (RAW, urzadzenia), `EwfImage` (E01, do T-037d) albo `IsolatedImage` (pozostale kontenery).
+- `IsolatedImage(path, kind)`: `info()`, `partition_table()`, `digests()` (z workera `analizator.worker.tasks.image`, ops info/hash; rodzic waliduje odpowiedz), `handler()` -> FileSetHandler, `close()`. Brak `read_at`.
+- `partition_table(img)`, `media_digests(img)`: dzialaja dla obu rodzajow.
+- `worker.tasks.fs` params: `container` (rodzaj) + `window` [offset, length] -> worker dekoduje kontener i wycina partycje (`worker.container.Window`).
