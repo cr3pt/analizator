@@ -7,7 +7,6 @@ bits 9-55 = host offset. Unallocated clusters read as zeros. Refused: backing fi
 parent), encryption, external data files, extended L2 entries. Internal snapshots are ignored
 (the active image is read). Compressed clusters are inflated with a cap of one cluster.
 """
-import os
 import struct
 import threading
 import zlib
@@ -15,6 +14,7 @@ from collections import OrderedDict
 from compression import zstd
 
 from analizator.contracts.types import ImageInfo
+from analizator.imageio.blob import Blob, as_blob
 
 MAGIC = b"QFI\xfb"
 OFFSET_MASK = 0x00FFFFFFFFFFFE00
@@ -22,7 +22,6 @@ COMPRESSED, ZERO = 1 << 62, 1
 EXTERNAL_DATA, EXTENDED_L2 = 1 << 2, 1 << 4
 KNOWN_INCOMPAT = 0x1F
 MAX_L1 = 1 << 24
-_FLAGS = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
 
 
 class Qcow2Error(ValueError):
@@ -34,17 +33,17 @@ def is_qcow2(head: bytes) -> bool:
 
 
 class Qcow2Image:
-    def __init__(self, path: str, cache_clusters: int = 16) -> None:
-        self._path = path
+    def __init__(self, path: str | Blob, cache_clusters: int = 16) -> None:
+        self._blob = as_blob(path)
+        self._path = self._blob.name
         self._lock = threading.Lock()
         self._l2: OrderedDict[int, tuple[int, ...]] = OrderedDict()
         self._clusters: OrderedDict[int, bytes] = OrderedDict()
         self._cap = cache_clusters
-        self._fd = os.open(path, _FLAGS)
         try:
-            self._parse(os.pread(self._fd, 112, 0), os.fstat(self._fd).st_size)
+            self._parse(self._blob.pread(112, 0), self._blob.size)
         except Exception:
-            os.close(self._fd)
+            self._blob.close()
             raise
 
     def _parse(self, h: bytes, file_size: int) -> None:
@@ -70,7 +69,7 @@ class Qcow2Image:
         self._l2_entries = self._cluster // 8
         if l1_size > MAX_L1 or l1_size * self._l2_entries * self._cluster < size or l1_off >= file_size:
             raise Qcow2Error("bad qcow2 L1 table")
-        raw = os.pread(self._fd, 8 * l1_size, l1_off)
+        raw = self._blob.pread(8 * l1_size, l1_off)
         if len(raw) != 8 * l1_size:
             raise Qcow2Error("qcow2 L1 table outside the file")
         self._l1 = struct.unpack(f">{l1_size}Q", raw)
@@ -87,7 +86,7 @@ class Qcow2Image:
         if not off:
             table: tuple[int, ...] = (0,) * self._l2_entries
         else:
-            raw = os.pread(self._fd, self._cluster, off)
+            raw = self._blob.pread(self._cluster, off)
             if len(raw) != self._cluster:
                 raise Qcow2Error("qcow2 L2 table outside the file")
             table = struct.unpack(f">{self._l2_entries}Q", raw)
@@ -103,7 +102,7 @@ class Qcow2Image:
         x = 62 - (self._bits - 8)
         off = entry & ((1 << x) - 1)
         length = (((entry >> x) & ((1 << (self._bits - 8)) - 1)) + 1) * 512 - (off & 511)
-        src = os.pread(self._fd, length, off)
+        src = self._blob.pread(length, off)
         try:
             if self._zstd:
                 data = zstd.ZstdDecompressor().decompress(src, max_length=self._cluster)
@@ -123,7 +122,7 @@ class Qcow2Image:
         off = entry & OFFSET_MASK
         if entry & ZERO or not off:
             return b""
-        return os.pread(self._fd, want, off + rel)
+        return self._blob.pread(want, off + rel)
 
     def read_at(self, offset: int, size: int) -> bytes:
         if offset < 0 or size < 0:
@@ -140,9 +139,7 @@ class Qcow2Image:
         return b"".join(parts)
 
     def close(self) -> None:
-        if self._fd >= 0:
-            os.close(self._fd)
-            self._fd = -1
+        self._blob.close()
         self._clusters.clear()
 
     def __enter__(self) -> Qcow2Image:

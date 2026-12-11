@@ -165,3 +165,17 @@ run_worker(..., secret=) -> tylko env workera; WorkerFs(..., unlock=(kind, secre
 ## Spotlight (src/analizator/artifacts/macos_spotlight*.py, T-029b)
 macos_spotlight_format: Store(data) (types, values, lists, strings; record_pages(); items(errors) -> Iterator[Item(identifier, flags, item_identifier, parent_identifier, last_updated_us, attrs)]); varint(); decode_value(); SpotlightError.
 macos_spotlight: scan_spotlight(fs, entries, errors) (detektor `spotlight`, kind spotlight_item); paths(names) -> (id, sciezka); cocoa_ns(v); to_artifact(source, Item, path).
+
+## Blob (T-037a, imageio/blob.py)
+```python
+class Blob(Protocol):      # one evidence file: FileBlob (parent, O_RDONLY) or IPC-backed (worker, T-037b)
+    name: str; size: int; closed: bool
+    def pread(self, n: int, offset: int) -> bytes: ...   # short at EOF
+    def close(self) -> None: ...                          # idempotent
+class BlobDir(Protocol):   # directory image (sparsebundle): members "Info.plist", "token", "bands/<hex>"
+    name: str
+    def open(self, member: str) -> Blob | None: ...      # None = missing; other names = ValueError
+    def close(self) -> None: ...
+def as_blob(src: str | Blob) -> Blob
+```
+Container readers (DmgImage, VmdkImage, Qcow2Image, VhdImage, VhdxImage, SparseImage) take `str | Blob`; SparseBundleImage takes `str | BlobDir`.

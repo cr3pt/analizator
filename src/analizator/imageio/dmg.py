@@ -11,7 +11,6 @@ inflate memory; LZFSE block headers are checked against the cap before the C dec
 import bisect
 import bz2
 import lzma
-import os
 import plistlib
 import struct
 import threading
@@ -20,6 +19,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 
 from analizator.contracts.types import ImageInfo
+from analizator.imageio.blob import Blob, as_blob
 
 KOLY = b"koly"
 SECTOR = 512
@@ -27,7 +27,6 @@ MAX_CHUNK = 64 << 20
 MAX_XML = 64 << 20
 ZERO, RAW, IGNORE, ADC, ZLIB, BZIP2, LZFSE, LZMA = 0, 1, 2, 0x80000004, 0x80000005, 0x80000006, 0x80000007, 0x80000008
 COMMENT, END = 0x7FFFFFFE, 0xFFFFFFFF
-_FLAGS = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
 
 
 class DmgError(ValueError):
@@ -156,9 +155,9 @@ def _lzfse(comp: bytes, size: int) -> bytes:
 
 
 class DmgImage:
-    def __init__(self, path: str, cache_chunks: int = 8) -> None:
-        self._path = path
-        self._fd: int | None = os.open(path, _FLAGS)
+    def __init__(self, path: str | Blob, cache_chunks: int = 8) -> None:
+        self._blob = as_blob(path)
+        self._path = self._blob.name
         self._lock = threading.Lock()
         self._cache: OrderedDict[int, bytes] = OrderedDict()
         self._cap = cache_chunks
@@ -172,11 +171,10 @@ class DmgImage:
         self._size = (last.start + last.count) * SECTOR if last else 0
 
     def _pread(self, offset: int, size: int) -> bytes:
-        assert self._fd is not None
-        return os.pread(self._fd, size, offset)
+        return self._blob.pread(size, offset)
 
     def _load(self) -> list[Run]:
-        end = os.fstat(self._fd).st_size if self._fd is not None else 0
+        end = self._blob.size
         koly = self._pread(end - SECTOR, SECTOR) if end >= SECTOR else b""
         if koly[:4] != KOLY:
             raise DmgError("no UDIF trailer (koly)")
@@ -215,7 +213,7 @@ class DmgImage:
     def read_at(self, offset: int, size: int) -> bytes:
         if offset < 0 or size < 0:
             raise ValueError("offset and size must be non-negative")
-        if self._fd is None:
+        if self._blob.closed:
             raise ValueError("image is closed")
         end = min(offset + size, self._size)
         parts: list[bytes] = []
@@ -234,9 +232,7 @@ class DmgImage:
         return b"".join(parts)
 
     def close(self) -> None:
-        if self._fd is not None:
-            os.close(self._fd)
-            self._fd = None
+        self._blob.close()
         self._cache.clear()
 
     def __enter__(self) -> DmgImage:

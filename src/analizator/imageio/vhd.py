@@ -9,17 +9,16 @@ an unallocated block (0xFFFFFFFF) reads as zeros. The sector bitmap is ignored: 
 (non-differencing) disk, unwritten sectors are zero anyway. Checksums are not enforced (the dfvfs
 sample carries wrong ones); evidence is read as it is.
 """
-import os
 import struct
 
 from analizator.contracts.types import ImageInfo
+from analizator.imageio.blob import Blob, as_blob
 
 FOOTER = b"conectix"
 SECTOR = 512
 FIXED, DYNAMIC, DIFFERENCING = 2, 3, 4
 MAX_BLOCK = 1 << 28
 MAX_ENTRIES = 1 << 24
-_FLAGS = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
 
 
 def is_vhd(tail: bytes) -> bool:
@@ -27,19 +26,19 @@ def is_vhd(tail: bytes) -> bool:
 
 
 class VhdImage:
-    def __init__(self, path: str) -> None:
-        self._path = path
-        self._fd = os.open(path, _FLAGS)
+    def __init__(self, path: str | Blob) -> None:
+        self._blob = as_blob(path)
+        self._path = self._blob.name
         try:
-            self._parse(os.fstat(self._fd).st_size)
+            self._parse(self._blob.size)
         except Exception:
-            os.close(self._fd)
+            self._blob.close()
             raise
 
     def _parse(self, file_size: int) -> None:
         if file_size < SECTOR:
             raise ValueError("file too small for a VHD")
-        f = os.pread(self._fd, SECTOR, file_size - SECTOR)
+        f = self._blob.pread(SECTOR, file_size - SECTOR)
         if f[:8] != FOOTER:
             raise ValueError("not a VHD (no conectix footer)")
         data_offset, = struct.unpack_from(">Q", f, 16)
@@ -54,7 +53,7 @@ class VhdImage:
             raise ValueError("differencing VHD: needs its parent image (not supported)")
         if self._type != DYNAMIC:
             raise ValueError(f"unsupported VHD disk type {self._type}")
-        h = os.pread(self._fd, 1024, data_offset)
+        h = self._blob.pread(1024, data_offset)
         if h[:8] != b"cxsparse":
             raise ValueError("VHD dynamic header not found")
         bat_off, = struct.unpack_from(">Q", h, 16)
@@ -63,7 +62,7 @@ class VhdImage:
             raise ValueError("bad VHD block size or table")
         if entries * block < self._size:
             raise ValueError("VHD block table does not cover the disk")
-        raw = os.pread(self._fd, 4 * entries, bat_off)
+        raw = self._blob.pread(4 * entries, bat_off)
         if len(raw) != 4 * entries:
             raise ValueError("VHD block table outside the file")
         self._bat = struct.unpack(f">{entries}I", raw)
@@ -80,21 +79,19 @@ class VhdImage:
         if offset >= end:
             return b""
         if self._type == FIXED:
-            return os.pread(self._fd, end - offset, offset)
+            return self._blob.pread(end - offset, offset)
         parts: list[bytes] = []
         while offset < end:
             n, rel = divmod(offset, self._block)
             want = min(self._block - rel, end - offset)
             sec = self._bat[n]
-            data = b"" if sec == 0xFFFFFFFF else os.pread(self._fd, want, sec * SECTOR + self._bitmap + rel)
+            data = b"" if sec == 0xFFFFFFFF else self._blob.pread(want, sec * SECTOR + self._bitmap + rel)
             parts.append(data + bytes(want - len(data)))
             offset += want
         return b"".join(parts)
 
     def close(self) -> None:
-        if self._fd >= 0:
-            os.close(self._fd)
-            self._fd = -1
+        self._blob.close()
 
     def __enter__(self) -> VhdImage:
         return self

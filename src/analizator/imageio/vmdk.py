@@ -8,13 +8,13 @@ images keep the GD in a footer header (file end - 1024) and store each grain as 
 {u64 lba, u32 size} + deflate data, inflated with a cap of one grain. Descriptor-only VMDKs
 (flat/split extents, other files) are refused: they need files next to the evidence.
 """
-import os
 import struct
 import threading
 import zlib
 from collections import OrderedDict
 
 from analizator.contracts.types import ImageInfo
+from analizator.imageio.blob import Blob, as_blob
 
 MAGIC = b"KDMV"
 SECTOR = 512
@@ -23,7 +23,6 @@ COMPRESSED = 1 << 16
 MAX_GRAIN = 1 << 17  # sectors (64 MiB)
 MAX_GTES = 1 << 16
 MAX_GD = 1 << 24
-_FLAGS = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
 _HDR = struct.Struct("<4sIIQQQQIQQQ")
 
 
@@ -36,21 +35,21 @@ def is_vmdk(head: bytes) -> bool:
 
 
 class VmdkImage:
-    def __init__(self, path: str, cache_grains: int = 16) -> None:
-        self._path = path
+    def __init__(self, path: str | Blob, cache_grains: int = 16) -> None:
+        self._blob = as_blob(path)
+        self._path = self._blob.name
         self._lock = threading.Lock()
         self._gts: OrderedDict[int, tuple[int, ...]] = OrderedDict()
         self._grains: OrderedDict[int, bytes] = OrderedDict()
         self._cap = cache_grains
-        self._fd = os.open(path, _FLAGS)
         try:
-            self._parse(os.fstat(self._fd).st_size)
+            self._parse(self._blob.size)
         except Exception:
-            os.close(self._fd)
+            self._blob.close()
             raise
 
     def _header(self, offset: int) -> tuple:
-        raw = os.pread(self._fd, _HDR.size, offset)
+        raw = self._blob.pread(_HDR.size, offset)
         if len(raw) < _HDR.size or raw[:4] != MAGIC:
             raise VmdkError("not a VMDK sparse extent (KDMV)")
         return _HDR.unpack(raw)
@@ -69,7 +68,7 @@ class VmdkImage:
         entries = -(-capacity // span)
         if entries > MAX_GD or gd * SECTOR >= file_size:
             raise VmdkError("bad VMDK grain directory")
-        raw = os.pread(self._fd, 4 * entries, gd * SECTOR)
+        raw = self._blob.pread(4 * entries, gd * SECTOR)
         if len(raw) != 4 * entries:
             raise VmdkError("VMDK grain directory outside the file")
         self._gd = struct.unpack(f"<{entries}I", raw)
@@ -88,7 +87,7 @@ class VmdkImage:
         if sec == 0:
             table: tuple[int, ...] = (0,) * self._gtes
         else:
-            raw = os.pread(self._fd, 4 * self._gtes, sec * SECTOR)
+            raw = self._blob.pread(4 * self._gtes, sec * SECTOR)
             if len(raw) != 4 * self._gtes:
                 raise VmdkError("VMDK grain table outside the file")
             table = struct.unpack(f"<{self._gtes}I", raw)
@@ -101,12 +100,12 @@ class VmdkImage:
         if sec in self._grains:
             self._grains.move_to_end(sec)
             return self._grains[sec]
-        lba, size = struct.unpack("<QI", os.pread(self._fd, 12, sec * SECTOR))
+        lba, size = struct.unpack("<QI", self._blob.pread(12, sec * SECTOR))
         if size > self._file_size:
             raise VmdkError("VMDK compressed grain larger than the file")
         d = zlib.decompressobj()
         try:
-            data = d.decompress(os.pread(self._fd, size, sec * SECTOR + 12), self._grain)
+            data = d.decompress(self._blob.pread(size, sec * SECTOR + 12), self._grain)
         except zlib.error as e:
             raise VmdkError(f"corrupt compressed grain at sector {sec}: {e}") from e
         self._grains[sec] = data
@@ -120,7 +119,7 @@ class VmdkImage:
             return b""
         if self._compressed:
             return self._inflate(sec)[rel:rel + want]
-        return os.pread(self._fd, want, sec * SECTOR + rel)
+        return self._blob.pread(want, sec * SECTOR + rel)
 
     def read_at(self, offset: int, size: int) -> bytes:
         if offset < 0 or size < 0:
@@ -137,9 +136,7 @@ class VmdkImage:
         return b"".join(parts)
 
     def close(self) -> None:
-        if self._fd >= 0:
-            os.close(self._fd)
-            self._fd = -1
+        self._blob.close()
         self._grains.clear()
 
     def __enter__(self) -> VmdkImage:
