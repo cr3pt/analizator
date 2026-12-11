@@ -13,7 +13,7 @@ def _channel() -> tuple[Channel, io.BytesIO]:
 
 def _frames(out: io.BytesIO) -> list[dict]:
     out.seek(0)
-    frames = []
+    frames: list[dict] = []
     while True:
         obj = read_frame(out)
         if obj is None:

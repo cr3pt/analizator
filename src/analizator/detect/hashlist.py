@@ -164,7 +164,8 @@ them into the query is inert.
 
             def rows() -> Iterator[Row]:
                 for r in src.execute(query):
-                    yield (normalize(r[0]) if r[0] else None), None
+                    for v in r:
+                        yield (normalize(v) if v else None), None
 
             return self._insert(name, rows())
         finally:

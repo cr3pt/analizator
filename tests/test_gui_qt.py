@@ -6,11 +6,11 @@ import pytest
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
-from analizator import commands_fs  # noqa: E402
-from analizator.contracts.types import FileEntry  # noqa: E402
-from analizator.gui.app import MainWindow  # noqa: E402
+from analizator import commands_fs
+from analizator.contracts.types import FileEntry
+from analizator.gui.app import MainWindow
 
 pytestmark = pytest.mark.integration
 NS = 1_000_000_000
