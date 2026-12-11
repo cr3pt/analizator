@@ -74,3 +74,39 @@
 - Ten wpis: fakt, ze Dziennik wyzej konczy sie na "Nastepne: nic" i
   "ewentualny checkpoint wg uznania" — checkpoint zrobiony (b6e6aff),
   wiec Nastepne = TP-1..TP-6 i kod wg STATE (T-029c, T-008b3).
+
+### 2026-12-11 — TP-1..TP-6: rekomendacje analizy kodu (ZAKONCZONA, bez testow)
+- Zlecenie usera: "Bierz TP-1..TP-6 po kolei — kolejnosc podjmij sam,
+  raport koncowy w formacie jak przy T-036." Wybrana kolejnosc:
+  TP-5 -> TP-4 -> TP-6 -> TP-2 -> TP-3 -> TP-1 (od najprostszych).
+- Komity na main (bez PR; bazowa HEAD przed = 9951b48):
+  TP-5 290bd75 (pyproject: ruff select +RUF100, +2/-1);
+  TP-4 5b1b8fc (hashlist: DISTINCT_HASH wg nazwy kolumn; KORUPCJA
+  payloadu: duplikat `algo: str` + sort_keys w Match -> poprawka
+  5e5bc46, tresc czysta) + test 75730ed (osobny komit);
+  TP-6 24f510e (sandbox_linux: tylko docstring; allow-lista odlozona —
+  unistd_64.h 404 na 6 mirrorach; asm-generic != pelny audyt x86_64);
+  TP-2 7cb9950 (audit.py + test_audit: sidecar <path>.head; push_files
+  z 2 plikami wszedl CZYSTO za pierwszym razem);
+  TP-3 0ff733c (client.py: KORUPCJA `[:MAX_STR] if False else` w done()
+  -> poprawka a077a7b, tresc czysta) + test 88e1f22 (nowy plik
+  tests/test_worker_channel.py);
+  TP-1 774b968 (messages.py: MAX_ARTIFACT_JSON = 1 MiB serializowanych
+  znakow, MAX_ATTACK_ITEMS = 64) + test 8bca222 (F401: nieuzywany
+  `import json` -> F401-fix 102b624).
+- VERYFIKACJA: kazdy zmieniony plik sprawdzony get_file_contents na
+  main po zapisie (nie tylko statystyki get_commit). Korupcje payloadow
+  wychwycileglowna wlasna weryfikacja tresci — 3 korekty (5e5bc46,
+  a077a7b, 102b624).
+- Wprost: pytest/ruff/mypy NIE uruchomione (Pyodide bez procesow) —
+  pierwsze uruchomienie lokalne obowiazuje; graniczny test TP-1 (1 MiB)
+  wymaga ~1 MiB RAM w workerze; over-assert "assert over is not
+  None" w test_artifact_data_size_limit jest slaby (oversized rzuci
+  ProtocolError, wiec asercja nigdy nie dochodzi do porownania — do
+  przebudowy na pytest.raises lub granice dokladniejsza);
+  _DISTINCT_HASH_ORDER po TP-4 nieuzywany (sprzatanie);
+  limit TP-1 liczony w znakach JSON, nie bajtach UTF-8.
+- HEAD main po TP = 88e1f22; po tym wpisie docs = komit nizszy.
+- Nastepne: lokalnie pytest + ruff check . (pierwszy realny gate);
+  ewentualnie poprawa over-assertu i usuniecie _DISTINCT_HASH_ORDER;
+  potem kod wg STATE: T-029c, T-008b3 (T-021d BLOCKED; T-021b/c macOS).
