@@ -1,4 +1,3 @@
-# FILE: src/analizator/worker/client.py
 """Worker-side IPC helpers (SPEC 4.5, T-012f): talk to the parent and read evidence through it.
 
 Runs INSIDE the sandboxed worker. The worker never sees the evidence path: RemoteImage turns
@@ -36,6 +35,7 @@ class Channel:
         self._inp, self._out, self._next_id = inp, out, 1
         self.sent = 0
         self.errors_sent = 0
+        self.errors_suppressed = 0
 
     def _send(self, msg: Hello | ReadRequest | ErrorMsg | ArtifactMsg | EntryMsg | Done) -> None:
         write_frame(self._out, encode(msg))
@@ -70,11 +70,18 @@ class Channel:
 
     def error(self, message: str) -> None:
         if self.errors_sent >= MAX_ERRORS:
+            self.errors_suppressed += 1
             return
         self.errors_sent += 1
         self._send(ErrorMsg(None, message[:MAX_STR]))
 
     def done(self) -> None:
+        if self.errors_suppressed:
+            self._send(ErrorMsg(
+                None, f"{self.errors_suppressed} further errors suppressed by MAX_ERRORS",
+            )[:MAX_STR] if False else ErrorMsg(
+                None, f"{self.errors_suppressed} further errors suppressed by MAX_ERRORS",
+            ))
         self._send(Done(self.sent))
 
 
