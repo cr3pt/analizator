@@ -130,11 +130,15 @@ def test_artifact_fields_are_validated(patch):
 
 
 def test_artifact_data_size_limit():
-    at_limit = "x" * (MAX_ARTIFACT_JSON - 10)
-    ok = decode({**encode(ArtifactMsg(ART)), "data": {"v": at_limit}}, WORKER_TO_PARENT)
-    assert len(ok.artifact.data["v"]) == MAX_ARTIFACT_JSON - 10
-    over = decode({**encode(ArtifactMsg(ART)), "data": {"v": at_limit + "xx"}}, WORKER_TO_PARENT)
-    assert over is not None
+    # The limit is on the SERIALIZED characters of data (json.dumps with
+    # separators=(",", ":") and ensure_ascii=False). {"v": "..."} adds an 8-
+    # character envelope, so a value of MAX-8 characters serializes to exactly
+    # MAX characters and must be accepted; one more character must be rejected.
+    at_boundary = "x" * (MAX_ARTIFACT_JSON - 8)
+    ok = decode({**encode(ArtifactMsg(ART)), "data": {"v": at_boundary}}, WORKER_TO_PARENT)
+    assert len(ok.artifact.data["v"]) == MAX_ARTIFACT_JSON - 8
+    with pytest.raises(ProtocolError, match="serialized characters"):
+        decode({**encode(ArtifactMsg(ART)), "data": {"v": at_boundary + "x"}}, WORKER_TO_PARENT)
 
 
 def test_artifact_data_size_limit_rejects_oversized():
