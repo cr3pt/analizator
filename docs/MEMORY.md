@@ -57,6 +57,20 @@
   ZACHOWANIE jako slad — bez usunac (delete galezi: narzedzie MCP ma
   tylko github_delete_repository, ktorego formularz potwierdzenia nie
   dostal; pojedynczej galezi nie da sie tu usunac).
-- Nastepne: nic — T-036 zakonczone; HEAD main = 3fc1b3c. Późniejsze: TP-1..TP-6
-  (rekomendacje analizy kodu, TODO bez commitu) i ewentualny checkpoint
-  docs/STATE.md wg uznania.
+- Nastepne: nic — T-036 zakonczone; HEAD main = 3fc1b3c. Pozniejsze:
+  TP-1..TP-6 (rekomendacje analizy kodu, TODO bez commitu) i
+  ewentualny checkpoint docs/STATE.md wg uznania.
+
+### 2026-12-11 — T-036 domkniecie: checkpoint w docs/STATE.md
+- Decyzja usera (ask_user): TAK, checkpoint do docs/STATE.md. Zapisany
+  komit b6e6aff (blob ed33f65, +1 linia: "Checkpoint 2026-12-10 (T-036,
+  dokumentacja)"; HEAD main = b6e6aff22976083b87336d14733d6cf1c93c3af7,
+  2026-12-11T08:59:34Z). Kod i testy nietkniete; linie testow
+  550 passed / 4 skipped pochodza z checkpointu 2026-12-07.
+- Poprawka (2026-12-11, komit ponizej): w badzlinie checkpointu bylo
+  "HEAD main = 3fc1b3c (3.10.2026, commit 58ca4a0 ...)" — literowka
+  daty (mialo byc 10.12.2026) i nieaktualny HEAD. Poprawione na
+  "HEAD main = b6e6aff (ten komit); po nim 58ca4a0 (korekta Dziennika)".
+- Ten wpis: fakt, ze Dziennik wyzej konczy sie na "Nastepne: nic" i
+  "ewentualny checkpoint wg uznania" — checkpoint zrobiony (b6e6aff),
+  wiec Nastepne = TP-1..TP-6 i kod wg STATE (T-029c, T-008b3).
