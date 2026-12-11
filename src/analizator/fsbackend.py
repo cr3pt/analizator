@@ -166,7 +166,12 @@ class WorkerFs:
             if isinstance(raw, dict):
                 sizes.update({str(k): v for k, v in raw.items() if type(v) is int and v >= 0})
 
-        self._run({"op": "stat", "path": path}, on_artifact=meta, on_entry=got.append, meta_kind="xattr_sizes")
+        def entry(e: FileEntry) -> None:
+            if got:
+                raise WorkerFailed("stat: worker returned more than one entry")
+            got.append(e)
+
+        self._run({"op": "stat", "path": path}, on_artifact=meta, on_entry=entry, meta_kind="xattr_sizes")
         if len(got) != 1:
             raise WorkerFailed("stat: worker returned no entry")
         return got[0], sizes

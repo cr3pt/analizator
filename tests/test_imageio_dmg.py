@@ -125,3 +125,16 @@ def test_lzfse_chunks_with_size_check(tmp_path, monkeypatch):
         d._lzfse(comp, len(raw) - S)
     with pytest.raises(d.DmgError):
         d.lzfse_raw_size(comp[:20])
+
+
+def test_lzfse_zero_header_size_is_rejected_not_a_hang():
+    import struct
+
+    block = b"bvx2" + struct.pack("<I", 4096) + bytes(24)  # header_size field (v2 low 32 bits) = 0
+    with pytest.raises(d.DmgError, match="header size"):
+        d.lzfse_raw_size(block + b"bvx$")
+
+
+def test_truncated_raw_chunk_is_an_error():
+    with pytest.raises(d.DmgError, match="truncated raw"):
+        d._decode(d.RAW, b"\0" * 100, 512)

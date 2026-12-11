@@ -33,6 +33,7 @@ from analizator.ipc.messages import (
     encode,
 )
 from analizator.worker.bootstrap import NO_SANDBOX_ENV, SANDBOX_EXIT, TMP_ENV
+from analizator.worker.client import MAX_ERRORS
 from analizator.worker.limits import Limits, UnsupportedPlatform
 from analizator.worker.rss import rss_bytes
 
@@ -145,6 +146,8 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _
                         raise ProtocolError("entry messages not expected")
                     sinks.on_entry(entry)
                 case ErrorMsg(message=text):
+                    if len(errors) > MAX_ERRORS:  # an honest worker sends MAX_ERRORS + 1 at most
+                        raise ProtocolError("too many error messages")
                     errors.append(text)
                 case Done():
                     done = True
