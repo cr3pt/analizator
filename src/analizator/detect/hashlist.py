@@ -19,7 +19,6 @@ _ALGO_BY_LEN = {32: "md5", 40: "sha1", 64: "sha256"}
 _ALGOS = frozenset(_ALGO_BY_LEN.values())
 _HEX = re.compile(r"^[0-9a-fA-F]+$")
 _CSV_HEADERS = {"sha-1", "sha1", "md5", "sha-256", "sha256"}
-_DISTINCT_HASH_ORDER = {"sha256": 0, "sha1": 1, "md5": 2}
 BATCH = 50_000
 MAX_SIZE = 256 * 1024 * 1024
 CHUNK = 1 << 20
