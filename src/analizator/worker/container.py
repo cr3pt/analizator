@@ -12,9 +12,15 @@ from typing import Any
 from analizator.contracts.types import ImageInfo
 from analizator.ipc.messages import MAX_READ
 from analizator.worker.client import Channel, RemoteReadError
-from analizator.worker.evidence import DIR_KINDS, SINGLE_FILE_KINDS, dir_member
+from analizator.worker.evidence import (
+    DIR_KINDS,
+    MAX_SEGMENTS,
+    SEGMENT_KINDS,
+    SINGLE_FILE_KINDS,
+    dir_member,
+)
 
-KINDS = SINGLE_FILE_KINDS | DIR_KINDS
+KINDS = SINGLE_FILE_KINDS | DIR_KINDS | SEGMENT_KINDS
 
 
 class RemoteBlob:
@@ -99,6 +105,13 @@ def open_container(ch: Channel, kind: str) -> Any:
 
     if kind in DIR_KINDS:
         return imageio.SparseBundleImage(RemoteDir(ch))
+    if kind in SEGMENT_KINDS:
+        blobs: list[RemoteBlob] = []
+        while len(blobs) <= MAX_SEGMENTS and (size := ch.stat(len(blobs))) is not None:
+            blobs.append(RemoteBlob(ch, len(blobs), size))
+        if not blobs or len(blobs) > MAX_SEGMENTS:
+            raise RemoteReadError("EWF segment set missing or too large")
+        return imageio.EwfImage(blobs, kind)
     if kind not in SINGLE_FILE_KINDS:
         raise ValueError(f"unknown container kind {kind!r}")
     size = ch.stat(0)

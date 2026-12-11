@@ -81,7 +81,7 @@ def test_sparseimage_has_gpt_with_hfs(images):
 def test_same_files_on_every_file_system(images, name):
     """Through open_evidence: containers are decoded only inside the worker (T-037c)."""
     with open_evidence(images[name]) as img:
-        assert isinstance(img, IsolatedImage) == (sniff(images[name]) not in ("raw", "e01"))
+        assert isinstance(img, IsolatedImage) == (sniff(images[name]) != "raw")
         fs = worker_fs(img)
         assert hashlib.sha256(fs.read("/passwords.txt", 0, 4096)).hexdigest() == PASSWORDS_SHA256
         assert len(fs.read("/a_directory/a_file", 0, 4096)) == 53

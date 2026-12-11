@@ -165,36 +165,47 @@ def test_missing_pyewf_is_a_clear_error(e01, monkeypatch):
         open_image(e01.path)
 
 
-def test_cli_hash_on_e01_matches_media_and_records_format(e01, capsys):
-    case = str(e01.tmp / "case")
-    assert main(["hash", e01.path, "--json", "--case", case]) == 0
+def real_e01(tmp_path, media, md5=None, sha1=None):
+    """A real EWF file (our writer), read by libewf inside the worker (T-037d)."""
+    pytest.importorskip("pyewf")
+    from analizator.imageio.ewf_writer import EwfWriter
+
+    path = str(tmp_path / "real.E01")
+    w = EwfWriter(path, len(media), 512)
+    w.write(media)
+    w.finish(md5 or MD5(media).hexdigest(), sha1 or hashlib.sha1(media).hexdigest())
+    return path
+
+
+def test_cli_hash_on_e01_matches_media_and_records_format(tmp_path, capsys):
+    media = make_media()
+    path = real_e01(tmp_path, media)
+    case = str(tmp_path / "case")
+    assert main(["hash", path, "--json", "--case", case]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["sha256"] == hashlib.sha256(e01.media).hexdigest() and out["format"] == "e01"
-    assert out["size"] == len(e01.media) and out["stored"] == {}
+    assert out["sha256"] == hashlib.sha256(media).hexdigest() and out["format"] == "e01"
+    assert out["size"] == len(media)
+    assert out["stored"]["md5"] == {"value": MD5(media).hexdigest(), "match": True}
     from analizator.casedb import CaseDB
     ev = CaseDB(os.path.join(case, "case.db")).list_evidence()
     assert ev[0]["format"] == "e01" and ev[0]["sha256"] == out["sha256"]
 
 
-def test_cli_hash_verifies_stored_acquisition_hash(e01, monkeypatch, capsys):
-    good = MD5(e01.media).hexdigest()
-    mod = fake_pyewf(e01.media, hashes={"MD5": good.upper(), "SHA1": "0" * 40})
-    monkeypatch.setattr(ewf, "load_pyewf", lambda: mod)
-    case = str(e01.tmp / "case")
-    assert main(["hash", e01.path, "--case", case]) == 3
+def test_cli_hash_verifies_stored_acquisition_hash(tmp_path, capsys):
+    media = make_media()
+    path = real_e01(tmp_path, media, md5="1" * 32)  # libewf reads back the MD5 our writer stores (all zeros = absent)
+    case = str(tmp_path / "case")
+    assert main(["hash", path, "--case", case]) == 3
     cap = capsys.readouterr()
-    assert "md5=" + good in cap.out and "OK" in cap.out and "MISMATCH" in cap.out
-    assert "stored sha1" in cap.err
+    assert "md5=" + "1" * 32 + " MISMATCH" in cap.out
+    assert "stored md5" in cap.err and MD5(media).hexdigest() in cap.err
     actions = [json.loads(x)["event"]["action"] for x in open(os.path.join(case, "audit.jsonl"))]
     assert actions == ["hash_start", "hash_mismatch"] and verify(os.path.join(case, "audit.jsonl")).ok
-    mod2 = fake_pyewf(e01.media, hashes={"MD5": good})
-    monkeypatch.setattr(ewf, "load_pyewf", lambda: mod2)
-    assert main(["hash", e01.path, "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["stored"]["md5"] == {"value": good, "match": True}
 
 
-def test_cli_partitions_on_e01(e01, capsys):
-    assert main(["partitions", e01.path, "--json"]) == 0
+def test_cli_partitions_on_e01(tmp_path, capsys):
+    path = real_e01(tmp_path, make_media())
+    assert main(["partitions", path, "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["scheme"] == "mbr" and out["partitions"][0]["offset"] == 8 * 512
 
@@ -204,3 +215,19 @@ def test_cli_rejects_logical_evidence(tmp_path, capsys):
     p.write_bytes(ewf.LOGICAL[0] + b"\x00" * 40)
     assert main(["hash", str(p)]) == 1
     assert "logical evidence" in capsys.readouterr().err
+
+
+def test_multi_segment_e01_decoded_in_the_worker(tmp_path, capsys):
+    """Several segment files served by index; libewf in the worker joins them (T-037d)."""
+    pytest.importorskip("pyewf")
+    from analizator.imageio.ewf_writer import EwfWriter
+
+    media = os.urandom(4 << 20)
+    path = str(tmp_path / "multi.E01")
+    w = EwfWriter(path, len(media), 512, segment_size=1 << 20)
+    w.write(media)
+    files = w.finish(MD5(media).hexdigest(), hashlib.sha1(media).hexdigest())
+    assert len(files) > 1
+    assert main(["hash", path, "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["sha256"] == hashlib.sha256(media).hexdigest() and out["stored"]["md5"]["match"] is True

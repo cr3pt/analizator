@@ -19,18 +19,57 @@ def load_pyewf() -> ModuleType:
     return pyewf
 
 
-class EwfImage:
-    """Media data of an EWF image set (all segments found by pyewf.glob)."""
+class BlobFile:
+    """The file-object interface libewf's open_file_objects uses, over an imageio Blob (T-037d)."""
 
-    def __init__(self, path: str, fmt: str = "e01", ewf: Any = None) -> None:
+    def __init__(self, blob: Any) -> None:
+        self._blob, self._pos = blob, 0
+
+    def read(self, size: int = -1) -> bytes:
+        n = self._blob.size - self._pos if size is None or size < 0 else size
+        data = self._blob.pread(max(0, min(n, self._blob.size - self._pos)), self._pos)
+        self._pos += len(data)
+        return data
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        base = {0: 0, 1: self._pos, 2: self._blob.size}[whence]
+        if base + offset < 0:
+            raise OSError("negative seek position")
+        self._pos = base + offset
+        return self._pos
+
+    def tell(self) -> int:
+        return self._pos
+
+    get_offset = tell
+
+    def get_size(self) -> int:
+        return int(self._blob.size)
+
+    def close(self) -> None:
+        pass
+
+
+class EwfImage:
+    """Media data of an EWF image set: a path (segments found by pyewf.glob) or, in the worker,
+    the segment files as Blobs served by the parent (T-037d)."""
+
+    def __init__(self, path: str | list[Any], fmt: str = "e01", ewf: Any = None) -> None:
         self._ewf = ewf or load_pyewf()
-        self._path, self._fmt = path, fmt
-        names = list(self._ewf.glob(path))
-        if not names:
-            raise FileNotFoundError(path)
+        self._fmt = fmt
         self._lock = threading.Lock()
-        self._h: Any = self._ewf.handle()
-        self._h.open(names, mode="r")
+        if isinstance(path, str):
+            self._path = path
+            names = list(self._ewf.glob(path))
+            if not names:
+                raise FileNotFoundError(path)
+            self._h: Any = self._ewf.handle()
+            self._h.open(names, mode="r")
+        else:
+            self._h = self._ewf.handle()
+            self._path = "<ipc>"
+            self._files = [BlobFile(b) for b in path]
+            self._h.open_file_objects(self._files, mode="r")
         try:
             self._size = int(self._h.get_media_size())
             self._sector = int(self._h.get_bytes_per_sector() or 512)
