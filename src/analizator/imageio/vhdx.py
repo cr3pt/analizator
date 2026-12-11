@@ -9,11 +9,11 @@ bits 0-2 (6 = fully present, others read as zeros), file offset in MiB in bits 2
 Refused: differencing disks (need the parent) and a non-empty log (unclean shutdown: replaying it
 would mean trusting and applying evidence-supplied writes; convert a copy with qemu-img instead).
 """
-import os
 import struct
 import uuid
 
 from analizator.contracts.types import ImageInfo
+from analizator.imageio.blob import Blob, as_blob
 
 SIGNATURE = b"vhdxfile"
 KIB, MIB = 1024, 1 << 20
@@ -24,7 +24,6 @@ DISK_SIZE = uuid.UUID("2FA54224-CD1B-4876-B211-5DBED83BF4B8")
 SECTOR_SIZE = uuid.UUID("8141BF1D-A96F-4709-BA47-F233A8FAAB5F")
 FULLY_PRESENT = 6
 MAX_BAT = 1 << 26
-_FLAGS = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
 
 
 def _crc_table() -> list[int]:
@@ -63,17 +62,17 @@ def is_vhdx(head: bytes) -> bool:
 
 
 class VhdxImage:
-    def __init__(self, path: str) -> None:
-        self._path = path
-        self._fd = os.open(path, _FLAGS)
+    def __init__(self, path: str | Blob) -> None:
+        self._blob = as_blob(path)
+        self._path = self._blob.name
         try:
-            self._parse(os.fstat(self._fd).st_size)
+            self._parse(self._blob.size)
         except Exception:
-            os.close(self._fd)
+            self._blob.close()
             raise
 
     def _pread(self, size: int, offset: int) -> bytes:
-        data = os.pread(self._fd, size, offset)
+        data = self._blob.pread(size, offset)
         if len(data) != size:
             raise VhdxError("VHDX structure outside the file")
         return data
@@ -157,15 +156,13 @@ class VhdxImage:
             entry = self._bat[b + b // self._ratio]
             data = b""
             if entry & 7 == FULLY_PRESENT:
-                data = os.pread(self._fd, want, (entry >> 20) * MIB + rel)
+                data = self._blob.pread(want, (entry >> 20) * MIB + rel)
             parts.append(data + bytes(want - len(data)))
             offset += want
         return b"".join(parts)
 
     def close(self) -> None:
-        if self._fd >= 0:
-            os.close(self._fd)
-            self._fd = -1
+        self._blob.close()
 
     def __enter__(self) -> VhdxImage:
         return self

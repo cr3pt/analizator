@@ -7,16 +7,15 @@ offset 64, an array of 1-based band indexes. Array slot i holds the data at file
 4096 + i * band size; band b maps to image offset (b - 1) * band size. Bands not listed read as
 zeros. Hostile input: duplicate or out-of-range band indexes are refused.
 """
-import os
 import struct
 
 from analizator.contracts.types import ImageInfo
+from analizator.imageio.blob import Blob, as_blob
 
 SIGNATURE = b"sprs"
 HEADER = 4096
 SECTOR = 512
 MAX_SLOTS = (HEADER - 64) // 4
-_FLAGS = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
 
 
 def is_sparseimage(head: bytes) -> bool:
@@ -24,13 +23,13 @@ def is_sparseimage(head: bytes) -> bool:
 
 
 class SparseImage:
-    def __init__(self, path: str) -> None:
-        self._path = path
-        self._fd = os.open(path, _FLAGS)
+    def __init__(self, path: str | Blob) -> None:
+        self._blob = as_blob(path)
+        self._path = self._blob.name
         try:
-            self._parse(os.pread(self._fd, HEADER, 0), os.fstat(self._fd).st_size)
+            self._parse(self._blob.pread(HEADER, 0), self._blob.size)
         except Exception:
-            os.close(self._fd)
+            self._blob.close()
             raise
 
     def _parse(self, h: bytes, file_size: int) -> None:
@@ -70,15 +69,13 @@ class SparseImage:
             n, rel = divmod(offset, self._band)
             want = min(self._band - rel, end - offset)
             base = self._map.get(n)
-            data = os.pread(self._fd, want, base + rel) if base is not None else b""
+            data = self._blob.pread(want, base + rel) if base is not None else b""
             parts.append(data + bytes(want - len(data)))
             offset += want
         return b"".join(parts)
 
     def close(self) -> None:
-        if self._fd >= 0:
-            os.close(self._fd)
-            self._fd = -1
+        self._blob.close()
 
     def __enter__(self) -> SparseImage:
         return self
