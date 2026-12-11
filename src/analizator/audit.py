@@ -25,10 +25,25 @@ def event_hash(event: AuditEvent) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
+def sidecar_path(path: str) -> str:
+    """Where AuditLog mirrors the current chain head, rewritten on every append (TP-2)."""
+    return path + ".head"
+
+
+def read_head(path: str) -> str | None:
+    """The sidecar head without scanning the log; None when no sidecar exists."""
+    try:
+        with open(sidecar_path(path), encoding="utf-8") as fh:
+            h = fh.read().strip()
+    except OSError:
+        return None
+    return h or None
+
+
 def verify(path: str) -> VerifyResult:
     head, n = GENESIS, 0
     if not os.path.exists(path):
-        return VerifyResult(True, 0, head)
+        return _with_sidecar(VerifyResult(True, 0, head), path)
     with open(path, encoding="utf-8") as fh:
         for n, line in enumerate(fh, 1):
             try:
@@ -42,7 +57,15 @@ def verify(path: str) -> VerifyResult:
             if event_hash(ev) != stored:
                 return VerifyResult(False, n - 1, head, "entry hash mismatch", n)
             head = stored
-    return VerifyResult(True, n, head)
+    return _with_sidecar(VerifyResult(True, n, head), path)
+
+
+def _with_sidecar(res: VerifyResult, path: str) -> VerifyResult:
+    """A sidecar whose head disagrees with the scanned chain: one of them moved outside AuditLog."""
+    sc = read_head(path)
+    if sc is not None and sc != res.head:
+        return VerifyResult(False, res.entries, res.head, "sidecar head mismatch", None)
+    return res
 
 
 class AuditLog:
@@ -86,3 +109,7 @@ class AuditLog:
             fh.flush()
             os.fsync(fh.fileno())
         self._head = h
+        with open(sidecar_path(self._path), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(h + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())

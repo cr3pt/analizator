@@ -1,8 +1,9 @@
 import json
+import os
 
 import pytest
 
-from analizator.audit import GENESIS, AuditLog, verify
+from analizator.audit import GENESIS, AuditLog, read_head, verify
 from analizator.contracts.types import AuditEvent
 
 
@@ -64,3 +65,24 @@ def test_corrupt_log_refuses_to_open(tmp_path):
     open(p, "a").write("garbage\n")
     with pytest.raises(ValueError):
         AuditLog(p)
+
+
+def test_head_sidecar_written_and_used(tmp_path):
+    p, log = _log(tmp_path, 2)
+    assert read_head(p) == log.head != GENESIS
+    assert open(p + ".head", encoding="utf-8").read().strip() == log.head
+    assert verify(p).ok
+
+
+def test_sidecar_missing_falls_back_to_full_scan(tmp_path):
+    p, _ = _log(tmp_path)
+    os.remove(p + ".head")
+    assert verify(p).ok
+
+
+def test_stale_or_forged_sidecar_detected(tmp_path):
+    p, log = _log(tmp_path, 2)
+    open(p + ".head", "w", encoding="utf-8").write("f" * 64 + "\n")
+    res = verify(p)
+    assert not res.ok and res.error == "sidecar head mismatch"
+    assert res.entries == 2 and res.head == log.head and res.line is None
