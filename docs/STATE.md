@@ -9,7 +9,7 @@
   1. Obraz E01 (pyewf), DMG (imageio/dmg.py) i tablice partycji sa dekodowane w procesie rodzica. GUI: worker na kazde zadanie (opoznienie niezmierzone).
   2. macOS: worker CLI bez sandboxa systemowego (decyzja B); tryb zapisywany w audycie scan_start (`sandbox`, `parser_process`); flaga `--unsafe-no-sandbox` = T-012f3.
   7. Worker: scan ~0,75x, digests ~0,6x szybkosci w procesie (docs/BENCHMARK.md); brak pomiaru na Macu i obrazie 100 GB.
-  3. pytsk3 nie ma wheeli cp315: `pip install .[fs]` kompiluje ze zrodel (macOS: potrzebne Xcode CLT). Niesprawdzone na macOS 27.
+  3. (rozwiazane 2026-12-11) pytsk3 20261210 ma wheele cp315 dla Linux x86_64 i macOS arm64.
   4. Filtr seccomp aarch64 sprawdzony tylko interpreterem BPF w tescie, nie na prawdziwym jadrze aarch64.
   5. Walidacja na prawdziwych obrazach dfvfs (VALIDATION.md); brak wielosegmentowego E01 i exFAT z plikami. APFS: brak snapshotow i usunietych plikow (T-010d).
   6. GUI: testy offscreen przechodza, aplikacja nie byla uruchomiona recznie.
