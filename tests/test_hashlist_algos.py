@@ -53,3 +53,18 @@ def test_distinct_hash_layout_rejects_unknown_algo(db, tmp_path):
     con.close()
     with pytest.raises(ValueError, match="unsupported algorithms"):
         db.import_nsrl_sqlite("n", str(p), ("sha512",))
+
+
+def test_distinct_hash_columns_selected_by_name(db, tmp_path):
+    """Reordered DISTINCT_HASH view: columns are picked by name, not position (TP-4)."""
+    p = tmp_path / "r.db"
+    con = sqlite3.connect(p)
+    con.execute("CREATE TABLE FILE (sha256 TEXT, sha1 TEXT, md5 TEXT)")
+    con.execute("INSERT INTO FILE VALUES (?,?,?)", (H256, H1, MD5))
+    con.execute("CREATE VIEW DISTINCT_HASH AS SELECT md5, sha1, sha256 FROM FILE")
+    con.commit()
+    con.close()
+    stats = db.import_nsrl_sqlite("nsrl", str(p))
+    assert (stats.added, stats.invalid) == (3, 0)
+    assert db.lookup(H256) and db.lookup(H1) and db.lookup(MD5)
+    assert [m.algo for m in db.lookup(H1)] == ["sha1"]
