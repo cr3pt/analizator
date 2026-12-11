@@ -158,6 +158,8 @@ them into the query is inert.
         self._ensure_list(name, disposition, f"nsrl-rdsv3:{Path(db_path).name}")
         src = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
         try:
+            src.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)  # a downloaded file: no trusted schema
+            src.setconfig(sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA, False)
             names = {r[0] for r in src.execute("SELECT name FROM sqlite_master")}
             table = "DISTINCT_HASH" if "DISTINCT_HASH" in names else "FILE"
             query = f"SELECT {', '.join(algos)} FROM {table}"

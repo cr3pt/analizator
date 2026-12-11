@@ -22,6 +22,8 @@ Reader = Callable[[int, int], bytes]  # (offset, size) -> bytes; raises OSError 
 MAX_BAD_LOGGED = 10_000
 BLKGETSIZE64 = 0x80081272
 BLKSSZGET = 0x1268
+DKIOCGETBLOCKSIZE = 0x40046418  # macOS <sys/disk.h>: _IOR('d', 24, uint32_t)
+DKIOCGETBLOCKCOUNT = 0x40086419  # _IOR('d', 25, uint64_t)
 
 
 @dataclass(slots=True)
@@ -58,6 +60,12 @@ def source_geometry(fd: int) -> tuple[int, int, bool]:
 
         size = struct.unpack("Q", fcntl.ioctl(fd, BLKGETSIZE64, b"\0" * 8))[0]
         sector = struct.unpack("i", fcntl.ioctl(fd, BLKSSZGET, b"\0" * 4))[0]
+    elif sys.platform == "darwin":  # lseek(SEEK_END) on /dev/(r)diskN gives 0 on macOS
+        import fcntl
+        import struct
+
+        sector = struct.unpack("I", fcntl.ioctl(fd, DKIOCGETBLOCKSIZE, b"\0" * 4))[0]
+        size = struct.unpack("Q", fcntl.ioctl(fd, DKIOCGETBLOCKCOUNT, b"\0" * 8))[0] * sector
     if size <= 0:
         raise ValueError("cannot determine device size (on macOS use /dev/rdiskN; see docs/ACQUISITION.md)")
     return size, sector, True
