@@ -79,6 +79,8 @@ def file_handler(fs: FileSystem, path: str, *, max_read: int = MAX_READ) -> Evid
 # --- File sets (T-037b): the worker decodes the container, the parent only serves file bytes ----
 SINGLE_FILE_KINDS = frozenset({"dmg", "vmdk", "qcow2", "vhd", "vhdx", "sparseimage"})
 DIR_KINDS = frozenset({"sparsebundle"})
+SEGMENT_KINDS = frozenset({"e01", "ex01"})  # file i = segment i (pyewf.glob order)
+MAX_SEGMENTS = 20_000
 _DIR_FIXED = ("Info.plist", "token")  # sparsebundle: file 0, 1; file 2 + n = bands/<n in hex>
 
 
@@ -96,17 +98,27 @@ class FileSetHandler:
     def __init__(self, kind: str, path: str, max_read: int = MAX_READ) -> None:
         from analizator.imageio.blob import FileBlob, FileDir
 
-        if kind not in SINGLE_FILE_KINDS | DIR_KINDS:
+        if kind not in SINGLE_FILE_KINDS | DIR_KINDS | SEGMENT_KINDS:
             raise ValueError(f"not a container kind: {kind}")
         self.kind, self._max_read = kind, max_read
         self._dir = FileDir(path) if kind in DIR_KINDS else None
-        self._file = None if self._dir else FileBlob(path)
+        self._file = None if self._dir or kind in SEGMENT_KINDS else FileBlob(path)
+        self._segments: list[Any] = []
+        if kind in SEGMENT_KINDS:
+            from analizator.imageio.ewf import load_pyewf
+
+            names = list(load_pyewf().glob(path))  # segment NAMES from the path; no content parsed
+            if not names or len(names) > MAX_SEGMENTS:
+                raise ValueError(f"EWF segment set of {path} not found or too large")
+            self._segments = [FileBlob(n) for n in names]
         self.requests = 0
         self.bytes_served = 0
 
     def _blob(self, index: int) -> Any:
         if self._dir is not None:
             return self._dir.open(dir_member(index))
+        if self._segments:
+            return self._segments[index] if index < len(self._segments) else None
         if index != 0:
             raise EvidenceReadError("file index out of range")
         return self._file
@@ -125,6 +137,6 @@ class FileSetHandler:
         return None if blob is None else int(blob.size)
 
     def close(self) -> None:
-        for res in (self._dir, self._file):
+        for res in (self._dir, self._file, *self._segments):
             if res is not None:
                 res.close()

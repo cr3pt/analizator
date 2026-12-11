@@ -1,9 +1,9 @@
 # FILE: src/analizator/isolated.py
 """Evidence opened for analysis without decoding hostile containers in this process (T-037c).
 
-open_evidence() returns a RawImage for RAW files and devices (no parsing: plain pread), an
-EwfImage for E01/Ex01 (libewf in this process until T-037d), and an IsolatedImage for every other
-container: DMG, VMDK, qcow2, VHD, VHDX, .sparseimage and sparsebundle. An IsolatedImage only opens
+open_evidence() returns a RawImage for RAW files and devices (no parsing: plain pread) and an
+IsolatedImage for every container: E01/Ex01 (libewf runs in the worker, T-037d),
+DMG, VMDK, qcow2, VHD, VHDX, .sparseimage and sparsebundle. An IsolatedImage only opens
 the container's files read-only; decoding, partition scanning and hashing run in workers.
 """
 import re
@@ -14,7 +14,7 @@ from analizator.contracts.types import ImageInfo, Partition
 from analizator.hashing import Digests, hash_image
 from analizator.imageio import open_image, sniff
 from analizator.partitions import PartitionTable, scan
-from analizator.worker.evidence import DIR_KINDS, SINGLE_FILE_KINDS, FileSetHandler
+from analizator.worker.evidence import DIR_KINDS, SEGMENT_KINDS, SINGLE_FILE_KINDS, FileSetHandler
 from analizator.worker.limits import Limits
 
 TASK = "analizator.worker.tasks.image"
@@ -31,6 +31,7 @@ class IsolatedImageError(RuntimeError):
 class _Probe:
     info: ImageInfo
     table: PartitionTable
+    stored: dict[str, str]
 
 
 def _int(v: Any, lo: int = 0, hi: int = MAX_SIZE) -> int:
@@ -85,11 +86,16 @@ class IsolatedImage:
             parts = d.get("partitions")
             warns = d.get("warnings")
             scheme = d.get("scheme")
+            stored = d.get("stored_hashes", {})
             if type(parts) is not list or type(warns) is not list or len(parts) > 1024:
                 raise IsolatedImageError("worker sent an invalid partition table")
+            if not isinstance(stored, dict) or set(stored) - {"md5", "sha1"} or any(
+                    type(v) is not str or not _HEX.fullmatch(v) or len(v) != (32 if k == "md5" else 40)
+                    for k, v in stored.items()):
+                raise IsolatedImageError("worker sent invalid stored hashes")
             self._probe = _Probe(ImageInfo(self.path, size, self.kind, sector), PartitionTable(
                 None if scheme is None else _text(scheme, 16), tuple(_partition(p, size) for p in parts),
-                tuple(_text(w, 500) for w in warns[:64])))
+                tuple(_text(w, 500) for w in warns[:64])), dict(stored))
         return self._probe
 
     def info(self) -> ImageInfo:
@@ -97,6 +103,10 @@ class IsolatedImage:
 
     def partition_table(self) -> PartitionTable:
         return self._probed().table
+
+    def stored_hashes(self) -> dict[str, str]:
+        """Acquisition hashes stored in an E01 (read by the worker); empty for other containers."""
+        return dict(self._probed().stored)
 
     def digests(self) -> Digests:
         d = self._run("hash")
@@ -123,7 +133,7 @@ class IsolatedImage:
 
 def open_evidence(path: str, sandbox: bool = True) -> Any:
     kind = sniff(path)
-    if kind in SINGLE_FILE_KINDS | DIR_KINDS:
+    if kind in SINGLE_FILE_KINDS | DIR_KINDS | SEGMENT_KINDS:
         return IsolatedImage(path, kind, sandbox)
     return open_image(path)
 

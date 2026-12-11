@@ -34,7 +34,8 @@ def run(ch: Channel, p: dict[str, Any]) -> None:
         table = scan(img)
         ch.artifact(Artifact(META_MODULE, "image_info", "/", None, {
             "size": info.size, "sector_size": info.sector_size, "scheme": table.scheme,
-            "warnings": list(table.warnings)[:64], "partitions": [asdict(x) for x in table.partitions][:1024]}))
+            "warnings": list(table.warnings)[:64], "partitions": [asdict(x) for x in table.partitions][:1024],
+            "stored_hashes": dict(getattr(img, "stored_hashes", dict)())}))
     else:
         from analizator.hashing import hash_image
 

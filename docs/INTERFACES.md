@@ -186,7 +186,7 @@ Container readers (DmgImage, VmdkImage, Qcow2Image, VhdImage, VhdxImage, SparseI
 - Worker: `worker.container.open_container(ch, kind) -> ImageSource`, `Window(src, offset, length)`; `Channel.read(offset, length, file=0)`, `Channel.stat(file)`.
 
 ## Dowod izolowany (T-037c, isolated.py)
-- `open_evidence(path, sandbox=True)` -> `RawImage` (RAW, urzadzenia), `EwfImage` (E01, do T-037d) albo `IsolatedImage` (pozostale kontenery).
+- `open_evidence(path, sandbox=True)` -> `RawImage` (RAW, urzadzenia) albo `IsolatedImage` (kontenery, takze E01/Ex01: pliki = segmenty z pyewf.glob, w workerze `EwfImage(list[Blob])` przez `open_file_objects`). `IsolatedImage.stored_hashes()` = hashe zapisane w E01.
 - `IsolatedImage(path, kind)`: `info()`, `partition_table()`, `digests()` (z workera `analizator.worker.tasks.image`, ops info/hash; rodzic waliduje odpowiedz), `handler()` -> FileSetHandler, `close()`. Brak `read_at`.
 - `partition_table(img)`, `media_digests(img)`: dzialaja dla obu rodzajow.
 - `worker.tasks.fs` params: `container` (rodzaj) + `window` [offset, length] -> worker dekoduje kontener i wycina partycje (`worker.container.Window`).
