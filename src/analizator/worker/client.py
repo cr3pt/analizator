@@ -77,11 +77,7 @@ class Channel:
 
     def done(self) -> None:
         if self.errors_suppressed:
-            self._send(ErrorMsg(
-                None, f"{self.errors_suppressed} further errors suppressed by MAX_ERRORS",
-            )[:MAX_STR] if False else ErrorMsg(
-                None, f"{self.errors_suppressed} further errors suppressed by MAX_ERRORS",
-            ))
+            self._send(ErrorMsg(None, f"{self.errors_suppressed} further errors suppressed by MAX_ERRORS"))
         self._send(Done(self.sent))
 
 
