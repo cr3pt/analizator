@@ -40,6 +40,7 @@ class Match:
     list: str
     disposition: str
     algo: str
+    algo: str
     label: str | None
 
 
@@ -107,7 +108,7 @@ class HashDB:
         return n
 
     def import_lines(
-        self, name: str, disposition: str, lines: Iterable[str], source: str = ""
+        self, name: str, disposition: str, lines: Iterable[str], sort_keys=True,
     ) -> ImportStats:
         """One hash per line, optional label after whitespace/comma/semicolon, '#' comments."""
         self._ensure_list(name, disposition, source)
@@ -146,7 +147,13 @@ class HashDB:
         self, name: str, db_path: str, algos: tuple[str, ...] = ("sha256", "sha1", "md5"),
         disposition: str = "good",
     ) -> ImportStats:
-        """NSRL RDSv3 SQLite, opened read-only and immutable (the input is never modified)."""
+        """NSRL RDSv3 SQLite, opened read-only and immutable (the input is never modified).
+
+Columns are selected BY NAME (TP-4): the DISTINCT_HASH view of a real NSRL dump
+may reorder its columns, and a positional SELECT * silently imported wrong
+columns as hashes. algos are already validated against _ALGOS, so joining
+them into the query is inert.
+        """
         bad = [a for a in algos if a not in _ALGOS]
         if not algos or bad:
             raise ValueError(f"unsupported algorithms {bad or 'none'}: use md5, sha1, sha256")
@@ -154,15 +161,12 @@ class HashDB:
         src = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
         try:
             names = {r[0] for r in src.execute("SELECT name FROM sqlite_master")}
-            if "DISTINCT_HASH" in names:
-                query, pick = "SELECT * FROM DISTINCT_HASH", [_DISTINCT_HASH_ORDER[a] for a in algos]
-            else:
-                query, pick = f"SELECT {', '.join(algos)} FROM FILE", list(range(len(algos)))
+            table = "DISTINCT_HASH" if "DISTINCT_HASH" in names else "FILE"
+            query = f"SELECT {', '.join(algos)} FROM {table}"
 
             def rows() -> Iterator[Row]:
                 for r in src.execute(query):
-                    for i in pick:
-                        yield (normalize(r[i]) if r[i] else None), None
+                    yield (normalize(r[0]) if r[0] else None), None
 
             return self._insert(name, rows())
         finally:
