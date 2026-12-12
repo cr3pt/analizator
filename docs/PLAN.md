@@ -26,7 +26,7 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-008a E01/Ex01 (libewf) | done | 54e26f8 |
 | T-008b1 DMG UDIF | done | 47bd402 |
 | T-008b2 sparsebundle, LZFSE w DMG | done | 4367b7d |
-| T-008b3 szyfrowane DMG (encrcdsa, AEA) | zablokowane | — (wymaga zgody prawnej i zaszyfrowanego obrazu) |
+| T-008b3 szyfrowane DMG (encrcdsa, AEA) | done | encrcdsa v2 z macOS 27 (2026-12-12); AEA i v1: czytelna odmowa |
 | T-008d .sparseimage (UDSP) | done | 5c73e93 |
 | T-008e VHD (staly, dynamiczny) | done | 5c73e93 |
 | T-008f VMDK (sparse, streamOptimized) | done | 755a36a |
@@ -120,7 +120,7 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-008f | VMDK: monolithicSparse i streamOptimized (jeden plik) | S | T-004 | Odczyt zgodny z qemu-img na ext2.vmdk (dfvfs) i wersji streamOptimized | DONE | 2026-12-08; ziarna deflate z limitem rozmiaru; deskryptory z plikami flat/split odrzucane |
 | T-008g | qcow2 v2/v3 (zlib, zstd) | S | T-004 | Odczyt zgodny z qemu-img na ext2.qcow2 (dfvfs) i wariantach zstd/v2 | DONE | 2026-12-08; obrazy z plikiem bazowym (backing), szyfrowane, z zewnetrznym plikiem danych i extended L2 odrzucane; migawki wewnetrzne pomijane (czytany stan aktywny) |
 | T-008h | VHDX (staly i dynamiczny) | S | T-004 | Odczyt zgodny z qemu-img; wybor naglowka po CRC-32C i numerze sekwencji | DONE | 2026-12-08; tylko obrazy z qemu-img (brak publicznej probki z Hyper-V); niepusty log (nieczyste zamkniecie) i rozniczkowe odrzucane |
-| T-008b3 | Szyfrowane DMG (encrcdsa, AEA) - haslo bez argv | M | T-008b1 | Test na zaszyfrowanym obrazie | TODO | tylko za zgoda/prawnie; teraz czytelna odmowa |
+| T-008b3 | Szyfrowane DMG (encrcdsa, AEA) - haslo bez argv | M | T-008b1 | Test na zaszyfrowanym obrazie | DONE | 2026-12-12: imageio/encrypted_dmg.py, deszyfrowanie tylko w workerze; haslo przez --password-env/--password-prompt z --legal-basis (to samo co APFS); klucz opakowany 3DES (starsze macOS) lub AES-192 (macOS 27); probki enc128/enc256 z hdiutil (dane przyciete); ok. 50 MB/s; AEA1 i cdsaencr (v1) odmowa; `hash`, `partitions` i GUI nie maja jeszcze opcji hasla |
 | T-009 | Partycje GPT, MBR, APM | M | T-004 | Obrazy testowe | DONE | obrazy syntetyczne |
 | T-010a | Spike APFS: libfsapfs-python 20261030 (snapshoty, wheele cp315), pytsk3 APFS | S | T-002 | Decyzja w SPEC §3 | DONE | 2026-12-07: API sprawdzone na zainstalowanej paczce; brak API snapshotow i usunietych plikow |
 | T-010b | Adapter APFS: wolumen, drzewo, odczyt, xattr, czasy (w tym added time), CLI --volume, przez workera | M | T-010a, T-009 | Drzewo plikow z prawdziwego obrazu APFS | DONE | 2026-12-08: prawdziwy obraz APFS z macOS 12 (dfvfs apfs.raw): drzewo, odczyt, xattr, resource fork, symlink, czasy ns przez workera (tests/test_real_images.py); tests/test_apfs_real.py (GPT z hdiutil, added time) nadal do uruchomienia na Macu |

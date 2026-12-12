@@ -185,7 +185,7 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     if p["container"] is not None:
         from analizator.worker.container import Window, open_container
 
-        image = Window(open_container(ch, p["container"]), *p["window"])
+        image = Window(open_container(ch, p["container"], secret), *p["window"])
     else:
         image = RemoteImage(ch, p["size"])
     if p["op"] == "carve" and p["scope"] == "all":
