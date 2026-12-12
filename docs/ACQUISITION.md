@@ -56,7 +56,7 @@ Sprzętowy blokator zapisu jest nadal zalecany. Blokada programowa jest tylko dr
 
 - Wynik: tar w formacie PAX, `DOWOD.tar.manifest.jsonl` i `DOWOD.tar.json`, wszystkie z uprawnieniami 0444.
 - Manifest ma jeden wiersz na wpis: ścieżka, tryb, uid i gid, rozmiar, czasy mtime/atime/ctime/btime (btime tylko tam, gdzie OS go podaje), MD5/SHA-1/SHA-256, nazwy i rozmiary xattr, cel dowiązania.
-- Pliki są otwierane `O_RDONLY|O_NOFOLLOW|O_NONBLOCK` oraz `O_NOATIME` (Linux, właściciel lub root), więc atime się nie zmienia. Dowiązania są zapisywane jako dowiązania. FIFO, gniazda i urządzenia trafiają tylko do manifestu i nigdy nie są otwierane.
+- Pliki są otwierane `O_RDONLY|O_NOFOLLOW|O_NONBLOCK` oraz `O_NOATIME` (Linux, właściciel lub root), więc atime się nie zmienia. macOS nie ma `O_NOATIME`: czytanie z wolumenu zamontowanego do zapisu zmienia atime na źródle. Manifest zapisuje atime sprzed odczytu, a pliki przeczytane bez ochrony liczy pole `atime_unprotected` (sidecar, audyt `collect_done`, ostrzeżenie CLI). Na macOS przemontuj źródło tylko do odczytu (`sudo mount -u -r /Volumes/X`) albo zbieraj ze snapshotu. Dowiązania są zapisywane jako dowiązania. FIFO, gniazda i urządzenia trafiają tylko do manifestu i nigdy nie są otwierane.
 - Wartości xattr są zapisywane jako rekordy `SCHILY.xattr.*`, w tym `com.apple.quarantine` i `kMDItemWhereFroms` na macOS.
 - Wynik nie może trafić do katalogu źródłowego.
 - Błąd pojedynczego wpisu (np. brak dostępu) jest zapisywany w manifeście i akwizycja trwa dalej.

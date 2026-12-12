@@ -3,7 +3,8 @@
 
 For volumes that cannot be imaged physically (e.g. an unlocked APFS volume on Apple Silicon via
 Share Disk). Files are opened read-only, without following symlinks and with O_NOATIME where the
-OS allows it; FIFOs, sockets and devices are recorded but never opened. Extended attributes are
+OS allows it (manifest atimes are taken before reading; files read on a writable mount without
+O_NOATIME, e.g. on macOS, are counted in atime_unprotected); FIFOs, sockets and devices are recorded but never opened. Extended attributes are
 stored as SCHILY.xattr.* PAX records (values) and in the manifest (names and sizes).
 """
 import hashlib
@@ -34,6 +35,7 @@ class LogicalResult:
     manifest_sha256: str = ""
     started_ns: int = 0
     finished_ns: int = 0
+    atime_unprotected: int = 0  # files read without O_NOATIME on a writable mount (atime may have changed)
 
 
 def _xattrs(path: str) -> dict[str, bytes]:
@@ -48,12 +50,22 @@ def _times(st: os.stat_result) -> dict[str, int | None]:
             "btime_ns": round(birth * 1e9) if birth is not None else None}
 
 
-def _open_ro(path: str) -> int:
+def _open_ro(path: str) -> tuple[int, bool]:
+    """Open read-only; the flag says whether atime is protected (O_NOATIME applied)."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    if _NOATIME:
+        try:
+            return os.open(path, flags | _NOATIME), True
+        except PermissionError:
+            pass  # O_NOATIME needs file ownership or CAP_FOWNER
+    return os.open(path, flags), False
+
+
+def _read_only_mount(fd: int) -> bool:
     try:
-        return os.open(path, flags | _NOATIME)
-    except PermissionError:
-        return os.open(path, flags)  # O_NOATIME needs file ownership or CAP_FOWNER
+        return bool(os.fstatvfs(fd).f_flag & getattr(os, "ST_RDONLY", 1))
+    except OSError:
+        return False
 
 
 class _HashingReader:
@@ -98,10 +110,12 @@ def _member(tar: tarfile.TarFile, path: str, rel: str, st: os.stat_result, res: 
     info.pax_headers = {f"SCHILY.xattr.{k}": v.decode("utf-8", "surrogateescape") for k, v in xa.items()}
     info.pax_headers["analizator.btime_ns"] = str(rec["btime_ns"] or "")
     if stat.S_ISREG(st.st_mode):
-        fd = _open_ro(path)
+        fd, noatime = _open_ro(path)
         try:
             if os.fstat(fd).st_ino != st.st_ino:
                 raise OSError("file replaced during acquisition")
+            if not noatime and not _read_only_mount(fd):
+                res.atime_unprotected += 1  # macOS has no O_NOATIME: mount the source read-only
             r = _HashingReader(fd)
             tar.addfile(info, r)  # type: ignore[arg-type]
         finally:

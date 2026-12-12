@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import platform
+import sys
 from dataclasses import asdict
 
 from analizator import __version__
@@ -83,7 +84,8 @@ def cmd_collect(a: argparse.Namespace) -> int:
             case.audit.append(case.examiner, "collect_done", a.out, sha256=res.tar_sha256,
                               details={"source": a.source, "files": res.files, "bytes": res.bytes,
                                        "manifest": res.manifest, "manifest_sha256": res.manifest_sha256,
-                                       "errors": len(res.errors), "skipped": len(res.skipped)})
+                                       "errors": len(res.errors), "skipped": len(res.skipped),
+                                       "atime_unprotected": res.atime_unprotected})
     finally:
         if case:
             case.close()
@@ -92,4 +94,8 @@ def cmd_collect(a: argparse.Namespace) -> int:
     else:
         print(f"{a.out}: {res.files} files, {res.bytes} bytes, {len(res.errors)} errors, "
               f"{len(res.skipped)} special files skipped\nSHA256 {res.tar_sha256}\nmanifest {res.manifest}")
+    if res.atime_unprotected:
+        print(f"warning: {res.atime_unprotected} files read on a writable mount without O_NOATIME; their atime "
+              "on the source may have changed (manifest keeps the original). Mount the source read-only "
+              "(macOS: mount -u -r, or a snapshot) before collecting.", file=sys.stderr)
     return EXIT_OK

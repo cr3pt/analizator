@@ -39,8 +39,12 @@ def test_collect_tar_manifest_and_read_only(tree, tmp_path):
     before = os.stat(root / "big.bin")
     res = collect(str(root), out)
     assert res.files == 2 and res.bytes == 5 + (3 << 20) and res.skipped == ["pipe"] and res.errors == []
-    assert os.stat(root / "big.bin").st_atime_ns == before.st_atime_ns  # O_NOATIME (owner/root)
     man = {r["path"]: r for r in map(json.loads, open(res.manifest))}
+    assert man["big.bin"]["atime_ns"] == before.st_atime_ns  # taken before reading
+    if hasattr(os, "O_NOATIME"):  # Linux, owner/root
+        assert res.atime_unprotected == 0 and os.stat(root / "big.bin").st_atime_ns == before.st_atime_ns
+    else:  # macOS: no O_NOATIME, so a writable source is reported instead of silently touched
+        assert res.atime_unprotected == 2
     a = man["Users/anna/Documents/a.txt"]
     assert a["sha256"] == hashlib.sha256(b"alpha").hexdigest() and a["mtime_ns"] == 1_700_000_000 * 10**9
     assert man["link"]["link_target"] == "/etc/passwd" and "sha256" not in man["link"]
@@ -122,3 +126,27 @@ def test_darwin_xattr_path_uses_libc_without_following_links(monkeypatch):
     assert hx.read_xattrs("/x", 50, platform="darwin") == {"com.apple.quarantine": b"0083;5f;Safari;"}
     assert calls and all(opts == hx.XATTR_NOFOLLOW for _, opts in calls)
     assert hx.read_xattrs("/x", 50, platform="win32") == {}
+
+
+def test_collect_reports_unprotected_atime(tree, tmp_path, monkeypatch):
+    import analizator.acquire_logical as al
+
+    root, _ = tree
+    monkeypatch.setattr(al, "_NOATIME", 0)  # as on macOS
+    res = collect(str(root), str(tmp_path / "ev.tar"))
+    assert res.atime_unprotected == 2
+    monkeypatch.setattr(al, "_read_only_mount", lambda fd: True)
+    assert collect(str(root), str(tmp_path / "ev2.tar")).atime_unprotected == 0
+
+
+def test_cli_collect_warns_about_unprotected_atime(tree, tmp_path, monkeypatch, capsys):
+    import analizator.acquire_logical as al
+
+    root, _ = tree
+    monkeypatch.setattr(al, "_NOATIME", 0)
+    monkeypatch.setattr(al, "_read_only_mount", lambda fd: False)
+    case = str(tmp_path / "case.noindex")
+    assert main(["collect", str(root), "--out", str(tmp_path / "w.tar"), "--case", case]) == 0
+    assert "2 files read on a writable mount without O_NOATIME" in capsys.readouterr().err
+    done = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))][-1]
+    assert done["details"]["atime_unprotected"] == 2
