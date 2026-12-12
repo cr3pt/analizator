@@ -4,7 +4,7 @@
 QTableView + a list model: millions of timeline rows stay cheap (only visible cells are drawn).
 Cells are returned as plain strings for DisplayRole, so Qt never interprets markup.
 """
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, QTimer
@@ -58,6 +58,7 @@ class FilterTable(QWidget):
     def __init__(self, columns: Sequence[tuple[str, str]], parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.all_rows: list[dict[str, Any]] = []
+        self.predicate: Callable[[dict[str, Any]], bool] | None = None  # extra filter, e.g. time range
         self.model = RowsModel(columns)
         self.view = QTableView()
         self.view.setModel(self.model)
@@ -74,7 +75,7 @@ class FilterTable(QWidget):
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
         self._debounce.setInterval(250)
-        self._debounce.timeout.connect(self._apply)
+        self._debounce.timeout.connect(self.apply)
         self.filter.textChanged.connect(lambda _t: self._debounce.start())
         self.count = QLabel("")
         self.count.setTextFormat(Qt.TextFormat.PlainText)
@@ -90,12 +91,14 @@ class FilterTable(QWidget):
 
     def set_rows(self, rows: list[dict[str, Any]]) -> None:
         self.all_rows = rows
-        self._apply()
+        self.apply()
 
-    def _apply(self) -> None:
+    def apply(self) -> None:
         keys = [k for k, _ in self.model.columns]
         text = self.filter.text()
         shown = [r for r in self.all_rows if matches(r, text, keys)] if text.strip() else self.all_rows
+        if self.predicate is not None:
+            shown = [r for r in shown if self.predicate(r)]
         self.model.set_rows(shown)
         if len(shown) <= 5000:  # sizing reads every row
             self.view.resizeColumnsToContents()

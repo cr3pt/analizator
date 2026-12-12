@@ -11,6 +11,9 @@
   uruchamia CLI poza drzewem zrodel (`--version`, `ls`, `scan` w workerze z sandboxem na ext4).
   Wynik 2026-12-07 (Linux, Python 3.15.2, extras `fs`): OK, `signatures: 1`.
 
+## Instalatory (T-041)
+- `install.sh` (macOS, Linux) i `install.ps1` (Windows): `docs/INSTALL.md`.
+
 ## Plan dalszych krokow
 - T-021b Homebrew: formula `virtualenv_install_with_resources`, `depends_on "python@3.15"`, zasoby
   pytsk3/libfsapfs-python/libewf-python ze zrodel; test `brew install --build-from-source` i

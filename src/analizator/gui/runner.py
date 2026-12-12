@@ -5,9 +5,10 @@ The dialog closes by itself when the job succeeds; on failure it stays open with
 """
 import contextlib
 import io
+import os
 import time
 
-from PySide6.QtCore import QProcess, Qt, QTimer
+from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -65,6 +66,10 @@ class JobDialog(QDialog):
             self._run_here()
         else:
             argv = self.job.argv()
+            env = QProcessEnvironment.systemEnvironment()
+            for key, value in self.job.env.items():
+                env.insert(key, value)
+            self.proc.setProcessEnvironment(env)
             self.proc.start(argv[0], argv[1:])
             self.timer.start(1000)
         if self.code is None or self.code != 0:
@@ -75,8 +80,17 @@ class JobDialog(QDialog):
         from analizator.cli import main
 
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            code = main(list(self.job.args))
+        saved = {k: os.environ.get(k) for k in self.job.env}
+        os.environ.update(self.job.env)
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = main(list(self.job.args))
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
         for line in out.getvalue().splitlines():
             self._line(line)
         self._done(code)
