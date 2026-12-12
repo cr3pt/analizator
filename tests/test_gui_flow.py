@@ -80,7 +80,7 @@ def test_new_case_add_image_scan_without_terminal(qapp, fake, tmp_path):
         log = win.log.toPlainText()
         assert "$ analizator hash --case" in log and "--no-signatures" in log and "exit 0" in log
         win.artifacts.filter.setText("zzz-nothing")
-        win.artifacts._apply()
+        win.artifacts.apply()
         assert win.artifacts.model.rowCount() == 0 and win.artifacts.count.text().startswith("0 /")
         assert not shown
     finally:
@@ -137,3 +137,123 @@ def test_real_child_process_and_cancel(qapp, tmp_path):
     dlg = runner.JobDialog(None, Sleep("sleep", ()))
     QTimer.singleShot(500, dlg._cancel)
     assert dlg.run() == runner.CANCELLED
+
+
+def test_timeline_tz_range_annotations_report_verify(qapp, fake, tmp_path):
+    img, shown = fake
+    win = MainWindow()
+    ct = win.ct
+    try:
+        win.new_case(str(tmp_path / "t"))
+        win.add_image(img)
+        assert win.run_scan([]) == 0
+        assert ct.build_timeline() == 0 and win.tabs.currentWidget() is ct.timeline
+        assert ct.timeline_file and "/exports/timeline-disk-pall-v0-" in ct.timeline_file
+        rows = ct.timeline.model.rows
+        assert any(r["path"] == "/note.txt" and r["time"] == "1970-01-01T00:00:03.000000000Z" for r in rows)
+        assert ct.set_tz("Europe/Warsaw")
+        assert any(r["time"].startswith("1970-01-01T01:00:03") for r in ct.timeline.model.rows)
+        assert win.artifacts.model.rows[0]["time"].endswith("+01:00")
+        assert not ct.set_tz("Mars/Olympus") and shown and win.tz == "Europe/Warsaw"
+        ct.date_from.setText("1970-01-02")
+        ct._range_changed()
+        assert ct.timeline.model.rowCount() == 0 and win.artifacts.model.rowCount() == 0
+        ct.date_from.setText("")
+        ct.date_to.setText("1970-01-01")
+        ct._range_changed()
+        assert ct.timeline.model.rowCount() == len(ct.timeline.all_rows)
+        # tag the first artifact, note the evidence, bookmark a file
+        win.tabs.setCurrentWidget(win.artifacts)
+        win.artifacts.view.selectRow(0)
+        assert ct.current_target()[0] == "artifact" and ct.annotate("tag", "malware") == 0
+        win.tabs.setCurrentWidget(ct.annotations)
+        assert ct.current_target() == ("evidence", "1") and ct.annotate("note", "dysk z biura") == 0
+        assert ct.annotate("bookmark", "x") == 1 and "Bookmarks are for files" in shown[-1]
+        win.tabs.setCurrentWidget(win.files)
+        win.files.tree.setCurrentItem(win.files.tree.topLevelItem(1))
+        assert ct.current_target() == ("file", "1:/note.txt") and ct.annotate("bookmark", "ważny") == 0
+        kinds = {(r["type"], r["text"]) for r in ct.annotations.all_rows}
+        assert {("tag", "malware"), ("note", "dysk z biura"), ("bookmark", "ważny")} <= kinds
+        assert win.artifacts.all_rows[0]["tags"] == "malware"
+        assert ct.export_report(str(tmp_path / "raport")) == 0 and (tmp_path / "raport.html").is_file()
+        assert ct.export_report(str(tmp_path / "raport.pdf")) == 0
+        assert (tmp_path / "raport.pdf").read_bytes().startswith(b"%PDF")
+        res = ct.verify_audit()
+        assert res.ok and res.entries >= 8 and "Audit log OK" in shown[-1]
+        # reopening the case shows the latest timeline export again
+        again = MainWindow(case=win.ct.win.case.dir.as_posix())
+        assert again.ct.timeline_file == ct.timeline_file and again.ct.timeline.all_rows
+        again.close()
+    finally:
+        win.close()
+
+
+def test_broken_audit_is_reported(qapp, fake, tmp_path, monkeypatch):
+    img, shown = fake
+    monkeypatch.setattr(runner.JobDialog, "exec", lambda self: 0)  # failed jobs keep their dialog open
+    win = MainWindow()
+    try:
+        win.new_case(str(tmp_path / "b"))
+        win.add_image(img)
+        audit = win.case.dir / "audit.jsonl"
+        audit.write_text(audit.read_text().replace("hash_done", "hash_DONE"))
+        assert not win.ct.verify_audit().ok and "FAILED" in shown[-1]
+        assert win.ct.export_report(str(tmp_path / "r.html")) == 3 and "FAILED verification" in shown[-1]
+    finally:
+        win.close()
+
+
+def test_locked_image_asks_for_password_and_passes_it_on(qapp, fake, tmp_path, monkeypatch):
+    from analizator.gui import app as app_mod
+    from analizator.gui import dialogs
+
+    img, shown = fake
+    real = app_mod.Session
+    seen = []
+
+    def session(path, tz=None, unlock=None):
+        seen.append(unlock)
+        if unlock != ("password", "dobre"):
+            raise RuntimeError("encrypted disk image: a password is needed (--password-env/--password-prompt)")
+        return real(path, tz)
+
+    monkeypatch.setattr(app_mod, "Session", session)
+    answers = iter([None, jobs.Unlock("password", "zle", "nakaz"), jobs.Unlock("password", "dobre", "nakaz")])
+    monkeypatch.setattr(app_mod, "ask_unlock", lambda *a: next(answers))
+    win = MainWindow()
+    try:
+        win.load_image(img)  # first prompt cancelled: error shown, nothing opened
+        assert win.session is None and "password is needed" in shown[-1]
+        win.load_image(img)  # wrong password, asked again, then the right one
+        assert win.session is not None and seen[-1] == ("password", "dobre")
+        t = win.target()
+        assert t.unlock.secret == "dobre" and "--password-env" in t.args()
+    finally:
+        win.close()
+    assert dialogs.is_locked_error("volume 0 is encrypted and locked") and not dialogs.is_locked_error("boom")
+
+
+def test_unlock_dialog_validates(qapp, monkeypatch):
+    from analizator.gui import dialogs
+
+    calls = iter([("", "x"), ("pw", "nakaz")])
+
+    def fake_exec(self):
+        secret, basis = next(calls)
+        self.secret.setText(secret)
+        self.basis.setText(basis)
+        return 1
+
+    monkeypatch.setattr(dialogs.UnlockDialog, "exec", fake_exec)
+    u = dialogs.ask_unlock(None, "x.dmg")
+    assert (u.kind, u.secret, u.legal_basis) == ("password", "pw", "nakaz")
+    assert dialogs.UnlockDialog(None, "x").secret.echoMode() == dialogs.QLineEdit.EchoMode.Password
+
+
+def test_child_gets_secret_only_through_environment(qapp):
+    class Echo(jobs.Job):
+        def argv(self):
+            return [sys.executable, "-c", f"import os, sys; print(os.environ['{jobs.SECRET_VAR}'], sys.argv[1:])"]
+
+    code, out = runner.run_job(None, Echo("echo", (), env={jobs.SECRET_VAR: "s3cret"}))
+    assert code == 0 and out[0] == "s3cret []"

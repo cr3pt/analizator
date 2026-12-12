@@ -8,8 +8,10 @@ import json
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from analizator.audit import VerifyResult, verify
 from analizator.commands_fs import _check_tz, printable
@@ -134,3 +136,28 @@ def matches(row: dict[str, Any], text: str, columns: Iterable[str]) -> bool:
     """Case-insensitive substring filter over the given columns; empty text matches everything."""
     needle = text.strip().lower()
     return not needle or any(needle in str(row.get(c, "")).lower() for c in columns)
+
+
+def parse_bound(text: str, tz: str | None = None, end: bool = False) -> int | None:
+    """"YYYY-MM-DD[ HH:MM[:SS]]" in tz (default UTC) -> ns; a bare date as `end` covers the whole day."""
+    text = text.strip().replace("T", " ")
+    if not text:
+        return None
+    zone = ZoneInfo(tz) if tz else UTC
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            dt = datetime.strptime(text, fmt).replace(tzinfo=zone)
+        except ValueError:
+            continue
+        ns = int(dt.timestamp()) * 1_000_000_000
+        if end:
+            ns += (86_400 if fmt == "%Y-%m-%d" else 60 if fmt == "%Y-%m-%d %H:%M" else 1) * 1_000_000_000 - 1
+        return ns
+    raise ValueError(f"bad date {text!r}: use YYYY-MM-DD or YYYY-MM-DD HH:MM[:SS]")
+
+
+def in_range(row: dict[str, Any], start: int | None, stop: int | None) -> bool:
+    ts = row.get("ts_ns")
+    if start is None and stop is None:
+        return True
+    return isinstance(ts, int) and (start is None or ts >= start) and (stop is None or ts <= stop)

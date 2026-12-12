@@ -75,10 +75,13 @@ def format_meta(meta: dict[str, str]) -> str:
 
 
 class Session:
-    def __init__(self, image: str, tz: str | None = None) -> None:
+    def __init__(self, image: str, tz: str | None = None, unlock: tuple[str, str] | None = None) -> None:
+        """unlock: ("password" | "recovery", secret) for an encrypted DMG or APFS volume; kept in memory only."""
         _check_tz(tz)
         self.tz = tz
-        self.img = open_evidence(image)
+        self.unlock = unlock
+        dmg_pw = unlock[1] if unlock and unlock[0] == "password" else None
+        self.img = open_evidence(image, secret=dmg_pw)
         try:
             self.partitions: tuple[Partition, ...] = tuple(scan_partitions(self.img).partitions)
         except Exception:
@@ -91,7 +94,7 @@ class Session:
         """Parsing runs in the sandboxed worker (T-012f2); one short worker per request."""
         part = select_partition(self.img, index)
         if commands_fs.USE_WORKER:
-            fs: Any = WorkerFs(self.img, part, volume=volume)
+            fs: Any = WorkerFs(self.img, part, volume=volume, unlock=self.unlock)
             fs.walk("/", False, lambda e: None)  # opens the filesystem once to fail early
         else:
             fs = InProcessFs(commands_fs.FS_FACTORY(commands_fs._in_process(self.img), part))
