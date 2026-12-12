@@ -35,3 +35,7 @@ incompressible noise); file system metadata is untouched.
 - `spot_macos27.raw.gz`: `hdiutil create -size 64m -fs APFS -format UDRW -srcfolder`, attached without `-nobrowse`,
   `sudo mdutil -i on` and `-E`: `.Spotlight-V100/Store-V2/<uuid>` with `store.db`/`.store.db` whose tables are in
   `dbStr-1..5.map.*` (macOS 10.15+ layout). Data blocks of `ls.bin` zeroed.
+- `enc128_macos27.dmg.gz`, `enc256_macos27.dmg.gz`: `printf 'test-haslo' | hdiutil create -size 20m -fs HFS+|APFS
+  -encryption AES-128|AES-256 -stdinpass -srcfolder` (encrcdsa v2, key wrapped with AES-192). Header, key record, the
+  first and the last two encrypted blocks kept, the rest zeroed. Before trimming, both decrypted with the password to
+  UDIF images whose `a.txt`/`ls.bin` matched the other samples (checked during development).

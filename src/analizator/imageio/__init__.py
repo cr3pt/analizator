@@ -72,7 +72,7 @@ def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage 
     if kind == "sparsebundle":
         return SparseBundleImage(path)
     if kind == "encrypted-dmg":
-        raise ValueError("encrypted disk image (DMG/AEA): not supported yet (T-008b3)")
+        raise ValueError("encrypted disk image: decrypted only in the sandboxed worker (open_evidence with a password)")
     if kind == "dmg":
         return DmgImage(path)
     if kind == "logical":

@@ -87,7 +87,8 @@ def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
     _check_tz(a.tz)
     safe = not getattr(a, "unsafe_no_sandbox", False)
     unlock = secret(a)  # legal basis and secret checked before any evidence is touched
-    with open_evidence(a.image, sandbox=safe) as img:
+    dmg_password = unlock[1] if unlock and unlock[0] == "password" else None
+    with open_evidence(a.image, sandbox=safe, secret=dmg_password) as img:
         part = select_partition(img, a.partition, sandbox=safe)
         volume = getattr(a, "volume", 0) or 0
         if not safe:

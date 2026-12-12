@@ -57,10 +57,11 @@ def _partition(raw: Any, size: int) -> Partition:
                      _text(raw.get("type_id"), 64), None if label is None else _text(label))
 
 
-def _run(handler: Any, params: dict[str, Any], sandbox: bool, limits: Limits) -> dict[str, Any]:
+def _run(handler: Any, params: dict[str, Any], sandbox: bool, limits: Limits,
+         secret: str | None = None) -> dict[str, Any]:
     from analizator.worker.supervisor import run_worker
 
-    res = run_worker(TASK, limits, handler, params=params, sandbox=sandbox)
+    res = run_worker(TASK, limits, handler, params=params, sandbox=sandbox, secret=secret)
     if res.status != "ok" or len(res.artifacts) != 1:
         last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]
         kind = params["container"]
@@ -88,8 +89,10 @@ def _parse_info(d: dict[str, Any], path: str, fmt: str) -> _Probe:
 class IsolatedImage:
     """Container evidence decoded only inside sandboxed workers."""
 
-    def __init__(self, path: str, kind: str, sandbox: bool = True, limits: Limits = IMAGE_LIMITS) -> None:
+    def __init__(self, path: str, kind: str, sandbox: bool = True, limits: Limits = IMAGE_LIMITS,
+                 secret: str | None = None) -> None:
         self.path, self.kind, self.sandbox, self._limits = path, kind, sandbox, limits
+        self._secret = secret  # encrypted DMG password: only ever handed to workers (env)
         self._handler = FileSetHandler(kind, path)
         self._probe: _Probe | None = None
 
@@ -97,7 +100,7 @@ class IsolatedImage:
         return self._handler
 
     def _run(self, op: str) -> dict[str, Any]:
-        return _run(self._handler, {"op": op, "container": self.kind}, self.sandbox, self._limits)
+        return _run(self._handler, {"op": op, "container": self.kind}, self.sandbox, self._limits, self._secret)
 
     def _probed(self) -> _Probe:
         if self._probe is None:
@@ -137,10 +140,11 @@ class IsolatedImage:
         self.close()
 
 
-def open_evidence(path: str, sandbox: bool = True) -> Any:
+def open_evidence(path: str, sandbox: bool = True, secret: str | None = None) -> Any:
+    """secret: password of an encrypted DMG (decrypted only in the workers, T-008b3)."""
     kind = sniff(path)
     if kind in SINGLE_FILE_KINDS | DIR_KINDS | SEGMENT_KINDS:
-        return IsolatedImage(path, kind, sandbox)
+        return IsolatedImage(path, kind, sandbox, secret=secret)
     return open_image(path)
 
 

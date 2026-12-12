@@ -1,5 +1,5 @@
 # FILE: src/analizator/unlock.py
-"""Unlocking encrypted APFS volumes (T-010c): only with an explicit legal basis, never via argv.
+"""Unlocking encrypted APFS volumes (T-010c) and DMGs (T-008b3): only with a legal basis, never via argv.
 
 The secret comes from an environment variable named by the examiner or from a terminal prompt.
 It reaches the parser worker only through its environment (never argv, never a file); the worker
@@ -17,8 +17,8 @@ KINDS = ("password", "recovery")
 
 def add_arguments(p: argparse.ArgumentParser) -> None:
     g = p.add_mutually_exclusive_group()
-    g.add_argument("--password-env", metavar="VAR", help="unlock an encrypted APFS volume with the password in $VAR")
-    g.add_argument("--password-prompt", action="store_true", help="ask for the APFS volume password (no echo)")
+    g.add_argument("--password-env", metavar="VAR", help="password of an encrypted APFS volume or DMG, read from $VAR")
+    g.add_argument("--password-prompt", action="store_true", help="ask for the APFS volume or DMG password (no echo)")
     g.add_argument("--recovery-key-env", metavar="VAR", help="unlock with the FileVault recovery key in $VAR")
     p.add_argument("--legal-basis", metavar="TEXT",
                    help="required with an unlock option: authorisation (warrant, consent, ...) for the audit log")
@@ -40,7 +40,7 @@ def secret(a: argparse.Namespace) -> tuple[str, str] | None:
     if not (getattr(a, "legal_basis", None) or "").strip():
         raise ValueError("unlocking an encrypted volume requires --legal-basis")
     if method == "password-prompt":
-        value = getpass.getpass("APFS volume password: ")
+        value = getpass.getpass("Password (APFS volume / DMG): ")
     else:
         var = a.password_env if method == "password-env" else a.recovery_key_env
         value = os.environ.get(var, "")

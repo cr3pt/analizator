@@ -31,8 +31,9 @@ def validate(params: Any) -> dict[str, Any]:
     return params
 
 
-def run(ch: Channel, p: dict[str, Any]) -> None:
-    img = RemoteImage(ch, p["size"], p["sector"]) if p["container"] == "raw" else open_container(ch, p["container"])
+def run(ch: Channel, p: dict[str, Any], secret: str | None = None) -> None:
+    raw = p["container"] == "raw"
+    img = RemoteImage(ch, p["size"], p["sector"]) if raw else open_container(ch, p["container"], secret)
     info = img.info()
     if p["op"] == "info":
         from analizator.partitions import scan
@@ -50,11 +51,14 @@ def run(ch: Channel, p: dict[str, Any]) -> None:
 
 
 def main(inp: BinaryIO, out: BinaryIO, params: Any = None) -> int:
+    from analizator.unlock import take_from_env
+
+    secret = take_from_env()  # out of os.environ before any evidence is parsed (encrypted DMG password)
     p = validate(params)
     ch = Channel(inp, out)
     ch.hello("analizator.worker.tasks.image", __version__)
     try:
-        run(ch, p)
+        run(ch, p, secret)
     except Exception as exc:  # noqa: BLE001 - reported to the parent, which decides
         ch.error(f"image task failed: {type(exc).__name__}: {exc}")
         ch.done()

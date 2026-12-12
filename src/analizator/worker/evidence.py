@@ -77,7 +77,7 @@ def file_handler(fs: FileSystem, path: str, *, max_read: int = MAX_READ) -> Evid
 
 
 # --- File sets (T-037b): the worker decodes the container, the parent only serves file bytes ----
-SINGLE_FILE_KINDS = frozenset({"dmg", "vmdk", "qcow2", "vhd", "vhdx", "sparseimage"})
+SINGLE_FILE_KINDS = frozenset({"dmg", "encrypted-dmg", "vmdk", "qcow2", "vhd", "vhdx", "sparseimage"})
 DIR_KINDS = frozenset({"sparsebundle"})
 SEGMENT_KINDS = frozenset({"e01", "ex01"})  # file i = segment i (pyewf.glob order)
 MAX_SEGMENTS = 20_000
