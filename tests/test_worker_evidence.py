@@ -16,8 +16,8 @@ from analizator.worker.limits import Limits
 from analizator.worker.supervisor import run_worker
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX workers only (T-012e3)")
-# Linux: Landlock refuses to create the file; macOS: RLIMIT_FSIZE=0 fails the first write.
-DENIED = "PermissionError" if sys.platform.startswith("linux") else "OSError"
+# The OS sandbox (Linux: Landlock, macOS: Seatbelt, T-038) refuses to create the file.
+DENIED = "PermissionError"
 SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
 DATA = bytes(range(256)) * 16
 
@@ -204,8 +204,8 @@ def test_worker_is_not_given_the_image_path_or_descriptor(tmp_path, tmp_path_fac
         res = go(tmp_path, "w_nopath", body, image_handler(FileImage()))
     finally:
         fh.close()
-    # Linux: Landlock denies opening the evidence by path; elsewhere only the IPC design protects.
-    opened = "PermissionError" if sys.platform.startswith("linux") else "opened"
+    # The OS sandbox (Landlock, Seatbelt) denies opening the evidence by path.
+    opened = "PermissionError"
     assert res.status == "ok" and res.errors == ("clean", opened, "data=" + DATA[:4].hex())
 
 

@@ -3,6 +3,8 @@ import plistlib
 import sqlite3
 from datetime import UTC, datetime
 
+import pytest
+
 from analizator.artifacts.browsers import scan_browsers
 from analizator.contracts.types import FileEntry
 
@@ -93,3 +95,21 @@ def test_damaged_inputs_become_errors(tmp_path):
                         "/root/.config/chromium/Default/History": b"not sqlite",
                         "/Users/a/Library/Safari/Downloads.plist": b"<<<"})
     assert arts == [] and len(errors) == 3
+
+
+@pytest.mark.skipif(not hasattr(__import__("time"), "tzset"), reason="needs time.tzset")
+def test_plist_dates_do_not_depend_on_the_examiner_time_zone(monkeypatch):
+    """plistlib gives naive UTC datetimes; on a host in Europe/Warsaw they were shifted by 1 h."""
+    import time
+    from datetime import datetime as _datetime
+
+    from analizator.artifacts.browsers import _dt
+
+    monkeypatch.setenv("TZ", "Europe/Warsaw")
+    time.tzset()
+    try:
+        naive = _datetime(2023, 11, 14, 22, 13, 20)  # noqa: DTZ001 - what plistlib returns
+        assert _dt(naive) == 1_700_000_000 * 10**9
+    finally:
+        monkeypatch.undo()
+        time.tzset()

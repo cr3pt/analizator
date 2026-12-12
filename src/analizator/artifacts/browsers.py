@@ -12,7 +12,7 @@ import plistlib
 import re
 import sqlite3
 from collections.abc import Iterable, Iterator
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from analizator.artifacts.sqlite_mem import ArtifactDbError, columns, open_bytes, read_all, text
@@ -120,7 +120,12 @@ def safari_downloads(data: bytes, path: str, user: str) -> Iterator[Artifact]:
 
 
 def _dt(v: Any) -> int | None:
-    return int(v.timestamp() * 1e9) if isinstance(v, datetime) else None
+    """plistlib returns NAIVE datetimes in UTC; .timestamp() on a naive value would apply the
+    examiner's local time zone (Safari Downloads.plist dates were off by the host's UTC offset)."""
+    if not isinstance(v, datetime):
+        return None
+    v = v if v.tzinfo else v.replace(tzinfo=UTC)
+    return int(v.timestamp() * 1e9)
 
 
 def _db(entry: FileEntry) -> tuple[str, dict[str, str]] | None:

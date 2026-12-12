@@ -23,8 +23,8 @@ from analizator.contracts.types import Artifact
 def say(out, msg):
     write_frame(out, encode(msg))
 """
-# Linux: Landlock refuses to create the file; macOS: RLIMIT_FSIZE=0 fails the first write.
-DENIED = "PermissionError" if sys.platform.startswith("linux") else "OSError"
+# The OS sandbox (Linux: Landlock, macOS: Seatbelt, T-038) refuses to create the file.
+DENIED = "PermissionError"
 SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
 
 

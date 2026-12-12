@@ -2,12 +2,17 @@
 import hashlib
 import json
 import os
+import sys
 import tarfile
 
 import pytest
 
 from analizator.acquire_logical import collect
 from analizator.cli import main
+from analizator.host_xattr import set_xattr
+
+# macOS has no user. namespace (and was not collected at all before host_xattr).
+QNAME = "com.apple.quarantine" if sys.platform == "darwin" else "user.com.apple.quarantine"
 
 
 @pytest.fixture
@@ -20,7 +25,7 @@ def tree(tmp_path):
     os.mkfifo(root / "pipe")
     os.utime(root / "Users/anna/Documents/a.txt", ns=(1_600_000_000 * 10**9, 1_700_000_000 * 10**9))
     try:
-        os.setxattr(root / "Users/anna/Documents/a.txt", "user.com.apple.quarantine", b"0083;5f;Safari;")
+        set_xattr(str(root / "Users/anna/Documents/a.txt"), QNAME, b"0083;5f;Safari;")
         xattr = True
     except OSError:
         xattr = False
@@ -46,8 +51,8 @@ def test_collect_tar_manifest_and_read_only(tree, tmp_path):
         assert tar.getmember("link").issym() and "pipe" not in tar.getnames()
         if xattr:
             m = tar.getmember("Users/anna/Documents/a.txt")
-            assert m.pax_headers["SCHILY.xattr.user.com.apple.quarantine"] == "0083;5f;Safari;"
-            assert a["xattrs"] == {"user.com.apple.quarantine": 15}
+            assert m.pax_headers[f"SCHILY.xattr.{QNAME}"] == "0083;5f;Safari;"
+            assert a["xattrs"] == {QNAME: 15}
     assert oct(os.stat(out).st_mode)[-3:] == "444" and res.tar_sha256 == hashlib.sha256(open(out, "rb").read()).hexdigest()
 
 
@@ -85,3 +90,35 @@ def test_cli_collect_with_case(tree, tmp_path, capsys):
     events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
     assert [e["action"] for e in events] == ["collect_start", "collect_done"]
     assert events[1]["sha256"] == info["tar_sha256"] and events[1]["details"]["files"] == 2
+
+
+def test_darwin_xattr_path_uses_libc_without_following_links(monkeypatch):
+    """os.listxattr is Linux-only: on macOS the libc calls run with XATTR_NOFOLLOW (stubbed here)."""
+    import analizator.host_xattr as hx
+
+    calls = []
+    data = {b"com.apple.quarantine": b"0083;5f;Safari;", b"com.apple.ResourceFork": b"x" * 100}
+
+    class Lib:
+        def listxattr(self, path, buf, size, opts):
+            calls.append(("list", opts))
+            names = b"\0".join(data) + b"\0"
+            if buf is None:
+                return len(names)
+            buf.raw = names.ljust(size, b"\0")[:size]
+            return len(names)
+
+        def getxattr(self, path, name, buf, size, pos, opts):
+            calls.append(("get", opts))
+            if buf is None:
+                return len(data[name])
+            ctypes.memmove(buf, data[name], len(data[name]))
+            return len(data[name])
+
+    import ctypes
+
+    monkeypatch.delattr(hx.os, "listxattr", raising=False)
+    monkeypatch.setattr(hx, "_libc", Lib)
+    assert hx.read_xattrs("/x", 50, platform="darwin") == {"com.apple.quarantine": b"0083;5f;Safari;"}
+    assert calls and all(opts == hx.XATTR_NOFOLLOW for _, opts in calls)
+    assert hx.read_xattrs("/x", 50, platform="win32") == {}

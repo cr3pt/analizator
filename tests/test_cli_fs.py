@@ -127,7 +127,7 @@ def test_bad_tz_and_missing_pytsk3_or_fs_are_errors_not_tracebacks(blank, mbr, m
 
 
 def test_scan_stores_artifacts_and_audit_links_evidence_hash(blank, factory, tmp_path, capsys):
-    case = str(tmp_path / "case")
+    case = str(tmp_path / "case.noindex")
     hdb = str(tmp_path / "h.db")
     db = HashDB(hdb)
     db.import_lines("ioc", "bad", [f"{MD5_ABC} evil"])
@@ -156,9 +156,9 @@ def test_scan_requires_case_hashdb_and_detectors(blank, factory, tmp_path, capsy
     assert main(["scan", blank]) == 1
     assert "--case is required" in capsys.readouterr().err
     missing = str(tmp_path / "nope.db")
-    assert main(["scan", blank, "--case", str(tmp_path / "c"), "--hashdb", missing]) == 1
+    assert main(["scan", blank, "--case", str(tmp_path / "c.noindex"), "--hashdb", missing]) == 1
     assert not os.path.exists(missing)
-    case = str(tmp_path / "c2")
+    case = str(tmp_path / "c2.noindex")
     assert main(["scan", blank, "--case", case, "--no-signatures", "--no-launchd",
                  "--no-quarantine", "--no-tcc", "--no-dsstore", "--no-macho", "--no-profiles",
                  "--no-btm", "--no-system", "--no-fsevents", "--no-knowledgec", "--no-biome",
@@ -169,14 +169,14 @@ def test_scan_requires_case_hashdb_and_detectors(blank, factory, tmp_path, capsy
 
 
 def test_scan_text_summary_and_detector_toggles(blank, factory, tmp_path, capsys):
-    case = str(tmp_path / "c")
+    case = str(tmp_path / "c.noindex")
     assert main(["scan", blank, "--case", case, "--no-launchd"]) == 0
     out = capsys.readouterr().out
     assert "artifacts=1" in out and "signatures: 1" in out and "launchd" not in out
 
 
 def test_timeline_csv_json_force_tz_and_audit(blank, factory, tmp_path, capsys):
-    case = str(tmp_path / "c")
+    case = str(tmp_path / "c.noindex")
     main(["scan", blank, "--case", case])
     capsys.readouterr()
     assert main(["timeline", blank, "--case", case, "--tz", "Europe/Warsaw"]) == 0
