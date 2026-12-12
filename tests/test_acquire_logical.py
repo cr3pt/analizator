@@ -56,7 +56,8 @@ def test_collect_tar_manifest_and_read_only(tree, tmp_path):
         if xattr:
             m = tar.getmember("Users/anna/Documents/a.txt")
             assert m.pax_headers[f"SCHILY.xattr.{QNAME}"] == "0083;5f;Safari;"
-            assert a["xattrs"][QNAME] == 15  # macOS may add com.apple.provenance itself
+            assert a["xattrs"][QNAME] == 15
+            assert set(a["xattrs"]) - {QNAME} <= {"com.apple.provenance"}  # added by macOS itself
     assert oct(os.stat(out).st_mode)[-3:] == "444" and res.tar_sha256 == hashlib.sha256(open(out, "rb").read()).hexdigest()
 
 
