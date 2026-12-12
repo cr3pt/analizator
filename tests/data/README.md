@@ -32,3 +32,6 @@ incompressible noise); file system metadata is untouched.
   (4a425792c9508a8ca78bf4f9d82a0bba26a007c79030d9b46de856288feeb604).
 - `exfat_macos.raw.gz`: `hdiutil create -size 64m -fs ExFAT -format UDRW -srcfolder` (MBR, exFAT), including a
   deleted temporary entry (`.BC.T_…`) left by the copy.
+- `spot_macos27.raw.gz`: `hdiutil create -size 64m -fs APFS -format UDRW -srcfolder`, attached without `-nobrowse`,
+  `sudo mdutil -i on` and `-E`: `.Spotlight-V100/Store-V2/<uuid>` with `store.db`/`.store.db` whose tables are in
+  `dbStr-1..5.map.*` (macOS 10.15+ layout). Data blocks of `ls.bin` zeroed.

@@ -92,7 +92,7 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-028 iMessage (chat.db), Notes (NoteStore.sqlite) | done | 8b6b54b |
 | T-029a metadane Keychain (pliki kych) | done | ccc3656 |
 | T-029b Spotlight store.db | done | 200f261 |
-| T-029c Spotlight: pliki dbStr-*.map | zablokowane | — (brak publicznej probki; obecnie czytelny blad) |
+| T-029c Spotlight: pliki dbStr-*.map | done | probka z macOS 27 (2026-12-12) |
 | T-030 kosz (.Trash + put-back), Time Machine, sudo/auth | done | ea2f7d1 |
 | T-031a Linux/Unix: auth.log, historia powloki, crontab | done | 69c52fc |
 | T-031b systemd journal (.journal, XZ/LZ4/ZSTD) | done | 76c622c |
@@ -179,7 +179,7 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-028 | iMessage (chat.db), Notes (NoteStore.sqlite, protobuf gzip) | M | T-015a | Testy na bazach testowych | DONE | 2026-12-07; detektory `messages`, `notes`; tekst z attributedBody (typedstream) heurystycznie; zalaczniki jako metadane; brak NotesV7.storedata i notatek zablokowanych haslem; brak testu na prawdziwych bazach z Maca |
 | T-029a | Metadane Keychain (pliki kych: login.keychain(-db), System.keychain) | S | T-015a | Test na pliku testowym dtformats | DONE | 2026-12-08; detektor `keychain`: klasa, etykieta, konto, usluga/serwer, protokol, daty; sekrety nigdy nie czytane; uklad z tabeli schematu pliku; keychain-2.db (SQLite, data protection) poza zakresem |
 | T-029b | Spotlight store.db (metadane plikow, kMDItem*) | M | T-015a | Test na store.db z Maca | DONE | 2026-12-08; detektor `spotlight`: tabele w pliku, strony rekordow zlib/LZ4, sciezki z identyfikatorow rodzica, daty Cocoa, kMDItemWhereFroms/LastUsedDate/UseCount; prawdziwy store.db z OS X 10.10 (dtformats): 193192 elementow bez bledow; fixture: tabele + 3 strony |
-| T-029c | Spotlight: pliki dbStr-*.map (macOS 10.15+, gdy tabele poza store.db) | M | T-029b | Test na store z macOS 10.15+ | TODO | brak publicznej probki; obecnie czytelny blad |
+| T-029c | Spotlight: pliki dbStr-*.map (macOS 10.15+, gdy tabele poza store.db) | M | T-029b | Test na store z macOS 10.15+ | DONE | 2026-12-12: artifacts/macos_spotlight_maps.py; probka spot_macos27.raw.gz (indeks z hdiutil+mdutil na macOS 27), elementy pod nieindeksowanym katalogiem glownym (inode 2) dostaja sciezke /nazwa |
 | T-030 | Kosz (.Trash + put-back z .DS_Store), Time Machine i lokalne snapshoty (metadane), logi sudo/auth | S | T-015b | Testy | DONE | 2026-12-07; detektor `trash` (ptbL/ptbN, elementy usuniete i oprozniony kosz), Time Machine w detektorze `system` (ustawienia, cele bez hasla w URL, daty kopii), sudo z macOS system.log/secure.log (.gz/.bz2, modul macos.auth); lokalne snapshoty APFS czekaja na T-010c |
 | T-031a | Linux/Unix: auth.log/secure (+ .gz), bash/zsh history, crontab (Linux i macOS) | M | T-011 | Testy na liniach w formacie Ubuntu/RHEL + skan w workerze | DONE | 2026-12-07; detektory `authlog`, `shellhistory`, `cron`; ATT&CK T1078, T1110.001, T1548(.003), T1136.001, T1053.003, T1059.004; rok w syslog z mtime pliku; brak testu na logach z prawdziwego systemu |
 | T-031b | systemd journal (.journal: obiekty, kompresja xz/lz4/zstd) | M | T-031a | Test na pliku z journalctl | DONE | 2026-12-08; detektor `journal` (module linux.journal): journal_entry, a sshd/sudo/su/useradd jako auth_event (reguly z unix_auth.classify); uklad zwykly i compact, XZ/LZ4/ZSTD; zgodnosc sprawdzona na plikach z systemd-journal-remote 255; pliki .journal~ czytane do pierwszego uszkodzonego obiektu |
