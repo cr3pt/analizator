@@ -101,6 +101,12 @@ def tag_job(case: str, target: tuple[str, str], name: str, examiner: str | None 
     return Job("Remove tag" if remove else "Add tag", args)
 
 
+def bookmark_job(case: str, evidence_id: int, path: str, comment: str = "", examiner: str | None = None) -> Job:
+    args = ("bookmark", *_case(case, examiner), "--evidence", str(evidence_id), path,
+            *(["--comment", comment] if comment else []))
+    return Job("Add bookmark", args)
+
+
 def _target(target: tuple[str, str]) -> list[str]:
     """("artifact", "12") | ("evidence", "1") | ("file", "1:/path") -> note/tag options."""
     kind, value = target

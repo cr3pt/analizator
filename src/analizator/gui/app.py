@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
 from analizator.gui import jobs, runner
+from analizator.gui.case_tabs import CaseTabs
 from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import ask_text, message, pick_dir, pick_open, pick_save
 from analizator.gui.files_view import ERRORS, FilesView
@@ -66,6 +67,7 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget()
         for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.log, "Log")):
             self.tabs.addTab(widget, title)
+        self.ct = CaseTabs(self, self.tabs)
         self.setCentralWidget(self.tabs)
         self._build_case_dock()
         self._build_toolbar()
@@ -110,21 +112,30 @@ class MainWindow(QMainWindow):
         self.actions_by_name: dict[str, QAction] = {}
         for name, text, slot in (("new", "New case...", self._new_case), ("open", "Open case...", self._open_case),
                                  ("add", "Add image...", self._add_image), (None, "", None),
-                                 ("scan", "Scan...", self.scan), (None, "", None),
+                                 ("scan", "Scan...", self.scan), ("timeline", "Timeline", self.ct.build_timeline),
+                                 (None, "", None),
+                                 ("tag", "Tag...", lambda: self.ct.annotate("tag")),
+                                 ("note", "Note...", lambda: self.ct.annotate("note")),
+                                 ("bookmark", "Bookmark...", lambda: self.ct.annotate("bookmark")),
+                                 (None, "", None),
+                                 ("report", "Report...", self.ct.export_report),
+                                 ("verify", "Verify audit", self.ct.verify_audit), (None, "", None),
                                  ("browse", "Browse image (no case)...", self._pick_image),
                                  ("examiner", "Examiner...", self._set_examiner)):
             if name is None:
                 bar.addSeparator()
                 continue
             action = QAction(text, self)
-            action.triggered.connect(slot)
+            action.triggered.connect(lambda _checked=False, f=slot: f())
             bar.addAction(action)
             self.actions_by_name[name] = action
         self._update_actions()
 
     def _update_actions(self) -> None:
-        self.actions_by_name["add"].setEnabled(self.case is not None)
-        self.actions_by_name["scan"].setEnabled(self.case is not None and self.session is not None)
+        for name in ("add", "tag", "note", "bookmark", "report", "verify"):
+            self.actions_by_name[name].setEnabled(self.case is not None)
+        for name in ("scan", "timeline"):
+            self.actions_by_name[name].setEnabled(self.case is not None and self.session is not None)
 
     def _error(self, text: str) -> None:
         message(self, text)
@@ -170,7 +181,8 @@ class MainWindow(QMainWindow):
             item.setData(EVIDENCE_ROLE, ev.path)
             self.evidence.addItem(item)
         self.evidence.blockSignals(False)
-        self.refresh_artifacts()
+        self.ct.timeline_file = None
+        self.ct.refresh()
         if self.evidence.count():
             self.evidence.setCurrentRow(self.evidence.count() - 1)
         self._update_actions()
@@ -290,7 +302,7 @@ class MainWindow(QMainWindow):
             self._error(str(exc))
             return 1
         code = self.run(job)
-        self.refresh_artifacts()
+        self.ct.refresh()
         if code == 0:
             self.tabs.setCurrentWidget(self.artifacts)
         return code
