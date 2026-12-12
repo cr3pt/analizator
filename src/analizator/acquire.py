@@ -17,6 +17,7 @@ from typing import Any
 
 from analizator.hashing import CHUNK, Digests, hash_image
 from analizator.imageio.ewf_writer import DEFAULT_SEGMENT, EwfMeta, EwfWriter
+from analizator.worker.gate import require_worker_sandbox
 
 Reader = Callable[[int, int], bytes]  # (offset, size) -> bytes; raises OSError on media errors
 MAX_BAD_LOGGED = 10_000
@@ -196,6 +197,7 @@ def _verify(fmt: str, files: list[str], expected: Digests) -> bool | None:
 def acquire(source: str, output: str, *, fmt: str = "raw", meta: EwfMeta | None = None,
             segment_size: int = DEFAULT_SEGMENT, chunk: int = CHUNK, verify: bool = True,
             progress: Callable[[int], None] | None = None) -> AcquireResult:
+    require_worker_sandbox()
     if fmt not in ("raw", "e01"):
         raise ValueError("format must be raw or e01")
     fd = os.open(source, os.O_RDONLY | getattr(os, "O_BINARY", 0))

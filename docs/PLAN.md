@@ -46,7 +46,7 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-012d dostep do dowodu przez IPC | done | — (PR t-012d; patrz HISTORY.md) |
 | T-012e izolacja macOS | zablokowane | — (sandbox-exec nie dziala na macOS 27; decyzja B) |
 | T-012e2 izolacja Linux (Landlock + seccomp) | done | — (komit w zakresie cbb86d0..b39d693; patrz HISTORY.md) |
-| T-012e3 izolacja Windows (AppContainer + Job Object) | zablokowane | — (Windows odlozony decyzja 2026-12-07) |
+| T-012e3 izolacja Windows (AppContainer + Job Object) | w toku | T-012e3a fail-closed (ten PR) |
 | T-012e4.1 filtr seccomp aarch64 | done | — (test interpreterem BPF; brak prawdziwego aarch64) |
 | T-012e4.2 Landlock smoke-test | done | — (lokalnie; job CI tylko recznie) |
 | T-012e5 naprawa filtra BPF, bootstrap, sciezek Landlock | done | — (patrz HISTORY.md, komit "(ten PR)") |
@@ -135,7 +135,12 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-012d | Dostep do dowodu przez IPC | M | T-012c | Worker bez sciezki/fd obrazu | DONE | |
 | T-012e | Izolacja macOS | M | T-012d | Test negatywny na macOS | BLOCKED | sandbox-exec nie dziala na macOS 27; decyzja B: App Sandbox w .app (T-021), CLI bez sandboxa |
 | T-012e2 | Izolacja Linux (Landlock + seccomp) | M | T-012d | Siec, fork, exec i zapis poza tmp koncza sie bledem | DONE | jadro 6.18, Landlock ABI 7, x86_64 (2026-12-07) |
-| T-012e3 | Izolacja Windows (AppContainer + Job Object) | M, mozliwe L | T-012d | Test negatywny na Windows | DEFERRED | Windows odlozony (2026-12-07); kod niepodpiety, znane bledy w naglowku supervisor_win.py |
+| T-012e3 | Izolacja Windows (AppContainer + Job Object) | L | T-012d | Test negatywny na Windows | DOING | wznowione 2026-12-12 (Marcin: sandbox konieczny przy otwieraniu czegokolwiek); rozbite na e3a-e3e |
+| T-012e3a | Fail-closed: brak sandboxa workera = odmowa kazdego polecenia czytajacego dowod (worker/gate.py) | S | - | tests/test_gate.py; --unsafe-no-sandbox nie omija | DONE | 2026-12-12 |
+| T-012e3b | Spawn workera na Windows: AppContainer bez capabilities (CreateAppContainerProfile), PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, Job Object (kill-on-close, 1 proces, limit pamieci), tylko dziedziczone uchwyty IPC | M | T-012e3a | Worker w AppContainer zwraca hello przez IPC na windows-latest | TODO | |
+| T-012e3c | Mitigation policies (child process, dynamic code, win32k, obrazy zdalne/niskiej integralnosci, extension points) + low integrity jako fallback | M | T-012e3b | Testy negatywne: siec, plik poza tmp, CreateProcess, VirtualAlloc RWX koncza sie bledem | TODO | |
+| T-012e3d | Podpiecie do supervisor/bootstrap na Windows (limity zamiast rlimit, kill grupy przez Job), zdjecie bramki dla win32 | M | T-012e3c | Pelny pytest na windows-latest | TODO | |
+| T-012e3e | Usuniecie starego supervisor_win.py/sandbox_windows.py, dokumentacja | S | T-012e3d | - | TODO | |
 | T-012e4.1 | Filtr seccomp aarch64 | S | T-012e2 | Test w repo | DONE | test interpreterem BPF; brak uruchomienia na prawdziwym aarch64 |
 | T-012e4.2 | Landlock smoke-test | S | T-012e2 | scripts/landlock_smoke.py zwraca 0 | DONE | lokalnie; job CI tylko recznie |
 | T-012e5 | Naprawa filtra BPF, kolejnosci bootstrap, sciezek Landlock | S | T-012e2 | Testy na prawdziwym jadrze | DONE | |

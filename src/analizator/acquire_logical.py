@@ -17,6 +17,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, BinaryIO
 
+from analizator.worker.gate import require_worker_sandbox
+
 CHUNK = 1 << 20
 MAX_XATTR = 1 << 20
 _NOATIME = getattr(os, "O_NOATIME", 0)
@@ -150,6 +152,7 @@ def _write(source: str, raw: BinaryIO, man: Any, res: LogicalResult,
 
 
 def collect(source: str, output: str, progress: Callable[[str], None] | None = None) -> LogicalResult:
+    require_worker_sandbox()
     if not os.path.isdir(source) or os.path.islink(source):
         raise ValueError("source must be a directory (not a symlink)")
     src, out = os.path.realpath(source), os.path.realpath(os.path.dirname(os.path.abspath(output)))
