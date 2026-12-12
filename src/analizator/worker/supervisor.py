@@ -36,7 +36,8 @@ from analizator.ipc.messages import (
 )
 from analizator.worker.bootstrap import NO_SANDBOX_ENV, SANDBOX_EXIT, TMP_ENV
 from analizator.worker.client import MAX_ERRORS
-from analizator.worker.limits import Limits, UnsupportedPlatform
+from analizator.worker.gate import require_worker_sandbox
+from analizator.worker.limits import Limits
 from analizator.worker.rss import rss_bytes
 
 ReadHandler = Callable[[ReadRequest], bytes]
@@ -186,8 +187,7 @@ def run_worker(
     directory, readable by the worker under its sandbox; names must be plain file names.
     sandbox=False (only from --unsafe-no-sandbox) skips Landlock/seccomp; rlimits still apply.
     secret: passed only in the worker's environment (unlock.SECRET_ENV), never in argv or a file."""
-    if sys.platform == "win32":
-        raise UnsupportedPlatform("parser worker is not supported on Windows (deferred, T-012e3)")
+    require_worker_sandbox()  # even with sandbox=False: the flag never unlocks an unsandboxed host
     with tempfile.TemporaryDirectory(prefix="analizator-w-") as tmpdir:
         for name, data in (files or {}).items():
             if not _FILE_NAME.fullmatch(name):

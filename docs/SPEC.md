@@ -3,7 +3,7 @@
 Read-only DFIR (styl Autopsy/FTK Imager), priorytet macOS/APFS; Linux i Windows w pelni wspierane. Offline.
 Platformy hosta analitycznego (decyzja 2026-11-28, zastepuje "macOS 13+ arm64 i Intel; Windows 10/11; Linux bez wersji"):
 - macOS: minimum macOS 27 (Golden Gate), tylko Apple Silicon (arm64). macOS 27 nie instaluje sie na Intelu, a macOS 26 byl ostatnim wydaniem dla Intela i Rosetty (zrodla: Apple). Brak buildow x86_64 dla macOS (Homebrew, .app = arm64).
-- Windows jako host: ODLOZONY (decyzja 2026-12-07). Docelowo minimum Windows 11 (25H2+). Do czasu wznowienia worker odmawia startu na Windows (UnsupportedPlatform), brak runnera Windows w CI.
+- Windows jako host: wznowiony 2026-12-12 (T-012e3). Docelowo minimum Windows 11 (25H2+). Do czasu sandboxa workera kazde polecenie czytajace dowod odmawia (§4.6 p.5); runner Windows tylko workflow_dispatch.
 - Linux: jadro minimum 7.0 (Landlock ABI 8). Sandbox (T-012e2) dziala od ABI 1 i uzywa tego, co jadro oferuje (zwalidowany na 6.18, ABI 7), wiec wymog mozna rozluznic do jadra z Landlockiem; decyzja uzytkownika.
 - Analizowane systemy (dane, nie srodowisko): macOS 13-27 takze z Intela; Windows i Linux dowolne wersje (zalozenie, zmien na zyczenie).
 - Python: minimum 3.15 (decyzja 2026-12-07; zwalidowane na 3.15.2). pytsk3 20261210 ma wheele cp315 (Linux x86_64, macOS arm64; sprawdzone 2026-12-11). libewf-python, libfsapfs-python, mypy maja wheele cp315.
@@ -40,7 +40,8 @@ Nie rob izolacji "w Pythonie" (exec/eval, ograniczone builtins) - w procesie nie
 2. Dostep do danych przez IPC od rodzica (zalozenie powyzej); decyzja o deskryptorze dla pytsk3 dopiero po T-022 (benchmark).
 3. Worker w Pythonie (subprocess); Rust dopiero po benchmarku.
 4. Brak izolacji systemowej na platformie = twardy blad; wylaczenie tylko flaga `--unsafe-no-sandbox`, zapisywana w audycie. macOS (T-038, 2026-12-11, zastepuje decyzje B): Seatbelt przez sandbox_init_with_parameters w workerze, profil deny-default (worker/sandbox_macos.py), audyt "seatbelt". Flaga `--unsafe-no-sandbox` (ls/scan/timeline) wylacza Landlock/seccomp na Linuksie i Seatbelt na macOS: ostrzezenie na stderr, audyt "DISABLED (--unsafe-no-sandbox)"; zmienna dla workera ustawia wylacznie supervisor (srodowisko budowane od zera, nie dziedziczy sie).
-5. Spike T-012a wykonany (ten dokument).
+5. Fail-closed (T-012e3a, Marcin 2026-12-12: "na Windows konieczny jest sandbox przy otwieraniu czegokolwiek"): host bez sandboxa workera (Windows do T-012e3, kazdy system poza Linux/macOS) nie otwiera dowodu wcale. worker/gate.require_worker_sandbox() na wejsciu open_evidence (przed sniff), acquire, collect, run_worker i bootstrap; `--unsafe-no-sandbox` tego NIE omija. Polecenia bez dowodu (report, sigma, note/tag, audit-verify, hashdb) dzialaja.
+6. Spike T-012a wykonany (ten dokument).
 ## §5 Baza case
 SQLite (opcjonalnie PostgreSQL).
 ## §6 Kolejnosc MVP

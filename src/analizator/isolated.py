@@ -15,6 +15,7 @@ from analizator.hashing import Digests, hash_image
 from analizator.imageio import open_image, sniff
 from analizator.partitions import PartitionTable, scan
 from analizator.worker.evidence import DIR_KINDS, SEGMENT_KINDS, SINGLE_FILE_KINDS, FileSetHandler
+from analizator.worker.gate import require_worker_sandbox
 from analizator.worker.limits import Limits
 
 TASK = "analizator.worker.tasks.image"
@@ -142,6 +143,7 @@ class IsolatedImage:
 
 def open_evidence(path: str, sandbox: bool = True, secret: str | None = None) -> Any:
     """secret: password of an encrypted DMG (decrypted only in the workers, T-008b3)."""
+    require_worker_sandbox()  # before sniff(): nothing is read on a host without a worker sandbox
     kind = sniff(path)
     if kind in SINGLE_FILE_KINDS | DIR_KINDS | SEGMENT_KINDS:
         return IsolatedImage(path, kind, sandbox, secret=secret)

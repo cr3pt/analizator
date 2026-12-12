@@ -9,7 +9,7 @@ or main(inp, out, params) when params-json (a JSON object from the parent, <= MA
 Linux: Landlock + seccomp; macOS: Seatbelt (T-038). Both REQUIRED; failure = exit code 3 and
 "sandbox error" on stderr (SPEC 4.6 p.4). The writable directory comes from ANALIZATOR_WORKER_TMP,
 created by the supervisor for this run only.
-Windows: not supported (deferred, PLAN T-012e3); apply_rlimits raises UnsupportedPlatform.
+Other hosts (Windows until T-012e3): refused by worker.gate before anything else (fail closed).
 """
 import importlib
 import json
@@ -28,8 +28,9 @@ MAX_PARAMS = 64 * 1024
 
 
 def _sandbox() -> None:
-    if not (sys.platform.startswith("linux") or sys.platform == "darwin"):
-        return
+    from analizator.worker.gate import require_worker_sandbox
+
+    require_worker_sandbox()  # unknown host: fail closed, even with --unsafe-no-sandbox
     if os.environ.get(NO_SANDBOX_ENV) == "1":
         print("WARNING: worker sandbox disabled (--unsafe-no-sandbox)", file=sys.stderr)
         return
