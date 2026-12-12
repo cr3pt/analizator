@@ -201,3 +201,59 @@ def test_broken_audit_is_reported(qapp, fake, tmp_path, monkeypatch):
         assert win.ct.export_report(str(tmp_path / "r.html")) == 3 and "FAILED verification" in shown[-1]
     finally:
         win.close()
+
+
+def test_locked_image_asks_for_password_and_passes_it_on(qapp, fake, tmp_path, monkeypatch):
+    from analizator.gui import app as app_mod
+    from analizator.gui import dialogs
+
+    img, shown = fake
+    real = app_mod.Session
+    seen = []
+
+    def session(path, tz=None, unlock=None):
+        seen.append(unlock)
+        if unlock != ("password", "dobre"):
+            raise RuntimeError("encrypted disk image: a password is needed (--password-env/--password-prompt)")
+        return real(path, tz)
+
+    monkeypatch.setattr(app_mod, "Session", session)
+    answers = iter([None, jobs.Unlock("password", "zle", "nakaz"), jobs.Unlock("password", "dobre", "nakaz")])
+    monkeypatch.setattr(app_mod, "ask_unlock", lambda *a: next(answers))
+    win = MainWindow()
+    try:
+        win.load_image(img)  # first prompt cancelled: error shown, nothing opened
+        assert win.session is None and "password is needed" in shown[-1]
+        win.load_image(img)  # wrong password, asked again, then the right one
+        assert win.session is not None and seen[-1] == ("password", "dobre")
+        t = win.target()
+        assert t.unlock.secret == "dobre" and "--password-env" in t.args()
+    finally:
+        win.close()
+    assert dialogs.is_locked_error("volume 0 is encrypted and locked") and not dialogs.is_locked_error("boom")
+
+
+def test_unlock_dialog_validates(qapp, monkeypatch):
+    from analizator.gui import dialogs
+
+    calls = iter([("", "x"), ("pw", "nakaz")])
+
+    def fake_exec(self):
+        secret, basis = next(calls)
+        self.secret.setText(secret)
+        self.basis.setText(basis)
+        return 1
+
+    monkeypatch.setattr(dialogs.UnlockDialog, "exec", fake_exec)
+    u = dialogs.ask_unlock(None, "x.dmg")
+    assert (u.kind, u.secret, u.legal_basis) == ("password", "pw", "nakaz")
+    assert dialogs.UnlockDialog(None, "x").secret.echoMode() == dialogs.QLineEdit.EchoMode.Password
+
+
+def test_child_gets_secret_only_through_environment(qapp):
+    class Echo(jobs.Job):
+        def argv(self):
+            return [sys.executable, "-c", f"import os, sys; print(os.environ['{jobs.SECRET_VAR}'], sys.argv[1:])"]
+
+    code, out = runner.run_job(None, Echo("echo", (), env={jobs.SECRET_VAR: "s3cret"}))
+    assert code == 0 and out[0] == "s3cret []"

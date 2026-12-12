@@ -32,11 +32,20 @@ from analizator.commands_fs import printable
 from analizator.gui import jobs, runner
 from analizator.gui.case_tabs import CaseTabs
 from analizator.gui.casedata import CaseView
-from analizator.gui.dialogs import ask_text, message, pick_dir, pick_open, pick_save
+from analizator.gui.dialogs import (
+    ask_text,
+    ask_unlock,
+    is_locked_error,
+    message,
+    pick_dir,
+    pick_open,
+    pick_save,
+)
 from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.model import Session, partition_label
 from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.tables import FilterTable
+from analizator.imageio import sniff
 
 ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module"), ("kind", "Kind"),
                     ("path", "Path"), ("time", "Time"), ("attack", "ATT&CK"), ("tags", "Tags"),
@@ -59,6 +68,7 @@ class MainWindow(QMainWindow):
         self.case: CaseView | None = None
         self.session: Session | None = None
         self.image: str | None = None
+        self.unlocks: dict[str, jobs.Unlock] = {}  # image -> password/key, in memory only
         self.files = FilesView()
         self.files.failed.connect(self._error)
         self.artifacts = FilterTable(ARTIFACT_COLUMNS)
@@ -197,7 +207,15 @@ class MainWindow(QMainWindow):
 
     def add_image(self, path: str) -> bool:
         assert self.case is not None
-        if self.run(jobs.hash_job(str(self.case.dir), path, self.examiner)) != 0:
+        try:
+            kind = sniff(path)
+        except OSError:
+            kind = "unknown"  # the hash job reports the real error
+        if kind == "encrypted-dmg" and path not in self.unlocks:
+            if not self._ask_unlock(path, "Encrypted disk image: the password is needed to hash it."):
+                return False
+        job = jobs.hash_job(str(self.case.dir), path, self.examiner, self.unlocks.get(path))
+        if self.run(job) != 0:
             return False
         return self.open_case(str(self.case.dir))
 
@@ -232,7 +250,7 @@ class MainWindow(QMainWindow):
         self.parts.blockSignals(True)
         self.parts.clear()
         try:
-            self.session = Session(path, self.tz)
+            self.session = self._open_session(path)
         except ERRORS as exc:
             self.parts.blockSignals(False)
             self.image = None
@@ -253,23 +271,50 @@ class MainWindow(QMainWindow):
         self._update_actions()
         self._partition_changed()
 
+    def _ask_unlock(self, path: str, reason: str) -> bool:
+        unlock = ask_unlock(self, path, reason)
+        if unlock is None:
+            return False
+        self.unlocks[path] = unlock
+        return True
+
+    def _open_session(self, path: str) -> Session:
+        """Session for path; asks for a password while the image or volume says it is locked."""
+        while True:
+            unlock = self.unlocks.get(path)
+            try:
+                return Session(path, self.tz, unlock.pair() if unlock else None)
+            except ERRORS as exc:
+                if not is_locked_error(str(exc)) or not self._ask_unlock(path, printable(str(exc))):
+                    raise
+
     def target(self) -> jobs.Target | None:
         if self.image is None or self.parts.count() == 0:
             return None
-        return jobs.Target(self.image, self.parts.currentData(), self.volume.value())
+        return jobs.Target(self.image, self.parts.currentData(), self.volume.value(), self.unlocks.get(self.image))
 
     def _partition_changed(self, _index: int = 0) -> None:
         if not self.session or self.parts.count() == 0:
             return
         self.files.clear()
         try:
-            fs_type = self.session.open_partition(self.parts.currentData(), self.volume.value())
+            fs_type = self._open_partition()
             self.files.show_root(self.session)
         except ERRORS as exc:
             self.status.setText(printable(f"{self.image}: {exc}"))
             self._error(str(exc))
             return
         self.status.setText(f"{printable(self.session.img.info().path)} | {fs_type}")
+
+    def _open_partition(self) -> str:
+        assert self.session is not None and self.image is not None
+        while True:
+            try:
+                return self.session.open_partition(self.parts.currentData(), self.volume.value())
+            except ERRORS as exc:
+                if not is_locked_error(str(exc)) or not self._ask_unlock(self.image, printable(str(exc))):
+                    raise
+                self.session.unlock = self.unlocks[self.image].pair()
 
     # -- jobs ---------------------------------------------------------------------------------
     def run(self, job: jobs.Job) -> int:

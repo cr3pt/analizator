@@ -190,3 +190,20 @@ def test_time_bounds():
     assert in_range({"ts_ns": 5}, 5, 5) and not in_range({"ts_ns": 6}, 5, 5)
     b = jobs.bookmark_job("c", 2, "/a b", "kom")
     assert build_parser().parse_args(list(b.args)).comment == "kom"
+
+
+def test_unlock_secret_stays_out_of_argv_and_repr():
+    u = jobs.Unlock("password", "tajne-haslo", "nakaz 1/2026")
+    t = jobs.Target("e.dmg", 1, unlock=u)
+    for job in (jobs.hash_job("c", "e.dmg", unlock=u), jobs.scan_job("c", t, []), jobs.timeline_job("c", t, "o")):
+        assert "tajne-haslo" not in " ".join(job.argv()) and "tajne-haslo" not in repr(job)
+        assert job.env == {jobs.SECRET_VAR: "tajne-haslo"}
+        a = build_parser().parse_args(list(job.args))
+        assert (a.password_env, a.legal_basis) == (jobs.SECRET_VAR, "nakaz 1/2026")
+    rk = jobs.Target("e.dmg", unlock=jobs.Unlock("recovery", "KEY", "zgoda"))
+    assert build_parser().parse_args(["ls", *rk.args()]).recovery_key_env == jobs.SECRET_VAR
+    assert jobs.hash_job("c", "e.dmg", unlock=rk.unlock).env == {}  # a recovery key never opens a DMG
+    for bad in (("password", "", "x"), ("password", "p", " "), ("pin", "p", "x")):
+        with pytest.raises(ValueError):
+            jobs.Unlock(*bad)
+    assert "KEY" not in repr(rk)
