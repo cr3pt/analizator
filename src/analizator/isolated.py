@@ -57,6 +57,34 @@ def _partition(raw: Any, size: int) -> Partition:
                      _text(raw.get("type_id"), 64), None if label is None else _text(label))
 
 
+def _run(handler: Any, params: dict[str, Any], sandbox: bool, limits: Limits) -> dict[str, Any]:
+    from analizator.worker.supervisor import run_worker
+
+    res = run_worker(TASK, limits, handler, params=params, sandbox=sandbox)
+    if res.status != "ok" or len(res.artifacts) != 1:
+        last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]
+        kind = params["container"]
+        raise IsolatedImageError(f"{kind} worker {res.status}: {'; '.join([*res.errors[-3:], *last])}"[:500])
+    return res.artifacts[0].data
+
+
+def _parse_info(d: dict[str, Any], path: str, fmt: str) -> _Probe:
+    """Validate the worker's image_info: every number and string is hostile."""
+    size = _int(d.get("size"))
+    sector = _int(d.get("sector_size"), 512, 1 << 16)
+    parts, warns, scheme = d.get("partitions"), d.get("warnings"), d.get("scheme")
+    stored = d.get("stored_hashes", {})
+    if type(parts) is not list or type(warns) is not list or len(parts) > 1024:
+        raise IsolatedImageError("worker sent an invalid partition table")
+    if not isinstance(stored, dict) or set(stored) - {"md5", "sha1"} or any(
+            type(v) is not str or not _HEX.fullmatch(v) or len(v) != (32 if k == "md5" else 40)
+            for k, v in stored.items()):
+        raise IsolatedImageError("worker sent invalid stored hashes")
+    return _Probe(ImageInfo(path, size, fmt, sector), PartitionTable(
+        None if scheme is None else _text(scheme, 16), tuple(_partition(p, size) for p in parts),
+        tuple(_text(w, 500) for w in warns[:64])), dict(stored))
+
+
 class IsolatedImage:
     """Container evidence decoded only inside sandboxed workers."""
 
@@ -69,33 +97,11 @@ class IsolatedImage:
         return self._handler
 
     def _run(self, op: str) -> dict[str, Any]:
-        from analizator.worker.supervisor import run_worker
-
-        res = run_worker(TASK, self._limits, self._handler, params={"op": op, "container": self.kind},
-                         sandbox=self.sandbox)
-        if res.status != "ok" or len(res.artifacts) != 1:
-            last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]
-            raise IsolatedImageError(f"{self.kind} worker {res.status}: {'; '.join([*res.errors[-3:], *last])}"[:500])
-        return res.artifacts[0].data
+        return _run(self._handler, {"op": op, "container": self.kind}, self.sandbox, self._limits)
 
     def _probed(self) -> _Probe:
         if self._probe is None:
-            d = self._run("info")
-            size = _int(d.get("size"))
-            sector = _int(d.get("sector_size"), 512, 1 << 16)
-            parts = d.get("partitions")
-            warns = d.get("warnings")
-            scheme = d.get("scheme")
-            stored = d.get("stored_hashes", {})
-            if type(parts) is not list or type(warns) is not list or len(parts) > 1024:
-                raise IsolatedImageError("worker sent an invalid partition table")
-            if not isinstance(stored, dict) or set(stored) - {"md5", "sha1"} or any(
-                    type(v) is not str or not _HEX.fullmatch(v) or len(v) != (32 if k == "md5" else 40)
-                    for k, v in stored.items()):
-                raise IsolatedImageError("worker sent invalid stored hashes")
-            self._probe = _Probe(ImageInfo(self.path, size, self.kind, sector), PartitionTable(
-                None if scheme is None else _text(scheme, 16), tuple(_partition(p, size) for p in parts),
-                tuple(_text(w, 500) for w in warns[:64])), dict(stored))
+            self._probe = _parse_info(self._run("info"), self.path, self.kind)
         return self._probe
 
     def info(self) -> ImageInfo:
@@ -138,8 +144,21 @@ def open_evidence(path: str, sandbox: bool = True) -> Any:
     return open_image(path)
 
 
-def partition_table(img: Any) -> PartitionTable:
-    return img.partition_table() if isinstance(img, IsolatedImage) else scan(img)
+def partition_table(img: Any, sandbox: bool = True) -> PartitionTable:
+    """GPT/APM/MBR parsed in a worker for every image (T-039): for RAW the parent serves the bytes."""
+    if isinstance(img, IsolatedImage):
+        return img.partition_table()
+    from analizator.worker.evidence import image_handler
+
+    info = img.info()
+    if info.size <= 0:
+        return scan(img)  # nothing to parse; avoids a worker for empty inputs
+    d = _run(image_handler(img), {"op": "info", "container": "raw", "size": info.size,
+                                  "sector": info.sector_size}, sandbox, IMAGE_LIMITS)
+    probe = _parse_info(d, info.path, info.format)
+    if probe.info.size != info.size:
+        raise IsolatedImageError("worker saw a different image size")
+    return probe.table
 
 
 def media_digests(img: Any) -> Digests:

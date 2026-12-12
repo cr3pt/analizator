@@ -1,7 +1,8 @@
 # FILE: src/analizator/worker/tasks/image.py
 """Whole-image task in the sandboxed worker (T-037c): decode a container served file by file.
 
-Ops (params: {"op": ..., "container": <kind>}):
+Ops (params: {"op": ..., "container": <kind>}; kind "raw" adds "size" and "sector": the parent then
+serves the image bytes themselves, so only the partition table is parsed here):
 - info: one "image_info" artifact: decoded size, sector size, partition table
 - hash: one "image_digests" artifact: MD5/SHA-1/SHA-256 of the decoded media
 """
@@ -10,7 +11,7 @@ from typing import Any, BinaryIO
 
 from analizator import __version__
 from analizator.contracts.types import Artifact
-from analizator.worker.client import Channel
+from analizator.worker.client import Channel, RemoteImage
 from analizator.worker.container import KINDS, open_container
 
 META_MODULE = "worker.image"
@@ -18,15 +19,20 @@ OPS = frozenset({"info", "hash"})
 
 
 def validate(params: Any) -> dict[str, Any]:
-    if not isinstance(params, dict) or set(params) != {"op", "container"}:
-        raise ValueError("params must be {op, container}")
-    if params["op"] not in OPS or params["container"] not in KINDS:
+    raw = isinstance(params, dict) and params.get("container") == "raw"
+    keys = {"op", "container", "size", "sector"} if raw else {"op", "container"}
+    if not isinstance(params, dict) or set(params) != keys:
+        raise ValueError(f"params must be {sorted(keys)}")
+    if params["op"] not in OPS or not (raw or params["container"] in KINDS):
         raise ValueError(f"bad op or container kind: {params['op']!r}, {params['container']!r}")
+    if raw and (params["op"] != "info" or any(type(params[k]) is not int or params[k] <= 0
+                                               for k in ("size", "sector"))):
+        raise ValueError("raw: only info, with positive size and sector")
     return params
 
 
 def run(ch: Channel, p: dict[str, Any]) -> None:
-    img = open_container(ch, p["container"])
+    img = RemoteImage(ch, p["size"], p["sector"]) if p["container"] == "raw" else open_container(ch, p["container"])
     info = img.info()
     if p["op"] == "info":
         from analizator.partitions import scan
