@@ -9,13 +9,15 @@ Stan projektu: `docs/STATE.md`; zadania: `docs/PLAN.md`; specyfikacja: `docs/SPE
 - Opcjonalnie: `pytsk3` (NTFS, ext4, FAT, HFS+; dla Pythona 3.15 kompiluje sie ze zrodel), `libfsapfs-python` (APFS), `yara-x` (YARA), `libewf-python` (E01), `pyliblzfse` (DMG z kompresja LZFSE), `PySide6` (GUI). Obrazy: RAW/dd, E01, DMG (UDIF), .sparsebundle.
 
 ## Instalacja
-Jako narzedzie: `pipx install "analizator[all]"` (albo `uv tool install "analizator[all]"`); szczegoly: `docs/PACKAGING.md`.
-
-Do rozwoju:
+Instalator wykrywa system, architekture i menedzer pakietow, pokazuje plan i pyta o zgode (szczegoly: `docs/INSTALL.md`):
 ```
-python3.15 -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev,all]"
+git clone https://github.com/cr3pt/analizator
+cd analizator
+./install.sh --dry-run
+./install.sh
 ```
+Windows (niewspierany host, dowody blokowane do czasu sandboxa): `.\install.ps1 -DryRun`.
+Do rozwoju: `./install.sh --dev` (albo `uv sync --python 3.15 --all-extras`). Pakowanie: `docs/PACKAGING.md`.
 
 ## Uzycie (przyklady)
 ```

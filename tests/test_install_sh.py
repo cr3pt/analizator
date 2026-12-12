@@ -1,0 +1,128 @@
+# FILE: tests/test_install_sh.py
+"""T-041a: install.sh detects the host and only plans in --dry-run (stubbed package managers)."""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "install.sh"
+CORE = ("bash", "sh", "env", "uname", "cat", "grep", "sed", "tr", "id", "dirname", "head")
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32" or shutil.which("bash") is None, reason="needs bash"
+)
+
+FEDORA = 'ID=fedora\nPRETTY_NAME="Fedora Linux 43"\n'
+DEBIAN = 'ID=debian\nPRETTY_NAME="Debian GNU/Linux 13 (trixie)"\n'
+ALPINE = "ID=alpine\n"
+
+
+def _stub(bindir: Path, name: str, body: str) -> None:
+    path = bindir / name
+    path.write_text(f'#!/bin/sh\necho "{name} $*" >> "$STUB_LOG"\n{body}\n')
+    path.chmod(0o755)
+
+
+def _run(tmp_path: Path, stubs: dict[str, str], *args: str, os_release: str = DEBIAN,
+         uname: str = "Linux", arch: str = "x86_64") -> tuple[subprocess.CompletedProcess, str]:
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    for tool in CORE:
+        real = shutil.which(tool)
+        assert real, tool
+        if not (bindir / tool).exists():
+            (bindir / tool).symlink_to(real)
+    for name, body in stubs.items():
+        _stub(bindir, name, body)
+    rel = tmp_path / "os-release"
+    rel.write_text(os_release)
+    log = tmp_path / "stub.log"
+    log.write_text("")
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    env = {"PATH": str(bindir), "HOME": str(home), "STUB_LOG": str(log),
+           "AI_UNAME_S": uname, "AI_UNAME_M": arch, "AI_OS_RELEASE": str(rel),
+           "AI_LSM_FILE": str(tmp_path / "no-lsm")}
+    proc = subprocess.run([str(bindir / "bash"), str(SCRIPT), *args], env=env, text=True,
+                          capture_output=True, stdin=subprocess.DEVNULL, start_new_session=True,
+                          timeout=60, check=False)
+    return proc, log.read_text()
+
+
+def test_fedora_dry_run_plans_dnf_and_installs_nothing(tmp_path):
+    proc, log = _run(tmp_path, {"dnf": "exit 0", "rpm": "exit 1"}, "--dry-run", os_release=FEDORA)
+    assert proc.returncode == 0, proc.stderr
+    out = proc.stdout
+    assert "Pakiety:     dnf" in out
+    assert "dnf install -y gcc gcc-c++ make" in out and "xcb-util-cursor" in out
+    assert "uv z repozytorium dystrybucji (dnf)  [sudo]" in out
+    assert "uv tool install --force --python 3.15 'analizator[fs,e01,apfs,yara,gui,dmg] @ " in out
+    assert "--dry-run: niczego nie zmieniono." in out
+    assert "dnf install" not in log  # only rpm -q queries ran
+    assert "rpm -q gcc" in log
+
+
+def test_debian_no_gui_with_uv_and_compiler_needs_no_system_packages(tmp_path):
+    stubs = {"apt-get": "exit 0", "dpkg-query": "exit 1", "uv": "exit 0", "cc": "exit 0"}
+    proc, log = _run(tmp_path, stubs, "--dry-run", "--no-gui")
+    assert proc.returncode == 0, proc.stderr
+    assert "Pakiety systemowe" not in proc.stdout
+    assert "extras: fs,e01,apfs,yara,dmg" in proc.stdout
+    assert "uv python install 3.15" in proc.stdout
+    assert "Landlock:    nieznany" in proc.stdout
+    assert "apt-get" not in log
+
+
+def test_debian_without_uv_and_curl_plans_fetch_tools_and_astral_script(tmp_path):
+    stubs = {"apt-get": "exit 0", "dpkg-query": "exit 1"}
+    proc, _ = _run(tmp_path, stubs, "--dry-run", "--extras", "fs,apfs")
+    assert proc.returncode == 0, proc.stderr
+    assert "apt-get install -y --no-install-recommends curl ca-certificates" in proc.stdout
+    assert "build-essential" not in proc.stdout  # fs/apfs have wheels for x86_64
+    assert "https://astral.sh/uv/install.sh" in proc.stdout and "UV_NO_MODIFY_PATH=1" in proc.stdout
+
+
+def test_lsm_file_reports_landlock(tmp_path):
+    (tmp_path / "no-lsm").write_text("lockdown,capability,landlock,yama\n")
+    proc, _ = _run(tmp_path, {"apt-get": "exit 0", "dpkg-query": "exit 0", "uv": ""}, "--dry-run")
+    assert "Landlock:    wlaczony" in proc.stdout
+
+
+def test_macos_plans_xcode_clt_and_brew_uv(tmp_path):
+    stubs = {"sw_vers": "echo 27.2", "xcode-select": "exit 2", "brew": "exit 0"}
+    proc, log = _run(tmp_path, stubs, "--dry-run", uname="Darwin", arch="arm64")
+    assert proc.returncode == 0, proc.stderr
+    out = proc.stdout
+    assert "System:      Darwin arm64 (macOS 27.2)" in out
+    assert "xcode-select --install" in out and "brew install uv" in out
+    assert "[sudo]" not in out
+    assert "brew install" not in log
+
+
+def test_without_terminal_and_yes_refuses_and_changes_nothing(tmp_path):
+    proc, log = _run(tmp_path, {"apt-get": "exit 0", "dpkg-query": "exit 0", "uv": "exit 0"})
+    assert proc.returncode == 1
+    assert "brak terminala" in proc.stderr
+    assert "uv python" not in log
+
+
+@pytest.mark.parametrize(("args", "os_release", "message"), [
+    (("--bogus",), DEBIAN, "nieznana opcja"),
+    (("--extras", "fs,nope"), DEBIAN, "nieznany extra: nope"),
+    (("--uv-method", "x"), DEBIAN, "zla wartosc --uv-method"),
+    (("--dry-run",), ALPINE, "Alpine"),
+    (("--dry-run", "--source", "/nonexistent"), DEBIAN, "brak zrodel analizatora"),
+])
+def test_errors(tmp_path, args, os_release, message):
+    proc, _ = _run(tmp_path, {"apt-get": "exit 0"}, *args, os_release=os_release)
+    assert proc.returncode != 0
+    assert message in proc.stderr
+
+
+def test_script_is_executable():
+    assert os.access(SCRIPT, os.X_OK)

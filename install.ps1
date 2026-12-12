@@ -1,0 +1,197 @@
+# FILE: install.ps1
+# T-041b: instalator dla Windows 10/11 (PowerShell 5.1+). Wykrywa wersje systemu, architekture,
+# winget/scoop i uv, pokazuje plan i pyta o zgode. Nie wymaga uprawnien administratora i niczego
+# nie zmienia w zabezpieczeniach systemu. Szczegoly: docs/INSTALL.md.
+# UWAGA: Windows jako host nie jest wspierany. Do czasu sandboxa workera (T-012e3) analizator na
+# Windows odmawia otwierania dowodow (fail-closed); dzialaja tylko polecenia bez dowodu.
+[CmdletBinding()]
+param(
+    [switch]$DryRun,
+    [switch]$Yes,
+    [string]$Extras = "",
+    [switch]$NoGui,
+    [switch]$Dev,
+    [string]$Source = "",
+    [ValidateSet("auto", "winget", "scoop", "script")][string]$UvMethod = "auto"
+)
+$ErrorActionPreference = "Stop"
+Set-StrictMode -Version 3.0
+
+$PyVer = "3.15"
+# dmg (pyliblzfse) ma tylko zrodla i wymaga MSVC Build Tools, wiec nie jest domyslny na Windows.
+$DefaultExtras = "fs,e01,apfs,yara,gui"
+$Known = @("fs", "e01", "apfs", "yara", "gui", "dmg", "dev")
+
+function Say([string]$m) { Write-Host $m }
+function Warn([string]$m) { Write-Host "UWAGA: $m" -ForegroundColor Yellow }
+function Fail([string]$m) { Write-Host "BLAD: $m" -ForegroundColor Red; exit 1 }
+function Have([string]$n) { [bool](Get-Command $n -ErrorAction SilentlyContinue) }
+
+function Get-Environment {
+    $isWin = ($env:OS -eq "Windows_NT") -or ($env:AI_FORCE_WINDOWS -eq "1")
+    if (-not $isWin) { Fail "install.ps1 jest dla Windows; na macOS i Linuksie uzyj ./install.sh" }
+    $arch = $env:AI_ARCH
+    if (-not $arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
+    switch ($arch) { "AMD64" { $arch = "x86_64" } "ARM64" { $arch = "arm64" } }
+    $build = [Environment]::OSVersion.Version.Build
+    $name = "Windows 10"
+    if ($build -ge 22000) { $name = "Windows 11" }
+    $admin = $false
+    if ($env:OS -eq "Windows_NT") {
+        $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $admin = (New-Object Security.Principal.WindowsPrincipal $id).IsInRole(
+            [Security.Principal.WindowsBuiltInRole]::Administrator)
+    }
+    $uv = Get-Command uv -ErrorAction SilentlyContinue
+    $uvPath = ""
+    if ($uv) { $uvPath = $uv.Source }
+    elseif (Test-Path (Join-Path $HOME ".local\bin\uv.exe")) { $uvPath = Join-Path $HOME ".local\bin\uv.exe" }
+    [pscustomobject]@{
+        Arch = $arch; Build = $build; Name = $name; Admin = $admin; Uv = $uvPath
+        Winget = (Have "winget"); Scoop = (Have "scoop"); Cl = (Have "cl")
+        Ps = $PSVersionTable.PSVersion.ToString()
+    }
+}
+
+function Resolve-Extras([string]$list) {
+    if (-not $list -or $list -eq "all") { $list = $DefaultExtras }
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($x in $list.Split(",")) {
+        $x = $x.Trim()
+        if (-not $x) { continue }
+        if ($Known -notcontains $x) { Fail "nieznany extra: $x" }
+        if ($x -eq "gui" -and $NoGui) { continue }
+        if (-not $out.Contains($x)) { $out.Add($x) }
+    }
+    ($out -join ",")
+}
+
+function Resolve-Source([string]$dir) {
+    if (-not $dir) { $dir = $PSScriptRoot }
+    $py = Join-Path $dir "pyproject.toml"
+    if (-not (Test-Path $py) -or -not (Select-String -Path $py -Pattern '^name = "analizator"' -Quiet)) {
+        Fail "brak zrodel analizatora w $dir; najpierw: git clone https://github.com/cr3pt/analizator; cd analizator; .\install.ps1"
+    }
+    (Resolve-Path $dir).Path
+}
+
+$Plan = New-Object System.Collections.Generic.List[object]
+function Add-Step([string]$desc, [string]$cmd) { $Plan.Add([pscustomobject]@{ Desc = $desc; Cmd = $cmd }) }
+
+function Add-UvStep($envInfo) {
+    if ($envInfo.Uv) { return }
+    $m = $UvMethod
+    if ($m -eq "auto") {
+        $m = "script"
+        if ($envInfo.Scoop) { $m = "scoop" }
+        if ($envInfo.Winget) { $m = "winget" }
+    }
+    switch ($m) {
+        "winget" { Add-Step "uv z winget (dla biezacego uzytkownika)" "winget install --id astral-sh.uv -e --scope user --accept-source-agreements --accept-package-agreements" }
+        "scoop" { Add-Step "uv ze scoop" "scoop install uv" }
+        "script" {
+            Add-Step "uv oficjalnym instalatorem astral.sh do $HOME\.local\bin (bez administratora, bez zmian w PATH)" `
+                ('$t = Join-Path $env:TEMP "uv-install.ps1"; Invoke-WebRequest -UseBasicParsing https://astral.sh/uv/install.ps1 -OutFile $t; ' +
+                 '$env:UV_NO_MODIFY_PATH = "1"; & powershell -NoProfile -ExecutionPolicy Bypass -File $t; Remove-Item $t')
+        }
+    }
+}
+
+function Add-AppSteps([string]$src, [string]$extras) {
+    $src = $src.Replace("'", "''")  # w cudzyslowach pojedynczych
+    Add-Step "Python $PyVer zarzadzany przez uv (bez zmian w Pythonie systemowym)" "uv python install $PyVer"
+    if ($Dev) {
+        $flags = "--extra dev"
+        foreach ($x in $extras.Split(",")) { if ($x) { $flags += " --extra $x" } }
+        Add-Step "Srodowisko deweloperskie: $src\.venv z extras dev,$extras" "Set-Location '$src'; uv sync --python $PyVer $flags"
+    } else {
+        Add-Step "analizator[$extras] jako narzedzie uv (izolowany venv, skrot analizator.exe)" `
+            "uv tool install --force --python $PyVer 'analizator[$extras] @ $src'"
+        # uv sprawdza PATH procesu, a skrypt dopisal do niego ~/.local/bin: sprawdzamy PATH sprzed zmian.
+        Add-Step "Dopisanie katalogu narzedzi uv do PATH uzytkownika (jesli go brakuje)" `
+            '$u = (Get-Command uv).Source; $env:PATH = $script:OrigPath; & $u tool update-shell; Add-LocalBin'
+
+    }
+}
+
+function Show-Warning {
+    Say ""
+    Write-Host "!! Windows jako host analityczny NIE jest wspierany." -ForegroundColor Yellow
+    Write-Host "!! Do czasu sandboxa workera analizator odmawia otwierania dowodow (hash, ls, scan, GUI itd.)," -ForegroundColor Yellow
+    Write-Host "!! bez obejscia. Dzialaja tylko polecenia bez dowodu: report, sigma, note/tag, audit-verify, hashdb-*." -ForegroundColor Yellow
+}
+
+function Show-Environment($e, [string]$src, [string]$extras) {
+    Say "== Wykryte srodowisko"
+    Say "System:      $($e.Name) (build $($e.Build)) $($e.Arch), PowerShell $($e.Ps)"
+    $mgr = @()
+    if ($e.Winget) { $mgr += "winget" }
+    if ($e.Scoop) { $mgr += "scoop" }
+    if (-not $mgr) { $mgr = @("brak") }
+    Say "Menedzery:   $($mgr -join ', ')"
+    $uvText = "brak"
+    if ($e.Uv) { $uvText = $e.Uv }
+    Say "uv:          $uvText"
+    Say "Zrodla:      $src"
+    $mode = "narzedzie"
+    if ($Dev) { $mode = "deweloperski" }
+    Say "Tryb:        $mode | extras: $extras"
+    if ($e.Build -lt 17763) { Warn "Windows starszy niz 10 1809 nie byl sprawdzany" }
+    if ($e.Admin) { Warn "PowerShell uruchomiony jako administrator; instalator tego nie potrzebuje" }
+    if (($extras.Split(",") -contains "dmg") -and -not $e.Cl) {
+        Warn "extra dmg kompiluje pyliblzfse: potrzebne Microsoft C++ Build Tools (cl.exe); bez nich instalacja sie nie uda"
+    }
+}
+
+function Show-Plan {
+    Say ""; Say "== Plan"
+    $i = 1
+    foreach ($s in $Plan) { Say "$i. $($s.Desc)"; Say "     > $($s.Cmd)"; $i++ }
+}
+
+function Confirm-Plan {
+    if ($Yes) { return }
+    if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) {
+        Fail "brak terminala do pytania o zgode; uzyj -Yes albo -DryRun"
+    }
+    $a = Read-Host "`nWykonac plan mimo braku wsparcia Windows? [t/N]"
+    if (@("t", "T", "tak", "y", "Y", "yes") -notcontains $a) { Say "Przerwano bez zmian."; exit 1 }
+}
+
+$script:OrigPath = $env:PATH
+function Add-LocalBin { $env:PATH = (Join-Path $HOME ".local\bin") + [IO.Path]::PathSeparator + $script:OrigPath }
+
+function Invoke-Plan {
+    Add-LocalBin
+    foreach ($s in $Plan) {
+        Say ""; Say ">> $($s.Desc)"
+        Invoke-Expression $s.Cmd
+        if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { Fail "krok nie powiodl sie (kod $LASTEXITCODE): $($s.Cmd)" }
+    }
+}
+
+function Test-Install([string]$src) {
+    Say ""; Say "== Sprawdzenie"
+    if ($Dev) { Push-Location $src; uv run --python $PyVer analizator --version; Pop-Location }
+    else {
+        $bin = Join-Path (uv tool dir --bin) "analizator.exe"
+        if (-not (Test-Path $bin)) { $bin = Join-Path (uv tool dir --bin) "analizator" }  # testy na pwsh poza Windows
+        & $bin --version
+    }
+    if ($LASTEXITCODE -ne 0) { Fail "analizator --version nie dziala" }
+    Say "Otworz nowe okno terminala, jesli PATH byl zmieniany."
+}
+
+$envInfo = Get-Environment
+$extras = Resolve-Extras $Extras
+$src = Resolve-Source $Source
+Add-UvStep $envInfo
+Add-AppSteps $src $extras
+Show-Environment $envInfo $src $extras
+Show-Warning
+Show-Plan
+if ($DryRun) { Say ""; Say "-DryRun: niczego nie zmieniono."; exit 0 }
+Confirm-Plan
+Invoke-Plan
+Test-Install $src
+Show-Warning
