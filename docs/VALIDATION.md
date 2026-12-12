@@ -28,7 +28,7 @@ Reczny test: `analizator gui obraz.dd --case katalog_case.noindex`, wybierz part
 Sprawdza: wykrycie APFS w partycji GPT, listing przez workera, odczyt pliku, xattr com.apple.quarantine, czasy (mtime, btime, added time), brak zmian obrazu.
 
 ## T-011w: tests/test_fs_more_real.py (FAT, NTFS, exFAT, HFS+ przez pytsk3)
-Wymaga: `apt install mtools dosfstools ntfs-3g exfatprogs hfsprogs` (bez montowania). FAT: katalog, plik z zachowanym mtime (porownanie z `mdir`), usuniety plik (nieprzydzielony, pierwsza litera nadpisana), zawartosc przez SHA-256. NTFS: lista zgodna z `ntfsls`, odczyt z offsetem, alternatywne strumienie danych (ADS z `ntfscp -N`: `Zone.Identifier`, PE w `a.txt:evil.pdf`) jako wpisy `plik:strumien`, `scan` przez workera wykrywa PE udajacy PDF takze w ADS. FAT: dluga nazwa VFAT z polskimi znakami. exFAT i HFS+: tylko puste systemy plikow (otwarcie i typ), bo wypelnienie wymaga montowania jadra.
+Wymaga: `apt install mtools dosfstools ntfs-3g exfatprogs hfsprogs` (bez montowania). FAT: katalog, plik z zachowanym mtime (porownanie z `mdir`), usuniety plik (nieprzydzielony, pierwsza litera nadpisana), zawartosc przez SHA-256. NTFS: lista zgodna z `ntfsls`, odczyt z offsetem, alternatywne strumienie danych (ADS z `ntfscp -N`: `Zone.Identifier`, PE w `a.txt:evil.pdf`) jako wpisy `plik:strumien`, `scan` przez workera wykrywa PE udajacy PDF takze w ADS. FAT: dluga nazwa VFAT z polskimi znakami. exFAT i HFS+: tylko puste systemy plikow (otwarcie i typ), bo wypelnienie wymaga montowania jadra; wypelniony exFAT z hdiutil (macOS 27) w tests/test_mac_samples.py.
 
 ## Prawdziwe obrazy z dfvfs: tests/test_real_images.py (2026-12-08)
 Obrazy z log2timeline/dfvfs (Apache-2.0, tests/data/README.md): APFS i HFS+ zapisane przez macOS 12, NTFS, FAT12, ext2 w E01 (EnCase).
@@ -42,7 +42,8 @@ Obrazy z log2timeline/dfvfs (Apache-2.0, tests/data/README.md): APFS i HFS+ zapi
 - VHDX (z qemu-img: dynamiczny, staly, blok 1 MiB): odczyt zgodny z `qemu-img convert -O raw`; obraz z Hyper-V nadal niesprawdzony
 - ext4 (dfvfs): te same pliki; xattr ext4 (w inode) i ext2 (blok zewnetrzny) zgodne z `debugfs ea_list`
 - .sparseimage (HFS+ w GPT): partycja GPT i pliki HFS+ przez workera
+- .sparseimage z hdiutil (macOS 27, APFS, pasma 4 KiB, 3 dodatkowe naglowki indeksu): pliki APFS przez workera; SHA-256 losowe.bin zgodne z Makiem przed wyzerowaniem (tests/test_mac_samples.py)
 
 ## Nadal niezwalidowane
-NTFS (usuniete wpisy, $I30), exFAT z plikami, XFS (pytsk3 nie otwiera xfs.raw), APFS w GPT z hdiutil i added time (tests/test_apfs_real.py na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle/.sparseimage z hdiutil na nowym macOS (T-008b), VHD stalego rozmiaru z Hyper-V.
+NTFS (usuniete wpisy, $I30), XFS (pytsk3 nie otwiera xfs.raw), APFS w GPT z hdiutil i added time (tests/test_apfs_real.py na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle/.sparseimage z hdiutil na nowym macOS (T-008b), VHD stalego rozmiaru z Hyper-V.
 Obrazy do tych formatow trzeba przygotowac na maszynie z odpowiednimi narzedziami (mkntfs/ntfs-3g, mkfs.vfat+mtools, hdiutil); wklej wynik `pytest -m integration -v`, a dopisze testy.
