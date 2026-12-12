@@ -273,5 +273,5 @@ def sandbox_mode(platform: str = sys.platform, enabled: bool = True) -> str:
     if platform.startswith("linux"):
         return "landlock+seccomp"
     if platform == "darwin":
-        return "none (macOS CLI, decision B)"
+        return "seatbelt"
     return "unsupported"

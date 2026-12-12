@@ -6,9 +6,9 @@ corrupt the protocol), apply rlimits, apply the OS sandbox, and only THEN import
 so the parser and everything it imports run restricted. The module must expose main(inp, out),
 or main(inp, out, params) when params-json (a JSON object from the parent, <= MAX_PARAMS) is given.
 
-Linux: Landlock + seccomp are REQUIRED; failure = exit code 3 and "sandbox error" on stderr
-(SPEC 4.6 p.4). The writable directory comes from ANALIZATOR_WORKER_TMP, created by the
-supervisor for this run only. macOS: no OS sandbox for the CLI (decision "option B", PLAN T-012e).
+Linux: Landlock + seccomp; macOS: Seatbelt (T-038). Both REQUIRED; failure = exit code 3 and
+"sandbox error" on stderr (SPEC 4.6 p.4). The writable directory comes from ANALIZATOR_WORKER_TMP,
+created by the supervisor for this run only.
 Windows: not supported (deferred, PLAN T-012e3); apply_rlimits raises UnsupportedPlatform.
 """
 import importlib
@@ -28,12 +28,17 @@ MAX_PARAMS = 64 * 1024
 
 
 def _sandbox() -> None:
-    if not sys.platform.startswith("linux"):
+    if not (sys.platform.startswith("linux") or sys.platform == "darwin"):
         return
     if os.environ.get(NO_SANDBOX_ENV) == "1":
         print("WARNING: worker sandbox disabled (--unsafe-no-sandbox)", file=sys.stderr)
         return
-    from analizator.worker.sandbox_linux import LandlockError, apply_sandbox
+    from analizator.worker.sandbox_linux import LandlockError
+
+    if sys.platform == "darwin":
+        from analizator.worker.sandbox_macos import apply_sandbox
+    else:
+        from analizator.worker.sandbox_linux import apply_sandbox
 
     tmpdir = os.environ.get(TMP_ENV, "")
     if not tmpdir or not os.path.isabs(tmpdir):

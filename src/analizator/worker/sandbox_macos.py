@@ -1,0 +1,75 @@
+# FILE: src/analizator/worker/sandbox_macos.py
+"""macOS isolation for the parser worker (T-038): Seatbelt applied to the worker itself.
+
+sandbox_init_with_parameters() (libsystem_sandbox, the API behind sandbox-exec; deprecated but
+used by browsers) puts the CALLING process under an SBPL profile for good; there is no call to
+lift it. The profile denies by default and allows only:
+- reading (and mapping executable code from) the Python runtime, sys.path and system libraries;
+- reading and writing inside the per-run tmpdir;
+- /dev/null, /dev/urandom, sysctl reads and stat() of any path (Python's startup and realpath).
+No network, no process creation (fork/exec), no IPC services beyond what is inherited (the pipes).
+Paths reach the profile as parameters, never by string formatting into SBPL.
+"""
+from __future__ import annotations
+
+import ctypes
+import ctypes.util
+import os
+from collections.abc import Iterable
+
+from analizator.worker.sandbox_linux import LandlockError, python_read_paths
+
+SYSTEM_READ_PATHS = ("/usr/lib", "/usr/share/zoneinfo", "/System/Library", "/private/var/db/timezone",
+                     "/private/var/db/dyld", "/Library/Apple/System/Library")
+MAX_READ_PARAMS = 64
+
+
+def profile(n_read: int) -> str:
+    """SBPL text for n_read read-only roots named READ0..READ{n-1} and the writable TMP."""
+    if not 0 <= n_read <= MAX_READ_PARAMS:
+        raise LandlockError("too many read paths for the Seatbelt profile")
+    reads = " ".join(f'(subpath (param "READ{i}"))' for i in range(n_read))
+    return f"""(version 1)
+(deny default)
+(allow file-read-metadata)
+(allow file-read* file-map-executable {reads})
+(allow file-read* file-write* (subpath (param "TMP")))
+(allow file-read* (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))
+(allow file-write-data (literal "/dev/null"))
+(allow sysctl-read)
+(allow process-info* (target self))
+(allow signal (target self))
+"""
+
+
+def _real_dirs(paths: Iterable[str]) -> list[str]:
+    """Seatbelt matches resolved paths (/var -> /private/var, /tmp -> /private/tmp)."""
+    out: list[str] = []
+    for p in paths:
+        if os.path.isabs(p) and os.path.isdir(p):
+            r = os.path.realpath(p)
+            if r not in out:
+                out.append(r)
+    return out
+
+
+def apply_sandbox(tmpdir: str, extra_read: Iterable[str] = ()) -> str:
+    """Seatbelt (required on macOS, SPEC 4.6). Returns a description for the audit log."""
+    if not os.path.isdir(tmpdir):
+        raise LandlockError(f"tmpdir does not exist: {tmpdir}")
+    reads = _real_dirs((*SYSTEM_READ_PATHS, *python_read_paths(), *extra_read))[:MAX_READ_PARAMS]
+    params: list[bytes | None] = [b"TMP", os.path.realpath(tmpdir).encode()]
+    for i, p in enumerate(reads):
+        params += [f"READ{i}".encode(), p.encode()]
+    params.append(None)
+    lib = ctypes.CDLL(ctypes.util.find_library("sandbox") or "libsandbox.1.dylib", use_errno=True)
+    fn = lib.sandbox_init_with_parameters
+    fn.argtypes = [ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_char_p),
+                   ctypes.POINTER(ctypes.c_char_p)]
+    fn.restype = ctypes.c_int
+    argv = (ctypes.c_char_p * len(params))(*params)
+    err = ctypes.c_char_p()
+    if fn(profile(len(reads)).encode(), 0, argv, ctypes.byref(err)) != 0:
+        msg = (err.value or b"unknown error").decode("utf-8", "replace")
+        raise LandlockError(f"sandbox_init failed: {msg}")
+    return "seatbelt"
