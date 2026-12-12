@@ -1,6 +1,7 @@
 # FILE: src/analizator/artifacts/macos_spotlight.py
 """Spotlight detector (T-029b): one `spotlight_item` per metadata item of a store.db.
 
+Tables kept in dbStr-N.map files next to the store (macOS 10.15+) are read from there (T-029c).
 Paths are rebuilt from parent identifiers and _kMDItemFileName (the volume root is "/").
 Two passes over the store keep memory bounded: names first, then the items themselves.
 Dates are Cocoa (seconds since 2001-01-01 UTC); the artifact time is last use, else content
@@ -11,6 +12,7 @@ from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from analizator.artifacts.macos_spotlight_format import Item, SpotlightError, Store
+from analizator.artifacts.macos_spotlight_maps import MapFiles, MapLoader
 from analizator.contracts.types import Artifact, FileEntry
 
 if TYPE_CHECKING:
@@ -22,6 +24,8 @@ MAX_ITEMS = 2_000_000
 MAX_DEPTH = 256
 COCOA = 978_307_200
 ROOT_PARENT = (1 << 64) - 1
+ROOT_INODE = 2  # item identifiers are inode numbers; 2 = root folder on APFS and HFS+
+MAX_MAP_FILE = 256 << 20
 STORE = re.compile(r"/(?:\.Spotlight-V100/Store-V2/[^/]+|private/var/db/Spotlight-V100/[^/]+/Store-V2/[^/]+|"
                    r"index\.spotlightV3)/\.?store\.db$")
 _DATES = {"kMDItemContentCreationDate": "content_created_ns", "kMDItemContentModificationDate": "content_modified_ns",
@@ -65,8 +69,12 @@ def paths(names: dict[int, tuple[int, str]]) -> Iterator[tuple[int, str]]:
             parent = names[node][0]
             if parent in names:
                 base = base.rstrip("/") + "/" + names[node][1]
-            else:  # volume root (parent all ones) or an item whose parent is not in the store
-                base = "/" if parent == ROOT_PARENT else f"<missing {parent}>/{names[node][1]}"
+            elif parent == ROOT_PARENT:  # the volume root itself
+                base = "/"
+            elif parent == ROOT_INODE:  # stores from macOS 10.15+ may not index the root folder
+                base = "/" + names[node][1]
+            else:  # parent not in the store
+                base = f"<missing {parent}>/{names[node][1]}"
             cache[node] = base
         yield ident, cache[ident]
 
@@ -89,10 +97,27 @@ def scan_spotlight(fs: FileSystem, entries: Iterable[FileEntry], errors: list[st
         try:
             if e.size > MAX_FILE:
                 raise OSError(f"{e.size} bytes exceeds {MAX_FILE}")
-            store = Store(fs.read(e.path, 0, e.size))
+            store = Store(fs.read(e.path, 0, e.size), _map_loader(fs, e.path))
             yield from _items(store, e.path, errors)
         except (OSError, SpotlightError) as exc:
             errors.append(f"{e.path}: {exc}")
+
+
+def _map_loader(fs: FileSystem, store_path: str) -> MapLoader:
+    """Reads dbStr-N.map.* beside the store, only for tables the store does not hold itself (T-029c)."""
+    base = store_path.rsplit("/", 1)[0]
+
+    def read(path: str) -> bytes:
+        size = fs.stat(path).size
+        if size > MAX_MAP_FILE:
+            raise OSError(f"{path}: {size} bytes exceeds {MAX_MAP_FILE}")
+        return fs.read(path, 0, size)
+
+    def load(n: int) -> MapFiles:
+        h, o, d = (read(f"{base}/dbStr-{n}.map.{part}") for part in ("header", "offsets", "data"))
+        return h, o, d
+
+    return load
 
 
 def _items(store: Store, source: str, errors: list[str]) -> Iterator[Artifact]:

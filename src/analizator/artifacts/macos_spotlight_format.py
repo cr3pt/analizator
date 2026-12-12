@@ -4,13 +4,13 @@
 Layout per libyal/dtformats "Apple Spotlight store database file format" and its reference
 parser (Apache-2.0): "8tsd" header, map pages ("dbm2") listing record pages, property tables
 ("dbp2") with attribute types (0x11), values (0x21) and lists/localized strings (0x81), record
-pages (0x09) compressed with zlib or Apple LZ4 ("bv41" streams). Stores that keep the tables in
-dbStr-*.map files (header block number 0) are not supported yet. Hostile input: bounded loops,
+pages (0x09) compressed with zlib or Apple LZ4 ("bv41" streams). A table whose block number is 0
+lives in a dbStr-N.map file beside the store (macos_spotlight_maps, T-029c). Hostile input: bounded loops,
 sizes and decompression; any inconsistency raises SpotlightError.
 """
 import struct
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -54,7 +54,7 @@ def varint(d: bytes, pos: int) -> tuple[int, int]:
     return v, pos + 1 + n
 
 
-def _cstr(d: bytes, pos: int, end: int) -> tuple[str, int]:
+def cstr(d: bytes, pos: int, end: int) -> tuple[str, int]:
     z = d.find(b"\0", pos, end)
     if z < 0:
         raise SpotlightError("unterminated string")
@@ -62,21 +62,29 @@ def _cstr(d: bytes, pos: int, end: int) -> tuple[str, int]:
 
 
 class Store:
-    def __init__(self, data: bytes) -> None:
+    def __init__(self, data: bytes, maps: Callable[[int], tuple[bytes, bytes, bytes]] | None = None) -> None:
+        """maps(n) returns the header, offsets and data of dbStr-n.map (needed when a block number is 0)."""
+        from analizator.artifacts import macos_spotlight_maps as dbstr
+
         if len(data) < 68 or data[:4] != b"8tsd":
             raise SpotlightError("not a Spotlight store (8tsd)")
         self.d = data
         (self.map_offset, self.map_size, self.page_size, tb, vb, _, lb, sb) = struct.unpack_from("<8I", data, 36)
-        if 0 in (tb, vb, lb, sb):
-            raise SpotlightError("store keeps its tables in dbStr-*.map files (not supported)")
+        if 0 in (tb, vb, lb, sb) and maps is None:
+            raise SpotlightError("store keeps its tables in dbStr-*.map files (none given)")
         self.types: dict[int, tuple[int, int, str]] = {}  # index -> (value type, property type, key)
         self.values: dict[int, str] = {}
         self.lists: dict[int, list[int]] = {}
         self.strings: dict[int, list[int]] = {}
-        self._table(tb, self._types)
-        self._table(vb, self._values)
-        self._table(lb, lambda p, e: self._indexes(p, e, self.lists))
-        self._table(sb, lambda p, e: self._indexes(p, e, self.strings))
+        tables: tuple[tuple[int, int, dict[int, Any], Any, Any], ...] = (
+            (tb, 1, self.types, self._types, dbstr.types), (vb, 2, self.values, self._values, dbstr.values),
+            (lb, 4, self.lists, lambda p, e: self._indexes(p, e, self.lists), dbstr.indexes),
+            (sb, 5, self.strings, lambda p, e: self._indexes(p, e, self.strings), dbstr.indexes))
+        for block, n, table, reader, load in tables:
+            if block:
+                self._table(block, reader)
+            elif maps is not None:
+                table.update(load(maps(n)))
 
     def _page(self, off: int, kinds: tuple[int, ...]) -> tuple[int, bytes]:
         """(table type, page data after the 20-byte header), decompressed if needed."""
@@ -121,14 +129,14 @@ class Store:
         pos = 12
         while pos + 6 <= end:
             idx, vtype, ptype = struct.unpack_from("<IBB", p, pos)
-            key, pos = _cstr(p, pos + 6, end)
+            key, pos = cstr(p, pos + 6, end)
             self.types[idx] = (vtype, ptype, key)
 
     def _values(self, p: bytes, end: int) -> None:
         pos = 12
         while pos + 4 <= end:
             idx = struct.unpack_from("<I", p, pos)[0]
-            self.values[idx], pos = _cstr(p, pos + 4, end)
+            self.values[idx], pos = cstr(p, pos + 4, end)
 
     @staticmethod
     def _indexes(p: bytes, end: int, out: dict[int, list[int]]) -> None:
