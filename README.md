@@ -34,6 +34,14 @@ analizator gui obraz.dd --case sprawa.noindex
 ```
 Na macOS katalog sprawy musi konczyc sie na `.noindex` (wylaczenie Spotlight, SPEC §4.3).
 
+## GUI (bez terminala)
+`analizator` bez argumentow (albo `analizator gui`) otwiera okno PySide6. Pasek narzedzi prowadzi przez cala sprawe:
+New case (dokleja `.noindex`) albo Open case, Add image (hash do sprawy; dla szyfrowanego DMG pyta o haslo i podstawe prawna),
+wybor partycji i wolumenu APFS po lewej, drzewo plikow z podgladem Hex/Text/Metadata, Scan (wybor detektorow, baza hashy, YARA,
+pasek postepu, Anuluj), Timeline (filtr tekstu, zakres dat, strefa czasowa), Tag/Note/Bookmark, Report (HTML/PDF) i Verify audit.
+Kazda zmiana sprawy to ta sama komenda CLI uruchomiona w tle (zakladka Log pokazuje jej odpowiednik), wiec audyt jest identyczny.
+Okna wyboru plikow sa Qt, nie systemowe (bez podgladu Quick Look dowodow).
+
 ## Testy
 ```
 pytest -m "integration or not integration"
