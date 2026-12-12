@@ -1,0 +1,131 @@
+# FILE: src/analizator/gui/jobs.py
+"""Qt-free command builder for the GUI (T-040a).
+
+Every action that writes to a case (hash, scan, timeline, report, notes, tags) runs as the same CLI
+command in a child process, so the audit log, the sandbox and the error handling are identical to
+the terminal. The GUI only builds argument lists; it never re-implements a command.
+"""
+import argparse
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+NOINDEX = ".noindex"
+
+
+@dataclass(frozen=True, slots=True)
+class Job:
+    title: str
+    args: tuple[str, ...]  # CLI arguments after "analizator"
+    writes: str | None = None  # file the job creates, if any
+
+    def argv(self) -> list[str]:
+        return [sys.executable, "-m", "analizator", *self.args]
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    """Evidence image and the place inside it (partition index from the partition list, APFS volume)."""
+    image: str
+    partition: int | None = None
+    volume: int = 0
+
+    def args(self) -> list[str]:
+        out = [self.image]
+        if self.partition is not None:
+            out += ["--partition", str(self.partition)]
+        if self.volume:
+            out += ["--volume", str(self.volume)]
+        return out
+
+
+def case_dir(path: str) -> str:
+    """Case directory with the .noindex suffix that keeps Spotlight out (SPEC 4.3), on every OS."""
+    p = Path(path).expanduser()
+    if not p.name:
+        raise ValueError("case directory needs a name")
+    return str(p if p.name.endswith(NOINDEX) else p.with_name(p.name + NOINDEX))
+
+
+def _case(case: str, examiner: str | None) -> list[str]:
+    return ["--case", case] + (["--examiner", examiner] if examiner else [])
+
+
+def _tz(tz: str | None) -> list[str]:
+    return ["--tz", tz] if tz else []
+
+
+def hash_job(case: str, image: str, examiner: str | None = None) -> Job:
+    """Adds the image to the case: hashes it and records it as evidence."""
+    return Job(f"Add evidence {Path(image).name}", ("hash", *_case(case, examiner), image))
+
+
+def scan_job(case: str, target: Target, disabled: list[str], examiner: str | None = None,
+             hashdb: str | None = None, yara: str | None = None, tz: str | None = None) -> Job:
+    known = set(detector_help())
+    bad = [d for d in disabled if d not in known]
+    if bad:
+        raise ValueError(f"unknown detectors: {', '.join(bad)}")
+    if len(disabled) == len(known) and not hashdb and not yara:
+        raise ValueError("no detectors enabled")
+    args = ["scan", *_case(case, examiner), *target.args(), *_tz(tz), "--progress"]
+    args += [f"--no-{d}" for d in disabled]
+    args += ["--hashdb", hashdb] if hashdb else []
+    args += ["--yara", yara] if yara else []
+    return Job(f"Scan {Path(target.image).name}", tuple(args))
+
+
+def timeline_job(case: str, target: Target, out: str, examiner: str | None = None) -> Job:
+    """JSON timeline; times stay as nanoseconds in ts_ns, so the GUI can show any time zone."""
+    args = ("timeline", *_case(case, examiner), *target.args(), "--format", "json", "--out", out)
+    return Job(f"Timeline {Path(target.image).name}", args, writes=out)
+
+
+def report_job(case: str, out: str, examiner: str | None = None, tz: str | None = None) -> Job:
+    fmt = "pdf" if out.lower().endswith(".pdf") else "html"
+    args = ("report", *_case(case, examiner), "--out", out, "--format", fmt, *_tz(tz))
+    return Job(f"Report {Path(out).name}", args, writes=out)
+
+
+def verify_job(case: str) -> Job:
+    return Job("Verify audit log", ("audit-verify", str(Path(case) / "audit.jsonl")))
+
+
+def note_job(case: str, target: tuple[str, str], text: str, examiner: str | None = None) -> Job:
+    return Job("Add note", ("note", *_case(case, examiner), *_target(target), text))
+
+
+def tag_job(case: str, target: tuple[str, str], name: str, examiner: str | None = None,
+            remove: bool = False) -> Job:
+    args = ("tag", *_case(case, examiner), *_target(target), name, *(["--remove"] if remove else []))
+    return Job("Remove tag" if remove else "Add tag", args)
+
+
+def _target(target: tuple[str, str]) -> list[str]:
+    """("artifact", "12") | ("evidence", "1") | ("file", "1:/path") -> note/tag options."""
+    kind, value = target
+    if kind == "artifact":
+        return ["--artifact", value]
+    if kind == "evidence":
+        return ["--evidence", value]
+    if kind == "file":
+        ev, _, path = value.partition(":")
+        return ["--evidence", ev, "--file", path]
+    raise ValueError(f"unknown target type {kind!r}")
+
+
+def detector_help() -> dict[str, str]:
+    """Detector name -> help text, read from the scan parser's --no-<name> options (one source of truth)."""
+    from analizator.cli import build_parser
+    from analizator.commands_fs import SCAN_DETECTORS
+
+    scan = _subparser(build_parser(), "scan")
+    helps = {a.dest.removeprefix("no_"): a.help or "" for a in scan._actions if a.dest.startswith("no_")}
+    return {name: helps.get(name, "") for _, name in SCAN_DETECTORS}
+
+
+def _subparser(parser: argparse.ArgumentParser, name: str) -> argparse.ArgumentParser:
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return action.choices[name]
+    raise KeyError(name)

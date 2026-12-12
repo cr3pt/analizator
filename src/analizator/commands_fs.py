@@ -3,6 +3,7 @@ import argparse
 import contextlib
 import json
 import sys
+import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -24,6 +25,7 @@ from analizator.timeutil import to_iso
 from analizator.unlock import audit_details, secret
 
 MAX_WARNINGS = 20
+PROGRESS_EVERY = 0.5  # seconds between "progress:" lines of scan --progress
 
 
 def default_fs_factory(img: Any, part: Partition) -> Any:
@@ -168,6 +170,18 @@ def _evidence_sha(case: Any, image: str) -> str | None:
     return None
 
 
+def _progress(a: argparse.Namespace, counts: Counter[str]) -> Callable[..., None]:
+    """With --progress: throttled "progress: <n> artifacts (<stage>)" lines on stderr for the GUI."""
+    last = [0.0]
+
+    def tick(stage: str, force: bool = False) -> None:
+        now = time.monotonic()
+        if getattr(a, "progress", False) and (force or now - last[0] >= PROGRESS_EVERY):
+            last[0] = now
+            print(f"progress: {sum(counts.values())} artifacts ({stage})", file=sys.stderr, flush=True)
+    return tick
+
+
 def cmd_scan(a: argparse.Namespace) -> int:
     if not a.case:
         raise ValueError("--case is required for scan")
@@ -194,14 +208,18 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                        "yara": {"path": a.yara, "sha256": rules[1], "files": rules[2]}
                                        if rules else None})
 
+            tick = _progress(a, counts)
+
             def store(name: str) -> Callable[[Artifact], None]:
                 def sink(art: Artifact) -> None:
                     case.db.add_artifact(art)
                     counts[name] += 1
                     severity[str(art.data.get("severity", "-"))] += 1
+                    tick(name)
                 return sink
 
             if dets:
+                tick("detectors", force=True)
                 errors += fs.scan(dets, lambda art: store(_BY_MODULE.get(art.module, art.module))(art),
                                   rules[0] if rules else None)
             if hdb is not None:
@@ -215,6 +233,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                     for hit in match_digests(db, art.source_path, art.timestamp_ns, d):
                         store("hashes")(hit)
 
+                tick("hashes", force=True)
                 errors += fs.digests(MAX_SIZE, match)
             fs_type = fs.fs_type
         case.audit.append(case.examiner, "scan_done", a.image,
