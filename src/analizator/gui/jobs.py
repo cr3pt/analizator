@@ -7,10 +7,11 @@ the terminal. The GUI only builds argument lists; it never re-implements a comma
 """
 import argparse
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 NOINDEX = ".noindex"
+SECRET_VAR = "ANALIZATOR_GUI_SECRET"  # only in the child's environment, never in argv or on disk
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,9 +19,33 @@ class Job:
     title: str
     args: tuple[str, ...]  # CLI arguments after "analizator"
     writes: str | None = None  # file the job creates, if any
+    env: dict[str, str] = field(default_factory=dict, repr=False, compare=False)  # secrets: never logged
 
     def argv(self) -> list[str]:
         return [sys.executable, "-m", "analizator", *self.args]
+
+
+@dataclass(frozen=True, slots=True)
+class Unlock:
+    """Password (encrypted DMG or APFS volume) or FileVault recovery key, with the legal basis for it."""
+    kind: str  # "password" | "recovery"
+    secret: str = field(repr=False)
+    legal_basis: str
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("password", "recovery"):
+            raise ValueError(f"unknown unlock kind {self.kind!r}")
+        if not self.secret:
+            raise ValueError("empty password")
+        if not self.legal_basis.strip():
+            raise ValueError("unlocking needs a legal basis (warrant, consent, ...)")
+
+    def args(self) -> list[str]:
+        opt = "--password-env" if self.kind == "password" else "--recovery-key-env"
+        return [opt, SECRET_VAR, "--legal-basis", self.legal_basis.strip()]
+
+    def pair(self) -> tuple[str, str]:
+        return self.kind, self.secret
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +54,7 @@ class Target:
     image: str
     partition: int | None = None
     volume: int = 0
+    unlock: Unlock | None = None
 
     def args(self) -> list[str]:
         out = [self.image]
@@ -36,7 +62,10 @@ class Target:
             out += ["--partition", str(self.partition)]
         if self.volume:
             out += ["--volume", str(self.volume)]
-        return out
+        return out + (self.unlock.args() if self.unlock else [])
+
+    def env(self) -> dict[str, str]:
+        return {SECRET_VAR: self.unlock.secret} if self.unlock else {}
 
 
 def case_dir(path: str) -> str:
@@ -55,9 +84,12 @@ def _tz(tz: str | None) -> list[str]:
     return ["--tz", tz] if tz else []
 
 
-def hash_job(case: str, image: str, examiner: str | None = None) -> Job:
-    """Adds the image to the case: hashes it and records it as evidence."""
-    return Job(f"Add evidence {Path(image).name}", ("hash", *_case(case, examiner), image))
+def hash_job(case: str, image: str, examiner: str | None = None, unlock: Unlock | None = None) -> Job:
+    """Adds the image to the case: hashes it and records it as evidence. Only a DMG password applies."""
+    if unlock and unlock.kind != "password":
+        unlock = None
+    t = Target(image, unlock=unlock)
+    return Job(f"Add evidence {Path(image).name}", ("hash", *_case(case, examiner), *t.args()), env=t.env())
 
 
 def scan_job(case: str, target: Target, disabled: list[str], examiner: str | None = None,
@@ -72,13 +104,13 @@ def scan_job(case: str, target: Target, disabled: list[str], examiner: str | Non
     args += [f"--no-{d}" for d in disabled]
     args += ["--hashdb", hashdb] if hashdb else []
     args += ["--yara", yara] if yara else []
-    return Job(f"Scan {Path(target.image).name}", tuple(args))
+    return Job(f"Scan {Path(target.image).name}", tuple(args), env=target.env())
 
 
 def timeline_job(case: str, target: Target, out: str, examiner: str | None = None) -> Job:
     """JSON timeline; times stay as nanoseconds in ts_ns, so the GUI can show any time zone."""
     args = ("timeline", *_case(case, examiner), *target.args(), "--format", "json", "--out", out)
-    return Job(f"Timeline {Path(target.image).name}", args, writes=out)
+    return Job(f"Timeline {Path(target.image).name}", args, writes=out, env=target.env())
 
 
 def report_job(case: str, out: str, examiner: str | None = None, tz: str | None = None) -> Job:
