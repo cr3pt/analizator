@@ -170,7 +170,9 @@ def test_encrypted_apfs_unlock_through_worker(encrypted, tmp_path, monkeypatch, 
                  "--legal-basis", "test data", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["fs_type"] == "apfs"
     assert seen and all("apfs-TEST" not in " ".join(cmd) for cmd, _ in seen)
-    assert all(env.get(SECRET_ENV) == "apfs-TEST" for _, env in seen)
+    fs_runs = [env for cmd, env in seen if "analizator.worker.tasks.fs" in cmd]
+    assert fs_runs and all(env.get(SECRET_ENV) == "apfs-TEST" for env in fs_runs)
+    assert all(SECRET_ENV not in env for cmd, env in seen if "analizator.worker.tasks.fs" not in cmd)
     audit = open(f"{case}/audit.jsonl").read()
     assert "apfs-TEST" not in audit and '"legal_basis": "test data"' in audit
     monkeypatch.setenv("EVPW", "wrong")

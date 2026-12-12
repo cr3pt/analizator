@@ -54,8 +54,8 @@ _BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "macos.auth": "auth
               "linux.origin": "quarantine"}
 
 
-def select_partition(img: Any, index: int | None) -> Partition:
-    table = scan_partitions(img)
+def select_partition(img: Any, index: int | None, sandbox: bool = True) -> Partition:
+    table = scan_partitions(img, sandbox)
     if not table.partitions:
         if index not in (None, 0):
             raise ValueError("image has no partition table; omit --partition")
@@ -86,12 +86,12 @@ def _check_tz(tz: str | None) -> None:
 def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
     _check_tz(a.tz)
     safe = not getattr(a, "unsafe_no_sandbox", False)
+    unlock = secret(a)  # legal basis and secret checked before any evidence is touched
     with open_evidence(a.image, sandbox=safe) as img:
-        part = select_partition(img, a.partition)
+        part = select_partition(img, a.partition, sandbox=safe)
         volume = getattr(a, "volume", 0) or 0
         if not safe:
             print("WARNING: --unsafe-no-sandbox: evidence parsers run WITHOUT OS isolation", file=sys.stderr)
-        unlock = secret(a)
         fs = (WorkerFs(img, part, volume=volume, sandbox=safe, unlock=unlock) if USE_WORKER
               else InProcessFs(FS_FACTORY(_in_process(img), part)))
         yield img, fs, part

@@ -91,3 +91,28 @@ def test_failed_worker_is_an_error(tmp_path, monkeypatch):
     _fake(monkeypatch, GOOD, status="crashed")
     with IsolatedImage(str(p), "vhd") as img, pytest.raises(IsolatedImageError, match="crashed"):
         img.partition_table()
+
+
+def test_raw_partition_table_is_parsed_in_a_worker(tmp_path, monkeypatch, capsys):
+    """T-039: GPT/APM/MBR of a RAW image are hostile input too; the parent only serves bytes."""
+    import struct
+
+    from analizator import isolated, partitions
+
+    data = bytearray(64 * 512)
+    data[446 + 4] = 0x83
+    struct.pack_into("<II", data, 446 + 8, 8, 16)
+    data[510:512] = b"\x55\xaa"
+    p = tmp_path / "disk.dd"
+    p.write_bytes(bytes(data))
+
+    def boom(*a, **k):
+        raise AssertionError("partition table parsed in the parent process")
+
+    monkeypatch.setattr(isolated, "scan", boom)
+    monkeypatch.setattr(partitions, "scan", boom)
+    assert main(["partitions", str(p), "--json"]) == 0
+    import json
+
+    out = json.loads(capsys.readouterr().out)
+    assert out["scheme"] == "mbr" and out["partitions"][0]["offset"] == 8 * 512
