@@ -180,7 +180,7 @@ def real_e01(tmp_path, media, md5=None, sha1=None):
 def test_cli_hash_on_e01_matches_media_and_records_format(tmp_path, capsys):
     media = make_media()
     path = real_e01(tmp_path, media)
-    case = str(tmp_path / "case")
+    case = str(tmp_path / "case.noindex")
     assert main(["hash", path, "--json", "--case", case]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["sha256"] == hashlib.sha256(media).hexdigest() and out["format"] == "e01"
@@ -194,7 +194,7 @@ def test_cli_hash_on_e01_matches_media_and_records_format(tmp_path, capsys):
 def test_cli_hash_verifies_stored_acquisition_hash(tmp_path, capsys):
     media = make_media()
     path = real_e01(tmp_path, media, md5="1" * 32)  # libewf reads back the MD5 our writer stores (all zeros = absent)
-    case = str(tmp_path / "case")
+    case = str(tmp_path / "case.noindex")
     assert main(["hash", path, "--case", case]) == 3
     cap = capsys.readouterr()
     assert "md5=" + "1" * 32 + " MISMATCH" in cap.out

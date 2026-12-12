@@ -67,7 +67,7 @@ def test_expect_match_and_mismatch(image, capsys):
 
 
 def test_case_records_evidence_and_audit_chain(image, tmp_path, capsys):
-    case = str(tmp_path / "case1")
+    case = str(tmp_path / "case1.noindex")
     assert main(["hash", image, "--case", case, "--examiner", "alice", "--expect", sha(image)]) == 0
     assert os.path.exists(os.path.join(case, ".metadata_never_index"))
     res = verify(os.path.join(case, "audit.jsonl"))
@@ -83,14 +83,14 @@ def test_case_records_evidence_and_audit_chain(image, tmp_path, capsys):
 
 
 def test_mismatch_is_audited(image, tmp_path):
-    case = str(tmp_path / "c")
+    case = str(tmp_path / "c.noindex")
     assert main(["hash", image, "--case", case, "--expect", "0" * 32]) == 3
     actions = [json.loads(x)["event"]["action"] for x in open(os.path.join(case, "audit.jsonl"))]
     assert actions == ["hash_start", "hash_mismatch"]
 
 
 def test_audit_verify_detects_tampering(image, tmp_path, capsys):
-    case = str(tmp_path / "c")
+    case = str(tmp_path / "c.noindex")
     main(["hash", image, "--case", case])
     capsys.readouterr()
     path = os.path.join(case, "audit.jsonl")
@@ -125,7 +125,7 @@ def test_partitions_text_and_json(image, capsys):
 def test_partitions_audited_and_blank_image(tmp_path, capsys):
     blank = tmp_path / "blank.dd"
     blank.write_bytes(bytes(100 * 512))
-    case = str(tmp_path / "c")
+    case = str(tmp_path / "c.noindex")
     assert main(["partitions", str(blank), "--case", case]) == 0
     captured = capsys.readouterr()
     assert "scheme: none" in captured.out and "no partition table" in captured.err

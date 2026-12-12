@@ -37,14 +37,9 @@ class LogicalResult:
 
 
 def _xattrs(path: str) -> dict[str, bytes]:
-    if not hasattr(os, "listxattr"):
-        return {}
-    out = {}
-    for name in os.listxattr(path, follow_symlinks=False):
-        value = os.getxattr(path, name, follow_symlinks=False)
-        if len(value) <= MAX_XATTR:
-            out[name] = value
-    return out
+    from analizator.host_xattr import read_xattrs
+
+    return read_xattrs(path, MAX_XATTR)  # macOS too (os.listxattr is Linux-only)
 
 
 def _times(st: os.stat_result) -> dict[str, int | None]:
