@@ -20,3 +20,15 @@
 - `ext2.vhdx.gz`: the dfvfs ext2 disk converted here with `qemu-img convert -O vhdx -o block_size=1M,log_size=1M`
   (no public Hyper-V sample with a known layout yet).
 - `ext4.raw.gz`: dfvfs `test_data/ext4.raw` (Apache-2.0); xattrs inside the inodes (ext2.vmdk keeps them in a block).
+
+# Samples made for this project (macOS 27.2.1, build 26B131, December 2026; synthetic data only)
+
+Each holds `a.txt` ("test\n"), a copy of `/bin/ls` as `ls.bin` (252,512 bytes) and, in the sparse image,
+10,000,000 random bytes as `losowe.bin`. File data of `ls.bin` and `losowe.bin` is zeroed here (Apple binary,
+incompressible noise); file system metadata is untouched.
+- `apfs_bands.sparseimage.gz`: `hdiutil create -size 64m -type SPARSE -imagekey sparse-band-size=8 -fs APFS`.
+  4 KiB bands, 3,254 of them in use: the main header plus three chained index headers (more than 1008 bands).
+  Before zeroing, `losowe.bin` read through the parser had the SHA-256 recorded on the Mac
+  (4a425792c9508a8ca78bf4f9d82a0bba26a007c79030d9b46de856288feeb604).
+- `exfat_macos.raw.gz`: `hdiutil create -size 64m -fs ExFAT -format UDRW -srcfolder` (MBR, exFAT), including a
+  deleted temporary entry (`.BC.T_…`) left by the copy.

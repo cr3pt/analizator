@@ -98,3 +98,34 @@ def test_sparseimage_inconsistent_sizes(tmp_path):
     open(p, "wb").write(data)
     with pytest.raises(ValueError, match="inconsistent"):
         SparseImage(p)
+
+
+def chained(path, nxt_first: int | None = None, seq: int = 0, nxt_second: int = 0):
+    """Main header (slot 0 = band 1) + one continuation header at 8192 (slot 0 = band 3), 4 KiB bands."""
+    h = bytearray(4096)
+    h[:4] = b"sprs"
+    struct.pack_into(">I", h, 8, 8)
+    struct.pack_into(">Q", h, 28, 24)
+    struct.pack_into(">I", h, 64, 1)
+    struct.pack_into(">Q", h, 20, 8192 if nxt_first is None else nxt_first)
+    c = bytearray(4096)
+    c[:4] = b"sprs"
+    struct.pack_into(">I", c, 4, seq)
+    struct.pack_into(">Q", c, 12, nxt_second)
+    struct.pack_into(">I", c, 56, 3)
+    path.write_bytes(bytes(h) + b"A" * 4096 + bytes(c) + b"B" * 4096)
+    return str(path)
+
+
+def test_sparseimage_follows_continuation_headers(tmp_path):
+    with SparseImage(chained(tmp_path / "c.sparseimage")) as img:
+        assert img.info().size == 12288
+        assert img.read_at(0, 12288) == b"A" * 4096 + bytes(4096) + b"B" * 4096
+
+
+@pytest.mark.parametrize("kw,msg", [({"nxt_first": 100}, "header offset"), ({"nxt_first": 1 << 20}, "header offset"),
+                                    ({"nxt_second": 8192}, "header offset"), ({"nxt_second": 4096}, "header offset"),
+                                    ({"seq": 1}, "continuation"), ({"nxt_first": 4096}, "continuation")])
+def test_sparseimage_rejects_hostile_chains(tmp_path, kw, msg):
+    with pytest.raises(ValueError, match=msg):
+        SparseImage(chained(tmp_path / "h.sparseimage", **kw))
