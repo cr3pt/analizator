@@ -24,8 +24,10 @@ class FakeFs:
 
     def walk(self, path="/"):
         base = path.rstrip("/")
-        for p in sorted(x for x in TREE if x.rsplit("/", 1)[0] == base):
+        kids = sorted(x for x in TREE if x.rsplit("/", 1)[0] == base)
+        for p in kids:
             yield FileEntry(p, 1, TREE[p][0], len(TREE[p][1]), True, mtime_ns=2 * NS)
+        for p in kids:
             if TREE[p][0] == "dir":
                 yield from self.walk(p)
 
@@ -163,3 +165,12 @@ def test_bare_command_opens_gui_only_with_display(monkeypatch):
 def test_python_m_entry_point():
     out = subprocess.run([sys.executable, "-m", "analizator", "--version"], capture_output=True, text=True)
     assert out.returncode == 0 and out.stdout.strip()
+
+
+def test_partition_labels_are_friendly_and_plain():
+    from analizator.contracts.types import Partition
+    from analizator.gui.model import partition_label
+
+    apfs = Partition(2, 0, 64 << 20, "gpt", "7C3457EF-0000-11AA-AA11-00306543ECAC", "Macintosh\x1b")
+    assert partition_label(apfs) == "2: APFS 64.0 MiB Macintosh\\u001b"
+    assert partition_label(Partition(1, 0, 512, "mbr", "99")) == "1: 99 512 B"

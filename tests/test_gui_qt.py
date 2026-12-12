@@ -59,27 +59,27 @@ def window(qapp, tmp_path, monkeypatch):
 
 
 def top_names(win):
-    return [win.tree.topLevelItem(i).text(0) for i in range(win.tree.topLevelItemCount())]
+    return [win.files.tree.topLevelItem(i).text(0) for i in range(win.files.tree.topLevelItemCount())]
 
 
 def test_tree_lazy_expand_preview_and_plain_text(window):
     names = top_names(window)
     assert names[0] == "docs" and all("\x1b" not in n for n in names)
-    docs = window.tree.topLevelItem(0)
+    docs = window.files.tree.topLevelItem(0)
     assert docs.child(0).text(0) == "..."
     docs.setExpanded(True)
     assert [docs.child(i).text(0) for i in range(docs.childCount())] == ["a.txt"]
-    window.tree.setCurrentItem(docs.child(0))
-    assert "68 65 6c 6c 6f" in window.hex_view.toPlainText()
-    assert window.text_view.toPlainText() == "hello"
-    assert "kind: file" in window.meta_view.toPlainText()
+    window.files.tree.setCurrentItem(docs.child(0))
+    assert "68 65 6c 6c 6f" in window.files.hex_view.toPlainText()
+    assert window.files.text_view.toPlainText() == "hello"
+    assert "kind: file" in window.files.meta_view.toPlainText()
 
 
 def test_binary_preview_and_every_label_is_plain(window):
-    for i in range(window.tree.topLevelItemCount()):
-        if window.tree.topLevelItem(i).text(0) == "bin.dat":
-            window.tree.setCurrentItem(window.tree.topLevelItem(i))
-    assert window.text_view.toPlainText() == "(binary data)"
+    for i in range(window.files.tree.topLevelItemCount()):
+        if window.files.tree.topLevelItem(i).text(0) == "bin.dat":
+            window.files.tree.setCurrentItem(window.files.tree.topLevelItem(i))
+    assert window.files.text_view.toPlainText() == "(binary data)"
     from PySide6.QtCore import Qt
     assert all(lbl.textFormat() == Qt.TextFormat.PlainText for lbl in window.findChildren(QLabel))
 

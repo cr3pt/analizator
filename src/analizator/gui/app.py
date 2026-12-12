@@ -1,36 +1,52 @@
-"""PySide6 front end (T-020c). Evidence-derived text is always shown as PLAIN text.
+# FILE: src/analizator/gui/app.py
+"""PySide6 main window (T-020c, T-040b): the whole case workflow without a terminal.
 
-QLabel guesses rich text unless told otherwise, so every label and message box here sets
-Qt.TextFormat.PlainText explicitly. Widgets used for evidence data (QTreeWidget items,
-QTableWidgetItem, QPlainTextEdit.setPlainText) do not interpret markup.
+Reading evidence goes through gui/model.Session (sandboxed worker). Every change to a case runs as
+the matching CLI command in a child process (gui/jobs.py, gui/runner.py), so the audit log is the
+same as in the terminal. Every QLabel is PLAIN text; evidence strings never reach rich text.
 """
+import shlex
 import sys
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QFontDatabase
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
-    QFileDialog,
+    QDockWidget,
+    QFormLayout,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
-    QMessageBox,
     QPlainTextEdit,
-    QSplitter,
-    QTableWidget,
-    QTableWidgetItem,
+    QSpinBox,
     QTabWidget,
     QToolBar,
-    QTreeWidget,
-    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
 
+from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
-from analizator.gui.model import Session, as_text, format_meta, hexdump, human_size, load_artifacts
+from analizator.gui import jobs, runner
+from analizator.gui.casedata import CaseView
+from analizator.gui.dialogs import ask_text, message, pick_dir, pick_open, pick_save
+from analizator.gui.files_view import ERRORS, FilesView
+from analizator.gui.model import Session, partition_label
+from analizator.gui.scan_dialog import ScanDialog
+from analizator.gui.tables import FilterTable
 
-PATH_ROLE = Qt.ItemDataRole.UserRole
-KIND_ROLE = Qt.ItemDataRole.UserRole + 1
-ARTIFACT_COLUMNS = ["Severity", "Module", "Kind", "Path", "Time", "ATT&CK"]
+ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module"), ("kind", "Kind"),
+                    ("path", "Path"), ("time", "Time"), ("attack", "ATT&CK"), ("tags", "Tags"),
+                    ("detail", "Detail")]
+EVIDENCE_ROLE = Qt.ItemDataRole.UserRole
+
+
+def _label(text: str = "") -> QLabel:
+    lbl = QLabel(text)
+    lbl.setTextFormat(Qt.TextFormat.PlainText)
+    return lbl
 
 
 class MainWindow(QMainWindow):
@@ -38,148 +54,246 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("analizator")
         self.tz = tz
+        self.examiner = _os_user()
+        self.case: CaseView | None = None
         self.session: Session | None = None
+        self.image: str | None = None
+        self.files = FilesView()
+        self.files.failed.connect(self._error)
+        self.artifacts = FilterTable(ARTIFACT_COLUMNS)
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.tabs = QTabWidget()
+        for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.log, "Log")):
+            self.tabs.addTab(widget, title)
+        self.setCentralWidget(self.tabs)
+        self._build_case_dock()
+        self._build_toolbar()
+        self.status = _label()
+        self.statusBar().addWidget(self.status)
+        if case:
+            self.open_case(case)
+        if image:
+            self.load_image(image)
+
+    # -- layout -------------------------------------------------------------------------------
+    def _build_case_dock(self) -> None:
+        self.case_label = _label("No case open")
+        self.case_label.setWordWrap(True)
+        self.evidence = QListWidget()
+        self.evidence.currentItemChanged.connect(self._evidence_changed)
         self.parts = QComboBox()
-        self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Name", "Size", "Modified", "Flags"])
-        self.hex_view, self.text_view, self.meta_view = (self._viewer() for _ in range(3))
-        self.table = QTableWidget(0, len(ARTIFACT_COLUMNS))
-        self.table.setHorizontalHeaderLabels(ARTIFACT_COLUMNS)
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.status = QLabel("")
-        self.status.setTextFormat(Qt.TextFormat.PlainText)
-        tabs = QTabWidget()
-        for widget, title in ((self.hex_view, "Hex"), (self.text_view, "Text"),
-                              (self.meta_view, "Metadata"), (self.table, "Artifacts")):
-            tabs.addTab(widget, title)
-        split = QSplitter()
-        split.addWidget(self.tree)
-        split.addWidget(tabs)
-        self.setCentralWidget(split)
-        bar = QToolBar()
+        self.parts.currentIndexChanged.connect(self._partition_changed)
+        self.volume = QSpinBox()
+        self.volume.setRange(0, 99)
+        self.volume.setToolTip("APFS volume index inside the container")
+        self.volume.valueChanged.connect(self._partition_changed)
+        form = QFormLayout()
+        form.addRow(_label("Partition"), self.parts)
+        form.addRow(_label("APFS volume"), self.volume)
+        box = QWidget()
+        lay = QVBoxLayout(box)
+        lay.addWidget(self.case_label)
+        lay.addWidget(_label("Evidence"))
+        lay.addWidget(self.evidence, 1)
+        lay.addLayout(form)
+        dock = QDockWidget("Case", self)
+        dock.setObjectName("case")
+        dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+        dock.setWidget(box)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
+
+    def _build_toolbar(self) -> None:
+        bar = QToolBar("Main")
+        bar.setObjectName("main")
         self.addToolBar(bar)
-        bar.addWidget(self.parts)
-        for text, slot in (("Open image...", self._pick_image), ("Open case...", self._pick_case)):
+        self.actions_by_name: dict[str, QAction] = {}
+        for name, text, slot in (("new", "New case...", self._new_case), ("open", "Open case...", self._open_case),
+                                 ("add", "Add image...", self._add_image), (None, "", None),
+                                 ("scan", "Scan...", self.scan), (None, "", None),
+                                 ("browse", "Browse image (no case)...", self._pick_image),
+                                 ("examiner", "Examiner...", self._set_examiner)):
+            if name is None:
+                bar.addSeparator()
+                continue
             action = QAction(text, self)
             action.triggered.connect(slot)
             bar.addAction(action)
-        self.statusBar().addWidget(self.status)
-        self.parts.currentIndexChanged.connect(self._partition_changed)
-        self.tree.itemExpanded.connect(self._expand)
-        self.tree.currentItemChanged.connect(self._select)
-        if image:
-            self.load_image(image)
-        if case:
-            self.load_case(case)
+            self.actions_by_name[name] = action
+        self._update_actions()
 
-    @staticmethod
-    def _viewer() -> QPlainTextEdit:
-        view = QPlainTextEdit()
-        view.setReadOnly(True)
-        view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        view.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
-        return view
+    def _update_actions(self) -> None:
+        self.actions_by_name["add"].setEnabled(self.case is not None)
+        self.actions_by_name["scan"].setEnabled(self.case is not None and self.session is not None)
 
     def _error(self, text: str) -> None:
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle("analizator")
-        box.setTextFormat(Qt.TextFormat.PlainText)
-        box.setText(printable(text))
-        box.exec()
+        message(self, text)
+
+    # -- case ---------------------------------------------------------------------------------
+    def _new_case(self) -> None:
+        path = pick_save(self, "New case directory (.noindex is added)")
+        if path and self.new_case(path):
+            self._add_image()
+
+    def new_case(self, path: str) -> bool:
+        directory = jobs.case_dir(path)
+        try:
+            Case(directory, self.examiner, allow_indexing=False).close()
+        except ERRORS as exc:
+            self._error(str(exc))
+            return False
+        self._log(f"case created: {directory}")
+        return self.open_case(directory)
+
+    def _open_case(self) -> None:
+        path = pick_dir(self, "Open case directory (*.noindex)")
+        if path:
+            self.open_case(path)
+
+    def open_case(self, directory: str) -> bool:
+        try:
+            view = CaseView(directory)
+            evidence = view.evidence()
+        except ERRORS as exc:
+            self._error(str(exc))
+            return False
+        self.case = view
+        self.case_label.setText(f"{printable(view.name)}\nexaminer: {printable(self.examiner)}")
+        if sys.platform == "darwin" and not view.name.endswith(jobs.NOINDEX):
+            self._error("This case directory does not end with .noindex: Spotlight may index it and "
+                        "commands that change the case will refuse to run. Rename it in Finder.")
+        self.evidence.blockSignals(True)
+        self.evidence.clear()
+        for ev in evidence:
+            item = QListWidgetItem(printable(ev.label))
+            item.setToolTip(printable(f"{ev.path}\nsize {ev.size}\nsha256 {ev.sha256}"))
+            item.setData(EVIDENCE_ROLE, ev.path)
+            self.evidence.addItem(item)
+        self.evidence.blockSignals(False)
+        self.refresh_artifacts()
+        if self.evidence.count():
+            self.evidence.setCurrentRow(self.evidence.count() - 1)
+        self._update_actions()
+        return True
+
+    def _add_image(self) -> None:
+        if self.case is None:
+            return
+        path = pick_open(self, "Add evidence image (read-only)")
+        if path:
+            self.add_image(path)
+
+    def add_image(self, path: str) -> bool:
+        assert self.case is not None
+        if self.run(jobs.hash_job(str(self.case.dir), path, self.examiner)) != 0:
+            return False
+        return self.open_case(str(self.case.dir))
+
+    def _set_examiner(self) -> None:
+        name = ask_text(self, "Examiner", "Name recorded in the audit log:", self.examiner)
+        if name and name.strip():
+            self.examiner = name.strip()
+            if self.case:
+                self.case_label.setText(f"{printable(self.case.name)}\nexaminer: {printable(self.examiner)}")
+
+    def refresh_artifacts(self) -> None:
+        try:
+            self.artifacts.set_rows(self.case.artifacts(self.tz) if self.case else [])
+        except ERRORS as exc:
+            self._error(str(exc))
+
+    # -- image --------------------------------------------------------------------------------
+    def _evidence_changed(self, item: QListWidgetItem | None, _prev: QListWidgetItem | None = None) -> None:
+        if item is not None:
+            self.load_image(item.data(EVIDENCE_ROLE))
 
     def _pick_image(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Open image (read-only)")
+        path = pick_open(self, "Browse image (read-only, nothing is recorded)")
         if path:
             self.load_image(path)
-
-    def _pick_case(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "Open case directory")
-        if path:
-            self.load_case(path)
 
     def load_image(self, path: str) -> None:
         if self.session:
             self.session.close()
             self.session = None
-        self.tree.clear()
+        self.files.clear()
         self.parts.blockSignals(True)
         self.parts.clear()
         try:
             self.session = Session(path, self.tz)
-        except (OSError, ValueError, RuntimeError) as exc:
+        except ERRORS as exc:
             self.parts.blockSignals(False)
+            self.image = None
+            self._update_actions()
             self._error(str(exc))
             return
-        for p in self.session.partitions:
-            label = f"{p.index}: {p.type_id} {p.length >> 20} MiB {p.label or ''}"
-            self.parts.addItem(printable(label.strip()), p.index)
+        self.image = path
+        largest, best = -1, 0
+        for i, p in enumerate(self.session.partitions):
+            self.parts.addItem(partition_label(p), p.index)
+            self.parts.setItemData(i, printable(p.type_id), Qt.ItemDataRole.ToolTipRole)
+            if p.length > largest:
+                largest, best = p.length, i
         if not self.session.partitions:
             self.parts.addItem("whole image", None)
+        self.parts.setCurrentIndex(best)  # the largest partition is usually the one with the data
         self.parts.blockSignals(False)
+        self._update_actions()
         self._partition_changed()
+
+    def target(self) -> jobs.Target | None:
+        if self.image is None or self.parts.count() == 0:
+            return None
+        return jobs.Target(self.image, self.parts.currentData(), self.volume.value())
 
     def _partition_changed(self, _index: int = 0) -> None:
         if not self.session or self.parts.count() == 0:
             return
-        self.tree.clear()
+        self.files.clear()
         try:
-            fs_type = self.session.open_partition(self.parts.currentData())
-            self._populate(None, "/")
-        except (OSError, ValueError, RuntimeError) as exc:
+            fs_type = self.session.open_partition(self.parts.currentData(), self.volume.value())
+            self.files.show_root(self.session)
+        except ERRORS as exc:
+            self.status.setText(printable(f"{self.image}: {exc}"))
             self._error(str(exc))
             return
         self.status.setText(f"{printable(self.session.img.info().path)} | {fs_type}")
 
-    def _populate(self, parent: QTreeWidgetItem | None, path: str) -> None:
-        assert self.session is not None
-        for row in self.session.children(path):
-            item = QTreeWidgetItem([row.name, human_size(row.size), row.mtime, row.flags])
-            item.setData(0, PATH_ROLE, row.path)
-            item.setData(0, KIND_ROLE, row.kind)
-            if row.is_dir and "deleted" not in row.flags:
-                item.addChild(QTreeWidgetItem(["..."]))
-            if parent is None:
-                self.tree.addTopLevelItem(item)
-            else:
-                parent.addChild(item)
+    # -- jobs ---------------------------------------------------------------------------------
+    def run(self, job: jobs.Job) -> int:
+        self._log("$ analizator " + shlex.join(job.args))
+        code, output = runner.run_job(self, job)
+        for line in output:
+            if not line.startswith("progress: "):
+                self._log(line)
+        self._log(f"exit {code}\n")
+        return code
 
-    def _expand(self, item: QTreeWidgetItem) -> None:
-        first = item.child(0) if item.childCount() == 1 else None
-        if first is None or first.data(0, PATH_ROLE) is not None:
+    def _log(self, text: str) -> None:
+        self.log.appendPlainText(printable(text).replace("\\u000a", "\n"))
+
+    def scan(self) -> None:
+        target = self.target()
+        if self.case is None or target is None:
             return
-        item.takeChildren()
+        dlg = ScanDialog(self, f"{target.image} partition {target.partition} volume {target.volume}")
+        if not dlg.exec():
+            return
+        self.run_scan(dlg.disabled(), dlg.hashdb_path(), dlg.yara_path())
+
+    def run_scan(self, disabled: list[str], hashdb: str | None = None, yara: str | None = None) -> int:
+        target = self.target()
+        assert self.case is not None and target is not None
         try:
-            self._populate(item, item.data(0, PATH_ROLE))
-        except (OSError, ValueError, RuntimeError) as exc:
+            job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz)
+        except ValueError as exc:
             self._error(str(exc))
-
-    def _select(self, current: QTreeWidgetItem | None, _previous: QTreeWidgetItem | None = None) -> None:
-        for view in (self.hex_view, self.text_view, self.meta_view):
-            view.clear()
-        if current is None or self.session is None or current.data(0, PATH_ROLE) is None:
-            return
-        path = current.data(0, PATH_ROLE)
-        try:
-            self.meta_view.setPlainText(format_meta(self.session.metadata(path)))
-            if current.data(0, KIND_ROLE) == "file":
-                data = self.session.preview(path)
-                self.hex_view.setPlainText(hexdump(data))
-                self.text_view.setPlainText(as_text(data) or "(binary data)")
-        except (OSError, ValueError, RuntimeError) as exc:
-            self.meta_view.setPlainText(printable(str(exc)))
-
-    def load_case(self, directory: str) -> None:
-        try:
-            rows = load_artifacts(directory, self.tz)
-        except (OSError, ValueError) as exc:
-            self._error(str(exc))
-            return
-        self.table.setRowCount(len(rows))
-        keys = ["severity", "module", "kind", "path", "time", "attack"]
-        for r, row in enumerate(rows):
-            for c, key in enumerate(keys):
-                self.table.setItem(r, c, QTableWidgetItem(row[key]))
+            return 1
+        code = self.run(job)
+        self.refresh_artifacts()
+        if code == 0:
+            self.tabs.setCurrentWidget(self.artifacts)
+        return code
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         if self.session:
@@ -189,7 +303,8 @@ class MainWindow(QMainWindow):
 
 def run(image: str | None, case: str | None, tz: str | None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    app.setApplicationName("analizator")
     win = MainWindow(image, case, tz)
-    win.resize(1100, 700)
+    win.resize(1280, 800)
     win.show()
     return app.exec()
