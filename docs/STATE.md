@@ -16,4 +16,4 @@
   4. Filtr seccomp aarch64 sprawdzony tylko interpreterem BPF w tescie, nie na prawdziwym jadrze aarch64.
   5. Walidacja na prawdziwych obrazach dfvfs (VALIDATION.md); brak wielosegmentowego E01. APFS: brak snapshotow i usunietych plikow (T-010d).
   6. GUI: testy offscreen przechodza, aplikacja nie byla uruchomiona recznie.
-- Nastepny krok: Kod: T-010d (snapshoty APFS: brak probki, macOS 26+ nie tworzy snapshotow innych wolumenow); haslo DMG dla hash/partitions/GUI; T-021d BLOCKED (siec); T-021b/c wymagaja macOS. Uzytkownik: sprawdzic `scan` na prawdziwych Unified Logs z Maca.
+- Nastepny krok: Kod: T-010d (snapshoty APFS: brak probki, macOS 26+ nie tworzy snapshotow innych wolumenow); pole hasla DMG w GUI (watek GUI); T-021d BLOCKED (siec); T-021b/c wymagaja macOS. Uzytkownik: sprawdzic `scan` na prawdziwych Unified Logs z Maca.
