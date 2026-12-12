@@ -1,5 +1,7 @@
 """analizator command line. Exit codes: 0 ok, 1 error, 2 usage, 3 integrity failure."""
 import argparse
+import importlib.util
+import os
 import sys
 
 from analizator import (
@@ -102,6 +104,7 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--no-trash", action="store_true", help="skip Trash items and Put Back locations")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x)")
     sc.add_argument("--json", action="store_true")
+    sc.add_argument("--progress", action="store_true", help="print progress lines on stderr (used by the GUI)")
     sc.set_defaults(func=commands_fs.cmd_scan)
 
     tm = sub.add_parser("timeline", parents=[case, fsp], help="MACB + artifact timeline (CSV/JSON)")
@@ -165,8 +168,19 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _wants_gui(argv: list[str] | None) -> bool:
+    """Bare `analizator` (no arguments) opens the GUI when PySide6 and a display are available."""
+    if argv is not None or len(sys.argv) > 1:
+        return False
+    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    return importlib.util.find_spec("PySide6") is not None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
+    if _wants_gui(argv):
+        argv = ["gui"]
     args = parser.parse_args(argv)
     if not getattr(args, "func", None):
         parser.print_help()
