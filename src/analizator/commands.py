@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from analizator import __version__
+from analizator import __version__, unlock
 from analizator.audit import AuditLog, verify
 from analizator.casedb import CaseDB
 from analizator.detect.hashlist import HashDB
@@ -54,14 +54,15 @@ def _dump(obj: Any) -> None:
 
 
 def cmd_hash(a: argparse.Namespace) -> int:
+    password = unlock.dmg_password(a)  # legal basis checked before any evidence is touched
     case = _case(a)
     try:
-        with open_evidence(a.image) as img:
+        with open_evidence(a.image, secret=password) as img:
             info = img.info()
             if case:
                 case.audit.append(case.examiner, "hash_start", info.path,
                                   details={"size": info.size, "format": info.format,
-                                           "tool_version": __version__})
+                                           "tool_version": __version__, **unlock.audit_details(a)})
             d = media_digests(img)
             stored: dict[str, str] = getattr(img, "stored_hashes", dict)()
         expect = a.expect.strip().lower() if a.expect else None
@@ -96,13 +97,15 @@ def cmd_hash(a: argparse.Namespace) -> int:
 
 
 def cmd_partitions(a: argparse.Namespace) -> int:
+    password = unlock.dmg_password(a)
     case = _case(a)
     try:
-        with open_evidence(a.image) as img:
+        with open_evidence(a.image, secret=password) as img:
             table = partition_table(img)
         if case:
             case.audit.append(case.examiner, "partitions_scan", a.image,
-                              details={"scheme": table.scheme, "count": len(table.partitions)})
+                              details={"scheme": table.scheme, "count": len(table.partitions),
+                                       **unlock.audit_details(a)})
     finally:
         if case:
             case.close()

@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import hmac
 import importlib.util
+import json
 import random
 import struct
 from pathlib import Path
@@ -128,3 +129,21 @@ def test_cli_lists_files_through_the_worker(tmp_path, monkeypatch, capsys):
     assert "/passwords.txt" in capsys.readouterr().out
     assert main(["ls", str(p), "-r"]) != 0
     assert "password is needed" in capsys.readouterr().err
+
+
+def test_cli_hash_and_partitions_with_password(tmp_path, monkeypatch, capsys):
+    fat = gzip.decompress((DATA / "fat12.raw.gz").read_bytes())
+    p = tmp_path / "fat.dmg"
+    p.write_bytes(make_encrypted(fat, AES_ALG))
+    monkeypatch.setenv("DMG_PW", PASSWORD)
+    pw = ["--password-env", "DMG_PW", "--legal-basis", "test"]
+    case = str(tmp_path / "c.noindex")
+    assert main(["hash", str(p), "--json", "--case", case, *pw]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["sha256"] == hashlib.sha256(fat).hexdigest() and out["format"] == "encrypted-dmg"
+    audit = (Path(case) / "audit.jsonl").read_text()
+    assert '"legal_basis": "test"' in audit and PASSWORD not in audit
+    assert main(["partitions", str(p), "--json", *pw]) == 0
+    assert json.loads(capsys.readouterr().out)["scheme"] is None
+    assert main(["hash", str(p), "--password-env", "DMG_PW"]) != 0  # no legal basis
+    assert "legal-basis" in capsys.readouterr().err

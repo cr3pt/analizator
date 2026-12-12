@@ -39,10 +39,11 @@ def build_parser() -> argparse.ArgumentParser:
                      help="DANGEROUS: run evidence parsers without Landlock/seccomp (recorded in the audit log)")
     unlock.add_arguments(fsp)
 
-    h = sub.add_parser("hash", parents=[case], help="MD5/SHA-1/SHA-256 of an image (RAW or E01, read-only)")
+    h = sub.add_parser("hash", parents=[case], help="MD5/SHA-1/SHA-256 of an image (decoded media; read-only)")
     h.add_argument("image")
     h.add_argument("--expect", metavar="HEX", help="expected MD5, SHA-1 or SHA-256; exit 3 on mismatch")
     h.add_argument("--json", action="store_true")
+    unlock.add_arguments(h)
     h.set_defaults(func=commands.cmd_hash)
 
     aq = sub.add_parser("acquire", parents=[case], help="RAW image of a device or file (read-only source)")
@@ -65,6 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     pt = sub.add_parser("partitions", parents=[case], help="list GPT/APM/MBR partitions")
     pt.add_argument("image")
     pt.add_argument("--json", action="store_true")
+    unlock.add_arguments(pt)
     pt.set_defaults(func=commands.cmd_partitions)
 
     ls = sub.add_parser("ls", parents=[fsp], help="list files in a filesystem (pytsk3; APFS: libfsapfs-python)")

@@ -49,6 +49,12 @@ def secret(a: argparse.Namespace) -> tuple[str, str] | None:
     return ("recovery" if method == "recovery-key-env" else "password"), value
 
 
+def dmg_password(a: argparse.Namespace) -> str | None:
+    """Password for an encrypted DMG (T-008b3): the unlock password, never a recovery key."""
+    s = secret(a)
+    return s[1] if s and s[0] == "password" else None
+
+
 def audit_details(a: argparse.Namespace) -> dict[str, Any]:
     method = _method(a)
     return {"unlock": {"method": method, "legal_basis": a.legal_basis.strip()[:500]}} if method else {}
