@@ -1,0 +1,102 @@
+# FILE: src/analizator/gui/files_view.py
+"""Directory tree with hex / text / metadata preview of one opened image (T-020c, T-040b).
+
+Evidence-derived text is always PLAIN text: QTreeWidgetItem and QPlainTextEdit.setPlainText do not
+interpret markup. All parsing happens in the sandboxed worker through gui/model.Session.
+"""
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFontDatabase
+from PySide6.QtWidgets import (
+    QPlainTextEdit,
+    QSplitter,
+    QTabWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QWidget,
+)
+
+from analizator.commands_fs import printable
+from analizator.gui.model import Session, as_text, format_meta, hexdump, human_size
+
+PATH_ROLE = Qt.ItemDataRole.UserRole
+KIND_ROLE = Qt.ItemDataRole.UserRole + 1
+ERRORS = (OSError, ValueError, RuntimeError)
+
+
+def viewer() -> QPlainTextEdit:
+    view = QPlainTextEdit()
+    view.setReadOnly(True)
+    view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+    view.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+    return view
+
+
+class FilesView(QSplitter):
+    failed = Signal(str)  # error text for the main window
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.session: Session | None = None
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Name", "Size", "Modified", "Flags"])
+        self.hex_view, self.text_view, self.meta_view = viewer(), viewer(), viewer()
+        self.tabs = QTabWidget()
+        for widget, title in ((self.hex_view, "Hex"), (self.text_view, "Text"), (self.meta_view, "Metadata")):
+            self.tabs.addTab(widget, title)
+        self.addWidget(self.tree)
+        self.addWidget(self.tabs)
+        self.tree.itemExpanded.connect(self._expand)
+        self.tree.currentItemChanged.connect(self._select)
+
+    def show_root(self, session: Session) -> None:
+        self.session = session
+        self.tree.clear()
+        self._populate(None, "/")
+
+    def clear(self) -> None:
+        self.session = None
+        self.tree.clear()
+        for view in (self.hex_view, self.text_view, self.meta_view):
+            view.clear()
+
+    def current_path(self) -> str | None:
+        item = self.tree.currentItem()
+        return None if item is None else item.data(0, PATH_ROLE)
+
+    def _populate(self, parent: QTreeWidgetItem | None, path: str) -> None:
+        assert self.session is not None
+        for row in self.session.children(path):
+            item = QTreeWidgetItem([row.name, human_size(row.size), row.mtime, row.flags])
+            item.setData(0, PATH_ROLE, row.path)
+            item.setData(0, KIND_ROLE, row.kind)
+            if row.is_dir and "deleted" not in row.flags:
+                item.addChild(QTreeWidgetItem(["..."]))
+            if parent is None:
+                self.tree.addTopLevelItem(item)
+            else:
+                parent.addChild(item)
+
+    def _expand(self, item: QTreeWidgetItem) -> None:
+        first = item.child(0) if item.childCount() == 1 else None
+        if first is None or first.data(0, PATH_ROLE) is not None:
+            return
+        item.takeChildren()
+        try:
+            self._populate(item, item.data(0, PATH_ROLE))
+        except ERRORS as exc:
+            self.failed.emit(str(exc))
+
+    def _select(self, current: QTreeWidgetItem | None, _previous: QTreeWidgetItem | None = None) -> None:
+        for view in (self.hex_view, self.text_view, self.meta_view):
+            view.clear()
+        if current is None or self.session is None or current.data(0, PATH_ROLE) is None:
+            return
+        path = current.data(0, PATH_ROLE)
+        try:
+            self.meta_view.setPlainText(format_meta(self.session.metadata(path)))
+            if current.data(0, KIND_ROLE) == "file":
+                data = self.session.preview(path)
+                self.hex_view.setPlainText(hexdump(data))
+                self.text_view.setPlainText(as_text(data) or "(binary data)")
+        except ERRORS as exc:
+            self.meta_view.setPlainText(printable(str(exc)))
