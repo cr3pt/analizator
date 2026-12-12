@@ -80,7 +80,7 @@ def test_new_case_add_image_scan_without_terminal(qapp, fake, tmp_path):
         log = win.log.toPlainText()
         assert "$ analizator hash --case" in log and "--no-signatures" in log and "exit 0" in log
         win.artifacts.filter.setText("zzz-nothing")
-        win.artifacts._apply()
+        win.artifacts.apply()
         assert win.artifacts.model.rowCount() == 0 and win.artifacts.count.text().startswith("0 /")
         assert not shown
     finally:
@@ -137,3 +137,67 @@ def test_real_child_process_and_cancel(qapp, tmp_path):
     dlg = runner.JobDialog(None, Sleep("sleep", ()))
     QTimer.singleShot(500, dlg._cancel)
     assert dlg.run() == runner.CANCELLED
+
+
+def test_timeline_tz_range_annotations_report_verify(qapp, fake, tmp_path):
+    img, shown = fake
+    win = MainWindow()
+    ct = win.ct
+    try:
+        win.new_case(str(tmp_path / "t"))
+        win.add_image(img)
+        assert win.run_scan([]) == 0
+        assert ct.build_timeline() == 0 and win.tabs.currentWidget() is ct.timeline
+        assert ct.timeline_file and "/exports/timeline-disk-pall-v0-" in ct.timeline_file
+        rows = ct.timeline.model.rows
+        assert any(r["path"] == "/note.txt" and r["time"] == "1970-01-01T00:00:03.000000000Z" for r in rows)
+        assert ct.set_tz("Europe/Warsaw")
+        assert any(r["time"].startswith("1970-01-01T01:00:03") for r in ct.timeline.model.rows)
+        assert win.artifacts.model.rows[0]["time"].endswith("+01:00")
+        assert not ct.set_tz("Mars/Olympus") and shown and win.tz == "Europe/Warsaw"
+        ct.date_from.setText("1970-01-02")
+        ct._range_changed()
+        assert ct.timeline.model.rowCount() == 0 and win.artifacts.model.rowCount() == 0
+        ct.date_from.setText("")
+        ct.date_to.setText("1970-01-01")
+        ct._range_changed()
+        assert ct.timeline.model.rowCount() == len(ct.timeline.all_rows)
+        # tag the first artifact, note the evidence, bookmark a file
+        win.tabs.setCurrentWidget(win.artifacts)
+        win.artifacts.view.selectRow(0)
+        assert ct.current_target()[0] == "artifact" and ct.annotate("tag", "malware") == 0
+        win.tabs.setCurrentWidget(ct.annotations)
+        assert ct.current_target() == ("evidence", "1") and ct.annotate("note", "dysk z biura") == 0
+        assert ct.annotate("bookmark", "x") == 1 and "Bookmarks are for files" in shown[-1]
+        win.tabs.setCurrentWidget(win.files)
+        win.files.tree.setCurrentItem(win.files.tree.topLevelItem(1))
+        assert ct.current_target() == ("file", "1:/note.txt") and ct.annotate("bookmark", "ważny") == 0
+        kinds = {(r["type"], r["text"]) for r in ct.annotations.all_rows}
+        assert {("tag", "malware"), ("note", "dysk z biura"), ("bookmark", "ważny")} <= kinds
+        assert win.artifacts.all_rows[0]["tags"] == "malware"
+        assert ct.export_report(str(tmp_path / "raport")) == 0 and (tmp_path / "raport.html").is_file()
+        assert ct.export_report(str(tmp_path / "raport.pdf")) == 0
+        assert (tmp_path / "raport.pdf").read_bytes().startswith(b"%PDF")
+        res = ct.verify_audit()
+        assert res.ok and res.entries >= 8 and "Audit log OK" in shown[-1]
+        # reopening the case shows the latest timeline export again
+        again = MainWindow(case=win.ct.win.case.dir.as_posix())
+        assert again.ct.timeline_file == ct.timeline_file and again.ct.timeline.all_rows
+        again.close()
+    finally:
+        win.close()
+
+
+def test_broken_audit_is_reported(qapp, fake, tmp_path, monkeypatch):
+    img, shown = fake
+    monkeypatch.setattr(runner.JobDialog, "exec", lambda self: 0)  # failed jobs keep their dialog open
+    win = MainWindow()
+    try:
+        win.new_case(str(tmp_path / "b"))
+        win.add_image(img)
+        audit = win.case.dir / "audit.jsonl"
+        audit.write_text(audit.read_text().replace("hash_done", "hash_DONE"))
+        assert not win.ct.verify_audit().ok and "FAILED" in shown[-1]
+        assert win.ct.export_report(str(tmp_path / "r.html")) == 3 and "FAILED verification" in shown[-1]
+    finally:
+        win.close()

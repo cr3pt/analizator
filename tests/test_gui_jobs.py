@@ -174,3 +174,19 @@ def test_partition_labels_are_friendly_and_plain():
     apfs = Partition(2, 0, 64 << 20, "gpt", "7C3457EF-0000-11AA-AA11-00306543ECAC", "Macintosh\x1b")
     assert partition_label(apfs) == "2: APFS 64.0 MiB Macintosh\\u001b"
     assert partition_label(Partition(1, 0, 512, "mbr", "99")) == "1: 99 512 B"
+
+
+def test_time_bounds():
+    from analizator.gui.casedata import in_range, parse_bound
+
+    assert parse_bound("") is None
+    day = parse_bound("1970-01-02")
+    assert day == 86_400 * NS and parse_bound("1970-01-02", end=True) == 2 * 86_400 * NS - 1
+    assert parse_bound("1970-01-01 01:00", "Europe/Warsaw") == 0
+    assert parse_bound("1970-01-01T00:01", end=True) == 120 * NS - 1
+    with pytest.raises(ValueError):
+        parse_bound("wczoraj")
+    assert in_range({"ts_ns": 5}, None, None) and not in_range({"ts_ns": None}, 0, None)
+    assert in_range({"ts_ns": 5}, 5, 5) and not in_range({"ts_ns": 6}, 5, 5)
+    b = jobs.bookmark_job("c", 2, "/a b", "kom")
+    assert build_parser().parse_args(list(b.args)).comment == "kom"
