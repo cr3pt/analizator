@@ -30,6 +30,7 @@ class Case:
             )
         p.mkdir(parents=True, exist_ok=True)
         (p / ".metadata_never_index").touch()
+        self.dir = p
         self.examiner = examiner or _os_user()
         self.db = CaseDB(str(p / "case.db"))
         self.audit = AuditLog(str(p / "audit.jsonl"))
