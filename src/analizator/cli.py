@@ -12,6 +12,7 @@ from analizator import (
     commands_fs,
     commands_recover,
     commands_report,
+    commands_rules,
     commands_search,
     unlock,
 )
@@ -78,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sc = sub.add_parser("scan", parents=[case, fsp], help="run detectors, store artifacts in the case")
     sc.add_argument("image")
-    sc.add_argument("--hashdb", metavar="DB", help="hash database from hashdb-import")
+    sc.add_argument("--hashdb", metavar="DB", help="hash database from hashdb-import, or 'installed' (NSRL from `rules update`)")
     sc.add_argument("--no-signatures", action="store_true")
     sc.add_argument("--no-launchd", action="store_true")
     sc.add_argument("--no-quarantine", action="store_true", help="skip quarantine xattrs and events DB")
@@ -104,7 +105,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--no-shellhistory", action="store_true", help="skip bash/zsh history")
     sc.add_argument("--no-cron", action="store_true", help="skip crontabs")
     sc.add_argument("--no-trash", action="store_true", help="skip Trash items and Put Back locations")
-    sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x)")
+    sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x), or 'installed[:SOURCE]' "
+                         "(compiled by `rules update`)")
     sc.add_argument("--json", action="store_true")
     sc.add_argument("--progress", action="store_true", help="print progress lines on stderr (used by the GUI)")
     sc.set_defaults(func=commands_fs.cmd_scan)
@@ -167,6 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     hl.add_argument("db")
     hl.add_argument("hash")
     hl.set_defaults(func=commands.cmd_hashdb_lookup)
+    commands_rules.add_parser(sub)
     return p
 
 

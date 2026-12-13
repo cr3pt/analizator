@@ -67,7 +67,7 @@ def test_uv_from_winget_used_without_new_shell(tmp_path):
     fake.mkdir()
     bindir = tmp_path / "tools bin"
     bindir.mkdir()
-    _exe(bindir / "analizator", "#!/bin/sh\necho 'analizator 9.9'\n")
+    _exe(bindir / "analizator", "#!/bin/sh\necho \"analizator $*\" >> \"$LOG\"\necho 'analizator 9.9'\n")
     _exe(fake / "winget", _FAKE_WINGET)
     home = tmp_path / "home"
     home.mkdir()
@@ -84,6 +84,18 @@ def test_uv_from_winget_used_without_new_shell(tmp_path):
     assert calls[0].startswith("winget install --id astral-sh.uv")
     assert calls[1] == "uv python install 3.15"
     assert calls[2].startswith("uv tool install --force --python 3.15 analizator[")
-    assert calls[3:] == ["uv tool update-shell", "uv tool dir --bin"]
+    assert calls[3:] == ["uv tool update-shell", "uv tool dir --bin", "analizator rules update",
+                         "uv tool dir --bin", "analizator --version"]
     assert "analizator 9.9" in proc.stdout
     assert "> uv python install 3.15" in proc.stdout  # plan shows plain 'uv'
+
+
+def test_rules_step_planned_and_optional():
+    out = _run("-DryRun").stdout
+    assert "Reguly i bazy do analizy: YARA Forge core, SigmaHQ core" in out
+    assert "> analizator rules update\n" in out
+    assert "> analizator rules update sigma-core attack-enterprise" in _run("-DryRun", "-Extras", "fs").stdout
+    assert "rules update" not in _run("-DryRun", "-NoRules").stdout
+    assert "> analizator rules update yara-forge-core nsrl-ios-minimal" in _run(
+        "-DryRun", "-Rules", "yara-forge-core,nsrl-ios-minimal").stdout
+    assert _run("-DryRun", "-Rules", "x;rm").returncode != 0

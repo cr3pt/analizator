@@ -58,16 +58,27 @@ def compile_rules(path: str) -> tuple[bytes, str, int]:
     return buf.getvalue(), digest.hexdigest(), len(files)
 
 
+def severity(meta: dict[str, Any]) -> str:
+    """meta.severity when valid; else YARA Forge `score` (0-100, T-042); else high."""
+    sev = str(meta.get("severity", "")).lower()
+    if sev in SEVERITIES:
+        return sev
+    score = meta.get("score")
+    if type(score) is int:
+        return "high" if score >= 80 else "medium" if score >= 60 else "low" if score >= 40 else "info"
+    return "high"
+
+
 def _match(e: FileEntry, rule: Any) -> Artifact:
     meta = {str(k)[:64]: v if isinstance(v, int | float | bool) else str(v)[:256]
             for k, v in list(rule.metadata)[:32]}
-    sev = str(meta.get("severity", "high")).lower()
+    sev = severity(meta)
     hits = [{"pattern": p.identifier, "offset": m.offset, "length": m.length}
             for p in rule.patterns for m in p.matches][:MAX_MATCHES]
     return Artifact(MODULE, "yara_match", e.path, e.mtime_ns,
                     {"rule": rule.identifier, "namespace": rule.namespace, "tags": list(rule.tags),
                      "meta": meta, "matches": hits,
-                     "severity": sev if sev in SEVERITIES else "high"})
+                     "severity": sev})
 
 
 def scan_yara(fs: FileSystem, entries: Iterable[FileEntry], rules: bytes, errors: list[str],

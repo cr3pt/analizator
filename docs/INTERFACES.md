@@ -200,3 +200,14 @@ Container readers (DmgImage, VmdkImage, Qcow2Image, VhdImage, VhdxImage, SparseI
 - `IsolatedImage(path, kind)`: `info()`, `partition_table()`, `digests()` (z workera `analizator.worker.tasks.image`, ops info/hash; rodzic waliduje odpowiedz), `handler()` -> FileSetHandler, `close()`. Brak `read_at`.
 - `partition_table(img)`, `media_digests(img)`: dzialaja dla obu rodzajow.
 - `worker.tasks.fs` params: `container` (rodzaj) + `window` [offset, length] -> worker dekoduje kontener i wycina partycje (`worker.container.Window`).
+
+## Reguly i bazy (T-042, pakiet rules/)
+- Siec tylko w `analizator rules update`; analiza czyta lokalna kopie. Katalog: `$ANALIZATOR_DATA_DIR` albo macOS `~/Library/Application Support/analizator`, Windows `%LOCALAPPDATA%\analizator`, Linux `$XDG_DATA_HOME/analizator`; reguly w `<dir>/rules/<zrodlo>/`, `manifest.json` (format 1: `sources.<nazwa>` = kind, url, final_url, license, version, download{size, sha256, sha1, fetched_utc}, stats, files{rel: {sha256, size}}, installed_utc).
+- `rules.catalog`: `Source(name, kind yara|sigma|attack|nsrl, url, license, description, default, size_hint, max_bytes, checksum_url)`, `SOURCES`, `BY_NAME`, `select(names|None, include_all) -> list[Source]` (NSRL tylko z nazwy).
+- `rules.store.Store(root=None)`: `manifest()`, `entry(name)`, `path(name)`, `staging(name)` (ctx), `commit(name, staged, entry)` (atomowa podmiana katalogu), `verify(name) -> list[str]`, `verified_file(name, rel, quick=False) -> Path` (ValueError, gdy plik inny niz w manifescie).
+- `rules.fetch.fetch(url, dest, max_bytes, progress) -> Download(url, final_url, size, sha256, sha1, fetched_utc)`: tylko HTTPS (takze przekierowania), limit rozmiaru; `release_tag(final_url)`.
+- `rules.unpack.extract(zip, dest, suffixes, max_total, max_file=None, strip=0)`: bez `..`, sciezek absolutnych, symlinkow; tylko wskazane rozszerzenia.
+- `rules.yara_build.compile_in_worker(sources, base, sandbox=True) -> Built(data, sha256, rules, files_ok, errors)`: worker `analizator.worker.tasks.yara_compile` (pliki src-NNNN.yar w katalogu przebiegu; wynik jako artefakty yarc_chunk base64 512 KiB + yara_built z SHA-256; yara_error dla zrodel pominietych).
+- `rules.update.update(sources, store, sandbox=True, say) -> list[str]` (nieudane; poprzednia wersja zostaje), `update_one(...) -> dict`, `plan(...)`.
+- `rules.installed`: `is_keyword(v)` (`installed`, `installed:NAZWA`), `yara_rules(v) -> (bytes, sha256, files, name)`, `hashdb_path(v) -> (path, name)`, `attack_catalogue() -> {tid: {name, tactics, platforms, deprecated}}` (cache; `{}` gdy brak). `detect.attack.describe` najpierw korzysta z katalogu.
+- CLI: `rules list [--available] [--json]`, `rules update [ZRODLA...] [--all] [--dry-run] [--unsafe-no-sandbox]`, `rules verify [--json]` (kod 3 przy niezgodnosci), `rules path [ZRODLO]`; `scan --yara installed[:ZRODLO]`, `scan --hashdb installed[:ZRODLO]`.
