@@ -12,8 +12,10 @@ def test_check_case_new_and_existing(tmp_path):
     assert wp.check_case(str(tmp_path / "s1"), new=True) == str(tmp_path / "s1.noindex")
     with pytest.raises(ValueError, match="choose"):
         wp.check_case("  ", new=True)
-    with pytest.raises(ValueError, match="parent directory"):
-        wp.check_case(str(tmp_path / "missing" / "s"), new=True)
+    assert wp.check_case(str(tmp_path / "missing" / "s"), new=True) == str(tmp_path / "missing" / "s.noindex")
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(ValueError, match="not a folder"):
+        wp.check_case(str(tmp_path / "file" / "s"), new=True)
     full = tmp_path / "full.noindex"
     full.mkdir()
     (full / "x").write_text("x")
@@ -104,11 +106,20 @@ def fake(monkeypatch, tmp_path):
     return str(img), shown
 
 
+def set_case(case, case_path, new=True):
+    (case.new if new else case.existing).setChecked(True)
+    if new:
+        parent, name = os.path.split(case_path)
+        case.fields.location.setText(parent)
+        case.fields.name.setText(name)
+    else:
+        case.path.setText(case_path)
+
+
 def walk(wiz, case_path, image, new=True):
     case, source, unlock, part, opts, summary = wiz.pages
     wiz.restart()
-    case.path.setText(case_path)
-    (case.new if new else case.existing).setChecked(True)
+    set_case(case, case_path, new)
     assert wiz.validateCurrentPage() and wiz.next() is None
     if image is not None:
         source.kinds.button(1).setChecked(True)
@@ -130,12 +141,22 @@ def test_wizard_pages_refuse_bad_fields(qapp, fake, tmp_path):
     wiz = OpenWizard(None, "jan", None)
     case, source = wiz.pages[0], wiz.pages[1]
     wiz.restart()
+    assert case.fields.location.text() == str(wp.default_case_root())
+    assert case.fields.name.text().startswith("case-")
+    case.fields.name.setText("")
+    assert not wiz.validateCurrentPage() and "name" in case.error.text()
+    case.fields.name.setText("a/b")
+    assert not wiz.validateCurrentPage() and "cannot be a folder name" in case.error.text()
+    case.existing.setChecked(True)
+    assert case.stack.currentIndex() == 1
     assert not wiz.validateCurrentPage() and "choose a case directory" in case.error.text()
+    set_case(case, str(tmp_path / "c"))
+    assert case.stack.currentIndex() == 0
+    assert case.fields.preview.text() == str(tmp_path / "c.noindex")
     case.examiner.setText("")
-    case.path.setText(str(tmp_path / "c"))
     assert not wiz.validateCurrentPage() and "examiner" in case.error.text()
     case.examiner.setText("jan")
-    assert wiz.validateCurrentPage() and case.path.text().endswith("c.noindex")
+    assert wiz.validateCurrentPage() and wiz.plan.case == str(tmp_path / "c.noindex")
     wiz.next()
     assert not source.kinds.button(0).isEnabled() and source.kinds.checkedId() == 1  # new case: no evidence
     source.image.setText(str(tmp_path / "nope.dd"))

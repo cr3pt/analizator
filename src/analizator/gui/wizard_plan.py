@@ -9,6 +9,7 @@ import shlex
 import stat
 import sys
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import Path
 
 from analizator.commands_fs import _check_tz
@@ -34,6 +35,35 @@ def device_hint() -> str:
     return DEVICE_HINT.get(sys.platform, DEVICE_HINT["linux"])
 
 
+def default_case_root() -> Path:
+    """Where new cases go unless the examiner picks another folder: the same place on every OS."""
+    return Path.home() / "analizator-cases"
+
+
+def default_case_name(today: date | None = None) -> str:
+    return f"case-{(today or datetime.now().astimezone().date()).isoformat()}"
+
+
+def new_case_path(location: str, name: str) -> str:
+    """Case directory from a parent folder and a case name (one path component, no separators)."""
+    if not location.strip():
+        raise ValueError("choose the folder that will hold the case")
+    name = name.strip()
+    if not name:
+        raise ValueError("give the case a name")
+    if name in (".", "..") or any(c in name for c in '/\\:*?"<>|') or any(ord(c) < 32 for c in name):
+        raise ValueError(f"{name!r} cannot be a folder name: avoid / \\ : * ? \" < > |")
+    return str(Path(location.strip()).expanduser() / name)
+
+
+def existing_ancestor(path: str | Path) -> Path | None:
+    p = Path(path).expanduser().absolute()
+    for cand in (p, *p.parents):
+        if cand.exists():
+            return cand
+    return None
+
+
 def check_case(path: str, new: bool) -> str:
     """Case directory as the commands will use it; ValueError says what to fix."""
     if not path.strip():
@@ -44,8 +74,9 @@ def check_case(path: str, new: bool) -> str:
             raise ValueError(f"{directory} is already a case: choose 'Open existing case'")
         if directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
             raise ValueError(f"{directory} exists and is not empty")
-        if not directory.parent.is_dir():
-            raise ValueError(f"parent directory {directory.parent} does not exist")
+        base = existing_ancestor(directory.parent)
+        if base is None or not base.is_dir():
+            raise ValueError(f"{base or directory.parent} is not a folder: the case cannot be created there")
         return str(directory)
     directory = Path(path.strip()).expanduser()
     if not (directory / "case.db").is_file():

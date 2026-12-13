@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from analizator.commands_fs import printable
 from analizator.gui import wizard_plan as wp
+from analizator.gui.case_fields import NewCaseFields
 from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import pick_dir, pick_open, pick_save
 from analizator.gui.jobs import Unlock
@@ -92,28 +93,40 @@ class CasePage(Page):
         self.new = QRadioButton("New case")
         self.existing = QRadioButton("Open existing case")
         self.new.setChecked(True)
+        self.fields = NewCaseFields()
         self.path = QLineEdit()
-        self.path.setPlaceholderText("/Volumes/Work/cases/2026-001")
+        self.path.setPlaceholderText(str(wp.default_case_root() / "case-2026-001.noindex"))
+        existing = QWidget()
+        ex_form = QFormLayout(existing)
+        ex_form.setContentsMargins(0, 0, 0, 0)
+        ex_form.addRow("Case directory", path_row(self.path, ("Choose folder...", self._browse)))
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.fields)
+        self.stack.addWidget(existing)
+        self.existing.toggled.connect(lambda on: self.stack.setCurrentIndex(1 if on else 0))
         self.examiner = QLineEdit(examiner)
         form = QFormLayout()
         form.addRow(self.new)
         form.addRow(self.existing)
-        form.addRow("Directory", path_row(self.path, ("Browse...", self._browse)))
-        form.addRow("Examiner", self.examiner)
         self.body.addLayout(form)
+        self.body.addWidget(self.stack)
+        tail = QFormLayout()
+        tail.addRow("Examiner", self.examiner)
+        self.body.addLayout(tail)
         self.finish_layout()
 
     def _browse(self) -> None:
-        path = (pick_save(self, "New case directory (.noindex is added)") if self.new.isChecked()
-                else pick_dir(self, "Open case directory (*.noindex)"))
-        if path:
+        if path := pick_dir(self, "Open case directory (*.noindex)", self.path.text()):
             self.path.setText(path)
 
     def check(self) -> None:
         self.plan.new_case = self.new.isChecked()
         self.plan.examiner = wp.check_examiner(self.examiner.text())
-        self.plan.case = wp.check_case(self.path.text(), self.plan.new_case)
-        self.path.setText(self.plan.case)
+        if self.plan.new_case:
+            self.plan.case = wp.check_case(self.fields.path(), True)
+        else:
+            self.plan.case = wp.check_case(self.path.text(), False)
+            self.path.setText(self.plan.case)
 
 
 class SourcePage(Page):
@@ -175,17 +188,17 @@ class SourcePage(Page):
         self.kinds.button(0 if has else 1).setChecked(True)
 
     def _browse_image(self) -> None:
-        if path := pick_open(self, "Evidence image (read-only)"):
+        if path := pick_open(self, "Evidence image (read-only)", start=self.image.text()):
             self.image.setText(path)
             self._sniff()
 
     def _browse_bundle(self) -> None:
-        if path := pick_dir(self, "Sparse bundle (*.sparsebundle)"):
+        if path := pick_dir(self, "Sparse bundle (*.sparsebundle)", self.image.text()):
             self.image.setText(path)
             self._sniff()
 
     def _browse_out(self) -> None:
-        if path := pick_save(self, "New image file (never overwritten)"):
+        if path := pick_save(self, "New image file (never overwritten)", start=self.out.text()):
             self.out.setText(path)
 
     def _sniff(self) -> None:
