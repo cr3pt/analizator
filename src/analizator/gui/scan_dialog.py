@@ -63,11 +63,11 @@ class ScanDialog(QDialog):
         lay.addWidget(lbl)
         lay.addWidget(edit, 1)
         pick = QPushButton("File...")
-        pick.clicked.connect(lambda: edit.setText(pick_open(self, label) or edit.text()))
+        pick.clicked.connect(lambda: edit.setText(pick_open(self, label, start=edit.text()) or edit.text()))
         lay.addWidget(pick)
         if allow_dir:
             pick_d = QPushButton("Folder...")
-            pick_d.clicked.connect(lambda: edit.setText(pick_dir(self, label) or edit.text()))
+            pick_d.clicked.connect(lambda: edit.setText(pick_dir(self, label, edit.text()) or edit.text()))
             lay.addWidget(pick_d)
         return row, edit
 

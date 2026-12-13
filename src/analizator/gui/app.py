@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
 from analizator.gui import jobs, runner
+from analizator.gui.case_fields import ask_new_case
 from analizator.gui.case_tabs import CaseTabs
 from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import (
@@ -39,7 +40,6 @@ from analizator.gui.dialogs import (
     message,
     pick_dir,
     pick_open,
-    pick_save,
 )
 from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.model import Session, partition_label
@@ -153,7 +153,7 @@ class MainWindow(QMainWindow):
 
     # -- case ---------------------------------------------------------------------------------
     def _new_case(self) -> None:
-        path = pick_save(self, "New case directory (.noindex is added)")
+        path = ask_new_case(self)
         if path and self.new_case(path):
             self._add_image()
 

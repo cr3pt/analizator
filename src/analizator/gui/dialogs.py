@@ -1,9 +1,12 @@
 # FILE: src/analizator/gui/dialogs.py
 """Small dialog helpers (T-040b).
 
-File pickers never use the native macOS panel: NSOpenPanel shows Quick Look previews and thumbnails
-of the files it lists, and evidence must not be rendered by system components (SPEC 4.1).
+File pickers never use the native panels: NSOpenPanel (macOS) shows Quick Look previews and the
+Windows shell dialog runs thumbnail and icon handlers on the files it lists, and evidence must not be
+rendered by system components (SPEC 4.1). Each picker starts in the last folder used (home at first).
 """
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -21,22 +24,38 @@ from PySide6.QtWidgets import (
 
 from analizator.commands_fs import printable
 from analizator.gui.jobs import Unlock
+from analizator.gui.wizard_plan import existing_ancestor
 
 _OPTS = QFileDialog.Option.DontUseNativeDialog
+_last = {"dir": ""}
 
 
-def pick_open(parent: QWidget, title: str, filters: str = "") -> str:
-    path, _ = QFileDialog.getOpenFileName(parent, title, "", filters, options=_OPTS)
+def _start(start: str) -> str:
+    for cand in (start, _last["dir"]):
+        if cand.strip() and (base := existing_ancestor(cand.strip())) is not None:
+            return str(base if base.is_dir() else base.parent)
+    return str(Path.home())
+
+
+def _remember(path: str, is_dir: bool = False) -> str:
+    if path:
+        _last["dir"] = path if is_dir else str(Path(path).parent)
     return path
 
 
-def pick_save(parent: QWidget, title: str, filters: str = "") -> str:
-    path, _ = QFileDialog.getSaveFileName(parent, title, "", filters, options=_OPTS)
-    return path
+def pick_open(parent: QWidget, title: str, filters: str = "", start: str = "") -> str:
+    path, _ = QFileDialog.getOpenFileName(parent, title, _start(start), filters, options=_OPTS)
+    return _remember(path)
 
 
-def pick_dir(parent: QWidget, title: str) -> str:
-    return QFileDialog.getExistingDirectory(parent, title, "", _OPTS | QFileDialog.Option.ShowDirsOnly)
+def pick_save(parent: QWidget, title: str, filters: str = "", start: str = "") -> str:
+    path, _ = QFileDialog.getSaveFileName(parent, title, _start(start), filters, options=_OPTS)
+    return _remember(path)
+
+
+def pick_dir(parent: QWidget, title: str, start: str = "") -> str:
+    path = QFileDialog.getExistingDirectory(parent, title, _start(start), _OPTS | QFileDialog.Option.ShowDirsOnly)
+    return _remember(path, is_dir=True)
 
 
 def ask_text(parent: QWidget, title: str, label: str, default: str = "") -> str | None:
