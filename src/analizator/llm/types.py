@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 Role = Literal["system", "user"]
+Task = Literal["summary", "ask", "hypotheses", "explain"]
+TASKS: tuple[Task, ...] = ("summary", "ask", "hypotheses", "explain")
 ErrorKind = Literal[
     "refused_endpoint", "unreachable", "timeout", "too_large", "bad_response", "model_missing"
 ]
