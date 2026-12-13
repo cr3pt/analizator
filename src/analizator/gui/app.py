@@ -355,6 +355,12 @@ class MainWindow(QMainWindow):
             return
         AssistantDialog(self).exec()
 
+    def llm_settings(self) -> None:
+        """Local LLM endpoint, model, key and limits (T-045g); needs no case."""
+        from analizator.gui.llm_settings import LlmSettingsDialog
+
+        LlmSettingsDialog(self).exec()
+
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         if self.session:
             self.session.close()

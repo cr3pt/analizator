@@ -12,7 +12,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
-    QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -95,18 +94,29 @@ class AssistantDialog(QDialog):
         self._task_changed()
         self.refresh_history()
 
-    def _settings(self) -> QFormLayout:
-        cfg = config.load()
-        self.url, self.model = QLineEdit(cfg.endpoint), QLineEdit(cfg.model)
-        self.model.setPlaceholderText(tr("empty = the only model on the server"))
-        save = QPushButton(tr("Save settings"))
-        save.clicked.connect(self.save_settings)
+    def _settings(self) -> QHBoxLayout:
+        self.server = _plain_label("")
+        button = QPushButton(tr("LLM settings..."))
+        button.clicked.connect(self.open_settings)
         row = QHBoxLayout()
-        for w in (self.url, QLabel(tr("Model:")), self.model, save):
-            row.addWidget(w)
-        form = QFormLayout()
-        form.addRow(tr("Local endpoint:"), row)
-        return form
+        row.addWidget(self.server, 1)
+        row.addWidget(button)
+        self._show_server()
+        return row
+
+    def _show_server(self) -> None:
+        try:
+            cfg = config.load()
+            model = cfg.model or tr("the only model on the server")
+            self.server.setText(f"{tr('Local endpoint:')} {cfg.endpoint}  {tr('Model:')} {model}")
+        except ValueError as exc:
+            self.server.setText(str(exc))
+
+    def open_settings(self) -> None:
+        from analizator.gui.llm_settings import LlmSettingsDialog
+
+        LlmSettingsDialog(self, self._run_job).exec()
+        self._show_server()
 
     def _task_changed(self, _index: int = 0) -> None:
         self.question.setEnabled(self.task.currentData() == "ask")
@@ -164,9 +174,3 @@ class AssistantDialog(QDialog):
                 self.win.artifacts.show_text(row, "detail")
                 return True
         return False
-
-    def save_settings(self) -> int:
-        code, lines = self._run_job(jobs.llm_config_job(self.url.text(), self.model.text()))
-        if code != 0:
-            QMessageBox.warning(self, tr("LLM assistant"), "\n".join(lines))
-        return code

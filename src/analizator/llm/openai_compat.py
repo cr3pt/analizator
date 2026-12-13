@@ -44,11 +44,13 @@ class _PinnedHTTPS(http.client.HTTPSConnection):
 class OpenAICompat:
     name = "openai-compatible"
 
-    def __init__(self, endpoint: str, model: str, api_key: str | None = None) -> None:
+    def __init__(self, endpoint: str, model: str, api_key: str | None = None,
+                 reasoning_effort: str = "") -> None:
         self._ep = check_endpoint(endpoint)
         self.endpoint = self._ep.url
         self.model = model
         self._api_key = api_key
+        self.reasoning_effort = reasoning_effort
 
     def _connection(self, timeout: float) -> http.client.HTTPConnection:
         if self._ep.scheme == "https":
@@ -119,6 +121,8 @@ class OpenAICompat:
                 "json_schema": {"name": "answer", "strict": True, "schema": schema},
             },
         }
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort  # Splash, vLLM, LM Studio; others ignore
         status, raw = self._request("POST", "/chat/completions", body, timeout_s)
         self._check_status(status, raw)
         return _reply(_loads(raw), raw, self.model)

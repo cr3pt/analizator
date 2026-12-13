@@ -133,18 +133,43 @@ def test_window_asks_and_shows_plain_text(qapp: QApplication, llm: str, case_dir
         win.close()
 
 
-def test_settings_saved_through_cli(qapp: QApplication, llm: str, case_dir: str) -> None:
+def test_settings_window_tests_and_saves(qapp: QApplication, llm: str, case_dir: str,
+                                         monkeypatch: pytest.MonkeyPatch) -> None:
     from analizator.gui.app import MainWindow
-    from analizator.gui.assistant_dialog import AssistantDialog
+    from analizator.gui.llm_settings import LlmSettingsDialog
 
     win = MainWindow(case=case_dir)
     try:
-        dlg = AssistantDialog(win)
-        dlg.url.setText("http://localhost:8080/v1")
-        dlg.model.setText("qwen3:8b")
-        assert dlg.save_settings() == 0
-        assert config.load(endpoint=None).model == "qwen3:8b"
-        dlg.close()
+        assert win.actions_by_name["llm_settings"].isEnabled()
+        seen: list[jobs.Job] = []
+
+        def run(job: jobs.Job) -> tuple[int, list[str]]:
+            seen.append(job)
+            return runner.run_job(None, job)
+
+        dlg = LlmSettingsDialog(win, run)
+        dlg.profile.setCurrentIndex(0)  # Splash
+        dlg._profile_chosen()
+        assert dlg.url.text() == "http://127.0.0.1:8000/v1"
+        dlg.url.setText(llm)
+        dlg._sync_profile()
+        assert dlg.profile.currentData() == ""  # custom
+        dlg.key.setText("s3cret")
+        assert dlg.test_connection() == 0
+        assert dlg.model.currentText() == "local-8b" and "local-8b" in dlg.status.text()
+        dlg.reasoning.setCurrentIndex(dlg.reasoning.findData("none"))
+        dlg.timeout.setValue(900)
+        assert dlg.save() == 0
+        assert all("s3cret" not in " ".join(j.args) for j in seen)
+        cfg = config.load_file()
+        assert (cfg.endpoint, cfg.model, cfg.reasoning_effort, cfg.timeout_s, cfg.api_key) == (
+            llm, "local-8b", "none", 900, "s3cret")
+        path = config.config_path()
+        assert path.stat().st_mode & 0o077 == 0
+        dlg2 = LlmSettingsDialog(win, run)
+        assert dlg2.clear_key.isVisibleTo(dlg2) and dlg2.key.text() == ""
+        dlg2.clear_key.setChecked(True)
+        assert dlg2.save() == 0 and config.load_file().api_key == ""
     finally:
         win.close()
 
