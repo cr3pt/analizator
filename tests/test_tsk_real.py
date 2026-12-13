@@ -221,15 +221,16 @@ def test_scan_with_hash_list_runs_parsers_in_worker(disk_image, tmp_path, capsys
 @needs_tsk
 def test_worker_reports_unreadable_filesystem(tmp_path):
     from analizator.contracts.types import Partition
-    from analizator.fsbackend import WorkerFailed, WorkerFs
+    from analizator.fsbackend import EvidenceError, WorkerFs
     from analizator.imageio import RawImage
 
     img = tmp_path / "zeros.dd"
     img.write_bytes(bytes(1 << 20))
     with RawImage(str(img)) as raw:
         fs = WorkerFs(raw, Partition(0, 0, 1 << 20, "none", ""))
-        with pytest.raises(WorkerFailed, match="FilesystemOpenError"):
+        with pytest.raises(EvidenceError, match="^cannot open filesystem: offset 0") as exc:
             fs.walk("/", True, lambda e: None)
+        assert "crashed" not in str(exc.value)
 
 
 @needs_tsk

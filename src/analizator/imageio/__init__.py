@@ -2,6 +2,7 @@
 import os
 import stat
 
+from analizator.imageio.archive import HEAD_BYTES, NotADiskImage, archive_format, not_a_disk_image
 from analizator.imageio.dmg import KOLY, DmgImage
 from analizator.imageio.ewf import EWF1, EWF2, LOGICAL, EwfImage
 from analizator.imageio.qcow2 import Qcow2Image, is_qcow2
@@ -12,13 +13,13 @@ from analizator.imageio.vhd import VhdImage, is_vhd
 from analizator.imageio.vhdx import VhdxImage, is_vhdx
 from analizator.imageio.vmdk import VmdkImage, is_vmdk
 
-__all__ = ["DmgImage", "EwfImage", "Qcow2Image", "RawImage", "SparseBundleImage", "SparseImage", "VhdImage", "VhdxImage", "VmdkImage", "open_image", "sniff"]
+__all__ = ["DmgImage", "EwfImage", "NotADiskImage", "archive_format", "check_not_archive", "Qcow2Image", "RawImage", "SparseBundleImage", "SparseImage", "VhdImage", "VhdxImage", "VmdkImage", "open_image", "sniff"]
 ENCRYPTED_DMG = (b"encrcdsa", b"cdsaencr", b"AEA1")
 
 
 def sniff(path: str) -> str:
     """Return 'e01', 'ex01', 'logical', 'dmg', 'encrypted-dmg', 'sparsebundle', 'sparseimage', 'vhd', 'vmdk',
-    'vmdk-descriptor', 'qcow2', 'vhdx' or 'raw'.
+    'vmdk-descriptor', 'qcow2', 'vhdx', 'archive' (gzip, zip, tar...: see check_not_archive) or 'raw'.
 
     Devices and other non-regular files are raw."""
     if is_sparsebundle(path):
@@ -27,7 +28,8 @@ def sniff(path: str) -> str:
     if not stat.S_ISREG(st.st_mode):
         return "raw"
     with open(path, "rb") as fh:
-        head = fh.read(8)
+        first = fh.read(HEAD_BYTES)
+        head = first[:8]
         tail = b""
         if st.st_size >= 512:
             fh.seek(st.st_size - 512)
@@ -52,7 +54,20 @@ def sniff(path: str) -> str:
         return "e01"
     if head == EWF2:
         return "ex01"
-    return "logical" if head in LOGICAL else "raw"
+    if head in LOGICAL:
+        return "logical"
+    return "archive" if archive_format(first) else "raw"
+
+
+def check_not_archive(path: str) -> None:
+    """NotADiskImage naming the archive format when path is a regular file holding an archive."""
+    st = os.stat(path)
+    if not stat.S_ISREG(st.st_mode):
+        return
+    with open(path, "rb") as fh:
+        name = archive_format(fh.read(HEAD_BYTES))
+    if name:
+        raise not_a_disk_image(path, name)
 
 
 def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage | SparseImage | VhdImage | VmdkImage | Qcow2Image | VhdxImage:
@@ -75,6 +90,8 @@ def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage 
         raise ValueError("encrypted disk image: decrypted only in the sandboxed worker (open_evidence with a password)")
     if kind == "dmg":
         return DmgImage(path)
+    if kind == "archive":
+        check_not_archive(path)
     if kind == "logical":
         raise ValueError("logical evidence files (L01/Lx01) are not disk images")
     if kind in ("e01", "ex01"):

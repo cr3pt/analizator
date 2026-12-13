@@ -239,7 +239,10 @@ def main(inp: BinaryIO, out: BinaryIO, params: Any = None) -> int:
     try:
         run(ch, p)
     except Exception as exc:  # noqa: BLE001 - reported to the parent, which decides
-        ch.error(f"task failed: {type(exc).__name__}: {exc}")
+        from analizator.fs.tsk import FilesystemOpenError
+
+        ch.error(f"cannot open filesystem: {exc}" if isinstance(exc, FilesystemOpenError)
+                 else f"task failed: {type(exc).__name__}: {exc}")
         ch.done()
         return 1
     ch.done()

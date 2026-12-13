@@ -211,6 +211,14 @@ def test_exit_without_done_and_crash_are_reported(tmp_path):
         raise RuntimeError("kaboom")
     """)
     assert res.status == "crashed" and res.returncode == 1 and "RuntimeError: kaboom" in res.stderr_tail
+    res = go(tmp_path, "w_failed", """
+    def main(inp, out):
+        say(out, Hello("w", "1"))
+        say(out, ErrorMsg(None, "cannot open filesystem: offset 0"))
+        say(out, Done())
+        return 1
+    """)
+    assert res.status == "failed" and res.errors == ("cannot open filesystem: offset 0",)
 
 
 @posix_only
