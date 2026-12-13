@@ -14,6 +14,7 @@ HEAD = 64 * 1024
 REGISTRY: dict[str, str] = {
     "image": "analizator.preview.image",
     "pdf": "analizator.preview.pdf",
+    "office": "analizator.preview.ooxml",
     "text": "analizator.preview.text",
 }
 
