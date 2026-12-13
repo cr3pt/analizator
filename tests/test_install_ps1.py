@@ -21,12 +21,12 @@ def _run(*args: str, arch: str = "AMD64") -> subprocess.CompletedProcess:
                           check=False)
 
 
-def test_dry_run_warns_and_plans_without_dmg():
+def test_dry_run_plans_without_dmg():
     proc = _run("-DryRun", arch="ARM64")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     out = proc.stdout
     assert " arm64, PowerShell " in out
-    assert "NIE jest wspierany" in out and "odmawia otwierania dowodow" in out
+    assert "NIE jest wspierany" not in out and "Wykonac plan mimo" not in out
     assert "'analizator[fs,e01,apfs,yara,gui] @ " in out
     assert "-DryRun: niczego nie zmieniono." in out
 

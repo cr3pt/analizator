@@ -34,7 +34,7 @@ Gdy uv zainstaluje przedpremierowego Pythona (stary uv), instalator ostrzega: `u
 Siec z blokada astral.sh: `--uv-method pipx` (Python pobierany z wydan python-build-standalone na GitHubie;
 lustro: zmienna `UV_PYTHON_INSTALL_MIRROR`).
 
-## Windows: `.\install.ps1` (niewspierany host)
+## Windows: `.\install.ps1`
 ```
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -DryRun
 powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -47,8 +47,9 @@ Po instalacji uv (winget/scoop/astral.sh) instalator odswieza PATH z rejestru i 
 pelna sciezka, wiec nie trzeba otwierac nowej powloki.
 Opcje: `-Extras`, `-NoGui`, `-Dev`, `-Source`, `-UvMethod auto|winget|scoop|script`, `-Yes`.
 Bez administratora; uv z winget (`--scope user`), scoop albo astral.sh. Domyslne extras bez `dmg` (wymaga MSVC Build Tools).
-Ostrzega, ze do czasu sandboxa workera (T-012e3) analizator na Windows odmawia otwierania dowodow (fail-closed);
-dzialaja tylko polecenia bez dowodu (report, sigma, note/tag, audit-verify, hashdb-*).
+Parsery dowodow dzialaja w sandboxie AppContainer (T-012e3d, PR #100); przy pierwszym uruchomieniu worker dopisuje
+ACE odczytu dla profilu `analizator.worker` do katalogow Pythona i venv. `--unsafe-no-sandbox` jest na Windows odrzucany.
+`-Dev` bez `cl.exe` ostrzega: lz4 (extra dev) nie ma kola cp315 dla Windows i wymaga MSVC Build Tools.
 
 ## Sprawdzone (2026-12-12)
 - Ubuntu 24.04 (kontener, zwykly uzytkownik + sudo): pelna instalacja `all` z pakietami apt, uv przez pipx; `analizator --version`,

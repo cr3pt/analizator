@@ -5,7 +5,7 @@ Stan projektu: `docs/STATE.md`; zadania: `docs/PLAN.md`; specyfikacja: `docs/SPE
 
 ## Wymagania
 - Python 3.15+
-- Host: macOS 27+ (Apple Silicon) lub Linux z Landlockiem. Windows jako host jest odlozony.
+- Host: macOS 27+ (Apple Silicon), Linux z Landlockiem albo Windows 10/11 (worker w AppContainerze).
 - Opcjonalnie: `pytsk3` (NTFS, ext4, FAT, HFS+; dla Pythona 3.15 kompiluje sie ze zrodel), `libfsapfs-python` (APFS), `yara-x` (YARA), `libewf-python` (E01), `pyliblzfse` (DMG z kompresja LZFSE), `PySide6` (GUI). Obrazy: RAW/dd, E01, DMG (UDIF), .sparsebundle.
 
 ## Instalacja
@@ -16,7 +16,7 @@ cd analizator
 ./install.sh --dry-run
 ./install.sh
 ```
-Windows (niewspierany host, dowody blokowane do czasu sandboxa): `.\install.ps1 -DryRun`.
+Windows: `powershell -ExecutionPolicy Bypass -File .\install.ps1 -DryRun`.
 Do rozwoju: `./install.sh --dev` (albo `uv sync --python 3.15 --all-extras`). Pakowanie: `docs/PACKAGING.md`.
 
 ## Uzycie (przyklady)
