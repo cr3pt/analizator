@@ -8,20 +8,20 @@ from analizator.worker.win import appcontainer, launch
 from analizator.worker.win.spawn import MITIGATIONS, spawn
 
 WHOAMI = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "whoami.exe")
-VARIANTS = {  # name: (mitigations, ui_limits, no_window)
-    "full": (MITIGATIONS, 0xFF, True),
-    "no mitigations": (0, 0xFF, True),
-    "no UI limits": (MITIGATIONS, 0, True),
-    "no mitigations, no UI limits": (0, 0, True),
-    "nothing extra, console": (0, 0, False),
+VARIANTS = {  # name: (mitigations, ui_limits, no_window, detached)
+    "full, console": (MITIGATIONS, 0xFF, False, False),
+    "full, detached": (MITIGATIONS, 0xFF, False, True),
+    "no mitigations, console": (0, 0xFF, False, False),
+    "no UI limits, console": (MITIGATIONS, 0, False, False),
+    "full, CREATE_NO_WINDOW (known bad)": (MITIGATIONS, 0xFF, True, False),
 }
 
 
-def _try(c: launch.Container, name: str, argv: list[str], opts: tuple[int, int, bool]) -> None:
+def _try(c: launch.Container, name: str, argv: list[str], opts: tuple[int, int, bool, bool]) -> None:
     with launch.run_dir(c) as tmp:
         try:
             p = spawn(argv, launch.worker_env(tmp), tmp, c.sid, 256 << 20, 10,
-                      mitigations=opts[0], ui_limits=opts[1], no_window=opts[2])
+                      mitigations=opts[0], ui_limits=opts[1], no_window=opts[2], detached=opts[3])
         except OSError as exc:
             print(f"{name}: CreateProcessW failed: {exc}")
             return
@@ -40,7 +40,7 @@ def main() -> int:
         for name, opts in VARIANTS.items():
             _try(c, f"whoami / {name}", [WHOAMI], opts)
             _try(c, f"python / {name}", py, opts)
-        _try(c, "python realpath / full", [os.path.realpath(py[0]), *py[1:]], VARIANTS["full"])
+        _try(c, "python realpath / full", [os.path.realpath(py[0]), *py[1:]], VARIANTS["full, console"])
     return 0
 
 

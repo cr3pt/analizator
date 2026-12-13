@@ -136,8 +136,9 @@ def _pipes() -> tuple[list[int], list[int], list[int]]:
 
 def spawn(argv: Sequence[str], env: Mapping[str, str], cwd: str, sid: int, memory_bytes: int,
           cpu_seconds: int, *, mitigations: int = MITIGATIONS, ui_limits: int = k.JOB_OBJECT_UILIMIT_ALL,
-          no_window: bool = True) -> SandboxedProcess:
-    """Keyword options exist for scripts/win_spawn_diag.py; production uses the defaults."""
+          no_window: bool = False, detached: bool = False) -> SandboxedProcess:
+    """Keyword options exist for scripts/win_spawn_diag.py; production uses the defaults.
+    CREATE_NO_WINDOW makes an AppContainer child fail with 0xC0000142 (Windows 11, 2026-12-13)."""
     job = make_job(memory_bytes, cpu_seconds, ui_limits)
     child, handles, parent = _pipes()
     attrs = _AttrList()
@@ -156,7 +157,7 @@ def spawn(argv: Sequence[str], env: Mapping[str, str], cwd: str, sid: int, memor
         cmd = ctypes.create_unicode_buffer(subprocess.list2cmdline(list(argv)))
         envb = env_block(env)
         flags = (k.CREATE_SUSPENDED | k.CREATE_UNICODE_ENVIRONMENT | k.EXTENDED_STARTUPINFO_PRESENT
-                 | (k.CREATE_NO_WINDOW if no_window else 0))
+                 | (k.CREATE_NO_WINDOW if no_window else 0) | (k.DETACHED_PROCESS if detached else 0))
         k.check(k.kernel32.CreateProcessW(argv[0], cmd, None, None, True, flags, ctypes.cast(envb, ctypes.c_void_p),
                                           cwd, ctypes.byref(si), ctypes.byref(pi)), "CreateProcessW")
     except BaseException:
