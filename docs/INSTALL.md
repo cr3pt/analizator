@@ -37,7 +37,7 @@ lustro: zmienna `UV_PYTHON_INSTALL_MIRROR`).
 ## Reguly i bazy do analizy (T-042)
 Ostatni krok instalacji: `analizator rules update`. To jedyne miejsce, gdzie analizator korzysta z sieci; analiza
 czyta tylko lokalna kopie. Blad pobierania nie przerywa instalacji (ponow: `analizator rules update`).
-`--no-rules` / `-NoRules` pomija krok, `--rules a,b` / `-Rules a,b` wybiera zrodla, `--all-rules` / `-AllRules` = wszystko poza NSRL.
+`--no-rules` / `-NoRules` pomija krok, `--rules a,b` / `-Rules a,b` wybiera zrodla, `--all-rules` / `-AllRules` = wszystko poza NSRL i ClamAV (te tylko z nazwy, np. `--rules clamav`).
 
 | Zrodlo | Domyslnie | Rozmiar | Licencja | Do czego |
 |---|---|---|---|---|
@@ -45,6 +45,7 @@ czyta tylko lokalna kopie. Blad pobierania nie przerywa instalacji (ponow: `anal
 | yara-forge-extended | nie | 3 MB, ~10800 regul | jw. | `scan --yara installed:yara-forge-extended` |
 | sigma-core / sigma-all | core tak | 1,5 / 3 MB | Detection Rule License 1.1 | na razie tylko pobierane (dopasowanie: T-042e) |
 | attack-enterprise | tak | 50 MB (STIX) | MITRE ATT&CK Terms of Use | nazwy i taktyki technik w raporcie i eksporcie Sigma |
+| clamav | nie | ~350 MB (main, daily, bytecode) | GPL-2 (Cisco Talos) | `scan --clamav installed`; pobiera freshclam z zainstalowanego ClamAV |
 | nsrl-modern-minimal / nsrl-ios-minimal | nie | 18 GB / 5,6 GB | NIST, domena publiczna | `scan --hashdb installed` (znane dobre pliki) |
 
 Katalog: macOS `~/Library/Application Support/analizator/rules` (z `.metadata_never_index`), Linux `~/.local/share/analizator/rules`,
@@ -58,6 +59,13 @@ Antywirus (np. Microsoft Defender) moze uznac pliki regul YARA za podejrzane, bo
 W GUI: Analiza > Reguly i bazy... (lista zrodel, zaznaczenie, Aktualizuj zaznaczone, Weryfikuj; NSRL wymaga potwierdzenia),
 a w oknie skanu przycisk "Zainstalowane" wpisuje `installed` dla YARA i bazy hashy.
 Komendy: `analizator rules list --available`, `analizator rules update --dry-run`, `analizator rules path`.
+
+ClamAV (opcjonalnie, T-044): analizator uzywa biblioteki libclamav zainstalowanego ClamAV (macOS `brew install clamav`,
+Debian/Ubuntu `apt install clamav clamav-freshclam`, Windows instalator MSI z clamav.net); inna sciezka przez `ANALIZATOR_LIBCLAMAV`.
+Sygnatury: `analizator rules update clamav` (uruchamia freshclam do katalogu regul) albo `scan --clamav system` (baza, ktora
+aktualizuje freshclam systemu, np. `/opt/homebrew/var/lib/clamav`), albo `scan --clamav KATALOG` (wlasne .ndb/.hdb/.ldb/.yar).
+Skanowanie idzie w workerze w sandboxie (libclamav nie widzi nic poza baza, biblioteka i katalogiem przebiegu); pelna baza
+wymaga ok. 1,5 GB RAM. Bez ClamAV opcja konczy sie czytelnym bledem, reszta dziala.
 
 ## Windows: `.\install.ps1`
 ```

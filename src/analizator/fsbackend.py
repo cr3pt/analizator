@@ -8,6 +8,7 @@ never run in the main process. The in-process backend exists for tests with fake
 import base64
 import binascii
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from analizator.contracts.types import Artifact, FileEntry, Partition
@@ -20,6 +21,8 @@ DAY = 24 * 3600
 # Long jobs on big images: generous time, bounded memory; artifacts are streamed, not kept.
 FS_LIMITS = Limits(memory_bytes=2 << 30, cpu_seconds=DAY, wall_seconds=float(DAY),
                    max_artifacts=50_000_000)
+
+CLAMAV_MEMORY = 6 << 30  # full official signature set: ~1.5 GB resident, more address space
 
 EntrySink = Callable[[FileEntry], None]
 ArtifactSink = Callable[[Artifact], None]
@@ -51,11 +54,12 @@ class InProcessFs:
             sink(e)
         return self._errors([])
 
-    def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None) -> list[str]:
+    def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None,
+             clamav: dict[str, Any] | None = None) -> list[str]:
         from analizator.worker.tasks.fs import scan_artifacts
 
         errors: list[str] = []
-        for a in scan_artifacts(self._fs, {"detectors": detectors}, errors, yara_rules):
+        for a in scan_artifacts(self._fs, {"detectors": detectors, "clamav": clamav}, errors, yara_rules):
             sink(a)
         return self._errors(errors)
 
@@ -110,7 +114,8 @@ class WorkerFs:
 
     def _run(self, params: dict[str, Any], on_artifact: ArtifactSink | None = None,
              on_entry: EntrySink | None = None, meta_kind: str | None = None,
-             files: dict[str, bytes] | None = None) -> list[str]:
+             files: dict[str, bytes] | None = None, limits: Limits | None = None,
+             read_dirs: tuple[str, ...] = ()) -> list[str]:
         """meta_kind: worker.fs metadata artifact routed to on_artifact (others are dropped)."""
         from analizator.worker.supervisor import run_worker
 
@@ -133,8 +138,8 @@ class WorkerFs:
         else:
             handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
             params = {**params, "size": handler.size}
-        res = run_worker(TASK, self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
-                         sandbox=self._sandbox, secret=self._unlock[1] if self._unlock else None,
+        res = run_worker(TASK, limits or self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
+                         sandbox=self._sandbox, read_dirs=read_dirs, secret=self._unlock[1] if self._unlock else None,
                          params={**params, "volume": self._volume,
                                  "secret_kind": self._unlock[0] if self._unlock else None})
         errors = list(res.errors)
@@ -148,11 +153,22 @@ class WorkerFs:
     def walk(self, path: str, recursive: bool, sink: EntrySink) -> list[str]:
         return self._run({"op": "walk", "path": path, "recursive": recursive}, on_entry=sink)
 
-    def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None) -> list[str]:
+    def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None,
+             clamav: dict[str, Any] | None = None) -> list[str]:
+        """clamav: {lib, db[, max_size]} (T-044): both directories become sandbox read paths, and the
+        worker gets room for the signature set (memory) and for ClamAV's unpacked temp files."""
         from analizator.detect.yara_scan import RULES_FILE
 
         files = {RULES_FILE: yara_rules} if yara_rules is not None else None
-        return self._run({"op": "scan", "detectors": detectors}, on_artifact=sink, files=files)
+        params: dict[str, Any] = {"op": "scan", "detectors": detectors}
+        if clamav is None:
+            return self._run(params, on_artifact=sink, files=files)
+        from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs
+
+        limits = replace(self._limits, memory_bytes=max(self._limits.memory_bytes, CLAMAV_MEMORY),
+                         max_file_bytes=TEMP_BYTES)
+        return self._run({**params, "clamav": clamav}, on_artifact=sink, files=files, limits=limits,
+                         read_dirs=read_dirs(clamav))
 
     def digests(self, max_size: int, sink: ArtifactSink) -> list[str]:
         return self._run({"op": "digests", "max_size": max_size}, on_artifact=sink)

@@ -23,7 +23,7 @@ Uzycie: ./install.sh [opcje]
   --uv-method M      skad wziac uv, gdy go brak: auto|brew|pkg|pipx|script
   --no-rules         nie pobieraj regul i baz (YARA, Sigma, ATT&CK); pozniej: analizator rules update
   --rules LISTA      zrodla do pobrania, np. yara-forge-core,nsrl-modern-minimal (lista: analizator rules list --available)
-  --all-rules        wszystkie zrodla poza NSRL (NSRL tylko przez --rules, ma kilka-kilkanascie GB)
+  --all-rules        wszystkie zrodla poza NSRL i ClamAV (te tylko przez --rules)
 EOF
 }
 

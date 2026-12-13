@@ -48,6 +48,8 @@ PL: dict[str, str] = {
     "Scan": "Skanowanie", "All": "Wszystkie", "None": "Żaden", "File...": "Plik...", "Folder...": "Folder...",
     "Hash database (hashdb-import):": "Baza hashy (hashdb-import):",
     "YARA rules (file or directory):": "Reguły YARA (plik lub katalog):",
+    "ClamAV signatures (folder):": "Sygnatury ClamAV (folder):", "Host": "Z systemu",
+    "Signatures kept up to date by the host's own freshclam": "Sygnatury aktualizowane przez freshclam tego komputera",
     "Unlock encrypted evidence": "Odblokuj zaszyfrowany dowód",
     "FileVault recovery key (APFS volume)": "Klucz odzyskiwania FileVault (wolumen APFS)",
     "warrant / consent / order number": "nakaz / zgoda / numer postanowienia",
@@ -82,7 +84,7 @@ PL: dict[str, str] = {
         "Czasy są zapisywane w UTC; strefa zmienia tylko sposób ich wyświetlania (oś czasu, artefakty, raport).",
     "Time zone": "Strefa czasowa",
     "Scan with detectors (persistence, malware, artifacts)": "Skanuj detektorami (persystencja, malware, artefakty)",
-    "Detectors, hash database, YARA...": "Detektory, baza hashy, YARA...", "All detectors.": "Wszystkie detektory.",
+    "Detectors, hash database, YARA, ClamAV...": "Detektory, baza hashy, YARA, ClamAV...", "All detectors.": "Wszystkie detektory.",
     "Build the MACB timeline after the scan": "Zbuduj oś czasu MACB po skanowaniu", "Summary": "Podsumowanie",
     "Finish runs these steps in order; each one opens a progress window and stops the chain if it fails.":
         "Zakończ wykonuje te kroki po kolei; każdy otwiera okno postępu i przerywa łańcuch, jeśli się nie powiedzie.",
@@ -94,9 +96,10 @@ PL: dict[str, str] = {
     "Select at least one source.": "Zaznacz co najmniej jedno źródło.",
     "Installed": "Zainstalowane", "Use the content installed by Rules and databases":
         "Użyj zawartości zainstalowanej w oknie Reguły i bazy",
-    "RULES_HINT": "Reguły YARA, Sigma, katalog MITRE ATT&CK i bazy hashy NSRL. Aktualizacja to jedyna operacja "
+    "RULES_HINT": "Reguły YARA, Sigma, katalog MITRE ATT&CK, bazy hashy NSRL i sygnatury ClamAV (pobiera je "
+                  "freshclam z systemu). Aktualizacja to jedyna operacja "
                   "korzystająca z sieci; analiza czyta tylko lokalną kopię sprawdzaną z manifestem (SHA-256). "
-                  "Reguły YARA kompiluje worker w sandboxie.",
+                  "Reguły YARA kompiluje, a sygnatury ClamAV wczytuje worker w sandboxie.",
     "NSRL_WARNING": "NSRL to kilka do kilkunastu GB pobierania i import trwający nawet kilka godzin; "
                     "potrzeba kilkudziesięciu GB wolnego miejsca. Kontynuować?",
 }

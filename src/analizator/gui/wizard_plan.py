@@ -171,6 +171,7 @@ class Plan:
     disabled: list[str] = field(default_factory=list)
     hashdb: str | None = None
     yara: str | None = None
+    clamav: str | None = None
     timeline: bool = False
 
     def acquire_job(self) -> jobs.Job | None:
@@ -191,7 +192,7 @@ class Plan:
         if not self.scan:
             return None
         return jobs.scan_job(self.case, self.target(partition), self.disabled, self.examiner,
-                             self.hashdb, self.yara, self.tz)
+                             self.hashdb, self.yara, self.tz, self.clamav)
 
     def summary(self) -> str:
         """What will happen, with the commands; the secret is never shown (it goes through the env)."""
