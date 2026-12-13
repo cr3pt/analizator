@@ -21,7 +21,20 @@ odpowiadają scenariuszowi. Na APFS robiony jest też snapshot przed usunięciem
 | `binfmt.py` | .DS_Store, Mach-O (atrapa), FSEvents, JPEG/PNG/PDF/ZIP, xattr, Notes |
 | `guest_init.sh`, `guest_xattr.c` | /init VM oraz statyczny pomocnik (xattr `osx.*`, snapshot APFS) |
 
-## Wymagania (Ubuntu 24.04, root)
+## Jedną komendą (macOS, Windows, Linux; potrzebny Docker)
+Z katalogu repo:
+```sh
+scripts/macos_image/run.sh                                                        # macOS / Linux
+powershell -ExecutionPolicy Bypass -File scripts\macos_image\run.ps1             # Windows
+```
+Buduje obraz kontenera (`Dockerfile`: Ubuntu 24.04 amd64, jądro 6.8, apfs.ko z linux-apfs-rw o
+przypiętym commicie), generuje RAW/E01 w `out/macos_image-<data>/`, a potem ładuje E01 do analizatora:
+`scan --case out/.../sprawa --partition 2` i otwiera GUI z tą sprawą. Opcje: `--out DIR`, `--no-gui`,
+`--no-scan`, po `--` opcje `build.py` (PowerShell: `-Out`, `-NoGui`, `-NoScan`, `-BuildArgs @(...)`).
+Analizator: polecenie `analizator` z `install.sh`/`install.ps1`, a bez niego `uv run --extra all`.
+Na Apple Silicon kontener amd64 działa w emulacji (Rosetta), więc budowa trwa dłużej.
+
+## Wymagania bez Dockera (Ubuntu 24.04, root)
 ```sh
 apt-get install -y qemu-system-x86 busybox-static apfsprogs gdisk dosfstools ewf-tools zstd cpio \
   linux-image-generic linux-headers-generic gcc make
