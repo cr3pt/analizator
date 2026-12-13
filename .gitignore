@@ -11,3 +11,4 @@ build/
 *.raw
 *.dmg
 !tests/data/ext2.E01
+out/
