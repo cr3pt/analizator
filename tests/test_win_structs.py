@@ -79,5 +79,6 @@ def test_mitigations_exclude_breaking_policies(win):
     _, spawn = win
     m = spawn.MITIGATIONS
     assert m & (1 << 12) and m & (1 << 24) and m & (1 << 32) and m & (1 << 52)
-    assert m & (1 << 28) and m & (1 << 36)  # win32k off, dynamic code prohibited (T-012e3c)
+    assert m & (1 << 36)  # dynamic code prohibited (T-012e3c)
+    assert not m & (1 << 28)  # win32k lockdown breaks _ctypes and system tools (Windows 11)
     assert not m & (0x1 << 44)  # block non-Microsoft binaries would refuse python315.dll

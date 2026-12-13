@@ -85,7 +85,7 @@ def test_probe(box, tmp_path):
     assert rc == 0, err
     r = json.loads(out)
     assert r["verify"] == "ok" and r["tmp_write"] == "ok" and r["cwd_write"] == "ok" and r["echo"] == "hello", r
-    for k in ("home_write", "user_read", "loopback", "internet", "child", "rwx"):
+    for k in ("home_write", "user_read", "loopback", "internet", "child", "rwx"):  # rwx: dynamic-code ban
         assert r[k] != "ok", (k, r)
     assert not os.path.exists(os.path.join(home, "pwn.txt"))
 
