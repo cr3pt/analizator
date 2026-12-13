@@ -130,16 +130,39 @@ def test_script_is_executable():
 
 
 def test_rules_step_planned_and_optional(tmp_path):
-    """T-042: rules/bases fetched after the install; YARA only with the yara extra; --no-rules skips."""
-    stubs = {"apt-get": "exit 0", "dpkg-query": "exit 0", "uv": "exit 0", "cc": "exit 0"}
+    """T-042/T-047: default = everything (custom = subtracting); YARA only with the yara extra."""
+    stubs = {"apt-get": "exit 0", "dpkg-query": "exit 0", "uv": "exit 0", "cc": "exit 0", "freshclam": "exit 0"}
     out = _run(tmp_path, stubs, "--dry-run")[0].stdout
-    assert "Reguly i bazy do analizy: YARA Forge core, SigmaHQ core, MITRE ATT&CK" in out
+    assert "Reguly i bazy do analizy: YARA Forge extended+core, SigmaHQ all+core, MITRE ATT&CK" in out
+    assert "sygnatury ClamAV (~350 MB), NSRL modern+iOS (~24 GB" in out and "--without nsrl" in out
     assert '$ "$(uv tool dir --bin)/analizator" rules update || echo' in out
     out = _run(tmp_path, stubs, "--dry-run", "--extras", "fs")[0].stdout
-    assert "rules update sigma-core attack-enterprise ||" in out and "YARA Forge" not in out
+    assert "rules update --without yara ||" in out and "YARA Forge" not in out
     assert "rules update" not in _run(tmp_path, stubs, "--dry-run", "--no-rules")[0].stdout
     out = _run(tmp_path, stubs, "--dry-run", "--rules", "yara-forge-core,nsrl-modern-minimal")[0].stdout
     assert "rules update yara-forge-core nsrl-modern-minimal ||" in out
-    assert "rules update --all ||" in _run(tmp_path, stubs, "--dry-run", "--all-rules")[0].stdout
+    out = _run(tmp_path, stubs, "--dry-run", "--no-nsrl", "--without", "sigma-all", "--no-clamav")[0].stdout
+    assert "rules update --without nsrl,sigma-all,clamav ||" in out and "NSRL" not in out
+    assert "rules update ||" in _run(tmp_path, stubs, "--dry-run", "--all-rules")[0].stdout
     out = _run(tmp_path, stubs, "--dry-run", "--dev")[0].stdout
     assert "uv run --python 3.15 analizator rules update ||" in out
+    assert _run(tmp_path, stubs, "--dry-run", "--without", "a;b")[0].returncode != 0
+
+
+def test_clamav_package_planned_when_missing(tmp_path):
+    """T-047: ClamAV comes from the package manager when freshclam is missing; skipped with --no-clamav."""
+    deb = {"apt-get": "exit 0", "dpkg-query": "exit 0", "uv": "exit 0", "cc": "exit 0"}
+    out = _run(tmp_path, deb, "--dry-run")[0].stdout
+    assert "ClamAV (apt): clamav clamav-freshclam" in out and "apt-get install -y --no-install-recommends clamav" in out
+    assert "ClamAV:      brak" in out
+    out = _run(tmp_path, deb, "--dry-run", "--no-clamav")[0].stdout
+    assert "ClamAV (apt)" not in out and "--without clamav" in out
+    out = _run(tmp_path, deb, "--dry-run", "--no-system")[0]
+    assert "ClamAV pomijam" in out.stderr and "rules update --without clamav ||" in out.stdout
+    (tmp_path / "with").mkdir()
+    out = _run(tmp_path / "with", {**deb, "freshclam": "exit 0"}, "--dry-run")[0].stdout
+    assert "ClamAV (apt)" not in out and "ClamAV:      " in out and "ClamAV:      brak" not in out
+    mac = {"sw_vers": "echo 27.2", "xcode-select": "exit 0", "brew": "exit 0", "uv": "exit 0"}
+    (tmp_path / "mac").mkdir()
+    out = _run(tmp_path / "mac", mac, "--dry-run", uname="Darwin", arch="arm64")[0].stdout
+    assert "ClamAV z Homebrew" in out and "brew install clamav" in out

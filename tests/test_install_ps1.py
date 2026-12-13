@@ -76,7 +76,7 @@ def test_uv_from_winget_used_without_new_shell(tmp_path):
                PATH=f"{fake}:{Path(PWSH).resolve().parent}:/usr/bin:/bin",
                LOCALAPPDATA=str(tmp_path / "Local App Data"), LOG=str(log), BINDIR=str(bindir),
                FAKE_UV=str(_exe(tmp_path / "uv-src", _FAKE_UV)))
-    proc = subprocess.run([str(PWSH), "-NoProfile", "-File", str(SCRIPT), "-Yes"], env=env,
+    proc = subprocess.run([str(PWSH), "-NoProfile", "-File", str(SCRIPT), "-Yes", "-NoClamAV"], env=env,
                           text=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=120,
                           check=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -84,18 +84,42 @@ def test_uv_from_winget_used_without_new_shell(tmp_path):
     assert calls[0].startswith("winget install --id astral-sh.uv")
     assert calls[1] == "uv python install 3.15"
     assert calls[2].startswith("uv tool install --force --python 3.15 analizator[")
-    assert calls[3:] == ["uv tool update-shell", "uv tool dir --bin", "analizator rules update",
+    assert calls[3:] == ["uv tool update-shell", "uv tool dir --bin", "analizator rules update --without clamav",
                          "uv tool dir --bin", "analizator --version"]
     assert "analizator 9.9" in proc.stdout
     assert "> uv python install 3.15" in proc.stdout  # plan shows plain 'uv'
 
 
 def test_rules_step_planned_and_optional():
+    """T-047: default = everything, custom = subtracting."""
     out = _run("-DryRun").stdout
-    assert "Reguly i bazy do analizy: YARA Forge core, SigmaHQ core" in out
+    assert "Reguly i bazy do analizy: YARA Forge extended+core, SigmaHQ all+core, MITRE ATT&CK" in out
+    assert "NSRL modern+iOS (~24 GB" in out and "-NoNsrl" in out
     assert "> analizator rules update\n" in out
-    assert "> analizator rules update sigma-core attack-enterprise" in _run("-DryRun", "-Extras", "fs").stdout
+    assert "> analizator rules update --without yara" in _run("-DryRun", "-Extras", "fs").stdout
     assert "rules update" not in _run("-DryRun", "-NoRules").stdout
     assert "> analizator rules update yara-forge-core nsrl-ios-minimal" in _run(
         "-DryRun", "-Rules", "yara-forge-core,nsrl-ios-minimal").stdout
+    assert "> analizator rules update --without sigma-all,nsrl,clamav\n" in _run(
+        "-DryRun", "-Without", "sigma-all", "-NoNsrl", "-NoClamAV").stdout
     assert _run("-DryRun", "-Rules", "x;rm").returncode != 0
+    assert _run("-DryRun", "-Without", "x;rm").returncode != 0
+
+
+def test_clamav_from_winget_when_missing(tmp_path):
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    _exe(fake / "winget", "#!/bin/sh\nexit 0\n")
+    pwdir = str(Path(PWSH).resolve().parent)
+    env = dict(os.environ, AI_FORCE_WINDOWS="1", AI_ARCH="AMD64", PATH=f"{fake}:{pwdir}")
+    env.pop("ProgramFiles", None)
+
+    def run(*args):
+        return subprocess.run([str(PWSH), "-NoProfile", "-File", str(SCRIPT), "-DryRun", *args], env=env,
+                              text=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=120, check=False)
+    out = run().stdout
+    assert "ClamAV:      brak" in out and "winget install --id Cisco.ClamAV -e" in out
+    assert "Cisco.ClamAV" not in run("-NoClamAV").stdout
+    (fake / "winget").unlink()
+    proc = run()
+    assert "brak winget: ClamAV pomijam" in proc.stdout and "rules update --without clamav" in proc.stdout

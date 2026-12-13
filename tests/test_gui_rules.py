@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from analizator.gui import jobs, runner
 from analizator.gui.rules_model import installed_kind, large_selected, rows
+from analizator.rules.catalog import SOURCES
 
 pytestmark = pytest.mark.integration
 needs_yara = pytest.mark.skipif(__import__("importlib").util.find_spec("yara_x") is None,
@@ -33,8 +34,8 @@ def test_jobs_validate_sources():
 
 def test_model_defaults_and_nsrl():
     r = {x.name: x for x in rows()}
-    assert r["yara-forge-core"].checked and not r["yara-forge-extended"].checked
-    assert r["nsrl-modern-minimal"].large and not r["nsrl-modern-minimal"].checked
+    assert all(x.checked for x in r.values())  # default = everything (Marcin 2026-12-13)
+    assert r["nsrl-modern-minimal"].large and not r["clamav"].large
     assert all(not x.version for x in r.values())
     assert large_selected(["sigma-core", "nsrl-ios-minimal"]) == ["nsrl-ios-minimal"]
     assert not installed_kind("yara")
@@ -54,10 +55,11 @@ def test_dialog_updates_and_refreshes(qapp, tmp_path, monkeypatch):
         return 0
 
     dlg = RulesDialog(None, run=run)
-    assert dlg.selected() == ["yara-forge-core", "sigma-core", "attack-enterprise"]
+    assert dlg.selected() == [s.name for s in SOURCES]
     dlg.set_selected(["yara-forge-core"])
     assert dlg.update_selected() == 0 and calls == [("rules", "update", "yara-forge-core")]
-    assert dlg.table.item(0, 3).text() == "20261206" and installed_kind("yara")
+    row = [s.name for s in SOURCES].index("yara-forge-core")
+    assert dlg.table.item(row, 3).text() == "20261206" and installed_kind("yara")
     assert dlg.verify() == 0 and calls[-1] == ("rules", "verify")
 
 

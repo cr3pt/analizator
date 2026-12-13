@@ -18,9 +18,12 @@ def add_parser(sub: Any) -> None:
     ls.add_argument("--available", action="store_true")
     ls.add_argument("--json", action="store_true")
     ls.set_defaults(func=cmd_list)
-    up = rs.add_parser("update", help="download, verify and install sources (default set without names)")
+    up = rs.add_parser("update", help="download, verify and install sources (everything without names, "
+                       "incl. NSRL ~24 GB and ClamAV ~350 MB)")
     up.add_argument("sources", nargs="*", help="source names (see `rules list --available`)")
-    up.add_argument("--all", action="store_true", help="every source except NSRL and ClamAV (those only by name)")
+    up.add_argument("--without", metavar="LIST", default="",
+                    help="leave out these sources or kinds, comma-separated (e.g. nsrl,clamav or sigma-all)")
+    up.add_argument("--all", action="store_true", help="every source (the default; kept for older scripts)")
     up.add_argument("--dry-run", action="store_true", help="show what would be fetched; no network")
     up.add_argument("--unsafe-no-sandbox", action="store_true",
                     help="DANGEROUS: compile downloaded YARA rules / load ClamAV signatures in a worker without the OS sandbox")
@@ -57,14 +60,14 @@ def cmd_list(a: argparse.Namespace) -> int:
             stats = summary(r["stats"] or {})
             print(f"{r['name']:<22} {r['kind']:<7} {r['version']:<12} {r['installed_utc']}  {stats}")
     if a.available:
-        print("* = default set of `rules update`")
+        print("* = in the default set of `rules update` (subtract with --without NAME|KIND)")
     return EXIT_OK
 
 
 def cmd_update(a: argparse.Namespace) -> int:
     from analizator.rules.update import plan, update
 
-    sources = select(a.sources or None, a.all)
+    sources = select(a.sources or None, a.all, [w for w in a.without.split(",") if w])
     store = Store()
     print("\n".join(plan(sources, store)))
     if a.dry_run:
