@@ -5,8 +5,9 @@ The interpreter is the BASE python.exe: a venv's python.exe is a launcher that s
 process, which the child-process policy (correctly) forbids. Packages come via PYTHONPATH.
 """
 import os
+import secrets
+import shutil
 import sys
-import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -42,9 +43,17 @@ def container(extra_dirs: Sequence[str] = ()) -> Iterator[Container]:
         yield Container(sid, appcontainer.folder(sid), tuple(changed))
 
 
-def run_dir(c: Container) -> tempfile.TemporaryDirectory[str]:
-    """Per-run directory inside the container folder (inherits its ACL and Low label)."""
-    return tempfile.TemporaryDirectory(prefix="w-", dir=c.folder)
+@contextmanager
+def run_dir(c: Container) -> Iterator[str]:
+    """Per-run directory inside the container folder, inheriting its ACL and Low label.
+    Not tempfile.mkdtemp: its mode 0o700 sets an owner-only DACL on Windows (Python 3.13+),
+    which locks the container out of its own directory."""
+    path = os.path.join(c.folder, "w-" + secrets.token_hex(8))
+    os.mkdir(path)  # default mode = inherit
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 # CreateProcessW for an AppContainer rewrites these to the container folder and fails with
