@@ -33,7 +33,7 @@ def _progress(say: Say, name: str) -> Callable[[int, int | None], None]:
     def tick(n: int, total: int | None) -> None:
         if n >= step[0]:  # large downloads only (NSRL): every 256 MiB
             step[0] = n + (256 << 20)
-            say(f"  {name}: {n >> 20} MiB" + (f" / {total >> 20} MiB" if total else ""))
+            say(f"progress: {name}: {n >> 20} MiB" + (f" / {total >> 20} MiB" if total else ""))
     return tick
 
 

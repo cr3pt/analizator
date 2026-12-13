@@ -55,6 +55,8 @@ worker w sandboxie (bledne pliki sa pomijane i wypisane w `compile-errors.txt`).
 import do bazy hashy trwa dlugo i wymaga kilkudziesieciu GB wolnego miejsca.
 Antywirus (np. Microsoft Defender) moze uznac pliki regul YARA za podejrzane, bo zawieraja fragmenty malware; wtedy
 `rules verify` pokaze brakujacy plik.
+W GUI: Analiza > Reguly i bazy... (lista zrodel, zaznaczenie, Aktualizuj zaznaczone, Weryfikuj; NSRL wymaga potwierdzenia),
+a w oknie skanu przycisk "Zainstalowane" wpisuje `installed` dla YARA i bazy hashy.
 Komendy: `analizator rules list --available`, `analizator rules update --dry-run`, `analizator rules path`.
 
 ## Windows: `.\install.ps1`

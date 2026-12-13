@@ -86,4 +86,17 @@ PL: dict[str, str] = {
     "Build the MACB timeline after the scan": "Zbuduj oś czasu MACB po skanowaniu", "Summary": "Podsumowanie",
     "Finish runs these steps in order; each one opens a progress window and stops the chain if it fails.":
         "Zakończ wykonuje te kroki po kolei; każdy otwiera okno postępu i przerywa łańcuch, jeśli się nie powiedzie.",
+    # rules and databases (T-042f)
+    "Rules and databases...": "Reguły i bazy...", "Rules and databases": "Reguły i bazy",
+    "Installed version": "Zainstalowana wersja",
+    "Installed (UTC)": "Zainstalowano (UTC)", "Licence": "Licencja", "not installed": "brak",
+    "Update selected": "Aktualizuj zaznaczone", "Verify": "Weryfikuj", "Folder:": "Katalog:",
+    "Select at least one source.": "Zaznacz co najmniej jedno źródło.",
+    "Installed": "Zainstalowane", "Use the content installed by Rules and databases":
+        "Użyj zawartości zainstalowanej w oknie Reguły i bazy",
+    "RULES_HINT": "Reguły YARA, Sigma, katalog MITRE ATT&CK i bazy hashy NSRL. Aktualizacja to jedyna operacja "
+                  "korzystająca z sieci; analiza czyta tylko lokalną kopię sprawdzaną z manifestem (SHA-256). "
+                  "Reguły YARA kompiluje worker w sandboxie.",
+    "NSRL_WARNING": "NSRL to kilka do kilkunastu GB pobierania i import trwający nawet kilka godzin; "
+                    "potrzeba kilkudziesięciu GB wolnego miejsca. Kontynuować?",
 }
