@@ -12,7 +12,7 @@ EXIT_OK, EXIT_ERR, EXIT_INTEGRITY = 0, 1, 3
 
 
 def add_parser(sub: Any) -> None:
-    r = sub.add_parser("rules", help="YARA/Sigma/ATT&CK/NSRL content: the only command that uses the network")
+    r = sub.add_parser("rules", help="YARA/Sigma/ATT&CK/NSRL/ClamAV content: the only command that uses the network")
     rs = r.add_subparsers(dest="rules_command", required=True)
     ls = rs.add_parser("list", help="installed sources (with --available: everything that can be fetched)")
     ls.add_argument("--available", action="store_true")
@@ -20,10 +20,10 @@ def add_parser(sub: Any) -> None:
     ls.set_defaults(func=cmd_list)
     up = rs.add_parser("update", help="download, verify and install sources (default set without names)")
     up.add_argument("sources", nargs="*", help="source names (see `rules list --available`)")
-    up.add_argument("--all", action="store_true", help="every source except NSRL (NSRL only by name)")
+    up.add_argument("--all", action="store_true", help="every source except NSRL and ClamAV (those only by name)")
     up.add_argument("--dry-run", action="store_true", help="show what would be fetched; no network")
     up.add_argument("--unsafe-no-sandbox", action="store_true",
-                    help="DANGEROUS: compile downloaded YARA rules in a worker without the OS sandbox")
+                    help="DANGEROUS: compile downloaded YARA rules / load ClamAV signatures in a worker without the OS sandbox")
     up.set_defaults(func=cmd_update)
     ve = rs.add_parser("verify", help="check installed files against the manifest (SHA-256)")
     ve.add_argument("--json", action="store_true")

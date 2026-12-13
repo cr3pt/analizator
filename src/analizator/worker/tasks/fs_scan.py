@@ -1,0 +1,82 @@
+# FILE: src/analizator/worker/tasks/fs_scan.py
+"""Detector dispatch of the fs task's `scan` op (split from fs.py): artifact detectors, YARA, ClamAV."""
+import os
+import tempfile
+from collections.abc import Iterator
+from typing import Any
+
+from analizator.contracts.types import Artifact
+
+
+def _worker_rules() -> bytes:
+    from analizator.detect.yara_scan import RULES_FILE
+    from analizator.worker.bootstrap import TMP_ENV
+
+    with open(os.path.join(os.environ[TMP_ENV], RULES_FILE), "rb") as fh:
+        return fh.read()
+
+
+# detector -> (module, functions called as fn(fs, fs.walk(), errors)); order = scan order
+SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
+    "signatures": ("analizator.detect.signatures", ("scan_signatures",)),
+    "launchd": ("analizator.detect.persistence_launchd", ("scan_launchd",)),
+    "quarantine": ("analizator.artifacts.macos_quarantine", ("scan_events_db", "scan_xattrs")),
+    "tcc": ("analizator.artifacts.macos_tcc", ("scan_tcc",)),
+    "dsstore": ("analizator.artifacts.macos_dsstore", ("scan_dsstore",)),
+    "macho": ("analizator.detect.macho_scan", ("scan_macho",)),
+    "profiles": ("analizator.artifacts.macos_profiles", ("scan_profiles",)),
+    "btm": ("analizator.artifacts.macos_btm", ("scan_btm",)),
+    "system": ("analizator.artifacts.macos_system", ("scan_system",)),
+    "fsevents": ("analizator.artifacts.macos_fsevents", ("scan_fsevents",)),
+    "knowledgec": ("analizator.artifacts.macos_knowledgec", ("scan_knowledgec",)),
+    "biome": ("analizator.artifacts.macos_biome", ("scan_biome",)),
+    "unifiedlog": ("analizator.artifacts.macos_unifiedlog", ("scan_unifiedlog",)),
+    "browsers": ("analizator.artifacts.browsers", ("scan_browsers",)),
+    "messages": ("analizator.artifacts.macos_messages", ("scan_messages",)),
+    "notes": ("analizator.artifacts.macos_notes", ("scan_notes",)),
+    "keychain": ("analizator.artifacts.macos_keychain", ("scan_keychain",)),
+    "spotlight": ("analizator.artifacts.macos_spotlight", ("scan_spotlight",)),
+    "authlog": ("analizator.artifacts.unix_auth", ("scan_authlog",)),
+    "journal": ("analizator.artifacts.linux_journal", ("scan_journal",)),
+}
+
+
+def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
+                   rules: bytes | None = None) -> Iterator[Artifact]:
+    import importlib
+
+    dets = p["detectors"]
+    for name, (module, funcs) in SIMPLE.items():
+        if name in dets:
+            mod = importlib.import_module(module)
+            for fn in funcs:
+                yield from getattr(mod, fn)(fs, fs.walk(), errors)
+    if "shellhistory" in dets or "cron" in dets:
+        from analizator.artifacts.unix_shell import scan_shell
+
+        yield from scan_shell(fs, fs.walk(), errors, "shellhistory" in dets, "cron" in dets)
+    if "trash" in dets:
+        from analizator.artifacts.macos_trash import scan_trash
+
+        yield from scan_trash(fs, fs.walk(), errors)
+    if "clamav" in dets:
+        from analizator.detect.clamav_scan import scan_clamav
+        from analizator.worker.bootstrap import TMP_ENV
+
+        # in-process backend (tests only) has no per-run directory: the system temp dir then
+        yield from scan_clamav(fs, fs.walk(), p["clamav"], errors, os.environ.get(TMP_ENV) or tempfile.gettempdir())
+    if "yara" in dets:
+        from analizator.detect.yara_scan import scan_yara
+
+        yield from scan_yara(fs, fs.walk(), rules if rules is not None else _worker_rules(), errors)
+
+
+def validate_clamav(cfg: Any, wanted: bool) -> dict[str, Any] | None:
+    """The clamav detector needs its config; the config without the detector is an error."""
+    if cfg is None and not wanted:
+        return None
+    if not wanted or cfg is None:
+        raise ValueError("clamav detector and clamav config go together")
+    from analizator.detect.clamav_scan import validate
+
+    return validate(cfg)

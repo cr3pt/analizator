@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from analizator.rules.catalog import SOURCES
 from analizator.rules.store import Store
 
-KIND_LABELS = {"yara": "YARA", "sigma": "Sigma", "attack": "MITRE ATT&CK", "nsrl": "NSRL (hashes)"}
+KIND_LABELS = {"yara": "YARA", "sigma": "Sigma", "attack": "MITRE ATT&CK", "nsrl": "NSRL (hashes)", "clamav": "ClamAV"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +41,7 @@ def large_selected(selected: list[str]) -> list[str]:
 
 
 def installed_kind(kind: str) -> bool:
-    """Is any source of this catalogue kind (yara, sigma, attack, nsrl) installed?"""
+    """Is any source of this catalogue kind (yara, sigma, attack, nsrl, clamav) installed?"""
     from analizator.rules.catalog import BY_NAME
 
     return any(BY_NAME[r.name].kind == kind and r.version for r in rows())

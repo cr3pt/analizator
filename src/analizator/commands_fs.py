@@ -21,7 +21,7 @@ from analizator.hashing import Digests
 from analizator.imageio import open_image
 from analizator.isolated import IsolatedImage, open_evidence
 from analizator.isolated import partition_table as scan_partitions
-from analizator.rules.installed import hashdb_path, is_keyword, yara_rules
+from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, yara_rules
 from analizator.timeutil import to_iso
 from analizator.unlock import audit_details, secret
 
@@ -53,7 +53,7 @@ SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launch
                   ("linux.auth", "authlog"), ("linux.journal", "journal"),
                   ("unix.shell", "shellhistory"), ("unix.cron", "cron"),
                   ("macos.trash", "trash"))
-_BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "macos.auth": "authlog",
+_BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "detect.clamav": "clamav", "macos.auth": "authlog",
               "linux.origin": "quarantine"}
 
 
@@ -193,6 +193,26 @@ def _yara(spec: str | None) -> tuple[bytes, str, int, str] | None:
     return (*compile_rules(spec), spec)
 
 
+def _clamav(spec: str | None, max_mb: int) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """(worker config, audit record). Signatures are loaded once, in the worker, at scan time."""
+    if not spec:
+        return None
+    from analizator.detect.clamav_lib import db_files, find_library
+    from analizator.rules.clamav import SYSTEM, config, system_db
+
+    if not 0 < max_mb <= 1024:
+        raise ValueError("--clamav-max-size must be 1..1024 MB")
+    used = spec
+    if is_keyword(spec):
+        db, name = clamav_db(spec)
+        used = f"installed:{name}"
+    else:
+        db = system_db() if spec == SYSTEM else spec
+        db_files(db)
+    cfg = config(find_library(), db, max_mb << 20)
+    return cfg, {"db": used, "dir": cfg["db"], "lib": cfg["lib"], "max_size": cfg["max_size"]}
+
+
 def cmd_scan(a: argparse.Namespace) -> int:
     if not a.case:
         raise ValueError("--case is required for scan")
@@ -201,6 +221,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
     if a.hashdb and not Path(a.hashdb).is_file():
         raise ValueError(f"hash database not found: {a.hashdb}")
     rules = _yara(getattr(a, "yara", None))  # before the case: a bad rule set creates nothing
+    clam = _clamav(getattr(a, "clamav", None), getattr(a, "clamav_max_size", 100))
     case = _case(a)
     assert case is not None
     hdb = HashDB(a.hashdb) if a.hashdb else None
@@ -209,7 +230,8 @@ def cmd_scan(a: argparse.Namespace) -> int:
     severity: Counter[str] = Counter()
     try:
         with opened(a) as (_, fs, part):
-            dets = [n for _, n in SCAN_DETECTORS if not getattr(a, f"no_{n}", False)] + (["yara"] if rules else [])
+            dets = [n for _, n in SCAN_DETECTORS if not getattr(a, f"no_{n}", False)] + (["yara"] if rules else []) \
+                + (["clamav"] if clam else [])
             if not dets and hdb is None:
                 raise ValueError("no detectors enabled")
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
@@ -219,7 +241,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                        "tool_version": __version__, "sandbox": _sandbox(a), **audit_details(a),
                                        "parser_process": "worker" if USE_WORKER else "in-process",
                                        "yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}
-                                       if rules else None})
+                                       if rules else None, "clamav": clam[1] if clam else None})
 
             tick = _progress(a, counts)
 
@@ -234,7 +256,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
             if dets:
                 tick("detectors", force=True)
                 errors += fs.scan(dets, lambda art: store(_BY_MODULE.get(art.module, art.module))(art),
-                                  rules[0] if rules else None)
+                                  rules[0] if rules else None, clam[0] if clam else None)
             if hdb is not None:
                 db = hdb
 

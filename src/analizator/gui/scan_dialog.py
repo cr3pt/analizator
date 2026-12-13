@@ -1,5 +1,5 @@
 # FILE: src/analizator/gui/scan_dialog.py
-"""Scan options: detector check boxes (from the CLI's --no-<name> options), hash DB, YARA (T-040b)."""
+"""Scan options: detector check boxes (from the CLI's --no-<name> options), hash DB, YARA (T-040b), ClamAV (T-046)."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -18,6 +18,7 @@ from analizator.gui.dialogs import pick_dir, pick_open
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import detector_help
 from analizator.gui.rules_model import installed_kind
+from analizator.rules.clamav import SYSTEM
 from analizator.rules.installed import KEYWORD
 
 COLUMNS = 3
@@ -45,6 +46,14 @@ class ScanDialog(QDialog):
         toggles.addStretch()
         hash_row, self.hashdb = self._path_row("Hash database (hashdb-import):", False, "nsrl")
         yara_row, self.yara = self._path_row("YARA rules (file or directory):", True, "yara")
+        clam_row, self.clamav = self._path_row("ClamAV signatures (folder):", True, "clamav", allow_file=False)
+        if host_clamav():
+            host = QPushButton(tr("Host"))
+            host.setToolTip(tr("Signatures kept up to date by the host's own freshclam"))
+            host.clicked.connect(lambda: self.clamav.setText(SYSTEM))
+            row_lay = clam_row.layout()
+            assert row_lay is not None
+            row_lay.addWidget(host)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -52,11 +61,11 @@ class ScanDialog(QDialog):
         lay.addWidget(info)
         lay.addLayout(toggles)
         lay.addLayout(grid)
-        for row in (hash_row, yara_row):
+        for row in (hash_row, yara_row, clam_row):
             lay.addWidget(row)
         lay.addWidget(buttons)
 
-    def _path_row(self, label: str, allow_dir: bool, kind: str) -> tuple[QWidget, QLineEdit]:
+    def _path_row(self, label: str, allow_dir: bool, kind: str, allow_file: bool = True) -> tuple[QWidget, QLineEdit]:
         row = QWidget()
         lay = QHBoxLayout(row)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -65,9 +74,10 @@ class ScanDialog(QDialog):
         edit = QLineEdit()
         lay.addWidget(lbl)
         lay.addWidget(edit, 1)
-        pick = QPushButton(tr("File..."))
-        pick.clicked.connect(lambda: edit.setText(pick_open(self, label, start=edit.text()) or edit.text()))
-        lay.addWidget(pick)
+        if allow_file:
+            pick = QPushButton(tr("File..."))
+            pick.clicked.connect(lambda: edit.setText(pick_open(self, label, start=edit.text()) or edit.text()))
+            lay.addWidget(pick)
         if allow_dir:
             pick_d = QPushButton(tr("Folder..."))
             pick_d.clicked.connect(lambda: edit.setText(pick_dir(self, label, edit.text()) or edit.text()))
@@ -91,3 +101,19 @@ class ScanDialog(QDialog):
 
     def yara_path(self) -> str | None:
         return self.yara.text().strip() or None
+
+    def clamav_db(self) -> str | None:
+        return self.clamav.text().strip() or None
+
+
+def host_clamav() -> bool:
+    """libclamav and freshclam-maintained signatures present on this host (no worker, no evidence)."""
+    from analizator.detect.clamav_lib import ClamAVUnavailable, find_library
+    from analizator.rules.clamav import system_db
+
+    try:
+        find_library()
+        system_db()
+    except (ClamAVUnavailable, ValueError):
+        return False
+    return True

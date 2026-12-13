@@ -323,13 +323,14 @@ class MainWindow(QMainWindow):
         dlg = ScanDialog(self, f"{target.image} partition {target.partition} volume {target.volume}")
         if not dlg.exec():
             return
-        self.run_scan(dlg.disabled(), dlg.hashdb_path(), dlg.yara_path())
+        self.run_scan(dlg.disabled(), dlg.hashdb_path(), dlg.yara_path(), dlg.clamav_db())
 
-    def run_scan(self, disabled: list[str], hashdb: str | None = None, yara: str | None = None) -> int:
+    def run_scan(self, disabled: list[str], hashdb: str | None = None, yara: str | None = None,
+                 clamav: str | None = None) -> int:
         target = self.target()
         assert self.case is not None and target is not None
         try:
-            job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz)
+            job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz, clamav)
         except ValueError as exc:
             self._error(str(exc))
             return 1

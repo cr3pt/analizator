@@ -19,6 +19,7 @@ Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
 | libewf-python | 20260924, wheele cp310-cp315; experimental | LGPL-3 | E01. Dynamiczne linkowanie |
 | PySide6 | 6.12.1 (Python <3.16) | LGPL-3 | GUI |
 | yara-x | 1.25.0, wheele abi3 (dzialaja na 3.15); yara-python 4.5.4 bez cp315 | BSD-3 | YARA, extra `yara` |
+| libclamav (ClamAV hosta) | 1.5.5 (apt Ubuntu 24.04; Homebrew, MSI); ctypes, bez bindingu Pythona (brak wheeli cp315) | GPL-2 (biblioteka hosta, ladowana dynamicznie w workerze) | Detektor `clamav` (T-046), opcjonalny; bazy przez freshclam hosta |
 | apfs-fuse | rozwoj wstrzymany od 03.2023; FUSE | GPL-2 | NIE zalezmy (montowanie, §4.2) |
 Narzedzia dev: pytest 9.2, ruff 0.17.7 (jawna lista regul w pyproject), mypy 2.4.1 (konfiguracja w pyproject).
 ## §4 Bezpieczenstwo (krytyczne)

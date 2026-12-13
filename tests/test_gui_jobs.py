@@ -79,6 +79,8 @@ def test_scan_job_validation_and_parse(tmp_path):
     with pytest.raises(ValueError, match="no detectors"):
         jobs.scan_job("c", jobs.Target("x"), names)
     assert jobs.scan_job("c", jobs.Target("x"), names, yara="r.yar")
+    clam = build_parser().parse_args(list(jobs.scan_job("c", jobs.Target("x"), names, clamav="system").args))
+    assert clam.clamav == "system" and clam.clamav_max_size == 100
 
 
 def test_other_jobs_parse():

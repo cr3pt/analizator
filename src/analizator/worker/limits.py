@@ -27,12 +27,15 @@ class Limits:
     max_stderr: int = 64 * 1024
     address_space_limit: bool = True
     rss_poll_seconds: float = 0.1
+    max_file_bytes: int = 0  # RLIMIT_FSIZE; >0 only for tasks whose library needs temp files (ClamAV)
 
     def __post_init__(self) -> None:
         for f in fields(self):
             v = getattr(self, f.name)
             if f.name == "address_space_limit":
                 ok = type(v) is bool
+            elif f.name == "max_file_bytes":
+                ok = type(v) is int and v >= 0
             elif f.name in ("wall_seconds", "rss_poll_seconds"):
                 ok = type(v) in (int, float) and v > 0
             else:
@@ -58,7 +61,7 @@ def rlimit_plan(limits: Limits, platform: str = sys.platform) -> list[tuple[str,
         raise UnsupportedPlatform("worker resource limits are not implemented on Windows (T-012e3)")
     plan = [
         ("RLIMIT_CORE", 0, 0),
-        ("RLIMIT_FSIZE", 0, 0),
+        ("RLIMIT_FSIZE", limits.max_file_bytes, limits.max_file_bytes),
         ("RLIMIT_NOFILE", limits.max_open_files, limits.max_open_files),
         ("RLIMIT_CPU", limits.cpu_seconds, limits.cpu_seconds + 1),
         ("RLIMIT_NPROC", 0, 0),

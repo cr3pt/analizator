@@ -107,6 +107,11 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--no-trash", action="store_true", help="skip Trash items and Put Back locations")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x), or 'installed[:SOURCE]' "
                          "(compiled by `rules update`)")
+    sc.add_argument("--clamav", metavar="DB", help="scan file contents with ClamAV (host's libclamav, in the "
+                    "sandboxed worker): signature directory, 'installed' (`rules update clamav`) or 'system' "
+                    "(the host's freshclam directory)")
+    sc.add_argument("--clamav-max-size", type=int, metavar="MB", default=100,
+                    help="ClamAV: skip files larger than MB (default 100, like clamscan)")
     sc.add_argument("--json", action="store_true")
     sc.add_argument("--progress", action="store_true", help="print progress lines on stderr (used by the GUI)")
     sc.set_defaults(func=commands_fs.cmd_scan)
