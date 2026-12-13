@@ -109,3 +109,17 @@ def test_main_window_menus_toolbar_and_start_page(qapp, monkeypatch, tmp_path):
         assert win.panel.case_name.text() == "c.noindex"
     finally:
         i18n.set_language("en")
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_surfaces_are_distinct_layers(dark):
+    from PySide6.QtGui import QColor
+
+    from analizator.gui.theme_style import SURFACES, style_sheet
+
+    c = {k: QColor(v[1 if dark else 0]) for k, v in SURFACES.items()}
+    for lower, upper in (("chrome", "panel"), ("panel", "base"), ("base", "header")):
+        assert _contrast(c[lower], c[upper]) >= 1.1, (lower, upper)
+    assert _contrast(c["border"], c["panel"]) >= 2  # pane borders are visible
+    assert _contrast(c["border"], c["base"]) >= 1.5
+    assert "%(" not in style_sheet(dark, 10)

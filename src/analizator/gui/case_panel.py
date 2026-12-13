@@ -45,6 +45,8 @@ class CasePanel(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self.setObjectName("panel")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setMinimumWidth(280)
         self.case_name = label(tr("No case open"), "heading")
         self.examiner = label("", "muted")
