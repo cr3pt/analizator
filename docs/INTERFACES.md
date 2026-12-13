@@ -230,8 +230,9 @@ Container readers (DmgImage, VmdkImage, Qcow2Image, VhdImage, VhdxImage, SparseI
 ## Asystent LLM (T-045, pakiet llm/; SPEC §7)
 - `llm.types`: `Message(role system|user, content)`, `LlmReply(text, model, finish_reason, usage{prompt,completion}, raw_sha256)`, `LlmError(RuntimeError)` (`kind`: refused_endpoint|unreachable|timeout|too_large|bad_response|model_missing).
 - `llm.provider.LlmProvider` (Protocol): `name`, `endpoint`, `model`; `models() -> list[str]`; `complete(messages, schema: dict, max_tokens=2048, timeout_s=300) -> LlmReply` (temperature 0, seed 0).
-- `llm.openai_compat.OpenAICompat(endpoint, model, api_key=None)`: `check_endpoint(url)` (tylko http(s) na loopback po rozwiazaniu nazwy), opener bez ProxyHandler i bez przekierowan, limit odpowiedzi 4 MiB.
-- `llm.config.LlmConfig(endpoint, model, context_chars=48000, timeout_s=300)`: `load()` z `<data_dir>/llm.json`, nadpisywane `ANALIZATOR_LLM_URL`, `ANALIZATOR_LLM_MODEL`, flagami `--llm-url`, `--llm-model`.
+- `llm.endpoint.check_endpoint(url) -> Endpoint(scheme, host, address, port, base_path; netloc, url)`: tylko http(s), bez userinfo/query; wszystkie adresy nazwy musza byc loopback; laczy sie z `address` (IPv4 pierwsze).
+- `llm.openai_compat.OpenAICompat(endpoint, model, api_key=None)`: http.client na sprawdzony adres (bez proxy, bez przekierowan, HTTPS weryfikuje nazwe), limit odpowiedzi `MAX_RESPONSE` 4 MiB, scisly JSON.
+- `llm.config.LlmConfig(endpoint, model, context_chars=48000, timeout_s=300)`: `load(endpoint=None, model=None, base=None)` z `<data_dir>/llm.json`, potem `ANALIZATOR_LLM_URL`/`ANALIZATOR_LLM_MODEL`, potem flagi; `save(cfg, base)`; `api_key()` z `ANALIZATOR_LLM_API_KEY`.
 - `llm.context.build(case, task, question=None, artifact_id=None, budget) -> Context(items: list[CtxItem(ref "A<id>", kind, ts_ns, text)], nonce, omitted, selection{...})`; `render(ctx) -> str` (bloki `<evidence>`), `sanitize(text, limit) -> str`.
 - `llm.tasks`: `TASKS = summary|ask|hypotheses|explain`; `messages(task, ctx, question) -> list[Message]`; `ANSWER_SCHEMA`.
 - `llm.answer.parse(reply, ctx, attack_catalogue) -> Answer(answer, claims[Claim(text, refs, verified)], attack[(tid, name, refs)], gaps, dropped_refs, dropped_tids)`.
