@@ -14,13 +14,22 @@ from analizator.preview.blocks import MAX_BLOCKS, MAX_OUTPUT, Block
 from analizator.preview.plugin import HEAD, REGISTRY, Options, PreviewError, Source, choose, load
 
 MODULE = "preview"
-PART = 1 << 20
+PART = 512 << 10  # base64 of a part stays under the IPC limit for artifact data (1 MiB)
 
 
 class FsSource:
     def __init__(self, fs: Any, path: str, size: int) -> None:
         self._fs, self.name, self.size = fs, path.rsplit("/", 1)[-1], size
         self._path = path
+
+    def sibling(self, suffix: str) -> FsSource | None:
+        """Companion file next to this one (database -wal/-journal); None if absent."""
+        path = self._path + suffix
+        try:
+            e = self._fs.stat(path)
+        except (OSError, ValueError, KeyError, LookupError):
+            return None
+        return FsSource(self._fs, path, e.size) if e.kind == "file" else None
 
     def read(self, offset: int, length: int) -> bytes:
         length = max(0, min(length, self.size - offset))

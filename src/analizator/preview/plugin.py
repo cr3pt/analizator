@@ -13,6 +13,12 @@ HEAD = 64 * 1024
 # Order breaks ties: the first plugin with the highest score wins.
 REGISTRY: dict[str, str] = {
     "image": "analizator.preview.image",
+    "pdf": "analizator.preview.pdf",
+    "office": "analizator.preview.ooxml",
+    "sqlite": "analizator.preview.sqlite",
+    "mail": "analizator.preview.mail",
+    "ole": "analizator.preview.ole",
+    "pst": "analizator.preview.pst",
     "text": "analizator.preview.text",
 }
 
@@ -24,6 +30,8 @@ class Source(Protocol):
     size: int
 
     def read(self, offset: int, length: int) -> bytes: ...
+
+    # optional: def sibling(self, suffix: str) -> Source | None  (e.g. "-wal" next to a database)
 
 
 @dataclass(frozen=True, slots=True)

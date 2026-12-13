@@ -102,6 +102,15 @@ PL: dict[str, str] = {
                   "Reguły YARA kompiluje, a sygnatury ClamAV wczytuje worker w sandboxie.",
     "NSRL_WARNING": "NSRL to kilka do kilkunastu GB pobierania i import trwający nawet kilka godzin; "
                     "potrzeba kilkudziesięciu GB wolnego miejsca. Kontynuować?",
+    # column filters and cell window (T-040i)
+    "(empty)": "(puste)", "Filter: {}": "Filtr: {}", "Search values": "Szukaj wartości",
+    "(Select all)": "(Zaznacz wszystko)", "Clear filter": "Wyczyść filtr",
+    "{} more values: narrow with search": "Jeszcze {} wartości: zawęź wyszukiwaniem",
+    "Clear column filters": "Wyczyść filtry kolumn",
+    "Click to filter by values; double-click a cell to see all of it":
+        "Kliknij, aby filtrować po wartościach; dwuklik w komórkę pokazuje całą jej treść",
+    "Whole row": "Cały wiersz", "Copy": "Kopiuj", "Show file": "Pokaż plik",
+    "The file is not in the opened volume.": "Tego pliku nie ma w otwartym wolumenie.",
     # safe preview (T-044)
     "Preview": "Podgląd", "Property": "Właściwość", "Value": "Wartość",
     "Finding": "Wykrycie", "Location": "Miejsce", "Previous": "Poprzednia",
