@@ -66,6 +66,8 @@ class MainWindow(QMainWindow):
         for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.log, "Log")):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
+        self.artifacts.opener = lambda row, key: self.open_row(self.artifacts, row, key)
+        self.ct.timeline.opener = lambda row, key: self.open_row(self.ct.timeline, row, key)
         self.tabs.setDocumentMode(True)
         self._build_case_dock()
         self._build_central()
@@ -202,6 +204,20 @@ class MainWindow(QMainWindow):
             self.artifacts.set_rows(self.case.artifacts(self.tz) if self.case else [])
         except ERRORS as exc:
             self._error(str(exc))
+
+    def show_file(self, path: str) -> bool:
+        """Selects path in the Files tab (with its safe preview); False when the opened volume lacks it."""
+        if not path or not self.files.reveal(path):
+            return False
+        self.tabs.setCurrentWidget(self.files)
+        return True
+
+    def open_row(self, table: FilterTable, row: dict, key: str) -> None:
+        """Double click: the Path cell shows the file; any other cell (or a missing file) its full text."""
+        path = str(row.get("path", ""))
+        if key == "path" and self.show_file(path):
+            return
+        table.show_text(row, key, (lambda: self.show_file(path)) if path and self.session else None)
 
     # -- image --------------------------------------------------------------------------------
     def _evidence_changed(self, item: QListWidgetItem | None, _prev: QListWidgetItem | None = None) -> None:

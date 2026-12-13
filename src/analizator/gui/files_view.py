@@ -69,6 +69,27 @@ class FilesView(QSplitter):
         item = self.tree.currentItem()
         return None if item is None else item.data(0, PATH_ROLE)
 
+    def reveal(self, path: str) -> bool:
+        """Expands the tree down to path and selects it (which shows its preview); False if absent."""
+        parts = [p for p in path.split("/") if p]
+        if self.session is None or not parts:
+            return False
+        items = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+        item: QTreeWidgetItem | None = None
+        current = ""
+        for depth, name in enumerate(parts):
+            current += "/" + name
+            item = next((it for it in items if it is not None and it.data(0, PATH_ROLE) == current), None)
+            if item is None:
+                return False
+            if depth < len(parts) - 1:
+                item.setExpanded(True)  # itemExpanded -> _expand loads the children
+                items = [item.child(i) for i in range(item.childCount())]
+        assert item is not None
+        self.tree.setCurrentItem(item)
+        self.tree.scrollToItem(item)
+        return True
+
     def _populate(self, parent: QTreeWidgetItem | None, path: str) -> None:
         assert self.session is not None
         for row in self.session.children(path):
