@@ -130,6 +130,20 @@ def report_job(case: str, out: str, examiner: str | None = None, tz: str | None 
     return Job(f"Report {Path(out).name}", args, writes=out)
 
 
+def rules_update_job(sources: list[str]) -> Job:
+    """`rules update` for the named sources (T-042); the only GUI action that uses the network."""
+    from analizator.rules.catalog import select
+
+    if not sources:
+        raise ValueError("no sources selected")
+    names = [s.name for s in select(sources)]  # ValueError on an unknown name
+    return Job("Update rules and databases", ("rules", "update", *names))
+
+
+def rules_verify_job() -> Job:
+    return Job("Verify rules and databases", ("rules", "verify"))
+
+
 def verify_job(case: str) -> Job:
     return Job("Verify audit log", ("audit-verify", str(Path(case) / "audit.jsonl")))
 

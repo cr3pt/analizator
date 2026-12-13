@@ -18,6 +18,11 @@ EN = {
     "ABOUT": "analizator: read-only digital forensics (DFIR).\nEvidence is parsed in a sandboxed worker, "
              "never mounted or executed. Every change to a case is recorded in its audit log.",
     "STATUS_READONLY": "Read-only \u00b7 sandboxed",
+    "RULES_HINT": "YARA and Sigma rules, the MITRE ATT&CK catalogue and NSRL hash databases. Updating is the only "
+                  "action that uses the network; analysis reads only the local copy, checked against its manifest "
+                  "(SHA-256). YARA rules are compiled by the sandboxed worker.",
+    "NSRL_WARNING": "NSRL means a download of several GB and an import that can take hours; it needs tens of GB "
+                    "of free space. Continue?",
 }
 _current = "en"
 

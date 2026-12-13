@@ -323,6 +323,12 @@ class MainWindow(QMainWindow):
             self.tabs.setCurrentWidget(self.artifacts)
         return code
 
+    def rules_dialog(self) -> None:
+        """YARA/Sigma/ATT&CK/NSRL content (T-042f); needs no case and reads no evidence."""
+        from analizator.gui.rules_dialog import RulesDialog
+
+        RulesDialog(self, run=self.run).exec()
+
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         if self.session:
             self.session.close()
