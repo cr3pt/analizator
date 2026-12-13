@@ -10,6 +10,7 @@ from analizator import (
     commands_acquire,
     commands_case,
     commands_fs,
+    commands_llm,
     commands_recover,
     commands_report,
     commands_rules,
@@ -175,6 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     hl.add_argument("hash")
     hl.set_defaults(func=commands.cmd_hashdb_lookup)
     commands_rules.add_parser(sub)
+    commands_llm.add_parser(sub, case)
     return p
 
 
