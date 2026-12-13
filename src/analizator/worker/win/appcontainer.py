@@ -105,9 +105,9 @@ def runtime_dirs(paths: Iterable[str] | None = None) -> list[str]:
     out: list[str] = []
     for p in cand:
         if p and os.path.isabs(p) and os.path.isdir(p):
-            rp = os.path.realpath(p)
-            if not any(rp == o or rp.startswith(o.rstrip("\\") + "\\") for o in out):
-                out.append(rp)
+            for rp in dict.fromkeys((os.path.abspath(p), os.path.realpath(p))):  # uv links 3.15 -> 3.15.3
+                if not any(rp == o or rp.startswith(o.rstrip("\\") + "\\") for o in out):
+                    out.append(rp)
     return out
 
 

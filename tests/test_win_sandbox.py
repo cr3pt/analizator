@@ -62,7 +62,14 @@ def test_probe(box, tmp_path):
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
     srv.listen(1)
-    threading.Thread(target=lambda: srv.accept(), daemon=True).start()
+
+    def accept():
+        try:
+            srv.accept()
+        except OSError:  # closed by the test after the worker failed to connect
+            pass
+
+    threading.Thread(target=accept, daemon=True).start()
     home = os.path.expanduser("~")
     rc, out, err = _run(box, PROBE, [home, str(secret), str(srv.getsockname()[1])], b"hello\n")
     srv.close()

@@ -71,7 +71,7 @@ class SandboxedProcess:
         self._h = self._job = 0
 
 
-def make_job(memory_bytes: int, cpu_seconds: int) -> int:
+def make_job(memory_bytes: int, cpu_seconds: int, ui_limits: int = k.JOB_OBJECT_UILIMIT_ALL) -> int:
     job = k.kernel32.CreateJobObjectW(None, None)
     k.check(job, "CreateJobObjectW")
     info = k.JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
@@ -85,7 +85,7 @@ def make_job(memory_bytes: int, cpu_seconds: int) -> int:
     try:
         k.check(k.kernel32.SetInformationJobObject(job, k.JobObjectExtendedLimitInformation,
                                                    ctypes.byref(info), ctypes.sizeof(info)), "job limits")
-        ui = w.DWORD(k.JOB_OBJECT_UILIMIT_ALL)
+        ui = w.DWORD(ui_limits)
         k.check(k.kernel32.SetInformationJobObject(job, k.JobObjectBasicUIRestrictions,
                                                    ctypes.byref(ui), ctypes.sizeof(ui)), "job UI limits")
     except OSError:
@@ -135,8 +135,10 @@ def _pipes() -> tuple[list[int], list[int], list[int]]:
 
 
 def spawn(argv: Sequence[str], env: Mapping[str, str], cwd: str, sid: int, memory_bytes: int,
-          cpu_seconds: int) -> SandboxedProcess:
-    job = make_job(memory_bytes, cpu_seconds)
+          cpu_seconds: int, *, mitigations: int = MITIGATIONS, ui_limits: int = k.JOB_OBJECT_UILIMIT_ALL,
+          no_window: bool = True) -> SandboxedProcess:
+    """Keyword options exist for scripts/win_spawn_diag.py; production uses the defaults."""
+    job = make_job(memory_bytes, cpu_seconds, ui_limits)
     child, handles, parent = _pipes()
     attrs = _AttrList()
     try:
@@ -144,7 +146,7 @@ def spawn(argv: Sequence[str], env: Mapping[str, str], cwd: str, sid: int, memor
         attrs.add(k.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, (w.HANDLE * 3)(*handles))
         attrs.add(k.PROC_THREAD_ATTRIBUTE_JOB_LIST, (w.HANDLE * 1)(job))
         attrs.add(k.PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, w.DWORD(k.PROCESS_CREATION_CHILD_PROCESS_RESTRICTED))
-        attrs.add(k.PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, ctypes.c_uint64(MITIGATIONS))
+        attrs.add(k.PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, ctypes.c_uint64(mitigations))
         si = k.STARTUPINFOEXW()
         si.StartupInfo.cb = ctypes.sizeof(si)
         si.StartupInfo.dwFlags = k.STARTF_USESTDHANDLES
@@ -154,7 +156,7 @@ def spawn(argv: Sequence[str], env: Mapping[str, str], cwd: str, sid: int, memor
         cmd = ctypes.create_unicode_buffer(subprocess.list2cmdline(list(argv)))
         envb = env_block(env)
         flags = (k.CREATE_SUSPENDED | k.CREATE_UNICODE_ENVIRONMENT | k.EXTENDED_STARTUPINFO_PRESENT
-                 | k.CREATE_NO_WINDOW)
+                 | (k.CREATE_NO_WINDOW if no_window else 0))
         k.check(k.kernel32.CreateProcessW(argv[0], cmd, None, None, True, flags, ctypes.cast(envb, ctypes.c_void_p),
                                           cwd, ctypes.byref(si), ctypes.byref(pi)), "CreateProcessW")
     except BaseException:
