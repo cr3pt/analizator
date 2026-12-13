@@ -31,6 +31,15 @@ MIGRATIONS = [
     CREATE INDEX idx_artifacts_kind ON artifacts(kind);
     CREATE INDEX idx_artifacts_ts ON artifacts(timestamp_ns);
     """,
+    # v2 (T-045c): LLM assistant answers, kept whole (prompt and reply) for review (SPEC §7.7).
+    """
+    CREATE TABLE llm_answers (
+        id INTEGER PRIMARY KEY, created_ns INTEGER NOT NULL, task TEXT NOT NULL,
+        question TEXT, artifact_id INTEGER, provider TEXT NOT NULL, endpoint TEXT NOT NULL,
+        model TEXT NOT NULL, prompt TEXT NOT NULL, prompt_sha256 TEXT NOT NULL,
+        reply TEXT NOT NULL, reply_sha256 TEXT NOT NULL, answer_json TEXT NOT NULL,
+        context_refs TEXT NOT NULL, selection TEXT NOT NULL, examiner TEXT NOT NULL);
+    """,
 ]
 
 
@@ -152,6 +161,20 @@ class CaseDB:
         rows = self._db.execute(q + " ORDER BY timestamp_ns, id", args)
         return [{**dict(r), "data": json.loads(r["data"]), "attack": json.loads(r["attack"])}
                 for r in rows]
+
+    def add_llm_answer(self, row: dict[str, Any]) -> int:
+        cols = ("created_ns", "task", "question", "artifact_id", "provider", "endpoint", "model",
+                "prompt", "prompt_sha256", "reply", "reply_sha256", "answer_json",
+                "context_refs", "selection", "examiner")
+        with self._db:
+            cur = self._db.execute(
+                f"INSERT INTO llm_answers ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                tuple(row[c] for c in cols),
+            )
+        return int(cur.lastrowid or 0)
+
+    def llm_answers(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self._db.execute("SELECT * FROM llm_answers ORDER BY id")]
 
     def close(self) -> None:
         self._db.close()
