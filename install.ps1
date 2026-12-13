@@ -2,8 +2,8 @@
 # T-041b: instalator dla Windows 10/11 (PowerShell 5.1+). Wykrywa wersje systemu, architekture,
 # winget/scoop i uv, pokazuje plan i pyta o zgode. Nie wymaga uprawnien administratora i niczego
 # nie zmienia w zabezpieczeniach systemu. Szczegoly: docs/INSTALL.md.
-# UWAGA: Windows jako host nie jest wspierany. Do czasu sandboxa workera (T-012e3) analizator na
-# Windows odmawia otwierania dowodow (fail-closed); dzialaja tylko polecenia bez dowodu.
+# Parsery dowodow dzialaja na Windows w sandboxie AppContainer (T-012e3d); bez sandboxa analizator
+# odmawia otwierania dowodow (fail-closed), a --unsafe-no-sandbox jest na Windows odrzucany.
 [CmdletBinding()]
 param(
     [switch]$DryRun,
@@ -147,11 +147,11 @@ function Add-AppSteps([string]$src, [string]$extras) {
     }
 }
 
-function Show-Warning {
+function Show-Notes {
     Say ""
-    Write-Host "!! Windows jako host analityczny NIE jest wspierany." -ForegroundColor Yellow
-    Write-Host "!! Do czasu sandboxa workera analizator odmawia otwierania dowodow (hash, ls, scan, GUI itd.)," -ForegroundColor Yellow
-    Write-Host "!! bez obejscia. Dzialaja tylko polecenia bez dowodu: report, sigma, note/tag, audit-verify, hashdb-*." -ForegroundColor Yellow
+    Say "Windows: parsery dowodow dzialaja w sandboxie AppContainer (profil analizator.worker, Job Object,"
+    Say "bez procesow potomnych). Przy pierwszym uruchomieniu worker dopisuje prawo odczytu dla tego profilu"
+    Say "do katalogow Pythona i venv. Bez sandboxa dowody nie sa otwierane; --unsafe-no-sandbox jest odrzucany."
 }
 
 function Show-Environment($e, [string]$src, [string]$extras) {
@@ -174,6 +174,9 @@ function Show-Environment($e, [string]$src, [string]$extras) {
     if (($extras.Split(",") -contains "dmg") -and -not $e.Cl) {
         Warn "extra dmg kompiluje pyliblzfse: potrzebne Microsoft C++ Build Tools (cl.exe); bez nich instalacja sie nie uda"
     }
+    if ($Dev -and -not $e.Cl) {
+        Warn "-Dev: lz4 (extra dev) nie ma kola cp315 dla Windows i kompiluje sie ze zrodel: potrzebne Microsoft C++ Build Tools (cl.exe)"
+    }
 }
 
 function Show-Plan {
@@ -187,7 +190,7 @@ function Confirm-Plan {
     if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) {
         Fail "brak terminala do pytania o zgode; uzyj -Yes albo -DryRun"
     }
-    $a = Read-Host "`nWykonac plan mimo braku wsparcia Windows? [t/N]"
+    $a = Read-Host "`nWykonac plan? [t/N]"
     if (@("t", "T", "tak", "y", "Y", "yes") -notcontains $a) { Say "Przerwano bez zmian."; exit 1 }
 }
 
@@ -223,10 +226,9 @@ $src = Resolve-Source $Source
 Add-UvStep $envInfo
 Add-AppSteps $src $extras
 Show-Environment $envInfo $src $extras
-Show-Warning
 Show-Plan
 if ($DryRun) { Say ""; Say "-DryRun: niczego nie zmieniono."; exit 0 }
 Confirm-Plan
 Invoke-Plan
 Test-Install $src
-Show-Warning
+Show-Notes
