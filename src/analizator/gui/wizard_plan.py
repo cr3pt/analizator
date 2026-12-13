@@ -1,0 +1,186 @@
+# FILE: src/analizator/gui/wizard_plan.py
+"""Qt-free model of the "Open evidence" wizard (T-040e): every value it collects, its checks, the plan.
+
+Every check here is the same one the CLI makes, run early so the examiner fixes a field before any
+command starts. Nothing reads evidence contents: only sniff() (container magic) and file metadata.
+"""
+import os
+import shlex
+import stat
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from analizator.commands_fs import _check_tz
+from analizator.gui import jobs
+from analizator.imageio import sniff
+
+SOURCES = ("case", "image", "device")  # evidence already in the case | image file | device to acquire
+ENCRYPTED = "encrypted-dmg"
+FORMAT_NAMES = {
+    "raw": "RAW / dd", "e01": "EnCase E01", "ex01": "EnCase Ex01", "dmg": "Apple DMG",
+    ENCRYPTED: "Apple DMG (encrypted)", "sparseimage": "Apple sparse image", "sparsebundle": "Apple sparse bundle",
+    "vmdk": "VMware VMDK", "vmdk-descriptor": "VMware VMDK (descriptor)", "vhd": "Microsoft VHD",
+    "vhdx": "Microsoft VHDX", "qcow2": "QEMU qcow2", "logical": "logical archive",
+}
+DEVICE_HINT = {
+    "darwin": "macOS: /dev/rdiskN (diskutil list; Full Disk Access and sudo are needed)",
+    "linux": "Linux: /dev/sdX or /dev/nvme0n1 (root or the disk group is needed)",
+    "win32": "Windows: \\\\.\\PhysicalDriveN (Administrator is needed)",
+}
+
+
+def device_hint() -> str:
+    return DEVICE_HINT.get(sys.platform, DEVICE_HINT["linux"])
+
+
+def check_case(path: str, new: bool) -> str:
+    """Case directory as the commands will use it; ValueError says what to fix."""
+    if not path.strip():
+        raise ValueError("choose a case directory")
+    if new:
+        directory = Path(jobs.case_dir(path.strip()))
+        if (directory / "case.db").exists():
+            raise ValueError(f"{directory} is already a case: choose 'Open existing case'")
+        if directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
+            raise ValueError(f"{directory} exists and is not empty")
+        if not directory.parent.is_dir():
+            raise ValueError(f"parent directory {directory.parent} does not exist")
+        return str(directory)
+    directory = Path(path.strip()).expanduser()
+    if not (directory / "case.db").is_file():
+        raise ValueError(f"no case database in {directory}")
+    if sys.platform == "darwin" and not directory.name.endswith(jobs.NOINDEX):
+        raise ValueError(f"{directory.name} does not end with {jobs.NOINDEX}: Spotlight may index it. "
+                         "Rename it (Finder or mv) and open it again.")
+    return str(directory)
+
+
+def check_examiner(name: str) -> str:
+    if not name.strip():
+        raise ValueError("the examiner's name is recorded in the audit log and cannot be empty")
+    return name.strip()
+
+
+def check_image(path: str) -> str:
+    """Container format of an existing image file (sparse bundles are directories)."""
+    if not path.strip():
+        raise ValueError("choose an image file")
+    p = Path(path.strip()).expanduser()
+    if not p.exists():
+        raise ValueError(f"{p} does not exist")
+    if p.is_dir() and not p.name.endswith(".sparsebundle"):
+        raise ValueError(f"{p} is a directory, not an image")
+    if not p.is_dir() and p.stat().st_size == 0:
+        raise ValueError(f"{p} is empty")
+    try:
+        kind = sniff(str(p))
+    except OSError as exc:
+        raise ValueError(f"cannot read {p}: {exc}") from exc
+    if kind == "logical":
+        raise ValueError("this is a logical archive (collect); open the files it lists instead")
+    return kind
+
+
+def check_device(source: str, out: str, fmt: str) -> str:
+    """Normalised output path for acquiring source; the source itself is only stat()ed."""
+    if not source.strip():
+        raise ValueError("choose the device (or file) to acquire")
+    if not out.strip():
+        raise ValueError("choose where to write the new image")
+    if fmt not in ("raw", "e01"):
+        raise ValueError("format must be raw or e01")
+    if not sys.platform.startswith("win"):
+        try:
+            mode = os.stat(source.strip()).st_mode
+        except OSError as exc:
+            raise ValueError(f"cannot see {source}: {exc.strerror}") from exc
+        if not (stat.S_ISBLK(mode) or stat.S_ISCHR(mode) or stat.S_ISREG(mode)):
+            raise ValueError(f"{source} is not a block device or a file")
+    o = Path(out.strip()).expanduser().absolute()
+    if fmt == "e01" and o.suffix.lower() != ".e01":
+        o = o.with_name(o.name + ".E01")
+    if o.exists():
+        raise ValueError(f"{o} exists: images are never overwritten")
+    if not o.parent.is_dir():
+        raise ValueError(f"directory {o.parent} does not exist")
+    if Path(source.strip()).expanduser().resolve() == o.resolve():
+        raise ValueError("the image cannot be written onto its source")
+    return str(o)
+
+
+def check_tz(tz: str) -> str | None:
+    tz = tz.strip()
+    if tz in ("", "UTC"):
+        return None
+    _check_tz(tz)
+    return tz
+
+
+@dataclass(slots=True)
+class Plan:
+    """Everything the wizard collected; jobs() is what the main window runs, in order."""
+    case: str = ""
+    new_case: bool = True
+    examiner: str = ""
+    source: str = "image"
+    image: str = ""  # image to analyse (for "device": the image acquire writes)
+    kind: str = ""  # sniff() result, "" for a device
+    device: str = ""
+    acq_format: str = "raw"
+    e01_meta: dict[str, str] = field(default_factory=dict)
+    unlock: jobs.Unlock | None = None
+    partition: int | None = None
+    auto_partition: bool = True  # largest partition, chosen after the image is read
+    volume: int = 0
+    tz: str | None = None
+    scan: bool = True
+    disabled: list[str] = field(default_factory=list)
+    hashdb: str | None = None
+    yara: str | None = None
+    timeline: bool = False
+
+    def acquire_job(self) -> jobs.Job | None:
+        if self.source != "device":
+            return None
+        return jobs.acquire_job(self.case, self.device, self.image, self.acq_format, self.examiner, self.e01_meta)
+
+    def add_job(self) -> jobs.Job | None:
+        if self.source != "image":
+            return None
+        return jobs.hash_job(self.case, self.image, self.examiner, self.unlock)
+
+    def target(self, partition: int | None = None) -> jobs.Target:
+        part = partition if self.auto_partition else self.partition
+        return jobs.Target(self.image, part, self.volume, self.unlock)
+
+    def scan_job(self, partition: int | None = None) -> jobs.Job | None:
+        if not self.scan:
+            return None
+        return jobs.scan_job(self.case, self.target(partition), self.disabled, self.examiner,
+                             self.hashdb, self.yara, self.tz)
+
+    def summary(self) -> str:
+        """What will happen, with the commands; the secret is never shown (it goes through the env)."""
+        lines = [f"Case: {self.case} ({'new' if self.new_case else 'existing'})", f"Examiner: {self.examiner}",
+                 f"Evidence: {self.image}" + (f" ({FORMAT_NAMES.get(self.kind, self.kind)})" if self.kind else "")]
+        if self.source == "device":
+            lines.append(f"Acquire: {self.device} -> {self.image} ({self.acq_format.upper()}, verified)")
+        if self.unlock:
+            what = "recovery key" if self.unlock.kind == "recovery" else "password"
+            lines.append(f"Unlock: {what}, legal basis: {self.unlock.legal_basis.strip()}")
+        part = "largest partition (chosen after reading the image)" if self.auto_partition else (
+            "whole image" if self.partition is None else f"partition {self.partition}")
+        lines += [f"Partition: {part}, APFS volume {self.volume}", f"Time zone: {self.tz or 'UTC'}"]
+        on = "on" if self.scan else "off"
+        lines.append(f"Scan: {on}" + (f", disabled: {', '.join(self.disabled)}" if self.scan and self.disabled else ""))
+        lines.append(f"Timeline: {'on' if self.timeline else 'off'}")
+        lines += ["", "Commands:"]
+        part_arg = None if self.auto_partition else self.partition
+        steps = [self.acquire_job(), self.add_job(), self.scan_job(part_arg)]
+        lines += ["  analizator " + shlex.join(j.args) for j in steps if j is not None]
+        if self.timeline:
+            lines.append("  analizator timeline ... --format json (into the case's exports folder)")
+        if self.auto_partition and self.scan:
+            lines.append("  (--partition is filled in with the largest partition)")
+        return "\n".join(lines)

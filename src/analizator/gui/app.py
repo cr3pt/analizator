@@ -8,7 +8,7 @@ same as in the terminal. Every QLabel is PLAIN text; evidence strings never reac
 import shlex
 import sys
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
@@ -120,7 +120,8 @@ class MainWindow(QMainWindow):
         bar.setObjectName("main")
         self.addToolBar(bar)
         self.actions_by_name: dict[str, QAction] = {}
-        for name, text, slot in (("new", "New case...", self._new_case), ("open", "Open case...", self._open_case),
+        for name, text, slot in (("wizard", "Open evidence (wizard)...", self.open_wizard), (None, "", None),
+                                 ("new", "New case...", self._new_case), ("open", "Open case...", self._open_case),
                                  ("add", "Add image...", self._add_image), (None, "", None),
                                  ("scan", "Scan...", self.scan), ("timeline", "Timeline", self.ct.build_timeline),
                                  (None, "", None),
@@ -218,6 +219,14 @@ class MainWindow(QMainWindow):
         if self.run(job) != 0:
             return False
         return self.open_case(str(self.case.dir))
+
+    def open_wizard(self) -> bool:
+        """Step-by-step case, evidence, unlock, partition, time zone and scan (gui/wizard.py)."""
+        from analizator.gui.wizard import OpenWizard
+        from analizator.gui.wizard_run import execute
+
+        wiz = OpenWizard(self, self.examiner, self.tz)
+        return bool(wiz.exec()) and execute(self, wiz.plan)
 
     def _set_examiner(self) -> None:
         name = ask_text(self, "Examiner", "Name recorded in the audit log:", self.examiner)
@@ -364,4 +373,6 @@ def run(image: str | None, case: str | None, tz: str | None) -> int:
     win = MainWindow(image, case, tz)
     win.resize(1280, 800)
     win.show()
+    if not image and not case:
+        QTimer.singleShot(0, win.open_wizard)  # nothing to show yet: start with the wizard
     return app.exec()
