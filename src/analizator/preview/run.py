@@ -22,6 +22,15 @@ class FsSource:
         self._fs, self.name, self.size = fs, path.rsplit("/", 1)[-1], size
         self._path = path
 
+    def sibling(self, suffix: str) -> FsSource | None:
+        """Companion file next to this one (database -wal/-journal); None if absent."""
+        path = self._path + suffix
+        try:
+            e = self._fs.stat(path)
+        except (OSError, ValueError, KeyError, LookupError):
+            return None
+        return FsSource(self._fs, path, e.size) if e.kind == "file" else None
+
     def read(self, offset: int, length: int) -> bytes:
         length = max(0, min(length, self.size - offset))
         out = bytearray()
