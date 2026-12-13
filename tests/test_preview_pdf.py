@@ -95,3 +95,56 @@ def test_pdf_written_by_pypdf_with_javascript():
     assert any(b.get("title", "").startswith("JavaScript") and "app.alert" in b["text"] for b in p.blocks)
     files = [b for b in p.blocks if b.get("title", "").startswith("Embedded")][0]["rows"]
     assert files[0][:2] == ["payload.bin", 2]
+
+
+def text_pdf(pages=("Hello PDF",)):
+    """Two-pass writer: correct xref offsets so PDFium does not need to repair the file."""
+    objs = [b"<< /Type /Catalog /Pages 2 0 R /OpenAction 3 0 R >>", None,
+            b"<< /S /JavaScript /JS (app.alert\\(1\\)) >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for text in pages:
+        stream = b"BT /F1 24 Tf 20 50 Td (%s) Tj ET" % text.encode()
+        objs.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
+        objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents %d 0 R "
+                    b"/Resources << /Font << /F1 4 0 R >> >> >>" % (len(objs)))
+        kids.append(b"%d 0 R" % len(objs))
+    objs[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(kids), len(kids))
+    out, offsets = bytearray(b"%PDF-1.7\n"), []
+    for i, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (i, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return bytes(out)
+
+
+def test_page_rendered_to_pixels_with_text_and_pages():
+    pytest.importorskip("pypdfium2")
+    from analizator.preview import run as prun
+    from analizator.preview.plugin import Options
+    from analizator.preview.validate import Collector
+    from tests.test_preview import MemSource
+
+    data = text_pdf(("Hello PDF", "Second page"))
+    p = preview(data, "t.pdf")
+    nav = [b for b in p.blocks if b["type"] == "nav"][0]
+    assert (nav["page"], nav["pages"]) == (0, 2)
+    img = [b for b in p.blocks if b["type"] == "image"][0]
+    assert img["width"] == 1200 and len(img["rgba"]) == img["width"] * img["height"] * 4
+    assert any(px != 255 for px in img["rgba"][::4])  # something was drawn
+    texts = [b["text"] for b in p.blocks if b["type"] == "text"]
+    assert any("Hello PDF" in t for t in texts)
+    col = Collector()
+    prun.emit(prun.render(MemSource(data, "t.pdf"), "pdf", Options(page=1)), "/t.pdf", col.add)
+    second = col.result()
+    assert any("Second page" in b.get("text", "") for b in second.blocks)
+    assert [b for b in second.blocks if b["type"] == "nav"][0]["page"] == 1
+
+
+def test_broken_pdf_page_view_is_an_error_block():
+    pytest.importorskip("pypdfium2")
+    p = preview(b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF", "b.pdf")
+    assert kinds(p)[:3] == ["properties", "findings", "error"]

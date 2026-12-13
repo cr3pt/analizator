@@ -32,7 +32,7 @@ yara = ["yara-x>=1.25"]
 gui = ["PySide6>=6.12.1"]
 dmg = ["pyliblzfse>=0.4.1", "cryptography>=51.0.1"]
 # Safe previews (T-044): decoders run only in the sandboxed worker.
-preview = ["Pillow>=13.0.0", "pillow-heif>=1.9.0"]
+preview = ["Pillow>=13.0.0", "pillow-heif>=1.9.0", "pypdfium2>=5.15.2"]
 all = ["analizator[fs,e01,apfs,yara,gui,dmg,preview]"]
 
 [project.urls]
@@ -73,5 +73,5 @@ files = ["src", "tests", "scripts"]
 exclude = ["src/analizator/worker/win/", "tests/test_win_sandbox\\.py$"]
 
 [[tool.mypy.overrides]]
-module = ["pytsk3", "pyewf", "pyfsapfs", "yara_x", "PySide6.*", "liblzfse", "pillow_heif"]
+module = ["pytsk3", "pyewf", "pyfsapfs", "yara_x", "PySide6.*", "liblzfse", "pillow_heif", "pypdfium2", "pypdfium2.*"]
 ignore_missing_imports = true

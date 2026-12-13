@@ -24,7 +24,10 @@ def png():
     return buf.getvalue()
 
 
-FILES = {"/a.txt": b"<b>bold</b>\x1b[31m", "/p.png": png(), "/x.bin": bytes(range(256))}
+from tests.test_preview_pdf import text_pdf  # noqa: E402
+
+FILES = {"/a.txt": b"<b>bold</b>\x1b[31m", "/p.png": png(), "/x.bin": bytes(range(256)),
+         "/t.pdf": text_pdf(("one", "two"))}
 
 
 class FakeFs:
@@ -93,3 +96,15 @@ def test_image_drawn_from_raw_pixels_and_plugin_switch(win):
     select(win, "a.txt")
     fv.preview_view.requested.emit("text", 0)
     assert fv._previewed == ("/a.txt", "text", 0) and fv.preview_view.plugin() == "text"
+
+
+def test_pdf_pages_navigation(win):
+    pytest.importorskip("pypdfium2")
+    fv = win.files
+    fv.tabs.setCurrentWidget(fv.preview_view)
+    select(win, "t.pdf")
+    pv = fv.preview_view
+    assert pv.next_btn.isVisibleTo(pv) and not pv.prev_btn.isEnabled() and pv.page_label.text() == "page 1 / 2"
+    pv.next_btn.click()
+    assert fv._previewed == ("/t.pdf", "auto", 1) and pv.page_label.text() == "page 2 / 2"
+    assert not pv.next_btn.isEnabled()
