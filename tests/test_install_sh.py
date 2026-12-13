@@ -115,6 +115,7 @@ def test_without_terminal_and_yes_refuses_and_changes_nothing(tmp_path):
     (("--bogus",), DEBIAN, "nieznana opcja"),
     (("--extras", "fs,nope"), DEBIAN, "nieznany extra: nope"),
     (("--uv-method", "x"), DEBIAN, "zla wartosc --uv-method"),
+    (("--rules", "a;rm -rf ~"), DEBIAN, "zla wartosc --rules"),
     (("--dry-run",), ALPINE, "Alpine"),
     (("--dry-run", "--source", "/nonexistent"), DEBIAN, "brak zrodel analizatora"),
 ])
@@ -126,3 +127,19 @@ def test_errors(tmp_path, args, os_release, message):
 
 def test_script_is_executable():
     assert os.access(SCRIPT, os.X_OK)
+
+
+def test_rules_step_planned_and_optional(tmp_path):
+    """T-042: rules/bases fetched after the install; YARA only with the yara extra; --no-rules skips."""
+    stubs = {"apt-get": "exit 0", "dpkg-query": "exit 0", "uv": "exit 0", "cc": "exit 0"}
+    out = _run(tmp_path, stubs, "--dry-run")[0].stdout
+    assert "Reguly i bazy do analizy: YARA Forge core, SigmaHQ core, MITRE ATT&CK" in out
+    assert '$ "$(uv tool dir --bin)/analizator" rules update || echo' in out
+    out = _run(tmp_path, stubs, "--dry-run", "--extras", "fs")[0].stdout
+    assert "rules update sigma-core attack-enterprise ||" in out and "YARA Forge" not in out
+    assert "rules update" not in _run(tmp_path, stubs, "--dry-run", "--no-rules")[0].stdout
+    out = _run(tmp_path, stubs, "--dry-run", "--rules", "yara-forge-core,nsrl-modern-minimal")[0].stdout
+    assert "rules update yara-forge-core nsrl-modern-minimal ||" in out
+    assert "rules update --all ||" in _run(tmp_path, stubs, "--dry-run", "--all-rules")[0].stdout
+    out = _run(tmp_path, stubs, "--dry-run", "--dev")[0].stdout
+    assert "uv run --python 3.15 analizator rules update ||" in out

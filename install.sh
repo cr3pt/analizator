@@ -8,6 +8,7 @@ set -euo pipefail
 PY_VER="3.15"
 ALL_EXTRAS="fs,e01,apfs,yara,gui,dmg"
 EXTRAS="all"; DRY=0; YES=0; DEV=0; NO_GUI=0; NO_SYSTEM=0; UV_METHOD="auto"; SRC=""
+NO_RULES=0; ALL_RULES=0; RULES=""
 
 usage() {
   cat <<'EOF'
@@ -20,6 +21,9 @@ Uzycie: ./install.sh [opcje]
   --source KATALOG   katalog zrodel (domyslnie: katalog tego skryptu)
   --no-system        nie instaluj pakietow systemowych (tylko wypisz brakujace)
   --uv-method M      skad wziac uv, gdy go brak: auto|brew|pkg|pipx|script
+  --no-rules         nie pobieraj regul i baz (YARA, Sigma, ATT&CK); pozniej: analizator rules update
+  --rules LISTA      zrodla do pobrania, np. yara-forge-core,nsrl-modern-minimal (lista: analizator rules list --available)
+  --all-rules        wszystkie zrodla poza NSRL (NSRL tylko przez --rules, ma kilka-kilkanascie GB)
 EOF
 }
 
@@ -40,12 +44,16 @@ parse_args() {
       --source) [ $# -ge 2 ] || die "--source wymaga wartosci"; SRC="$2"; shift ;;
       --no-system) NO_SYSTEM=1 ;;
       --uv-method) [ $# -ge 2 ] || die "--uv-method wymaga wartosci"; UV_METHOD="$2"; shift ;;
+      --no-rules) NO_RULES=1 ;;
+      --rules) [ $# -ge 2 ] || die "--rules wymaga wartosci"; RULES="$2"; shift ;;
+      --all-rules) ALL_RULES=1 ;;
       -h|--help) usage; exit 0 ;;
       *) usage >&2; die "nieznana opcja: $1" ;;
     esac
     shift
   done
   case "$UV_METHOD" in auto|brew|pkg|pipx|script) ;; *) die "zla wartosc --uv-method: $UV_METHOD" ;; esac
+  case "$RULES" in *[!a-z0-9,-]*) die "zla wartosc --rules: $RULES (nazwy zrodel oddzielone przecinkami)" ;; esac
 }
 
 # --- wykrywanie (AI_UNAME_S, AI_UNAME_M, AI_OS_RELEASE: tylko dla testow) ---
@@ -249,6 +257,29 @@ plan_app() {
   fi
 }
 
+rules_args() {  # argumenty `analizator rules update` (bez YARA, gdy brak extra yara: nie ma czym kompilowac)
+  if [ -n "$RULES" ]; then echo "${RULES//,/ }"; return 0; fi
+  if [ "$ALL_RULES" = 1 ]; then has_extra yara && echo "--all" || echo "sigma-core sigma-all attack-enterprise"; return 0; fi
+  has_extra yara || echo "sigma-core attack-enterprise"
+}
+
+plan_rules() {
+  [ "$NO_RULES" = 1 ] && return 0
+  local args cmd; args="$(rules_args)"
+  if [ "$DEV" = 1 ]; then cmd="cd $(q "$SRC") && uv run --python $PY_VER analizator"
+  else cmd="\"\$(uv tool dir --bin)/analizator\""; fi
+  add "Reguly i bazy do analizy: $(rules_desc) (siec tylko w tym kroku; YARA kompilowana w sandboxie workera)" \
+    "$cmd rules update${args:+ $args} || echo 'UWAGA: czesc regul nie zostala pobrana; ponow: analizator rules update' >&2"
+}
+
+rules_desc() {
+  [ -n "$RULES" ] && { echo "$RULES"; return 0; }
+  local d="SigmaHQ core, MITRE ATT&CK Enterprise (~55 MB)"
+  has_extra yara && d="YARA Forge core, $d"
+  [ "$ALL_RULES" = 1 ] && d="$d + YARA Forge extended, Sigma all"
+  echo "$d"
+}
+
 show_env() {
   say "== Wykryte srodowisko"
   say "System:      $OS $ARCH (${DISTRO:-?})"
@@ -330,7 +361,7 @@ main() {
   detect; resolve_extras; resolve_source
   export PATH="$HOME/.local/bin:$PATH"
   if [ "$PKG" = brew ] && [ "$BREW" != brew ]; then PATH="$(dirname "$BREW"):$PATH"; export PATH; fi
-  plan_system; plan_uv; plan_app
+  plan_system; plan_uv; plan_app; plan_rules
   show_env; show_plan
   if [ "$DRY" = 1 ]; then say ""; say "--dry-run: niczego nie zmieniono."; exit 0; fi
   confirm

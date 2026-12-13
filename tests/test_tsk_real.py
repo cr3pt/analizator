@@ -406,3 +406,22 @@ def test_unsafe_no_sandbox_is_recorded_in_audit(disk_image, tmp_path, capsys):
     assert "WITHOUT OS isolation" in capsys.readouterr().err
     events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
     assert events[0]["details"]["sandbox"] == "DISABLED (--unsafe-no-sandbox)"
+
+
+@needs_tsk
+@needs_e2fs
+@pytest.mark.skipif(importlib.util.find_spec("yara_x") is None, reason="yara-x not installed")
+def test_scan_with_installed_yara(disk_image, tmp_path, monkeypatch, capsys):
+    """T-042: `--yara installed` uses the rules compiled by `rules update` (in the worker)."""
+    from test_rules import install_yara
+
+    from analizator.cli import main
+
+    install_yara(monkeypatch, tmp_path)
+    case = str(tmp_path / "i.noindex")
+    assert main(["scan", disk_image, "--partition", "1", "--case", case, "--no-signatures",
+                 "--no-launchd", "--no-quarantine", "--no-tcc", "--no-dsstore", "--no-macho",
+                 "--yara", "installed", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["artifacts"] == {"yara": 1}
+    events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
+    assert events[0]["details"]["yara"]["path"] == "installed:yara-forge-core"

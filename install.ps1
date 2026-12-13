@@ -12,7 +12,10 @@ param(
     [switch]$NoGui,
     [switch]$Dev,
     [string]$Source = "",
-    [ValidateSet("auto", "winget", "scoop", "script")][string]$UvMethod = "auto"
+    [ValidateSet("auto", "winget", "scoop", "script")][string]$UvMethod = "auto",
+    [switch]$NoRules,
+    [ValidatePattern('^[a-z0-9,-]*$')][string]$Rules = "",
+    [switch]$AllRules
 )
 $ErrorActionPreference = "Stop"
 $script:OrigPath = $env:PATH
@@ -147,6 +150,41 @@ function Add-AppSteps([string]$src, [string]$extras) {
     }
 }
 
+# Reguly i bazy (T-042): jedyny krok z siecia poza instalacja pakietow; blad = ostrzezenie, nie przerwanie.
+function Get-RulesArgs([string]$extras) {
+    if ($Rules) { return ($Rules.Split(",") | Where-Object { $_ }) -join " " }
+    $yara = $extras.Split(",") -contains "yara"
+    if ($AllRules) { if ($yara) { return "--all" } else { return "sigma-core sigma-all attack-enterprise" } }
+    if (-not $yara) { return "sigma-core attack-enterprise" }
+    return ""
+}
+
+function Invoke-Rules([string]$src, [string]$ruleArgs) {
+    $argv = @("rules", "update") + @($ruleArgs.Split(" ") | Where-Object { $_ })
+    if ($Dev) { Push-Location $src; & $script:Uv run --python $PyVer analizator @argv; Pop-Location }
+    else {
+        $dir = & $script:Uv tool dir --bin
+        $bin = Join-Path $dir "analizator.exe"
+        if (-not (Test-Path $bin)) { $bin = Join-Path $dir "analizator" }  # testy na pwsh poza Windows
+        & $bin @argv
+    }
+    if ($LASTEXITCODE) {
+        Warn "czesc regul nie zostala pobrana; ponow pozniej: analizator rules update"
+        $global:LASTEXITCODE = 0
+    }
+}
+
+function Add-RulesStep([string]$src, [string]$extras) {
+    if ($NoRules) { return }
+    $ruleArgs = Get-RulesArgs $extras
+    $desc = "SigmaHQ core, MITRE ATT&CK Enterprise (~55 MB)"
+    if ($extras.Split(",") -contains "yara") { $desc = "YARA Forge core, $desc" }
+    if ($Rules) { $desc = $Rules }
+    $q = $src.Replace("'", "''")
+    Add-Step "Reguly i bazy do analizy: $desc (siec tylko w tym kroku; YARA kompilowana w sandboxie workera)" `
+        "Invoke-Rules '$q' '$ruleArgs'"
+}
+
 function Show-Notes {
     Say ""
     Say "Windows: parsery dowodow dzialaja w sandboxie AppContainer (profil analizator.worker, Job Object,"
@@ -182,7 +220,10 @@ function Show-Environment($e, [string]$src, [string]$extras) {
 function Show-Plan {
     Say ""; Say "== Plan"
     $i = 1
-    foreach ($s in $Plan) { Say "$i. $($s.Desc)"; Say ("     > " + ($s.Cmd -replace '& \$script:Uv\b', 'uv')); $i++ }
+    foreach ($s in $Plan) {
+        $shown = $s.Cmd -replace '& \$script:Uv\b', 'uv' -replace "^Invoke-Rules '.*' '(.*)'$", 'analizator rules update $1'
+        Say "$i. $($s.Desc)"; Say ("     > " + $shown.TrimEnd()); $i++
+    }
 }
 
 function Confirm-Plan {
@@ -200,7 +241,7 @@ function Invoke-Plan {
     Add-LocalBin
     foreach ($s in $Plan) {
         Say ""; Say ">> $($s.Desc)"
-        if ($s.Cmd -like '*$script:Uv*') { Resolve-Uv }
+        if ($s.Cmd -like '*$script:Uv*' -or $s.Cmd -like 'Invoke-Rules*') { Resolve-Uv }
         Invoke-Expression $s.Cmd
         if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { Fail "krok nie powiodl sie (kod $LASTEXITCODE): $($s.Cmd)" }
     }
@@ -225,6 +266,7 @@ $extras = Resolve-Extras $Extras
 $src = Resolve-Source $Source
 Add-UvStep $envInfo
 Add-AppSteps $src $extras
+Add-RulesStep $src $extras
 Show-Environment $envInfo $src $extras
 Show-Plan
 if ($DryRun) { Say ""; Say "-DryRun: niczego nie zmieniono."; exit 0 }
