@@ -13,6 +13,8 @@ VARIANTS = {  # name: (mitigations, ui_limits, no_window, detached)
     "full, detached": (MITIGATIONS, 0xFF, False, True),
     "no mitigations, console": (0, 0xFF, False, False),
     "no UI limits, console": (MITIGATIONS, 0, False, False),
+    "full without win32k lockdown": (MITIGATIONS & ~(1 << 28), 0xFF, False, False),
+    "full without dynamic-code ban": (MITIGATIONS & ~(1 << 36), 0xFF, False, False),
     "full, CREATE_NO_WINDOW (known bad)": (MITIGATIONS, 0xFF, True, False),
 }
 
@@ -36,7 +38,7 @@ def main() -> int:
         print("folder:", c.folder, "granted now:", c.granted)
         print("runtime dirs:", appcontainer.runtime_dirs(launch.pythonpath()))
         print("interpreter:", launch.interpreter(), "->", os.path.realpath(launch.interpreter()))
-        py = [launch.interpreter(), *launch.PY_FLAGS, "-c", "print('ok')"]
+        py = [launch.interpreter(), *launch.PY_FLAGS, "-c", "import ctypes, _ctypes; print('ok')"]
         for name, opts in VARIANTS.items():
             _try(c, f"whoami / {name}", [WHOAMI], opts)
             _try(c, f"python / {name}", py, opts)

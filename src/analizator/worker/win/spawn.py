@@ -24,7 +24,9 @@ MITIGATIONS = (
     | (0x1 << 16)  # bottom-up ASLR
     | (0x1 << 20)  # high-entropy ASLR
     | (0x1 << 24)  # strict handle checks
+    # NOT win32k lockdown (1 << 28): kills whoami.exe and _ctypes (user32/ole32 init), Windows 11 2026-12-13
     | (0x1 << 32)  # extension points (AppInit DLLs, IMEs, hooks) disabled
+    | (0x1 << 36)  # dynamic code prohibited: no new executable memory (no JIT, no shellcode pages)
     | (0x1 << 48)  # non-system fonts disabled
     | (0x1 << 52)  # no images from remote (UNC) locations
     | (0x1 << 56)  # no images with a Low mandatory label
