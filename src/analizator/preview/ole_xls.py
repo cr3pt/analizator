@@ -46,7 +46,7 @@ def xls_blocks(data: bytes, workbook: bytes, page: int, found: list[dict[str, st
 
         book = xlrd.open_workbook(file_contents=data, on_demand=True, logfile=io.StringIO())
     except ImportError:
-        return [*out, {"type": "error", "message": "sheet view needs xlrd (extra 'preview')"}]
+        return [*out, {"type": "error", "message": "sheet view needs xlrd (reinstall analizator)"}]
     except Exception as exc:  # noqa: BLE001 - xlrd raises many types on hostile BIFF
         return [*out, {"type": "error", "message": f"xlrd cannot read the workbook: {exc}"[:500]}]
     names = book.sheet_names()
