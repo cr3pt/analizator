@@ -13,6 +13,7 @@ HEAD = 64 * 1024
 # Order breaks ties: the first plugin with the highest score wins.
 REGISTRY: dict[str, str] = {
     "image": "analizator.preview.image",
+    "pdf": "analizator.preview.pdf",
     "text": "analizator.preview.text",
 }
 
