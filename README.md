@@ -44,6 +44,16 @@ pasek postepu, Anuluj), Timeline (filtr tekstu, zakres dat, strefa czasowa), Tag
 Kazda zmiana sprawy to ta sama komenda CLI uruchomiona w tle (zakladka Log pokazuje jej odpowiednik), wiec audyt jest identyczny.
 Okna wyboru plikow sa Qt, nie systemowe (bez podgladu Quick Look dowodow).
 
+Kreator "Open evidence (wizard)" (otwiera sie sam, gdy GUI startuje bez obrazu i sprawy) prowadzi krok po kroku:
+1. Sprawa: nowa (dokleja `.noindex`, katalog musi byc pusty) albo istniejaca (`case.db`; na macOS nazwa z `.noindex`), badacz.
+2. Dowod: dowod juz w sprawie, plik obrazu (format rozpoznany z naglowka) albo urzadzenie do akwizycji
+   (RAW/E01, nowy plik, naglowki E01; macOS `/dev/rdiskN`, Linux `/dev/sdX`).
+3. Szyfrowanie: haslo DMG albo haslo/klucz odzyskiwania FileVault z podstawa prawna (sekret nie trafia do audytu).
+4. Partycja i wolumen APFS: lista z workera, domyslnie najwieksza; Dalej otwiera system plikow na probe.
+5. Analiza: strefa czasowa (`--tz`), skan z wyborem detektorow/bazy hashy/YARA, os czasu.
+6. Podsumowanie z komendami CLI; Zakoncz uruchamia je po kolei i zatrzymuje sie na pierwszym bledzie.
+Kazdy krok sprawdza pola przed przejsciem dalej i pokazuje, co poprawic.
+
 ## Testy
 ```
 pytest -m "integration or not integration"

@@ -1,0 +1,260 @@
+# FILE: src/analizator/gui/wizard_pages.py
+"""First pages of the "Open evidence" wizard (T-040e): case, evidence source, encryption.
+
+Each page checks its fields with gui/wizard_plan when Next is pressed and shows what to fix in
+a plain-text line; Next does nothing until the page is valid. Labels are PLAIN text only.
+"""
+from pathlib import Path
+from typing import cast
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QStandardItemModel
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QRadioButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+    QWizardPage,
+)
+
+from analizator.commands_fs import printable
+from analizator.gui import wizard_plan as wp
+from analizator.gui.casedata import CaseView
+from analizator.gui.dialogs import pick_dir, pick_open, pick_save
+from analizator.gui.jobs import Unlock
+
+ERRORS = (OSError, ValueError, RuntimeError)
+
+
+def plain(text: str = "", wrap: bool = True) -> QLabel:
+    lbl = QLabel(printable(text).replace("\\u000a", "\n"))
+    lbl.setTextFormat(Qt.TextFormat.PlainText)
+    lbl.setWordWrap(wrap)
+    return lbl
+
+
+def path_row(edit: QLineEdit, *buttons: tuple[str, object]) -> QWidget:
+    row = QWidget()
+    lay = QHBoxLayout(row)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.addWidget(edit, 1)
+    for text, slot in buttons:
+        btn = QPushButton(text)
+        btn.clicked.connect(lambda _=False, f=slot: f())
+        lay.addWidget(btn)
+    return row
+
+
+class Page(QWizardPage):
+    """validatePage() runs check(); a ValueError is shown on the page instead of moving on."""
+
+    def __init__(self, title: str, subtitle: str) -> None:
+        super().__init__()
+        self.setTitle(title)
+        self.setSubTitle(subtitle)
+        self.error = plain()
+        self.error.setStyleSheet("color: #c0392b")
+        self.body = QVBoxLayout(self)
+
+    @property
+    def plan(self) -> wp.Plan:
+        return self.wizard().plan  # type: ignore[attr-defined]
+
+    def finish_layout(self) -> None:
+        self.body.addStretch()
+        self.body.addWidget(self.error)
+
+    def check(self) -> None:
+        raise NotImplementedError
+
+    def validatePage(self) -> bool:  # noqa: N802 - Qt naming
+        try:
+            self.check()
+        except ERRORS as exc:
+            self.error.setText(printable(str(exc)))
+            return False
+        self.error.clear()
+        return True
+
+
+class CasePage(Page):
+    def __init__(self, examiner: str) -> None:
+        super().__init__("Case", "Every command is recorded in the case's audit log. "
+                                 "A new case directory gets the .noindex suffix so Spotlight skips it.")
+        self.new = QRadioButton("New case")
+        self.existing = QRadioButton("Open existing case")
+        self.new.setChecked(True)
+        self.path = QLineEdit()
+        self.path.setPlaceholderText("/Volumes/Work/cases/2026-001")
+        self.examiner = QLineEdit(examiner)
+        form = QFormLayout()
+        form.addRow(self.new)
+        form.addRow(self.existing)
+        form.addRow("Directory", path_row(self.path, ("Browse...", self._browse)))
+        form.addRow("Examiner", self.examiner)
+        self.body.addLayout(form)
+        self.finish_layout()
+
+    def _browse(self) -> None:
+        path = (pick_save(self, "New case directory (.noindex is added)") if self.new.isChecked()
+                else pick_dir(self, "Open case directory (*.noindex)"))
+        if path:
+            self.path.setText(path)
+
+    def check(self) -> None:
+        self.plan.new_case = self.new.isChecked()
+        self.plan.examiner = wp.check_examiner(self.examiner.text())
+        self.plan.case = wp.check_case(self.path.text(), self.plan.new_case)
+        self.path.setText(self.plan.case)
+
+
+class SourcePage(Page):
+    def __init__(self) -> None:
+        super().__init__("Evidence", "Evidence is only read. Images are decoded in the sandboxed worker; "
+                                     "nothing is mounted or opened by another application.")
+        self.kinds = QButtonGroup(self)
+        self.stack = QStackedWidget()
+        row = QHBoxLayout()
+        for i, text in enumerate(("Evidence already in the case", "Image file", "Device (acquire an image)")):
+            btn = QRadioButton(text)
+            self.kinds.addButton(btn, i)
+            row.addWidget(btn)
+        self.kinds.idToggled.connect(self._kind_toggled)
+        self.existing = QComboBox()
+        self.image = QLineEdit()
+        self.image.editingFinished.connect(self._sniff)
+        self.detected = plain()
+        self.device, self.out = QLineEdit(), QLineEdit()
+        self.device.setPlaceholderText(wp.device_hint())
+        self.fmt = QComboBox()
+        self.fmt.addItem("RAW (dd)", "raw")
+        self.fmt.addItem("EnCase E01", "e01")
+        self.meta = {name: QLineEdit() for name in ("case-number", "evidence-number", "description", "notes")}
+        self.stack.addWidget(self._form(("Evidence", self.existing)))
+        self.stack.addWidget(self._form(("Image", path_row(self.image, ("Browse...", self._browse_image),
+                                                           ("Bundle...", self._browse_bundle))),
+                                        ("Format", self.detected)))
+        self.stack.addWidget(self._form(("Source", self.device), ("", plain(wp.device_hint())),
+                                        ("New image", path_row(self.out, ("Browse...", self._browse_out))),
+                                        ("Format", self.fmt),
+                                        *((f"E01 {k.replace('-', ' ')}", e) for k, e in self.meta.items())))
+        self.body.addLayout(row)
+        self.body.addWidget(self.stack)
+        self.finish_layout()
+
+    def _kind_toggled(self, index: int, on: bool) -> None:
+        if on:
+            self.stack.setCurrentIndex(index)
+
+    @staticmethod
+    def _form(*rows: tuple[str, QWidget]) -> QWidget:
+        box = QWidget()
+        form = QFormLayout(box)
+        for label, widget in rows:
+            form.addRow(label, widget)
+        return box
+
+    def initializePage(self) -> None:  # noqa: N802 - Qt naming
+        self.existing.clear()
+        if not self.plan.new_case:
+            try:
+                for ev in CaseView(self.plan.case).evidence():
+                    self.existing.addItem(printable(ev.label), ev.path)
+            except ERRORS as exc:
+                self.error.setText(printable(str(exc)))
+        has = self.existing.count() > 0
+        self.kinds.button(0).setEnabled(has)
+        self.kinds.button(0 if has else 1).setChecked(True)
+
+    def _browse_image(self) -> None:
+        if path := pick_open(self, "Evidence image (read-only)"):
+            self.image.setText(path)
+            self._sniff()
+
+    def _browse_bundle(self) -> None:
+        if path := pick_dir(self, "Sparse bundle (*.sparsebundle)"):
+            self.image.setText(path)
+            self._sniff()
+
+    def _browse_out(self) -> None:
+        if path := pick_save(self, "New image file (never overwritten)"):
+            self.out.setText(path)
+
+    def _sniff(self) -> None:
+        try:
+            kind = wp.check_image(self.image.text())
+            self.detected.setText(wp.FORMAT_NAMES.get(kind, kind))
+        except ValueError as exc:
+            self.detected.setText(printable(str(exc)))
+
+    def check(self) -> None:
+        p = self.plan
+        p.source = wp.SOURCES[self.kinds.checkedId()]
+        p.device, p.kind = "", ""
+        if p.source == "case":
+            if self.existing.currentData() is None:
+                raise ValueError("this case has no evidence yet")
+            p.image = self.existing.currentData()
+            p.kind = wp.check_image(p.image)
+        elif p.source == "image":
+            p.kind = wp.check_image(self.image.text())
+            p.image = str(Path(self.image.text().strip()).expanduser().absolute())
+            self.image.setText(p.image)
+        else:
+            p.acq_format = self.fmt.currentData()
+            p.image = wp.check_device(self.device.text(), self.out.text(), p.acq_format)
+            p.device = self.device.text().strip()
+            p.e01_meta = {k: e.text().strip() for k, e in self.meta.items()} if p.acq_format == "e01" else {}
+            self.out.setText(p.image)
+
+
+class UnlockPage(Page):
+    def __init__(self) -> None:
+        super().__init__("Encryption", "A password or FileVault recovery key is used only with a legal basis "
+                                       "(warrant, consent, order). The audit log records the basis, never the secret.")
+        self.enabled = QCheckBox("The evidence is encrypted (DMG password or FileVault APFS volume)")
+        self.kind = QComboBox()
+        self.kind.addItem("Password", "password")
+        self.kind.addItem("FileVault recovery key", "recovery")
+        self.secret = QLineEdit()
+        self.secret.setEchoMode(QLineEdit.EchoMode.Password)
+        self.basis = QLineEdit()
+        self.basis.setPlaceholderText("warrant / consent / order number")
+        self.info = plain()
+        form = QFormLayout()
+        form.addRow(self.enabled)
+        form.addRow(self.info)
+        form.addRow("Secret", self.kind)
+        form.addRow("Password / key", self.secret)
+        form.addRow("Legal basis", self.basis)
+        self.enabled.toggled.connect(self._toggle)
+        self.body.addLayout(form)
+        self.finish_layout()
+        self._toggle(False)
+
+    def _toggle(self, on: bool) -> None:
+        for w in (self.kind, self.secret, self.basis):
+            w.setEnabled(on)
+
+    def initializePage(self) -> None:  # noqa: N802 - Qt naming
+        dmg = self.plan.kind == wp.ENCRYPTED
+        self.enabled.setChecked(dmg or self.plan.unlock is not None)
+        self.enabled.setEnabled(not dmg)
+        cast(QStandardItemModel, self.kind.model()).item(1).setEnabled(not dmg)  # a DMG takes its password only
+        if dmg:
+            self.kind.setCurrentIndex(0)
+        self.info.setText("This disk image is encrypted: its password is needed to read it." if dmg else
+                          "Leave this off unless the image or an APFS volume in it is encrypted; "
+                          "the next page says so when a volume is locked.")
+
+    def check(self) -> None:
+        self.plan.unlock = (Unlock(self.kind.currentData(), self.secret.text(), self.basis.text())
+                            if self.enabled.isChecked() else None)
