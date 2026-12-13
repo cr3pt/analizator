@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.gui.casedata import matches
+from analizator.gui.i18n import tr
 
 Index = QModelIndex | QPersistentModelIndex
 _ROOT = QModelIndex()
@@ -50,7 +51,7 @@ class RowsModel(QAbstractTableModel):
     def headerData(self, section: int, orientation: Qt.Orientation,  # noqa: N802
                    role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:
-            return self.columns[section][1]
+            return tr(self.columns[section][1])
         return None
 
 
@@ -66,11 +67,12 @@ class FilterTable(QWidget):
         self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.view.setWordWrap(False)
+        self.view.setAlternatingRowColors(True)
         self.view.setSortingEnabled(False)
         self.view.horizontalHeader().setStretchLastSection(True)
         self.view.verticalHeader().setVisible(False)
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText("Filter (text in any column)")
+        self.filter.setPlaceholderText(tr("Filter (text in any column)"))
         self.filter.setClearButtonEnabled(True)
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)

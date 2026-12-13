@@ -79,5 +79,5 @@ def test_new_case_dialog_validates_and_main_window_uses_it(qapp, tmp_path, monke
     made = []
     monkeypatch.setattr(app, "ask_new_case", lambda parent: str(tmp_path / "ok.noindex"))
     win.new_case = lambda path: made.append(path) and False
-    app.MainWindow._new_case(win)
+    app.MainWindow.new_case_dialog(win)
     assert made == [str(tmp_path / "ok.noindex")]

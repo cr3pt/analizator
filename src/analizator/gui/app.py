@@ -9,28 +9,21 @@ import shlex
 import sys
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
-    QComboBox,
     QDockWidget,
-    QFormLayout,
-    QLabel,
-    QListWidget,
     QListWidgetItem,
     QMainWindow,
     QPlainTextEdit,
-    QSpinBox,
+    QStackedWidget,
     QTabWidget,
-    QToolBar,
-    QVBoxLayout,
-    QWidget,
 )
 
 from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
-from analizator.gui import jobs, runner
+from analizator.gui import actions, i18n, jobs, runner, theme
 from analizator.gui.case_fields import ask_new_case
+from analizator.gui.case_panel import CasePanel, StartPage, label
 from analizator.gui.case_tabs import CaseTabs
 from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import (
@@ -42,6 +35,7 @@ from analizator.gui.dialogs import (
     pick_open,
 )
 from analizator.gui.files_view import ERRORS, FilesView
+from analizator.gui.i18n import tr
 from analizator.gui.model import Session, partition_label
 from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.tables import FilterTable
@@ -51,12 +45,6 @@ ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module")
                     ("path", "Path"), ("time", "Time"), ("attack", "ATT&CK"), ("tags", "Tags"),
                     ("detail", "Detail")]
 EVIDENCE_ROLE = Qt.ItemDataRole.UserRole
-
-
-def _label(text: str = "") -> QLabel:
-    lbl = QLabel(text)
-    lbl.setTextFormat(Qt.TextFormat.PlainText)
-    return lbl
 
 
 class MainWindow(QMainWindow):
@@ -76,13 +64,16 @@ class MainWindow(QMainWindow):
         self.log.setReadOnly(True)
         self.tabs = QTabWidget()
         for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.log, "Log")):
-            self.tabs.addTab(widget, title)
+            self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
-        self.setCentralWidget(self.tabs)
+        self.tabs.setDocumentMode(True)
         self._build_case_dock()
-        self._build_toolbar()
-        self.status = _label()
-        self.statusBar().addWidget(self.status)
+        self._build_central()
+        self.actions_by_name = actions.build(self)
+        self._update_actions()
+        self.status = label(tr("Ready"), wrap=False)
+        self.statusBar().addWidget(self.status, 1)
+        self.statusBar().addPermanentWidget(label(tr("STATUS_READONLY"), "muted", wrap=False))
         if case:
             self.open_case(case)
         if image:
@@ -90,72 +81,43 @@ class MainWindow(QMainWindow):
 
     # -- layout -------------------------------------------------------------------------------
     def _build_case_dock(self) -> None:
-        self.case_label = _label("No case open")
-        self.case_label.setWordWrap(True)
-        self.evidence = QListWidget()
+        self.panel = CasePanel()
+        self.evidence, self.parts, self.volume = self.panel.evidence, self.panel.parts, self.panel.volume
         self.evidence.currentItemChanged.connect(self._evidence_changed)
-        self.parts = QComboBox()
         self.parts.currentIndexChanged.connect(self._partition_changed)
-        self.volume = QSpinBox()
-        self.volume.setRange(0, 99)
-        self.volume.setToolTip("APFS volume index inside the container")
         self.volume.valueChanged.connect(self._partition_changed)
-        form = QFormLayout()
-        form.addRow(_label("Partition"), self.parts)
-        form.addRow(_label("APFS volume"), self.volume)
-        box = QWidget()
-        lay = QVBoxLayout(box)
-        lay.addWidget(self.case_label)
-        lay.addWidget(_label("Evidence"))
-        lay.addWidget(self.evidence, 1)
-        lay.addLayout(form)
-        dock = QDockWidget("Case", self)
-        dock.setObjectName("case")
-        dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
-        dock.setWidget(box)
-        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
+        self.case_dock = QDockWidget(tr("Case"), self)
+        self.case_dock.setObjectName("case")
+        self.case_dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable)
+        self.case_dock.setWidget(self.panel)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.case_dock)
 
-    def _build_toolbar(self) -> None:
-        bar = QToolBar("Main")
-        bar.setObjectName("main")
-        self.addToolBar(bar)
-        self.actions_by_name: dict[str, QAction] = {}
-        for name, text, slot in (("wizard", "Open evidence (wizard)...", self.open_wizard), (None, "", None),
-                                 ("new", "New case...", self._new_case), ("open", "Open case...", self._open_case),
-                                 ("add", "Add image...", self._add_image), (None, "", None),
-                                 ("scan", "Scan...", self.scan), ("timeline", "Timeline", self.ct.build_timeline),
-                                 (None, "", None),
-                                 ("tag", "Tag...", lambda: self.ct.annotate("tag")),
-                                 ("note", "Note...", lambda: self.ct.annotate("note")),
-                                 ("bookmark", "Bookmark...", lambda: self.ct.annotate("bookmark")),
-                                 (None, "", None),
-                                 ("report", "Report...", self.ct.export_report),
-                                 ("verify", "Verify audit", self.ct.verify_audit), (None, "", None),
-                                 ("browse", "Browse image (no case)...", self._pick_image),
-                                 ("examiner", "Examiner...", self._set_examiner)):
-            if name is None:
-                bar.addSeparator()
-                continue
-            action = QAction(text, self)
-            action.triggered.connect(lambda _checked=False, f=slot: f())
-            bar.addAction(action)
-            self.actions_by_name[name] = action
-        self._update_actions()
+    def _build_central(self) -> None:
+        self.start_page = StartPage([("Open evidence...", "Step-by-step wizard", self.open_wizard),
+                                     ("Open case...", "A case directory (*.noindex)", self.open_case_dialog),
+                                     ("Browse image (no case)...", "Nothing is recorded", self.browse_image)])
+        self.central = QStackedWidget()
+        self.central.addWidget(self.start_page)
+        self.central.addWidget(self.tabs)
+        self.setCentralWidget(self.central)
 
     def _update_actions(self) -> None:
         for name in ("add", "tag", "note", "bookmark", "report", "verify"):
             self.actions_by_name[name].setEnabled(self.case is not None)
         for name in ("scan", "timeline"):
             self.actions_by_name[name].setEnabled(self.case is not None and self.session is not None)
+        opened = self.case is not None or self.session is not None
+        self.central.setCurrentWidget(self.tabs if opened else self.start_page)
+        self.case_dock.setVisible(opened)
 
     def _error(self, text: str) -> None:
         message(self, text)
 
     # -- case ---------------------------------------------------------------------------------
-    def _new_case(self) -> None:
+    def new_case_dialog(self) -> None:
         path = ask_new_case(self)
         if path and self.new_case(path):
-            self._add_image()
+            self.add_image_dialog()
 
     def new_case(self, path: str) -> bool:
         directory = jobs.case_dir(path)
@@ -167,8 +129,8 @@ class MainWindow(QMainWindow):
         self._log(f"case created: {directory}")
         return self.open_case(directory)
 
-    def _open_case(self) -> None:
-        path = pick_dir(self, "Open case directory (*.noindex)")
+    def open_case_dialog(self) -> None:
+        path = pick_dir(self, tr("Open case directory (*.noindex)"))
         if path:
             self.open_case(path)
 
@@ -180,7 +142,6 @@ class MainWindow(QMainWindow):
             self._error(str(exc))
             return False
         self.case = view
-        self.case_label.setText(f"{printable(view.name)}\nexaminer: {printable(self.examiner)}")
         if sys.platform == "darwin" and not view.name.endswith(jobs.NOINDEX):
             self._error("This case directory does not end with .noindex: Spotlight may index it and "
                         "commands that change the case will refuse to run. Rename it in Finder.")
@@ -192,6 +153,7 @@ class MainWindow(QMainWindow):
             item.setData(EVIDENCE_ROLE, ev.path)
             self.evidence.addItem(item)
         self.evidence.blockSignals(False)
+        self.panel.show_case(view.name, self.examiner)
         self.ct.timeline_file = None
         self.ct.refresh()
         if self.evidence.count():
@@ -199,10 +161,10 @@ class MainWindow(QMainWindow):
         self._update_actions()
         return True
 
-    def _add_image(self) -> None:
+    def add_image_dialog(self) -> None:
         if self.case is None:
             return
-        path = pick_open(self, "Add evidence image (read-only)")
+        path = pick_open(self, tr("Add evidence image (read-only)"))
         if path:
             self.add_image(path)
 
@@ -228,12 +190,12 @@ class MainWindow(QMainWindow):
         wiz = OpenWizard(self, self.examiner, self.tz)
         return bool(wiz.exec()) and execute(self, wiz.plan)
 
-    def _set_examiner(self) -> None:
-        name = ask_text(self, "Examiner", "Name recorded in the audit log:", self.examiner)
+    def set_examiner(self) -> None:
+        name = ask_text(self, tr("Examiner"), tr("Name recorded in the audit log:"), self.examiner)
         if name and name.strip():
             self.examiner = name.strip()
             if self.case:
-                self.case_label.setText(f"{printable(self.case.name)}\nexaminer: {printable(self.examiner)}")
+                self.panel.show_case(self.case.name, self.examiner)
 
     def refresh_artifacts(self) -> None:
         try:
@@ -246,8 +208,8 @@ class MainWindow(QMainWindow):
         if item is not None:
             self.load_image(item.data(EVIDENCE_ROLE))
 
-    def _pick_image(self) -> None:
-        path = pick_open(self, "Browse image (read-only, nothing is recorded)")
+    def browse_image(self) -> None:
+        path = pick_open(self, tr("Browse image (read-only, nothing is recorded)"))
         if path:
             self.load_image(path)
 
@@ -274,7 +236,7 @@ class MainWindow(QMainWindow):
             if p.length > largest:
                 largest, best = p.length, i
         if not self.session.partitions:
-            self.parts.addItem("whole image", None)
+            self.parts.addItem(tr("whole image"), None)
         self.parts.setCurrentIndex(best)  # the largest partition is usually the one with the data
         self.parts.blockSignals(False)
         self._update_actions()
@@ -369,7 +331,11 @@ class MainWindow(QMainWindow):
 
 def run(image: str | None, case: str | None, tz: str | None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    assert isinstance(app, QApplication)
     app.setApplicationName("analizator")
+    prefs = actions.settings()
+    i18n.init(prefs.value("ui/lang", None))  # type: ignore[arg-type]
+    theme.apply(app, str(prefs.value("ui/theme", "system")))
     win = MainWindow(image, case, tz)
     win.resize(1280, 800)
     win.show()

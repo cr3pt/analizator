@@ -14,6 +14,7 @@ from analizator.gui import jobs
 from analizator.gui.casedata import in_range, load_timeline, parse_bound
 from analizator.gui.dialogs import ask_text, message, pick_save
 from analizator.gui.files_view import ERRORS
+from analizator.gui.i18n import tr
 from analizator.gui.tables import FilterTable
 
 if TYPE_CHECKING:
@@ -33,24 +34,24 @@ class CaseTabs:
         self.timeline = FilterTable(TIMELINE_COLUMNS)
         self.date_from, self.date_to = QLineEdit(), QLineEdit()
         for edit, hint in ((self.date_from, "from YYYY-MM-DD [HH:MM]"), (self.date_to, "to YYYY-MM-DD [HH:MM]")):
-            edit.setPlaceholderText(hint)
+            edit.setPlaceholderText(tr(hint))
             edit.setClearButtonEnabled(True)
             edit.editingFinished.connect(self._range_changed)
         self.tz_box = QComboBox()
         self.tz_box.setEditable(True)
         self.tz_box.addItems(COMMON_ZONES + sorted(available_timezones() - set(COMMON_ZONES)))
         self.tz_box.setCurrentText(self.win.tz or "UTC")
-        self.tz_box.setToolTip("Time zone for every displayed time")
+        self.tz_box.setToolTip(tr("Time zone for every displayed time"))
         self.tz_box.activated.connect(lambda _i: self.set_tz(self.tz_box.currentText()))
         for i, widget in enumerate((self.date_from, self.date_to, self.tz_box)):
             self.timeline.toolbar.insertWidget(1 + i, widget)
-        build = QPushButton("Build timeline")
+        build = QPushButton(tr("Build timeline"))
         build.clicked.connect(self.build_timeline)
         self.timeline.toolbar.addWidget(build)
         self.timeline_file: str | None = None
         self.annotations = FilterTable(ANNOTATION_COLUMNS)
-        tabs.insertTab(2, self.timeline, "Timeline")
-        tabs.insertTab(3, self.annotations, "Notes && tags")
+        tabs.insertTab(2, self.timeline, tr("Timeline"))
+        tabs.insertTab(3, self.annotations, tr("Notes && tags"))
 
     # -- time zone and range ------------------------------------------------------------------
     def set_tz(self, tz: str) -> bool:
