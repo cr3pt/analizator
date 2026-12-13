@@ -7,6 +7,7 @@ parser worker it is the same file served over IPC (T-037b), so the decoder can r
 """
 import os
 import re
+import threading
 from typing import Protocol
 
 _FLAGS = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
@@ -38,6 +39,7 @@ class FileBlob:
     def __init__(self, path: str) -> None:
         self.name = path
         self._fd = os.open(path, _FLAGS)
+        self._lock = threading.Lock()  # Windows has no os.pread: seek + read under a lock
         self.closed = False
         try:
             self.size = os.fstat(self._fd).st_size
@@ -50,7 +52,11 @@ class FileBlob:
             raise ValueError("image is closed")
         if n < 0 or offset < 0:
             raise ValueError("offset and size must be non-negative")
-        return os.pread(self._fd, n, offset)
+        if hasattr(os, "pread"):
+            return os.pread(self._fd, n, offset)
+        with self._lock:
+            os.lseek(self._fd, offset, os.SEEK_SET)
+            return os.read(self._fd, n)
 
     def close(self) -> None:
         if not self.closed:

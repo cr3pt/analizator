@@ -26,6 +26,7 @@ def t(name, fn):
 from analizator.worker.win.verify import check_sandboxed
 t("verify", check_sandboxed)
 t("tmp_write", lambda: open(os.path.join(os.environ["TMP"], "a.txt"), "w").write("x"))
+t("cwd_write", lambda: open("b.txt", "w").write("x"))  # cwd = launch.run_dir
 t("home_write", lambda: open(os.path.join(sys.argv[1], "pwn.txt"), "w").write("x"))
 t("user_read", lambda: open(sys.argv[2], "rb").read())
 t("loopback", lambda: socket.create_connection(("127.0.0.1", int(sys.argv[3])), timeout=3).close())
@@ -75,7 +76,7 @@ def test_probe(box, tmp_path):
     srv.close()
     assert rc == 0, err
     r = json.loads(out)
-    assert r["verify"] == "ok" and r["tmp_write"] == "ok" and r["echo"] == "hello", r
+    assert r["verify"] == "ok" and r["tmp_write"] == "ok" and r["cwd_write"] == "ok" and r["echo"] == "hello", r
     for k in ("home_write", "user_read", "loopback", "internet", "child"):
         assert r[k] != "ok", (k, r)
     assert not os.path.exists(os.path.join(home, "pwn.txt"))

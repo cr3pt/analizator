@@ -13,7 +13,8 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,13 +37,14 @@ from analizator.ipc.messages import (
 )
 from analizator.worker.bootstrap import NO_SANDBOX_ENV, SANDBOX_EXIT, TMP_ENV
 from analizator.worker.client import MAX_ERRORS
-from analizator.worker.gate import require_worker_sandbox
+from analizator.worker.gate import refuse_unsandboxed_windows, require_worker_sandbox
 from analizator.worker.limits import Limits
 from analizator.worker.rss import rss_bytes
 
 ReadHandler = Callable[[ReadRequest], bytes]
 ArtifactSink = Callable[[Artifact], None]
 EntrySink = Callable[[FileEntry], None]
+Starter = Callable[[list[str], dict[str, str], str, Limits], Any]
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +93,9 @@ class _Guard:
         with self._lock:
             if self.reason is None:
                 self.reason = reason
+        if sys.platform == "win32":
+            self.proc.kill()  # TerminateJobObject: the worker and anything it could have started
+            return
         try:
             os.killpg(self.proc.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
@@ -188,20 +193,40 @@ def run_worker(
     sandbox=False (only from --unsafe-no-sandbox) skips Landlock/seccomp; rlimits still apply.
     secret: passed only in the worker's environment (unlock.SECRET_ENV), never in argv or a file."""
     require_worker_sandbox()  # even with sandbox=False: the flag never unlocks an unsandboxed host
-    with tempfile.TemporaryDirectory(prefix="analizator-w-") as tmpdir:
+    refuse_unsandboxed_windows(sandbox)
+    with _workdir(extra_pythonpath) as (tmpdir, starter):
         for name, data in (files or {}).items():
             if not _FILE_NAME.fullmatch(name):
                 raise ValueError(f"invalid worker file name {name!r}")
             with open(os.path.join(tmpdir, name), "xb") as fh:
                 fh.write(data)
         sinks = _Sinks(on_read, on_artifact, on_entry)
-        return _run(module, limits, sinks, extra_pythonpath, python, tmpdir, params, sandbox, secret)
+        return _run(module, limits, sinks, extra_pythonpath, python, tmpdir, params, sandbox, secret,
+                    starter)
+
+
+def _popen(cmd: list[str], env: dict[str, str], cwd: str, limits: Limits) -> subprocess.Popen[bytes]:
+    return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=env, close_fds=True, start_new_session=True, cwd=cwd)
+
+
+@contextmanager
+def _workdir(extra_pythonpath: Sequence[str]) -> Iterator[tuple[str, Starter]]:
+    """Per-run directory and process starter. Windows: inside the AppContainer folder (T-012e3d)."""
+    if sys.platform != "win32":
+        with tempfile.TemporaryDirectory(prefix="analizator-w-") as d:
+            yield d, _popen
+        return
+    from analizator.worker.win import launch
+
+    with launch.container(list(extra_pythonpath)) as c, launch.run_dir(c) as d:
+        yield d, launch.starter(c)
 
 
 def _run(
     module: str, limits: Limits, sinks: _Sinks, extra_pythonpath: Sequence[str],
     python: str | None, tmpdir: str, params: dict[str, Any] | None, sandbox: bool = True,
-    secret: str | None = None,
+    secret: str | None = None, starter: Starter = _popen,
 ) -> WorkerResult:
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
            TMP_ENV: tmpdir, "TMPDIR": tmpdir}
@@ -218,8 +243,7 @@ def _run(
     if params is not None:
         cmd.append(json.dumps(params, separators=(",", ":")))
     start = time.monotonic()
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            env=env, close_fds=True, start_new_session=True, cwd=tmpdir)
+    proc: Any = starter(cmd, env, tmpdir, limits)
     guard, stop = _Guard(proc), threading.Event()
     tail = _StderrTail(proc.stderr, limits.max_stderr)
     timer = threading.Timer(limits.wall_seconds, guard.kill, ("timeout",))
@@ -248,6 +272,8 @@ def _run(
         for f in (proc.stdout, proc.stdin, proc.stderr):
             if f:
                 f.close()
+        if hasattr(proc, "close"):  # Windows SandboxedProcess: release process and job handles
+            proc.close()
     rc = proc.returncode
     reason = guard.reason
     stderr_text = tail.buf.decode("utf-8", "replace")
@@ -255,8 +281,9 @@ def _run(
         status = reason
     elif rc == SANDBOX_EXIT and "sandbox error" in stderr_text:
         status = "sandbox"
-        detail = detail or ("worker sandbox failed (Landlock/seccomp); --unsafe-no-sandbox overrides "
-                            "at your own risk")
+        detail = detail or ("worker sandbox failed (AppContainer check)" if sys.platform == "win32" else
+                            "worker sandbox failed (Landlock/seccomp/Seatbelt); --unsafe-no-sandbox "
+                            "overrides at your own risk")
     elif done and hello is not None and rc == 0:
         status = "ok"
     else:
@@ -274,4 +301,6 @@ def sandbox_mode(platform: str = sys.platform, enabled: bool = True) -> str:
         return "landlock+seccomp"
     if platform == "darwin":
         return "seatbelt"
+    if platform == "win32":
+        return "appcontainer+job"
     return "unsupported"

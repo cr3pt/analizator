@@ -304,8 +304,11 @@ def test_rlimit_plan_per_platform():
         rlimit_plan(lim, "win32")
 
 
-def test_run_worker_refuses_windows(monkeypatch):
+def test_run_worker_refuses_unsandboxed_on_windows_and_unknown_hosts(monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
+    with pytest.raises(UnsupportedPlatform, match="not available on Windows"):
+        run_worker("x", Limits(), lambda r: b"", sandbox=False)
+    monkeypatch.setattr(sys, "platform", "plan9")
     with pytest.raises(UnsupportedPlatform):
         run_worker("x", Limits(), lambda r: b"")
 
