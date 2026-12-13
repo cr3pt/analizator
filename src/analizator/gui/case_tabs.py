@@ -159,12 +159,27 @@ class CaseTabs:
             return 1
         if not out.lower().endswith((".html", ".htm", ".pdf")):
             out += ".html"
-        code = self.win.run(jobs.report_job(str(self.win.case.dir), out, self.win.examiner, self.win.tz))
+        code = self.win.run(jobs.report_job(str(self.win.case.dir), out, self.win.examiner, self.win.tz,
+                                            self._include_llm()))
         if code == 0:
             message(self.win, f"Report written:\n{out}", warning=False)
         elif code == 3:
             message(self.win, f"Report written, but the audit log FAILED verification:\n{out}")
         return code
+
+    def _include_llm(self) -> bool:
+        """Ask only when the case has stored LLM answers (T-045f); default: leave them out."""
+        from PySide6.QtWidgets import QMessageBox
+
+        from analizator.gui.assistant_model import history
+
+        if self.win.case is None or not history(str(self.win.case.dir)):
+            return False
+        box = QMessageBox(QMessageBox.Icon.Question, tr("Report"), tr("LLM_REPORT_QUESTION"),
+                          parent=self.win)
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        return box.exec() == QMessageBox.StandardButton.Yes
 
     def verify_audit(self) -> Any:
         if self.win.case is None:

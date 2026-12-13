@@ -150,6 +150,8 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
     rp.add_argument("--max-rows", type=int, default=10_000, help="artifact rows in the report")
     rp.add_argument("--format", choices=("html", "pdf"), help="default: from --out extension (.pdf), else html")
+    rp.add_argument("--include-llm", action="store_true",
+                    help="add the stored LLM assistant answers, marked as generated text (not evidence)")
     rp.set_defaults(func=commands_report.cmd_report)
 
     sg = sub.add_parser("sigma", parents=[case], help="export medium/high findings as Sigma rules (YAML)")

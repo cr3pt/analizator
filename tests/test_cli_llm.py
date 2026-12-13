@@ -107,3 +107,20 @@ def test_config_saves_and_refuses_remote(capsys: pytest.CaptureFixture[str]) -> 
     assert main(["llm", "config", "--url", "http://localhost:8080/v1", "--model", "m"]) == 0
     path = Path(capsys.readouterr().out.strip())
     assert json.loads(path.read_text())["model"] == "m"
+
+
+def test_report_includes_llm_only_on_request(url: str, case: str, tmp_path: Path,
+                                             capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["llm", "summary", "--case", case, "--llm-url", url]) == 0
+    plain, marked, pdf = tmp_path / "r.html", tmp_path / "llm.html", tmp_path / "llm.pdf"
+    assert main(["report", "--case", case, "--out", str(plain)]) == 0
+    assert "Daemon persistence" not in plain.read_text()
+    assert main(["report", "--case", case, "--out", str(marked), "--include-llm"]) == 0
+    html = marked.read_text()
+    assert "LLM assistant (generated text, not evidence)" in html
+    assert "Daemon persistence installed" in html and "UNVERIFIED" in html and "A42" in html
+    assert html.index("LLM assistant") < html.index("Audit log")
+    assert main(["report", "--case", case, "--out", str(pdf), "--include-llm"]) == 0
+    assert pdf.read_bytes().startswith(b"%PDF")
+    last = json.loads((Path(case) / "audit.jsonl").read_text().splitlines()[-1])["event"]
+    assert last["action"] == "report_export" and last["details"]["include_llm"] is True

@@ -147,3 +147,29 @@ def test_settings_saved_through_cli(qapp: QApplication, llm: str, case_dir: str)
         dlg.close()
     finally:
         win.close()
+
+
+def test_report_asks_about_llm_only_when_answers_exist(qapp: QApplication, llm: str, case_dir: str,
+                                                       tmp_path: Path,
+                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    from analizator.gui.app import MainWindow
+    from analizator.gui.assistant_dialog import AssistantDialog
+
+    asked: list[bool] = []
+
+    def answer_yes(_box: QMessageBox) -> QMessageBox.StandardButton:
+        asked.append(True)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "exec", answer_yes)
+    win = MainWindow(case=case_dir)
+    try:
+        monkeypatch.setattr("analizator.gui.case_tabs.message", lambda *a, **k: None)
+        assert win.ct.export_report(str(tmp_path / "a.html")) == 0 and not asked
+        assert AssistantDialog(win).ask() == 0
+        assert win.ct.export_report(str(tmp_path / "b.html")) == 0 and asked
+        assert "not evidence" in (tmp_path / "b.html").read_text()
+    finally:
+        win.close()
