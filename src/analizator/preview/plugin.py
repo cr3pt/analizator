@@ -16,6 +16,7 @@ REGISTRY: dict[str, str] = {
     "pdf": "analizator.preview.pdf",
     "office": "analizator.preview.ooxml",
     "sqlite": "analizator.preview.sqlite",
+    "mail": "analizator.preview.mail",
     "text": "analizator.preview.text",
 }
 
