@@ -18,12 +18,14 @@ all = [
     { name = "cryptography" },
     { name = "libewf-python" },
     { name = "libfsapfs-python" },
+    { name = "olefile" },
     { name = "pillow" },
     { name = "pillow-heif" },
     { name = "pyliblzfse" },
     { name = "pypdfium2" },
     { name = "pyside6" },
     { name = "pytsk3" },
+    { name = "xlrd" },
     { name = "yara-x" },
 ]
 apfs = [
@@ -51,9 +53,11 @@ gui = [
     { name = "pyside6" },
 ]
 preview = [
+    { name = "olefile" },
     { name = "pillow" },
     { name = "pillow-heif" },
     { name = "pypdfium2" },
+    { name = "xlrd" },
 ]
 yara = [
     { name = "yara-x" },
@@ -69,6 +73,8 @@ requires-dist = [
     { name = "libfsapfs-python", marker = "extra == 'apfs'", specifier = ">=20261030" },
     { name = "lz4", marker = "extra == 'dev'", specifier = ">=4.4.5" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=2.4.1" },
+    { name = "olefile", marker = "extra == 'all'", specifier = ">=0.47" },
+    { name = "olefile", marker = "extra == 'preview'", specifier = ">=0.47" },
     { name = "pillow", marker = "extra == 'all'", specifier = ">=13.0.0" },
     { name = "pillow", marker = "extra == 'preview'", specifier = ">=13.0.0" },
     { name = "pillow-heif", marker = "extra == 'all'", specifier = ">=1.9.0" },
@@ -86,6 +92,8 @@ requires-dist = [
     { name = "pyyaml", marker = "extra == 'dev'", specifier = ">=6.0.4" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.17.7" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2026.6" },
+    { name = "xlrd", marker = "extra == 'all'", specifier = ">=2.0.2" },
+    { name = "xlrd", marker = "extra == 'preview'", specifier = ">=2.0.2" },
     { name = "yara-x", marker = "extra == 'all'", specifier = ">=1.25" },
     { name = "yara-x", marker = "extra == 'yara'", specifier = ">=1.25" },
 ]
@@ -377,6 +385,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d0/6f/43edf3be2748d0e40974a5ee046a8bb4c9961a4bdd3e7d5c6dcbf32d1af6/mypy_extensions-1.2.0.tar.gz", hash = "sha256:c6e275a07f1c2fc096b62940452d0eaa3f3af7de45d704787866240a7c6d5a51", size = 6566, upload-time = "2026-11-03T16:26:33.692Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b5/99/7b1adac7e97ce7bbda34792dc6e9b2f5cc5cffd1875883f78a818b2a2687/mypy_extensions-1.2.0-py3-none-any.whl", hash = "sha256:993e7a20aa5671eb41a7132cf555af30062da99729601601b9a8382b11cae768", size = 5114, upload-time = "2026-11-03T16:26:32.731Z" },
+]
+
+[[package]]
+name = "olefile"
+version = "0.47"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/69/1b/077b508e3e500e1629d366249c3ccb32f95e50258b231705c09e3c7a4366/olefile-0.47.zip", hash = "sha256:599383381a0bf3dfbd932ca0ca6515acd174ed48870cbf7fee123d698c192c1c", size = 112240, upload-time = "2023-12-01T16:22:53.025Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/17/d3/b64c356a907242d719fc668b71befd73324e47ab46c8ebbbede252c154b2/olefile-0.47-py2.py3-none-any.whl", hash = "sha256:543c7da2a7adadf21214938bb79c83ea12b473a4b6ee4ad4bf854e7715e13d1f", size = 114565, upload-time = "2023-12-01T16:22:51.518Z" },
 ]
 
 [[package]]
@@ -722,6 +739,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/7a/29/6a1391d31cd00ff9e927215a224a880e1e84e826b64ba80a499e51c074d8/tzdata-2026.6.tar.gz", hash = "sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d", size = 201017, upload-time = "2026-10-28T09:57:09.137Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl", hash = "sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec", size = 348210, upload-time = "2026-10-28T09:57:07.276Z" },
+]
+
+[[package]]
+name = "xlrd"
+version = "2.0.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/07/5a/377161c2d3538d1990d7af382c79f3b2372e880b65de21b01b1a2b78691e/xlrd-2.0.2.tar.gz", hash = "sha256:08b5e25de58f21ce71dc7db3b3b8106c1fa776f3024c54e45b45b374e89234c9", size = 100167, upload-time = "2025-06-14T08:46:39.039Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1a/62/c8d562e7766786ba6587d09c5a8ba9f718ed3fa8af7f4553e8f91c36f302/xlrd-2.0.2-py2.py3-none-any.whl", hash = "sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9", size = 96555, upload-time = "2025-06-14T08:46:37.766Z" },
 ]
 
 [[package]]
