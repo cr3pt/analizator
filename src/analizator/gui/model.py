@@ -117,6 +117,10 @@ class Session:
     def preview(self, path: str, offset: int = 0, size: int = HEX_PAGE) -> bytes:
         return self._need_fs().read(path, max(0, offset), max(0, min(size, MAX_PREVIEW)))
 
+    def safe_preview(self, path: str, plugin: str = "auto", page: int = 0) -> Any:
+        """Checked preview blocks (preview.validate.Preview); decoded only in the worker (T-044)."""
+        return self._need_fs().preview(path, plugin, page)
+
     def metadata(self, path: str) -> dict[str, str]:
         e, xattrs = self._need_fs().stat(path)
 

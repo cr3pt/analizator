@@ -99,4 +99,11 @@ PL: dict[str, str] = {
                   "Reguły YARA kompiluje worker w sandboxie.",
     "NSRL_WARNING": "NSRL to kilka do kilkunastu GB pobierania i import trwający nawet kilka godzin; "
                     "potrzeba kilkudziesięciu GB wolnego miejsca. Kontynuować?",
+    # safe preview (T-044)
+    "Preview": "Podgląd", "Property": "Właściwość", "Value": "Wartość",
+    "Finding": "Wykrycie", "Location": "Miejsce", "Previous": "Poprzednia",
+    "Next": "Następna", "View as:": "Pokaż jako:", "automatic": "automatycznie",
+    "Select a file to preview it safely.": "Wybierz plik, aby bezpiecznie go podejrzeć.",
+    "Decoded in the sandbox; shown as plain text, tables and raw pixels.":
+        "Zdekodowane w piaskownicy; pokazane jako czysty tekst, tabele i surowe piksele.",
 }
