@@ -15,6 +15,8 @@ param(
     [ValidateSet("auto", "winget", "scoop", "script")][string]$UvMethod = "auto"
 )
 $ErrorActionPreference = "Stop"
+$script:OrigPath = $env:PATH
+$script:Uv = ""
 Set-StrictMode -Version 3.0
 
 $PyVer = "3.15"
@@ -26,6 +28,40 @@ function Say([string]$m) { Write-Host $m }
 function Warn([string]$m) { Write-Host "UWAGA: $m" -ForegroundColor Yellow }
 function Fail([string]$m) { Write-Host "BLAD: $m" -ForegroundColor Red; exit 1 }
 function Have([string]$n) { [bool](Get-Command $n -ErrorAction SilentlyContinue) }
+
+# winget/scoop/astral.sh zmieniaja PATH w rejestrze, a nie w biezacym procesie: odswiezamy go
+# i szukamy uv.exe w znanych miejscach, zeby kolejne kroki dzialaly bez nowej powloki.
+function Update-PathFromRegistry {
+    if ($env:OS -ne "Windows_NT") { return }
+    $parts = @()
+    foreach ($scope in "Machine", "User") {
+        $v = [Environment]::GetEnvironmentVariable("Path", $scope)
+        if ($v) { $parts += $v }
+    }
+    if ($parts) { $env:PATH = ($parts -join ";") + ";" + $env:PATH; $script:OrigPath = $env:PATH }
+}
+
+function Find-Uv {
+    Update-PathFromRegistry
+    $c = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($c) { return $c.Source }
+    $cands = @((Join-Path $HOME ".local\bin\uv.exe"), (Join-Path $HOME "scoop\shims\uv.exe"))
+    if ($env:LOCALAPPDATA) {
+        $wg = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet"
+        $cands += Join-Path $wg "Links\uv.exe"
+        $pk = Get-ChildItem (Join-Path $wg "Packages") -Directory -Filter "astral-sh.uv_*" -ErrorAction SilentlyContinue |
+            Get-ChildItem -Filter uv.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($pk) { $cands += $pk.FullName }
+    }
+    foreach ($p in $cands) { if (Test-Path $p -PathType Leaf) { return $p } }
+    ""
+}
+
+function Resolve-Uv {
+    if ($script:Uv -and (Test-Path $script:Uv)) { return }
+    $script:Uv = Find-Uv
+    if (-not $script:Uv) { Fail "uv nie znaleziony po instalacji; otworz nowe okno PowerShell i uruchom instalator ponownie" }
+}
 
 function Get-Environment {
     $isWin = ($env:OS -eq "Windows_NT") -or ($env:AI_FORCE_WINDOWS -eq "1")
@@ -42,10 +78,7 @@ function Get-Environment {
         $admin = (New-Object Security.Principal.WindowsPrincipal $id).IsInRole(
             [Security.Principal.WindowsBuiltInRole]::Administrator)
     }
-    $uv = Get-Command uv -ErrorAction SilentlyContinue
-    $uvPath = ""
-    if ($uv) { $uvPath = $uv.Source }
-    elseif (Test-Path (Join-Path $HOME ".local\bin\uv.exe")) { $uvPath = Join-Path $HOME ".local\bin\uv.exe" }
+    $uvPath = Find-Uv
     [pscustomobject]@{
         Arch = $arch; Build = $build; Name = $name; Admin = $admin; Uv = $uvPath
         Winget = (Have "winget"); Scoop = (Have "scoop"); Cl = (Have "cl")
@@ -99,17 +132,17 @@ function Add-UvStep($envInfo) {
 
 function Add-AppSteps([string]$src, [string]$extras) {
     $src = $src.Replace("'", "''")  # w cudzyslowach pojedynczych
-    Add-Step "Python $PyVer zarzadzany przez uv (bez zmian w Pythonie systemowym)" "uv python install $PyVer"
+    Add-Step "Python $PyVer zarzadzany przez uv (bez zmian w Pythonie systemowym)" ('& $script:Uv python install ' + $PyVer)
     if ($Dev) {
         $flags = "--extra dev"
         foreach ($x in $extras.Split(",")) { if ($x) { $flags += " --extra $x" } }
-        Add-Step "Srodowisko deweloperskie: $src\.venv z extras dev,$extras" "Set-Location '$src'; uv sync --python $PyVer $flags"
+        Add-Step "Srodowisko deweloperskie: $src\.venv z extras dev,$extras" "Set-Location '$src'; & `$script:Uv sync --python $PyVer $flags"
     } else {
         Add-Step "analizator[$extras] jako narzedzie uv (izolowany venv, skrot analizator.exe)" `
-            "uv tool install --force --python $PyVer 'analizator[$extras] @ $src'"
+            "& `$script:Uv tool install --force --python $PyVer 'analizator[$extras] @ $src'"
         # uv sprawdza PATH procesu, a skrypt dopisal do niego ~/.local/bin: sprawdzamy PATH sprzed zmian.
         Add-Step "Dopisanie katalogu narzedzi uv do PATH uzytkownika (jesli go brakuje)" `
-            '$u = (Get-Command uv).Source; $env:PATH = $script:OrigPath; & $u tool update-shell; Add-LocalBin'
+            '$env:PATH = $script:OrigPath; & $script:Uv tool update-shell; Add-LocalBin'
 
     }
 }
@@ -146,7 +179,7 @@ function Show-Environment($e, [string]$src, [string]$extras) {
 function Show-Plan {
     Say ""; Say "== Plan"
     $i = 1
-    foreach ($s in $Plan) { Say "$i. $($s.Desc)"; Say "     > $($s.Cmd)"; $i++ }
+    foreach ($s in $Plan) { Say "$i. $($s.Desc)"; Say ("     > " + ($s.Cmd -replace '& \$script:Uv\b', 'uv')); $i++ }
 }
 
 function Confirm-Plan {
@@ -158,13 +191,13 @@ function Confirm-Plan {
     if (@("t", "T", "tak", "y", "Y", "yes") -notcontains $a) { Say "Przerwano bez zmian."; exit 1 }
 }
 
-$script:OrigPath = $env:PATH
 function Add-LocalBin { $env:PATH = (Join-Path $HOME ".local\bin") + [IO.Path]::PathSeparator + $script:OrigPath }
 
 function Invoke-Plan {
     Add-LocalBin
     foreach ($s in $Plan) {
         Say ""; Say ">> $($s.Desc)"
+        if ($s.Cmd -like '*$script:Uv*') { Resolve-Uv }
         Invoke-Expression $s.Cmd
         if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { Fail "krok nie powiodl sie (kod $LASTEXITCODE): $($s.Cmd)" }
     }
@@ -172,10 +205,12 @@ function Invoke-Plan {
 
 function Test-Install([string]$src) {
     Say ""; Say "== Sprawdzenie"
-    if ($Dev) { Push-Location $src; uv run --python $PyVer analizator --version; Pop-Location }
+    Resolve-Uv
+    if ($Dev) { Push-Location $src; & $script:Uv run --python $PyVer analizator --version; Pop-Location }
     else {
-        $bin = Join-Path (uv tool dir --bin) "analizator.exe"
-        if (-not (Test-Path $bin)) { $bin = Join-Path (uv tool dir --bin) "analizator" }  # testy na pwsh poza Windows
+        $dir = & $script:Uv tool dir --bin
+        $bin = Join-Path $dir "analizator.exe"
+        if (-not (Test-Path $bin)) { $bin = Join-Path $dir "analizator" }  # testy na pwsh poza Windows
         & $bin --version
     }
     if ($LASTEXITCODE -ne 0) { Fail "analizator --version nie dziala" }

@@ -40,3 +40,50 @@ def test_no_gui_and_unknown_extra():
 def test_refuses_without_terminal_or_yes():
     proc = _run()
     assert proc.returncode == 1 and "brak terminala" in proc.stdout
+
+
+_FAKE_UV = """#!/bin/sh
+echo "uv $*" >> "$LOG"
+if [ "$1 $2" = "tool dir" ]; then echo "$BINDIR"; fi
+exit 0
+"""
+
+_FAKE_WINGET = """#!/bin/sh
+echo "winget $*" >> "$LOG"
+d="$LOCALAPPDATA/Microsoft/WinGet/Packages/astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe"
+mkdir -p "$d" && cp "$FAKE_UV" "$d/uv.exe" && chmod +x "$d/uv.exe"
+"""
+
+
+def _exe(path: Path, body: str) -> Path:
+    path.write_text(body)
+    path.chmod(0o755)
+    return path
+
+
+def test_uv_from_winget_used_without_new_shell(tmp_path):
+    """winget puts uv outside the process PATH; later steps must still find and run it."""
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    bindir = tmp_path / "tools bin"
+    bindir.mkdir()
+    _exe(bindir / "analizator", "#!/bin/sh\necho 'analizator 9.9'\n")
+    _exe(fake / "winget", _FAKE_WINGET)
+    home = tmp_path / "home"
+    home.mkdir()
+    log = tmp_path / "log.txt"
+    env = dict(os.environ, AI_FORCE_WINDOWS="1", AI_ARCH="AMD64", HOME=str(home),
+               PATH=f"{fake}:{Path(PWSH).resolve().parent}:/usr/bin:/bin",
+               LOCALAPPDATA=str(tmp_path / "Local App Data"), LOG=str(log), BINDIR=str(bindir),
+               FAKE_UV=str(_exe(tmp_path / "uv-src", _FAKE_UV)))
+    proc = subprocess.run([str(PWSH), "-NoProfile", "-File", str(SCRIPT), "-Yes"], env=env,
+                          text=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=120,
+                          check=False)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    calls = log.read_text().splitlines()
+    assert calls[0].startswith("winget install --id astral-sh.uv")
+    assert calls[1] == "uv python install 3.15"
+    assert calls[2].startswith("uv tool install --force --python 3.15 analizator[")
+    assert calls[3:] == ["uv tool update-shell", "uv tool dir --bin"]
+    assert "analizator 9.9" in proc.stdout
+    assert "> uv python install 3.15" in proc.stdout  # plan shows plain 'uv'
