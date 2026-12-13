@@ -46,7 +46,7 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-012d dostep do dowodu przez IPC | done | — (PR t-012d; patrz HISTORY.md) |
 | T-012e izolacja macOS | zablokowane | — (sandbox-exec nie dziala na macOS 27; decyzja B) |
 | T-012e2 izolacja Linux (Landlock + seccomp) | done | — (komit w zakresie cbb86d0..b39d693; patrz HISTORY.md) |
-| T-012e3 izolacja Windows (AppContainer + Job Object) | w toku | T-012e3a fail-closed (ten PR) |
+| T-012e3 izolacja Windows (AppContainer + Job Object) | w toku | e3a, e3b, e3d done; e3c (dynamic code, win32k) i e3e (sprzatanie) zostaly |
 | T-012e4.1 filtr seccomp aarch64 | done | — (test interpreterem BPF; brak prawdziwego aarch64) |
 | T-012e4.2 Landlock smoke-test | done | — (lokalnie; job CI tylko recznie) |
 | T-012e5 naprawa filtra BPF, bootstrap, sciezek Landlock | done | — (patrz HISTORY.md, komit "(ten PR)") |
@@ -139,7 +139,7 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-012e3a | Fail-closed: brak sandboxa workera = odmowa kazdego polecenia czytajacego dowod (worker/gate.py) | S | - | tests/test_gate.py; --unsafe-no-sandbox nie omija | DONE | 2026-12-12 |
 | T-012e3b | Spawn workera na Windows: AppContainer bez capabilities (CreateAppContainerProfile), PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, Job Object (kill-on-close, 1 proces, limit pamieci), tylko dziedziczone uchwyty IPC | M | T-012e3a | Worker w AppContainer zwraca hello przez IPC na windows-latest | DONE | 2026-12-13 test_win_sandbox 4/4 na Windows 11 Marcina (siec, plik domowy, odczyt pliku uzytkownika, proces potomny zablokowane); CREATE_NO_WINDOW powodowal 0xC0000142 |
 | T-012e3c | Mitigation policies (child process, dynamic code, win32k, obrazy zdalne/niskiej integralnosci, extension points) + low integrity jako fallback | M | T-012e3b | Testy negatywne: siec, plik poza tmp, CreateProcess, VirtualAlloc RWX koncza sie bledem | TODO | |
-| T-012e3d | Podpiecie do supervisor/bootstrap na Windows (limity zamiast rlimit, kill grupy przez Job), zdjecie bramki dla win32 | M | T-012e3c | Pelny pytest na windows-latest | DOING | 2026-12-13: supervisor._workdir/launch.starter, bootstrap weryfikuje token, Job zamiast rlimit, bramka otwarta dla win32, --unsafe-no-sandbox odrzucany na Windows; tests/test_worker_win.py do uruchomienia na Windows |
+| T-012e3d | Podpiecie do supervisor/bootstrap na Windows (limity zamiast rlimit, kill grupy przez Job), zdjecie bramki dla win32 | M | T-012e3c | Pelny pytest na windows-latest | DONE | 2026-12-13: Windows 11 Marcina: test_worker_win + test_win_sandbox + test_gate 29 passed; run dir bez mkdtemp (0o700 = DACL tylko wlasciciela) |
 | T-012e3e | Usuniecie starego supervisor_win.py/sandbox_windows.py, dokumentacja | S | T-012e3d | - | TODO | |
 | T-012e4.1 | Filtr seccomp aarch64 | S | T-012e2 | Test w repo | DONE | test interpreterem BPF; brak uruchomienia na prawdziwym aarch64 |
 | T-012e4.2 | Landlock smoke-test | S | T-012e2 | scripts/landlock_smoke.py zwraca 0 | DONE | lokalnie; job CI tylko recznie |
