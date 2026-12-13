@@ -2,9 +2,10 @@
 """Fail-closed gate for evidence access (SPEC 4.6 p.5): no OS sandbox for workers = no evidence.
 
 Every entry point that reads evidence (open_evidence, acquire, collect) calls
-require_worker_sandbox() BEFORE touching the path. On a host without an implemented worker
-sandbox (Windows until T-012e3, any other non-Linux/non-macOS OS) it raises, and
---unsafe-no-sandbox does NOT lift it: that flag only exists where a sandbox exists to disable.
+require_worker_sandbox() BEFORE touching the path. Sandboxed hosts: Linux (Landlock+seccomp),
+macOS (Seatbelt), Windows (AppContainer+Job, T-012e3d; the worker verifies its token and exits
+with a sandbox error otherwise). Any other OS raises, and --unsafe-no-sandbox does NOT lift it.
+On Windows --unsafe-no-sandbox is refused by run_worker (no unsandboxed path there).
 """
 import sys
 
@@ -17,14 +18,21 @@ class SandboxUnavailable(UnsupportedPlatform):
 
 def has_worker_sandbox(platform: str | None = None) -> bool:
     platform = sys.platform if platform is None else platform
-    return platform == "darwin" or platform.startswith("linux")
+    return platform in ("darwin", "win32") or platform.startswith("linux")
 
 
 def require_worker_sandbox(platform: str | None = None) -> None:
     platform = sys.platform if platform is None else platform
     if has_worker_sandbox(platform):
         return
-    what = "Windows" if platform == "win32" else platform
     raise SandboxUnavailable(
-        f"evidence access refused on {what}: the parser worker has no OS sandbox on this host yet "
-        "(PLAN T-012e3); --unsafe-no-sandbox does not apply here. Analyse on macOS or Linux.")
+        f"evidence access refused on {platform}: the parser worker has no OS sandbox on this host; "
+        "--unsafe-no-sandbox does not apply here. Analyse on macOS, Linux or Windows.")
+
+
+def refuse_unsandboxed_windows(sandbox: bool, platform: str | None = None) -> None:
+    """Windows: workers always run in the AppContainer (Marcin 2026-12-12: no bypass)."""
+    platform = sys.platform if platform is None else platform
+    if platform == "win32" and not sandbox:
+        raise SandboxUnavailable("--unsafe-no-sandbox is not available on Windows: workers always "
+                                 "run in the AppContainer sandbox")

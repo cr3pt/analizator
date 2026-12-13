@@ -171,6 +171,7 @@ def test_bootstrap_rejects_non_object_params():
 def test_sandbox_mode_names():
     assert sandbox_mode("linux") == "landlock+seccomp"
     assert sandbox_mode("darwin") == "seatbelt"
+    assert sandbox_mode("win32") == "appcontainer+job"
 
 
 def test_read_and_stat_ops_on_fake_fs():

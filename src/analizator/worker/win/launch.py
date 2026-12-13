@@ -7,9 +7,10 @@ process, which the child-process policy (correctly) forbids. Packages come via P
 import os
 import sys
 import tempfile
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Any
 
 from analizator.worker.win import appcontainer
 from analizator.worker.win.spawn import SandboxedProcess, spawn
@@ -33,9 +34,11 @@ def pythonpath() -> list[str]:
 
 
 @contextmanager
-def container() -> Iterator[Container]:
+def container(extra_dirs: Sequence[str] = ()) -> Iterator[Container]:
+    """extra_dirs: more import roots the worker must read (supervisor's extra_pythonpath)."""
     with appcontainer.profile_sid() as sid:
-        changed = appcontainer.ensure_runtime_readable(sid, appcontainer.runtime_dirs(pythonpath()))
+        dirs = appcontainer.runtime_dirs([*pythonpath(), *extra_dirs])
+        changed = appcontainer.ensure_runtime_readable(sid, dirs)
         yield Container(sid, appcontainer.folder(sid), tuple(changed))
 
 
@@ -55,6 +58,20 @@ def worker_env(tmpdir: str, extra: Mapping[str, str] | None = None) -> dict[str,
     env.update({v: os.environ[v] for v in _PROFILE_VARS if os.environ.get(v)})
     env.update(extra or {})
     return env
+
+
+def starter(c: Container) -> Callable[[list[str], dict[str, str], str, Any], SandboxedProcess]:
+    """Popen replacement for supervisor._run: same cmd/env/cwd, started inside the container.
+    The venv launcher in cmd[0] is replaced by the base interpreter; PATH/LANG/TMPDIR are dropped."""
+
+    def run(cmd: list[str], env: dict[str, str], cwd: str, limits: Any) -> SandboxedProcess:
+        full = worker_env(cwd)
+        full["PYTHONPATH"] = os.pathsep.join(p for p in (env.get("PYTHONPATH"), full["PYTHONPATH"]) if p)
+        full.update({k: v for k, v in env.items() if k not in ("PATH", "LANG", "TMPDIR", "PYTHONPATH")})
+        exe = interpreter() if cmd[0] == sys.executable else cmd[0]
+        return spawn([exe, *cmd[1:]], full, cwd, c.sid, limits.memory_bytes, limits.cpu_seconds)
+
+    return run
 
 
 def start(c: Container, args: Sequence[str], tmpdir: str, memory_bytes: int, cpu_seconds: int,

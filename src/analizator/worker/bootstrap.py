@@ -9,7 +9,8 @@ or main(inp, out, params) when params-json (a JSON object from the parent, <= MA
 Linux: Landlock + seccomp; macOS: Seatbelt (T-038). Both REQUIRED; failure = exit code 3 and
 "sandbox error" on stderr (SPEC 4.6 p.4). The writable directory comes from ANALIZATOR_WORKER_TMP,
 created by the supervisor for this run only.
-Other hosts (Windows until T-012e3): refused by worker.gate before anything else (fail closed).
+Windows: AppContainer + Job applied by the parent at creation (worker/win); here only verified.
+Other hosts: refused by worker.gate before anything else (fail closed).
 """
 import importlib
 import json
@@ -31,6 +32,11 @@ def _sandbox() -> None:
     from analizator.worker.gate import require_worker_sandbox
 
     require_worker_sandbox()  # unknown host: fail closed, even with --unsafe-no-sandbox
+    if sys.platform == "win32":  # applied by the parent at creation; verified here, no bypass
+        from analizator.worker.win.verify import check_sandboxed
+
+        check_sandboxed()
+        return
     if os.environ.get(NO_SANDBOX_ENV) == "1":
         print("WARNING: worker sandbox disabled (--unsafe-no-sandbox)", file=sys.stderr)
         return
@@ -63,7 +69,8 @@ def main(argv: list[str]) -> int:
     os.dup2(devnull, 0)
     os.close(devnull)
     os.dup2(2, 1)
-    apply_rlimits(limits)
+    if sys.platform != "win32":  # Windows: the Job Object carries the limits (worker/win/spawn.py)
+        apply_rlimits(limits)
     try:
         _sandbox()
     except Exception as exc:  # noqa: BLE001 - any sandbox failure is a hard error

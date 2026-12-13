@@ -1,5 +1,6 @@
 # FILE: tests/test_gate.py
-"""Fail-closed evidence gate (SPEC 4.6 p.5): Windows without a worker sandbox never opens evidence."""
+"""Fail-closed evidence gate (SPEC 4.6 p.5): a host without a worker sandbox never opens evidence.
+Windows has one since T-012e3d (AppContainer); a made-up "plan9" host stands in for the rest."""
 import types
 
 import pytest
@@ -26,8 +27,8 @@ EVIDENCE_COMMANDS = [
 
 
 @pytest.fixture
-def windows(monkeypatch):
-    monkeypatch.setattr(gate, "sys", types.SimpleNamespace(platform="win32"))
+def windows(monkeypatch):  # name kept from T-012e3a: an unsandboxed host
+    monkeypatch.setattr(gate, "sys", types.SimpleNamespace(platform="plan9"))
 
 
 @pytest.fixture
@@ -37,7 +38,7 @@ def img(tmp_path):
     return p
 
 
-@pytest.mark.parametrize("plat,ok", [("linux", True), ("darwin", True), ("win32", False),
+@pytest.mark.parametrize("plat,ok", [("linux", True), ("darwin", True), ("win32", True),
                                      ("cygwin", False), ("freebsd14", False)])
 def test_platforms(plat, ok):
     assert gate.has_worker_sandbox(plat) is ok
@@ -50,7 +51,7 @@ def test_platforms(plat, ok):
 
 def test_open_evidence_reads_nothing(windows, monkeypatch, img):
     monkeypatch.setattr(isolated, "sniff", lambda p: pytest.fail("evidence was read"))
-    with pytest.raises(SandboxUnavailable, match="Windows"):
+    with pytest.raises(SandboxUnavailable, match="plan9"):
         isolated.open_evidence(str(img))
     with pytest.raises(SandboxUnavailable):
         isolated.open_evidence(str(img), sandbox=False)
@@ -81,5 +82,12 @@ def test_cli_refuses(windows, tmp_path, img, capsys, argv):
     src.mkdir()
     fill = {"img": str(img), "case": str(tmp_path / "case"), "out": str(tmp_path / "out.bin"), "dir": str(src)}
     assert cli.main([a.format(**fill) for a in argv]) == 1
-    assert "evidence access refused on Windows" in capsys.readouterr().err
+    assert "evidence access refused on plan9" in capsys.readouterr().err
     assert not (tmp_path / "out.bin").exists()
+
+
+def test_windows_refuses_unsafe_no_sandbox():
+    gate.refuse_unsandboxed_windows(True, "win32")
+    gate.refuse_unsandboxed_windows(False, "linux")
+    with pytest.raises(SandboxUnavailable, match="not available on Windows"):
+        gate.refuse_unsandboxed_windows(False, "win32")
