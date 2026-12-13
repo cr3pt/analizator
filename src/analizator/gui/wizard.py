@@ -23,6 +23,7 @@ from analizator.commands_fs import printable
 from analizator.gui import wizard_plan as wp
 from analizator.gui.case_tabs import COMMON_ZONES
 from analizator.gui.dialogs import is_locked_error
+from analizator.gui.i18n import tr
 from analizator.gui.model import Session, partition_label
 from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.wizard_pages import ERRORS, CasePage, Page, SourcePage, UnlockPage, plain
@@ -51,8 +52,8 @@ class PartitionPage(Page):
         self.info = plain()
         form = QFormLayout()
         form.addRow(self.info)
-        form.addRow("Partition", self.parts)
-        form.addRow("APFS volume", self.volume)
+        form.addRow(tr("Partition"), self.parts)
+        form.addRow(tr("APFS volume"), self.volume)
         self.body.addLayout(form)
         self.finish_layout()
 
@@ -81,7 +82,7 @@ class PartitionPage(Page):
             item.setData(ROLE, p.index)
             self.parts.addItem(item)
         if not parts:
-            item = QListWidgetItem("whole image")
+            item = QListWidgetItem(tr("whole image"))
             item.setData(ROLE, None)
             self.parts.addItem(item)
         self.parts.setCurrentRow(best)
@@ -122,15 +123,15 @@ class OptionsPage(Page):
         self.tz.setEditable(True)
         self.tz.addItems(COMMON_ZONES + sorted(available_timezones() - set(COMMON_ZONES)))
         self.tz.setCurrentText(tz or "UTC")
-        self.scan = QCheckBox("Scan with detectors (persistence, malware, artifacts)")
+        self.scan = QCheckBox(tr("Scan with detectors (persistence, malware, artifacts)"))
         self.scan.setChecked(True)
-        self.detectors = QPushButton("Detectors, hash database, YARA...")
+        self.detectors = QPushButton(tr("Detectors, hash database, YARA..."))
         self.detectors.clicked.connect(self._choose)
         self.scan.toggled.connect(self.detectors.setEnabled)
-        self.chosen = plain("All detectors.")
-        self.timeline = QCheckBox("Build the MACB timeline after the scan")
+        self.chosen = plain(tr("All detectors."))
+        self.timeline = QCheckBox(tr("Build the MACB timeline after the scan"))
         form = QFormLayout()
-        form.addRow("Time zone", self.tz)
+        form.addRow(tr("Time zone"), self.tz)
         form.addRow(self.scan)
         form.addRow(self.detectors, self.chosen)
         form.addRow(self.timeline)
@@ -177,8 +178,9 @@ class SummaryPage(Page):
 class OpenWizard(QWizard):
     def __init__(self, parent: QWidget | None, examiner: str, tz: str | None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Open evidence")
+        self.setWindowTitle(tr("Open evidence"))
         self.setOption(QWizard.WizardOption.NoBackButtonOnStartPage)
+        self.setWizardStyle(QWizard.WizardStyle.ModernStyle)  # same look on every OS
         self.plan = wp.Plan(examiner=examiner, tz=tz)
         self.pages = (CasePage(examiner), SourcePage(), UnlockPage(), PartitionPage(), OptionsPage(tz),
                       SummaryPage())

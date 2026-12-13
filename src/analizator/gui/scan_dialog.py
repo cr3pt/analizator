@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.gui.dialogs import pick_dir, pick_open
+from analizator.gui.i18n import tr
 from analizator.gui.jobs import detector_help
 
 COLUMNS = 3
@@ -23,8 +24,8 @@ COLUMNS = 3
 class ScanDialog(QDialog):
     def __init__(self, parent: QWidget | None, target_label: str) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Scan")
-        info = QLabel(f"Scan: {target_label}")
+        self.setWindowTitle(tr("Scan"))
+        info = QLabel(f"{tr('Scan')}: {target_label}")
         info.setTextFormat(Qt.TextFormat.PlainText)
         self.boxes: dict[str, QCheckBox] = {}
         grid = QGridLayout()
@@ -36,7 +37,7 @@ class ScanDialog(QDialog):
             grid.addWidget(box, i // COLUMNS, i % COLUMNS)
         toggles = QHBoxLayout()
         for text, state in (("All", True), ("None", False)):
-            btn = QPushButton(text)
+            btn = QPushButton(tr(text))
             btn.clicked.connect(lambda _=False, s=state: self.set_all(s))
             toggles.addWidget(btn)
         toggles.addStretch()
@@ -57,16 +58,16 @@ class ScanDialog(QDialog):
         row = QWidget()
         lay = QHBoxLayout(row)
         lay.setContentsMargins(0, 0, 0, 0)
-        lbl = QLabel(label)
+        lbl = QLabel(tr(label))
         lbl.setTextFormat(Qt.TextFormat.PlainText)
         edit = QLineEdit()
         lay.addWidget(lbl)
         lay.addWidget(edit, 1)
-        pick = QPushButton("File...")
+        pick = QPushButton(tr("File..."))
         pick.clicked.connect(lambda: edit.setText(pick_open(self, label, start=edit.text()) or edit.text()))
         lay.addWidget(pick)
         if allow_dir:
-            pick_d = QPushButton("Folder...")
+            pick_d = QPushButton(tr("Folder..."))
             pick_d.clicked.connect(lambda: edit.setText(pick_dir(self, label, edit.text()) or edit.text()))
             lay.addWidget(pick_d)
         return row, edit

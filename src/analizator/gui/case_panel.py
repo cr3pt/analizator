@@ -1,0 +1,122 @@
+# FILE: src/analizator/gui/case_panel.py
+"""Case side panel and the start page shown before anything is open (T-040g).
+
+Labels are PLAIN text; evidence names only ever reach setText of a PlainText label or a list item.
+"""
+from collections.abc import Callable
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QPushButton,
+    QSpinBox,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from analizator.commands_fs import printable
+from analizator.gui.i18n import tr
+
+
+def label(text: str = "", role: str = "", wrap: bool = True) -> QLabel:
+    lbl = QLabel(text)
+    lbl.setTextFormat(Qt.TextFormat.PlainText)
+    lbl.setWordWrap(wrap)
+    if role:
+        lbl.setProperty("role", role)
+    return lbl
+
+
+def _line() -> QFrame:
+    line = QFrame()
+    line.setFrameShape(QFrame.Shape.HLine)
+    line.setFrameShadow(QFrame.Shadow.Sunken)
+    return line
+
+
+class CasePanel(QWidget):
+    """Case name and examiner, evidence list (with an empty-state hint), partition and APFS volume."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setMinimumWidth(280)
+        self.case_name = label(tr("No case open"), "heading")
+        self.examiner = label("", "muted")
+        self.evidence = QListWidget()
+        self.evidence.setAlternatingRowColors(True)
+        self.evidence_empty = label(tr("No evidence yet. Use Case > Add image... "
+                                       "or Open evidence... to add a disk image."), "muted")
+        self.evidence_empty.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.evidence_stack = QStackedWidget()
+        self.evidence_stack.addWidget(self.evidence)
+        self.evidence_stack.addWidget(self.evidence_empty)
+        self.parts = QComboBox()
+        self.volume = QSpinBox()
+        self.volume.setRange(0, 99)
+        self.volume.setToolTip(tr("APFS volume index inside the container"))
+        form = QFormLayout()
+        form.setVerticalSpacing(8)
+        form.addRow(label(tr("Partition"), wrap=False), self.parts)
+        form.addRow(label(tr("APFS volume"), wrap=False), self.volume)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 8, 12, 12)
+        lay.setSpacing(8)
+        lay.addWidget(self.case_name)
+        lay.addWidget(self.examiner)
+        lay.addWidget(_line())
+        lay.addWidget(label(tr("Evidence"), "heading"))
+        lay.addWidget(self.evidence_stack, 1)
+        lay.addWidget(_line())
+        lay.addWidget(label(tr("File system"), "heading"))
+        lay.addLayout(form)
+        self.show_case(None, "")
+
+    def show_case(self, name: str | None, examiner: str) -> None:
+        self.case_name.setText(printable(name) if name else tr("No case open"))
+        self.examiner.setText(f"{tr('Examiner')}: {printable(examiner)}" if examiner else "")
+        self.update_empty()
+
+    def update_empty(self) -> None:
+        self.evidence_stack.setCurrentIndex(1 if self.evidence.count() == 0 else 0)
+
+
+class StartPage(QWidget):
+    """What to do first, instead of empty tables."""
+
+    def __init__(self, actions: list[tuple[str, str, Callable[[], object]]]) -> None:
+        super().__init__()
+        box = QWidget()
+        box.setMaximumWidth(620)
+        inner = QVBoxLayout(box)
+        inner.setSpacing(14)
+        inner.addWidget(label(tr("No case open"), "empty-title"))
+        inner.addWidget(label(tr("START_HINT"), "muted"))
+        buttons = QHBoxLayout()
+        buttons.setSpacing(10)
+        self.buttons: list[QPushButton] = []
+        for i, (text, tip, slot) in enumerate(actions):
+            btn = QPushButton(tr(text))
+            btn.setToolTip(tr(tip))
+            if i == 0:
+                btn.setProperty("role", "primary")
+                btn.setDefault(True)
+            btn.clicked.connect(lambda _=False, f=slot: f())
+            buttons.addWidget(btn)
+            self.buttons.append(btn)
+        buttons.addStretch()
+        inner.addLayout(buttons)
+        inner.addWidget(label(tr("READ_ONLY_NOTE"), "muted"))
+        outer = QVBoxLayout(self)
+        outer.addStretch(1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(box, 3)
+        row.addStretch(1)
+        outer.addLayout(row)
+        outer.addStretch(2)
