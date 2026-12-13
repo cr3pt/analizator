@@ -37,7 +37,14 @@ lustro: zmienna `UV_PYTHON_INSTALL_MIRROR`).
 ## Windows: `.\install.ps1` (niewspierany host)
 ```
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -DryRun
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
+Samo `.\install.ps1` zwykle konczy sie bledem „running scripts is disabled on this system” (domyslna ExecutionPolicy
+Restricted, a plik z pobranego ZIP-a ma znacznik Zone.Identifier). `-ExecutionPolicy Bypass` dotyczy tylko tego
+jednego uruchomienia i niczego nie zmienia w ustawieniach systemu.
+Po instalacji uv (winget/scoop/astral.sh) instalator odswieza PATH z rejestru i szuka `uv.exe` w znanych miejscach
+(`%LOCALAPPDATA%\Microsoft\WinGet\Links` i `Packages`, `~\.local\bin`, `~\scoop\shims`), a dalsze kroki wywoluje
+pelna sciezka, wiec nie trzeba otwierac nowej powloki.
 Opcje: `-Extras`, `-NoGui`, `-Dev`, `-Source`, `-UvMethod auto|winget|scoop|script`, `-Yes`.
 Bez administratora; uv z winget (`--scope user`), scoop albo astral.sh. Domyslne extras bez `dmg` (wymaga MSVC Build Tools).
 Ostrzega, ze do czasu sandboxa workera (T-012e3) analizator na Windows odmawia otwierania dowodow (fail-closed);
@@ -48,5 +55,6 @@ dzialaja tylko polecenia bez dowodu (report, sigma, note/tag, audit-verify, hash
   Landlock ABI 7, `QApplication` offscreen z PySide6 dziala. Brakujace po instalacji biblioteki dotycza tylko QtWebEngine/Multimedia (nieuzywane).
 - Fedora 43 i Arch (kontenery): wykrycie dnf/pacman i plan pakietow; instalacja `--no-system` (repozytoria dystrybucji niedostepne z sandboxa).
 - openSUSE: tylko plan (nazwy pakietow niesprawdzone). Debian 13: repozytoria niedostepne z sandboxa, nazwy jak w Ubuntu 24.04.
-- install.ps1: pwsh 7.5 na Linuksie z `AI_FORCE_WINDOWS=1` (plan, bledy, instalacja uv tool); na prawdziwym Windows niesprawdzony.
+- install.ps1: pwsh 7.5 na Linuksie z `AI_FORCE_WINDOWS=1` (plan, bledy, instalacja uv tool, uv z winget poza PATH).
+  Windows 11 / PowerShell 5.1 (Marcin, 2026-12-13): krok 2 padal na „'uv' is not recognized” po winget; naprawione.
 - macOS: testy z atrapami (`tests/test_install_sh.py`); na prawdziwym Macu do sprawdzenia przez Marcina.
