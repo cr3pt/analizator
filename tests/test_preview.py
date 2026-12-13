@@ -211,8 +211,13 @@ def test_preview_in_sandboxed_worker(tmp_path):
     db, wal = make_db(tmp_path / "dbsrc", wal_rows=("z WAL",))
     (tree / "m.db").write_bytes(db)
     (tree / "m.db-wal").write_bytes(wal)
+    import gzip
+    from pathlib import Path
+
+    pst = Path(__file__).parent / "data" / "javalibpst" / "dist-list.pst.gz"
+    (tree / "o.pst").write_bytes(gzip.decompress(pst.read_bytes()))
     img = tmp_path / "fs.img"
-    subprocess.run(["mke2fs", "-q", "-t", "ext4", "-F", "-d", str(tree), str(img), "4M"],
+    subprocess.run(["mke2fs", "-q", "-t", "ext4", "-F", "-d", str(tree), str(img), "8M"],
                    check=True, capture_output=True)
     ev = open_evidence(str(img))
     fs = WorkerFs(ev, Partition(0, 0, ev.info().size, "none", ""))
@@ -227,5 +232,10 @@ def test_preview_in_sandboxed_worker(tmp_path):
     m = fs.preview("/m.db", page=1)
     rows = [b for b in m.blocks if b.get("title", "").startswith("Table:")][0]["rows"]
     assert [r[2] for r in rows] == ["cześć\\u202e", "z WAL"]
+    import importlib.util
+
+    if importlib.util.find_spec("pypff"):
+        o = fs.preview("/o.pst")  # libpff (native) under Landlock + seccomp
+        assert o.plugin == "pst" and any(b.get("title") == "Messages" for b in o.blocks)
     with pytest.raises(EvidenceError):
         fs.preview("/")
