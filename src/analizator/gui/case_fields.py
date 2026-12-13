@@ -21,6 +21,7 @@ from analizator.commands_fs import printable
 from analizator.gui import jobs
 from analizator.gui import wizard_plan as wp
 from analizator.gui.dialogs import pick_dir
+from analizator.gui.i18n import tr
 
 
 class NewCaseFields(QWidget):
@@ -31,7 +32,7 @@ class NewCaseFields(QWidget):
         self.preview = QLabel()
         self.preview.setTextFormat(Qt.TextFormat.PlainText)
         self.preview.setWordWrap(True)
-        browse = QPushButton("Choose folder...")
+        browse = QPushButton(tr("Choose folder..."))
         browse.clicked.connect(self.browse)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
@@ -39,9 +40,9 @@ class NewCaseFields(QWidget):
         row.addWidget(browse)
         form = QFormLayout(self)
         form.setContentsMargins(0, 0, 0, 0)
-        form.addRow("Save in folder", row)
-        form.addRow("Case name", self.name)
-        form.addRow("Case directory", self.preview)
+        form.addRow(tr("Save in folder"), row)
+        form.addRow(tr("Case name"), self.name)
+        form.addRow(tr("Case directory"), self.preview)
         self.location.textChanged.connect(self._update)
         self.name.textChanged.connect(self._update)
         self._update()
@@ -65,15 +66,15 @@ class NewCaseFields(QWidget):
 class NewCaseDialog(QDialog):
     def __init__(self, parent: QWidget | None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("New case")
+        self.setWindowTitle(tr("New case"))
         self.fields = NewCaseFields()
         self.error = QLabel()
         self.error.setTextFormat(Qt.TextFormat.PlainText)
-        self.error.setStyleSheet("color: #c0392b")
+        self.error.setProperty("role", "error")
         self.error.setWordWrap(True)
         self.result_path = ""
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Create case")
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Create case"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay = QVBoxLayout(self)

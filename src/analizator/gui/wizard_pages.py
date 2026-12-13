@@ -30,6 +30,7 @@ from analizator.gui import wizard_plan as wp
 from analizator.gui.case_fields import NewCaseFields
 from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import pick_dir, pick_open, pick_save
+from analizator.gui.i18n import tr
 from analizator.gui.jobs import Unlock
 
 ERRORS = (OSError, ValueError, RuntimeError)
@@ -48,7 +49,7 @@ def path_row(edit: QLineEdit, *buttons: tuple[str, object]) -> QWidget:
     lay.setContentsMargins(0, 0, 0, 0)
     lay.addWidget(edit, 1)
     for text, slot in buttons:
-        btn = QPushButton(text)
+        btn = QPushButton(tr(text))
         btn.clicked.connect(lambda _=False, f=slot: f())
         lay.addWidget(btn)
     return row
@@ -59,10 +60,10 @@ class Page(QWizardPage):
 
     def __init__(self, title: str, subtitle: str) -> None:
         super().__init__()
-        self.setTitle(title)
-        self.setSubTitle(subtitle)
+        self.setTitle(tr(title))
+        self.setSubTitle(tr(subtitle))
         self.error = plain()
-        self.error.setStyleSheet("color: #c0392b")
+        self.error.setProperty("role", "error")
         self.body = QVBoxLayout(self)
 
     @property
@@ -90,8 +91,8 @@ class CasePage(Page):
     def __init__(self, examiner: str) -> None:
         super().__init__("Case", "Every command is recorded in the case's audit log. "
                                  "A new case directory gets the .noindex suffix so Spotlight skips it.")
-        self.new = QRadioButton("New case")
-        self.existing = QRadioButton("Open existing case")
+        self.new = QRadioButton(tr("New case"))
+        self.existing = QRadioButton(tr("Open existing case"))
         self.new.setChecked(True)
         self.fields = NewCaseFields()
         self.path = QLineEdit()
@@ -99,7 +100,7 @@ class CasePage(Page):
         existing = QWidget()
         ex_form = QFormLayout(existing)
         ex_form.setContentsMargins(0, 0, 0, 0)
-        ex_form.addRow("Case directory", path_row(self.path, ("Choose folder...", self._browse)))
+        ex_form.addRow(tr("Case directory"), path_row(self.path, ("Choose folder...", self._browse)))
         self.stack = QStackedWidget()
         self.stack.addWidget(self.fields)
         self.stack.addWidget(existing)
@@ -111,7 +112,7 @@ class CasePage(Page):
         self.body.addLayout(form)
         self.body.addWidget(self.stack)
         tail = QFormLayout()
-        tail.addRow("Examiner", self.examiner)
+        tail.addRow(tr("Examiner"), self.examiner)
         self.body.addLayout(tail)
         self.finish_layout()
 
@@ -137,7 +138,7 @@ class SourcePage(Page):
         self.stack = QStackedWidget()
         row = QHBoxLayout()
         for i, text in enumerate(("Evidence already in the case", "Image file", "Device (acquire an image)")):
-            btn = QRadioButton(text)
+            btn = QRadioButton(tr(text))
             self.kinds.addButton(btn, i)
             row.addWidget(btn)
         self.kinds.idToggled.connect(self._kind_toggled)
@@ -148,8 +149,8 @@ class SourcePage(Page):
         self.device, self.out = QLineEdit(), QLineEdit()
         self.device.setPlaceholderText(wp.device_hint())
         self.fmt = QComboBox()
-        self.fmt.addItem("RAW (dd)", "raw")
-        self.fmt.addItem("EnCase E01", "e01")
+        self.fmt.addItem(tr("RAW (dd)"), "raw")
+        self.fmt.addItem(tr("EnCase E01"), "e01")
         self.meta = {name: QLineEdit() for name in ("case-number", "evidence-number", "description", "notes")}
         self.stack.addWidget(self._form(("Evidence", self.existing)))
         self.stack.addWidget(self._form(("Image", path_row(self.image, ("Browse...", self._browse_image),
@@ -172,7 +173,7 @@ class SourcePage(Page):
         box = QWidget()
         form = QFormLayout(box)
         for label, widget in rows:
-            form.addRow(label, widget)
+            form.addRow(tr(label) if label else label, widget)
         return box
 
     def initializePage(self) -> None:  # noqa: N802 - Qt naming
@@ -233,21 +234,21 @@ class UnlockPage(Page):
     def __init__(self) -> None:
         super().__init__("Encryption", "A password or FileVault recovery key is used only with a legal basis "
                                        "(warrant, consent, order). The audit log records the basis, never the secret.")
-        self.enabled = QCheckBox("The evidence is encrypted (DMG password or FileVault APFS volume)")
+        self.enabled = QCheckBox(tr("The evidence is encrypted (DMG password or FileVault APFS volume)"))
         self.kind = QComboBox()
-        self.kind.addItem("Password", "password")
-        self.kind.addItem("FileVault recovery key", "recovery")
+        self.kind.addItem(tr("Password"), "password")
+        self.kind.addItem(tr("FileVault recovery key"), "recovery")
         self.secret = QLineEdit()
         self.secret.setEchoMode(QLineEdit.EchoMode.Password)
         self.basis = QLineEdit()
-        self.basis.setPlaceholderText("warrant / consent / order number")
+        self.basis.setPlaceholderText(tr("warrant / consent / order number"))
         self.info = plain()
         form = QFormLayout()
         form.addRow(self.enabled)
         form.addRow(self.info)
-        form.addRow("Secret", self.kind)
-        form.addRow("Password / key", self.secret)
-        form.addRow("Legal basis", self.basis)
+        form.addRow(tr("Secret"), self.kind)
+        form.addRow(tr("Password / key"), self.secret)
+        form.addRow(tr("Legal basis"), self.basis)
         self.enabled.toggled.connect(self._toggle)
         self.body.addLayout(form)
         self.finish_layout()
