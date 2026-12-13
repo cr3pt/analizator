@@ -21,6 +21,7 @@ from analizator.hashing import Digests
 from analizator.imageio import open_image
 from analizator.isolated import IsolatedImage, open_evidence
 from analizator.isolated import partition_table as scan_partitions
+from analizator.rules.installed import hashdb_path, is_keyword, yara_rules
 from analizator.timeutil import to_iso
 from analizator.unlock import audit_details, secret
 
@@ -182,14 +183,26 @@ def _progress(a: argparse.Namespace, counts: Counter[str]) -> Callable[..., None
     return tick
 
 
+def _yara(spec: str | None) -> tuple[bytes, str, int, str] | None:
+    """(rules, SHA-256, files, what was used for the audit log). 'installed' = compiled by `rules update`."""
+    if not spec:
+        return None
+    if is_keyword(spec):
+        data, digest, files, name = yara_rules(spec)
+        return data, digest, files, f"installed:{name}"
+    return (*compile_rules(spec), spec)
+
+
 def cmd_scan(a: argparse.Namespace) -> int:
     if not a.case:
         raise ValueError("--case is required for scan")
+    if is_keyword(a.hashdb):
+        a.hashdb = hashdb_path(a.hashdb)[0]
     if a.hashdb and not Path(a.hashdb).is_file():
         raise ValueError(f"hash database not found: {a.hashdb}")
+    rules = _yara(getattr(a, "yara", None))  # before the case: a bad rule set creates nothing
     case = _case(a)
     assert case is not None
-    rules = compile_rules(a.yara) if getattr(a, "yara", None) else None
     hdb = HashDB(a.hashdb) if a.hashdb else None
     errors: list[str] = []
     counts: Counter[str] = Counter()
@@ -205,7 +218,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                        "detectors": dets + (["hashes"] if hdb else []), "hashdb": a.hashdb,
                                        "tool_version": __version__, "sandbox": _sandbox(a), **audit_details(a),
                                        "parser_process": "worker" if USE_WORKER else "in-process",
-                                       "yara": {"path": a.yara, "sha256": rules[1], "files": rules[2]}
+                                       "yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}
                                        if rules else None})
 
             tick = _progress(a, counts)

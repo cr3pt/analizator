@@ -1,0 +1,102 @@
+# FILE: src/analizator/gui/i18n_pl.py
+"""Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
+
+PL: dict[str, str] = {
+    # menus and toolbar
+    "&Case": "&Sprawa", "&Analysis": "&Analiza", "A&nnotate": "&Adnotacje", "&Report": "&Raport",
+    "&View": "&Widok", "&Help": "Pomo&c", "Main toolbar": "Główny pasek narzędzi",
+    "Open evidence...": "Otwórz dowód...", "New case...": "Nowa sprawa...", "Open case...": "Otwórz sprawę...",
+    "Add image...": "Dodaj obraz...", "Browse image (no case)...": "Przeglądaj obraz (bez sprawy)...",
+    "Examiner...": "Badający...", "Quit": "Zakończ", "Scan...": "Skanuj...", "Timeline": "Oś czasu",
+    "Tag...": "Tag...", "Note...": "Notatka...", "Bookmark...": "Zakładka...", "Report...": "Raport...",
+    "Verify audit log": "Weryfikuj dziennik audytu", "About analizator": "O programie analizator",
+    "Theme": "Motyw", "System": "Systemowy", "Light": "Jasny", "Dark": "Ciemny", "Language": "Język",
+    "The language changes the next time analizator starts.":
+        "Język zmieni się po ponownym uruchomieniu programu analizator.",
+    # main window
+    "Case": "Sprawa", "Evidence": "Dowody", "File system": "System plików", "Partition": "Partycja",
+    "APFS volume": "Wolumen APFS", "APFS volume index inside the container": "Numer wolumenu APFS w kontenerze",
+    "No case open": "Brak otwartej sprawy",
+    "No evidence yet. Use Case > Add image... or Open evidence... to add a disk image.":
+        "Brak dowodów. Dodaj obraz dysku: Sprawa > Dodaj obraz... albo Otwórz dowód...",
+    "Examiner": "Badający", "Ready": "Gotowe", "Files": "Pliki", "Artifacts": "Artefakty", "Log": "Dziennik",
+    "Notes && tags": "Notatki i tagi", "whole image": "cały obraz",
+    "Step-by-step wizard": "Kreator krok po kroku", "A case directory (*.noindex)": "Katalog sprawy (*.noindex)",
+    "Nothing is recorded": "Nic nie jest zapisywane",
+    "Open case directory (*.noindex)": "Otwórz katalog sprawy (*.noindex)",
+    "Add evidence image (read-only)": "Dodaj obraz dowodowy (tylko odczyt)",
+    "Browse image (read-only, nothing is recorded)": "Przeglądaj obraz (tylko odczyt, nic nie jest zapisywane)",
+    "Name recorded in the audit log:": "Nazwisko zapisywane w dzienniku audytu:",
+    "START_HINT": "Otwórz dowód... prowadzi przez wszystkie kroki: nowa lub istniejąca sprawa, obraz dysku "
+                  "albo urządzenie, szyfrowanie, partycja i skanowanie. Możesz też otworzyć istniejącą sprawę "
+                  "albo przejrzeć obraz bez zapisywania czegokolwiek.",
+    "READ_ONLY_NOTE": "Dowody są tylko odczytywane: obrazy dekoduje odizolowany proces (piaskownica); "
+                      "nic nie jest montowane, uruchamiane ani otwierane w innej aplikacji.",
+    "ABOUT": "analizator: informatyka śledcza (DFIR) w trybie tylko do odczytu.\nDowody są parsowane w "
+             "piaskownicy, nigdy montowane ani uruchamiane. Każda zmiana sprawy trafia do dziennika audytu.",
+    "STATUS_READONLY": "Tylko odczyt · piaskownica",
+    # tables
+    "Filter (text in any column)": "Filtr (tekst w dowolnej kolumnie)", "ID": "ID", "Severity": "Waga",
+    "Module": "Moduł", "Kind": "Rodzaj", "Path": "Ścieżka", "Time": "Czas", "ATT&CK": "ATT&CK", "Tags": "Tagi",
+    "Detail": "Szczegóły", "MACB": "MACB", "Source": "Źródło", "Type": "Typ", "Target": "Cel", "Text": "Tekst",
+    "Author": "Autor", "Name": "Nazwa", "Size": "Rozmiar", "Modified": "Zmodyfikowano", "Flags": "Flagi",
+    "Hex": "Hex", "Metadata": "Metadane",
+    "from YYYY-MM-DD [HH:MM]": "od RRRR-MM-DD [GG:MM]", "to YYYY-MM-DD [HH:MM]": "do RRRR-MM-DD [GG:MM]",
+    "Time zone for every displayed time": "Strefa czasowa wszystkich wyświetlanych czasów",
+    "Build timeline": "Zbuduj oś czasu",
+    # dialogs
+    "Scan": "Skanowanie", "All": "Wszystkie", "None": "Żaden", "File...": "Plik...", "Folder...": "Folder...",
+    "Hash database (hashdb-import):": "Baza hashy (hashdb-import):",
+    "YARA rules (file or directory):": "Reguły YARA (plik lub katalog):",
+    "Unlock encrypted evidence": "Odblokuj zaszyfrowany dowód",
+    "FileVault recovery key (APFS volume)": "Klucz odzyskiwania FileVault (wolumen APFS)",
+    "warrant / consent / order number": "nakaz / zgoda / numer postanowienia",
+    "Password / key": "Hasło / klucz", "Legal basis": "Podstawa prawna",
+    "New case": "Nowa sprawa", "Create case": "Utwórz sprawę", "Choose folder...": "Wybierz folder...",
+    "Save in folder": "Zapisz w folderze", "Case name": "Nazwa sprawy", "Case directory": "Katalog sprawy",
+    # wizard
+    "Open evidence": "Otwórz dowód", "Open existing case": "Otwórz istniejącą sprawę",
+    "Every command is recorded in the case's audit log. A new case directory gets the .noindex suffix "
+    "so Spotlight skips it.": "Każde polecenie trafia do dziennika audytu sprawy. Nowy katalog sprawy dostaje "
+                               "przyrostek .noindex, żeby Spotlight go pomijał.",
+    "Evidence is only read. Images are decoded in the sandboxed worker; nothing is mounted or opened by "
+    "another application.": "Dowód jest tylko odczytywany. Obrazy dekoduje proces w piaskownicy; nic nie jest "
+                            "montowane ani otwierane w innej aplikacji.",
+    "Evidence already in the case": "Dowód już w sprawie", "Image file": "Plik obrazu",
+    "Device (acquire an image)": "Urządzenie (wykonaj obraz)", "Image": "Obraz", "Format": "Format",
+    "Browse...": "Przeglądaj...", "Bundle...": "Pakiet...", "New image": "Nowy obraz", "RAW (dd)": "RAW (dd)",
+    "EnCase E01": "EnCase E01", "E01 case number": "E01: numer sprawy", "E01 evidence number": "E01: numer dowodu",
+    "E01 description": "E01: opis", "E01 notes": "E01: notatki", "Encryption": "Szyfrowanie",
+    "A password or FileVault recovery key is used only with a legal basis (warrant, consent, order). "
+    "The audit log records the basis, never the secret.":
+        "Hasła lub klucza odzyskiwania FileVault używa się tylko na podstawie prawnej (nakaz, zgoda, "
+        "postanowienie). Dziennik audytu zapisuje podstawę, nigdy sekret.",
+    "The evidence is encrypted (DMG password or FileVault APFS volume)":
+        "Dowód jest zaszyfrowany (hasło DMG lub wolumen APFS z FileVault)",
+    "Secret": "Sekret", "Password": "Hasło", "FileVault recovery key": "Klucz odzyskiwania FileVault",
+    "The partition table is read in the sandboxed worker. Next opens the chosen file system once to check "
+    "that it can be read.": "Tablicę partycji odczytuje proces w piaskownicy. Dalej otwiera raz wybrany "
+                            "system plików, żeby sprawdzić, czy da się go odczytać.",
+    "Analysis": "Analiza",
+    "Times are stored in UTC; the zone only changes how they are shown (timeline, artifacts, report).":
+        "Czasy są zapisywane w UTC; strefa zmienia tylko sposób ich wyświetlania (oś czasu, artefakty, raport).",
+    "Time zone": "Strefa czasowa",
+    "Scan with detectors (persistence, malware, artifacts)": "Skanuj detektorami (persystencja, malware, artefakty)",
+    "Detectors, hash database, YARA...": "Detektory, baza hashy, YARA...", "All detectors.": "Wszystkie detektory.",
+    "Build the MACB timeline after the scan": "Zbuduj oś czasu MACB po skanowaniu", "Summary": "Podsumowanie",
+    "Finish runs these steps in order; each one opens a progress window and stops the chain if it fails.":
+        "Zakończ wykonuje te kroki po kolei; każdy otwiera okno postępu i przerywa łańcuch, jeśli się nie powiedzie.",
+    # rules and databases (T-042f)
+    "Rules and databases...": "Reguły i bazy...", "Rules and databases": "Reguły i bazy",
+    "Installed version": "Zainstalowana wersja",
+    "Installed (UTC)": "Zainstalowano (UTC)", "Licence": "Licencja", "not installed": "brak",
+    "Update selected": "Aktualizuj zaznaczone", "Verify": "Weryfikuj", "Folder:": "Katalog:",
+    "Select at least one source.": "Zaznacz co najmniej jedno źródło.",
+    "Installed": "Zainstalowane", "Use the content installed by Rules and databases":
+        "Użyj zawartości zainstalowanej w oknie Reguły i bazy",
+    "RULES_HINT": "Reguły YARA, Sigma, katalog MITRE ATT&CK i bazy hashy NSRL. Aktualizacja to jedyna operacja "
+                  "korzystająca z sieci; analiza czyta tylko lokalną kopię sprawdzaną z manifestem (SHA-256). "
+                  "Reguły YARA kompiluje worker w sandboxie.",
+    "NSRL_WARNING": "NSRL to kilka do kilkunastu GB pobierania i import trwający nawet kilka godzin; "
+                    "potrzeba kilkudziesięciu GB wolnego miejsca. Kontynuować?",
+}

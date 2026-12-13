@@ -1,0 +1,109 @@
+# FILE: tests/test_gui_rules.py
+"""T-042f: Analysis > Rules and databases... (offscreen; jobs run in-process with a patched network)."""
+import os
+
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from analizator.gui import jobs, runner
+from analizator.gui.rules_model import installed_kind, large_selected, rows
+
+pytestmark = pytest.mark.integration
+needs_yara = pytest.mark.skipif(__import__("importlib").util.find_spec("yara_x") is None,
+                                reason="yara-x not installed")
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+def test_jobs_validate_sources():
+    assert jobs.rules_update_job(["sigma-core"]).args == ("rules", "update", "sigma-core")
+    assert jobs.rules_verify_job().args == ("rules", "verify")
+    with pytest.raises(ValueError):
+        jobs.rules_update_job([])
+    with pytest.raises(ValueError, match="unknown source"):
+        jobs.rules_update_job(["--all; rm"])
+
+
+def test_model_defaults_and_nsrl():
+    r = {x.name: x for x in rows()}
+    assert r["yara-forge-core"].checked and not r["yara-forge-extended"].checked
+    assert r["nsrl-modern-minimal"].large and not r["nsrl-modern-minimal"].checked
+    assert all(not x.version for x in r.values())
+    assert large_selected(["sigma-core", "nsrl-ios-minimal"]) == ["nsrl-ios-minimal"]
+    assert not installed_kind("yara")
+
+
+@needs_yara
+def test_dialog_updates_and_refreshes(qapp, tmp_path, monkeypatch):
+    from test_rules import install_yara
+
+    from analizator.gui.rules_dialog import RulesDialog
+
+    calls = []
+
+    def run(job):
+        calls.append(job.args)
+        install_yara(monkeypatch, tmp_path)  # what `rules update` would have done
+        return 0
+
+    dlg = RulesDialog(None, run=run)
+    assert dlg.selected() == ["yara-forge-core", "sigma-core", "attack-enterprise"]
+    dlg.set_selected(["yara-forge-core"])
+    assert dlg.update_selected() == 0 and calls == [("rules", "update", "yara-forge-core")]
+    assert dlg.table.item(0, 3).text() == "20261206" and installed_kind("yara")
+    assert dlg.verify() == 0 and calls[-1] == ("rules", "verify")
+
+
+def test_dialog_nsrl_needs_confirmation(qapp, monkeypatch):
+    from analizator.gui.rules_dialog import RulesDialog
+
+    calls = []
+    dlg = RulesDialog(None, run=lambda job: calls.append(job.args) or 0)
+    dlg.set_selected(["nsrl-ios-minimal"])
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.No)
+    assert dlg.update_selected() == 1 and calls == []
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes)
+    assert dlg.update_selected() == 0 and calls == [("rules", "update", "nsrl-ios-minimal")]
+    dlg.set_selected([])
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: None)
+    assert dlg.update_selected() == 1
+
+
+def test_menu_entry_runs_verify_through_cli(qapp, monkeypatch):
+    """The real path: main window menu -> RulesDialog -> CLI job (in-process) -> exit code."""
+    from analizator.gui.app import MainWindow
+    from analizator.gui.rules_dialog import RulesDialog
+
+    monkeypatch.setattr(runner, "IN_PROCESS", True)
+    win = MainWindow()
+    try:
+        assert win.actions_by_name["rules"].isEnabled()  # no case needed
+        seen = {}
+        monkeypatch.setattr(RulesDialog, "exec", lambda self: seen.setdefault("code", self.verify()))
+        win.actions_by_name["rules"].trigger()
+        assert seen["code"] == 0
+        assert "OK: 0 source(s)" in win.log.toPlainText()
+    finally:
+        win.close()
+
+
+@needs_yara
+def test_scan_dialog_offers_installed(qapp, tmp_path, monkeypatch):
+    from test_rules import install_yara
+
+    from analizator.gui.scan_dialog import ScanDialog
+
+    install_yara(monkeypatch, tmp_path)
+    dlg = ScanDialog(None, "x")
+    from PySide6.QtWidgets import QPushButton
+    buttons = [b for b in dlg.findChildren(QPushButton) if b.text() == "Installed"]
+    assert len(buttons) == 1  # YARA only: no NSRL installed
+    buttons[0].click()
+    assert dlg.yara_path() == "installed"

@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.commands_fs import printable
+from analizator.gui.i18n import tr
 from analizator.gui.jobs import Unlock
 from analizator.gui.wizard_plan import existing_ancestor
 
@@ -84,19 +85,19 @@ class UnlockDialog(QDialog):
 
     def __init__(self, parent: QWidget | None, target: str, reason: str = "") -> None:
         super().__init__(parent)
-        self.setWindowTitle("Unlock encrypted evidence")
+        self.setWindowTitle(tr("Unlock encrypted evidence"))
         info = QLabel(printable(f"{target}\n{reason}".strip()))
         info.setTextFormat(Qt.TextFormat.PlainText)
         info.setWordWrap(True)
         self.secret = QLineEdit()
         self.secret.setEchoMode(QLineEdit.EchoMode.Password)
-        self.recovery = QCheckBox("FileVault recovery key (APFS volume)")
+        self.recovery = QCheckBox(tr("FileVault recovery key (APFS volume)"))
         self.basis = QLineEdit()
-        self.basis.setPlaceholderText("warrant / consent / order number")
+        self.basis.setPlaceholderText(tr("warrant / consent / order number"))
         form = QFormLayout()
-        form.addRow("Password / key", self.secret)
+        form.addRow(tr("Password / key"), self.secret)
         form.addRow("", self.recovery)
-        form.addRow("Legal basis", self.basis)
+        form.addRow(tr("Legal basis"), self.basis)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)

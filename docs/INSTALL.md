@@ -34,6 +34,31 @@ Gdy uv zainstaluje przedpremierowego Pythona (stary uv), instalator ostrzega: `u
 Siec z blokada astral.sh: `--uv-method pipx` (Python pobierany z wydan python-build-standalone na GitHubie;
 lustro: zmienna `UV_PYTHON_INSTALL_MIRROR`).
 
+## Reguly i bazy do analizy (T-042)
+Ostatni krok instalacji: `analizator rules update`. To jedyne miejsce, gdzie analizator korzysta z sieci; analiza
+czyta tylko lokalna kopie. Blad pobierania nie przerywa instalacji (ponow: `analizator rules update`).
+`--no-rules` / `-NoRules` pomija krok, `--rules a,b` / `-Rules a,b` wybiera zrodla, `--all-rules` / `-AllRules` = wszystko poza NSRL.
+
+| Zrodlo | Domyslnie | Rozmiar | Licencja | Do czego |
+|---|---|---|---|---|
+| yara-forge-core | tak (z extra yara) | 2 MB, ~5000 regul | rozne, per zestaw (naglowek w .yar) | `scan --yara installed` |
+| yara-forge-extended | nie | 3 MB, ~10800 regul | jw. | `scan --yara installed:yara-forge-extended` |
+| sigma-core / sigma-all | core tak | 1,5 / 3 MB | Detection Rule License 1.1 | na razie tylko pobierane (dopasowanie: T-042e) |
+| attack-enterprise | tak | 50 MB (STIX) | MITRE ATT&CK Terms of Use | nazwy i taktyki technik w raporcie i eksporcie Sigma |
+| nsrl-modern-minimal / nsrl-ios-minimal | nie | 18 GB / 5,6 GB | NIST, domena publiczna | `scan --hashdb installed` (znane dobre pliki) |
+
+Katalog: macOS `~/Library/Application Support/analizator/rules` (z `.metadata_never_index`), Linux `~/.local/share/analizator/rules`,
+Windows `%LOCALAPPDATA%\analizator\rules`; inny przez `ANALIZATOR_DATA_DIR`. `manifest.json` zapisuje URL, wersje (tag wydania),
+SHA-256 i rozmiar pobrania, licencje oraz SHA-256 kazdego pliku; `analizator rules verify` sprawdza zgodnosc, a `scan` odmawia
+uzycia pliku innego niz w manifescie. Archiwa sa rozpakowywane bez `..`, symlinkow i z limitem rozmiaru; reguly YARA kompiluje
+worker w sandboxie (bledne pliki sa pomijane i wypisane w `compile-errors.txt`). NSRL: SHA-1 sprawdzany z plikiem `.sha` NIST,
+import do bazy hashy trwa dlugo i wymaga kilkudziesieciu GB wolnego miejsca.
+Antywirus (np. Microsoft Defender) moze uznac pliki regul YARA za podejrzane, bo zawieraja fragmenty malware; wtedy
+`rules verify` pokaze brakujacy plik.
+W GUI: Analiza > Reguly i bazy... (lista zrodel, zaznaczenie, Aktualizuj zaznaczone, Weryfikuj; NSRL wymaga potwierdzenia),
+a w oknie skanu przycisk "Zainstalowane" wpisuje `installed` dla YARA i bazy hashy.
+Komendy: `analizator rules list --available`, `analizator rules update --dry-run`, `analizator rules path`.
+
 ## Windows: `.\install.ps1`
 ```
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -DryRun

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.commands_fs import printable
+from analizator.gui.i18n import tr
 from analizator.gui.model import Session, as_text, format_meta, hexdump, human_size
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -38,13 +39,18 @@ class FilesView(QSplitter):
         super().__init__(parent)
         self.session: Session | None = None
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Name", "Size", "Modified", "Flags"])
+        self.tree.setHeaderLabels([tr(h) for h in ("Name", "Size", "Modified", "Flags")])
         self.hex_view, self.text_view, self.meta_view = viewer(), viewer(), viewer()
         self.tabs = QTabWidget()
         for widget, title in ((self.hex_view, "Hex"), (self.text_view, "Text"), (self.meta_view, "Metadata")):
-            self.tabs.addTab(widget, title)
+            self.tabs.addTab(widget, tr(title))
+        self.tree.setAlternatingRowColors(True)
+        self.tree.setUniformRowHeights(True)
+        for col, width in enumerate((300, 90, 170)):
+            self.tree.setColumnWidth(col, width)
         self.addWidget(self.tree)
         self.addWidget(self.tabs)
+        self.setSizes([620, 480])
         self.tree.itemExpanded.connect(self._expand)
         self.tree.currentItemChanged.connect(self._select)
 

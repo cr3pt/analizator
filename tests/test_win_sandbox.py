@@ -32,6 +32,14 @@ t("user_read", lambda: open(sys.argv[2], "rb").read())
 t("loopback", lambda: socket.create_connection(("127.0.0.1", int(sys.argv[3])), timeout=3).close())
 t("internet", lambda: socket.create_connection(("1.1.1.1", 53), timeout=3).close())
 t("child", lambda: subprocess.run([sys.executable, "-c", "0"], timeout=10))
+def rwx():
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.VirtualAlloc.restype = ctypes.c_void_p
+    k.VirtualAlloc.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_ulong, ctypes.c_ulong)
+    if not k.VirtualAlloc(None, 4096, 0x3000, 0x40):  # MEM_COMMIT|MEM_RESERVE, PAGE_EXECUTE_READWRITE
+        raise OSError(ctypes.get_last_error())
+t("rwx", rwx)
 t("stdin", lambda: r.__setitem__("echo", sys.stdin.readline().strip()))
 print(json.dumps(r), flush=True)
 """
@@ -77,7 +85,7 @@ def test_probe(box, tmp_path):
     assert rc == 0, err
     r = json.loads(out)
     assert r["verify"] == "ok" and r["tmp_write"] == "ok" and r["cwd_write"] == "ok" and r["echo"] == "hello", r
-    for k in ("home_write", "user_read", "loopback", "internet", "child"):
+    for k in ("home_write", "user_read", "loopback", "internet", "child", "rwx"):  # rwx: dynamic-code ban
         assert r[k] != "ok", (k, r)
     assert not os.path.exists(os.path.join(home, "pwn.txt"))
 

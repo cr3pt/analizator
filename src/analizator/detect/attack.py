@@ -2,7 +2,8 @@
 """Offline MITRE ATT&CK (Enterprise, macOS-relevant) catalogue and case summaries (T-018).
 
 Only techniques the detectors emit (plus common macOS ones usable from YARA meta) are listed;
-an unknown ID is reported as such rather than guessed. Source: attack.mitre.org Enterprise matrix; names checked by hand, re-check on ATT&CK updates.
+an unknown ID is reported as such rather than guessed. When `rules update` installed the ATT&CK
+STIX catalogue (T-042), describe() uses it first. Source: attack.mitre.org Enterprise matrix; names checked by hand, re-check on ATT&CK updates.
 """
 from collections import Counter
 from collections.abc import Iterable
@@ -37,7 +38,14 @@ TECHNIQUES: dict[str, tuple[str, tuple[str, ...]]] = {
 
 
 def describe(tid: str) -> dict[str, Any]:
-    name, tactics = TECHNIQUES.get(tid, ("(not in the offline catalogue)", ()))
+    """Installed ATT&CK catalogue (`rules update`, current names/tactics) first, then the built-in list."""
+    from analizator.rules.installed import attack_catalogue
+
+    t = attack_catalogue().get(tid)
+    if isinstance(t, dict) and isinstance(t.get("name"), str) and isinstance(t.get("tactics"), list):
+        name, tactics = t["name"], tuple(str(x) for x in t["tactics"])
+    else:
+        name, tactics = TECHNIQUES.get(tid, ("(not in the offline catalogue)", ()))
     return {"id": tid, "name": name, "tactics": list(tactics),
             "url": f"https://attack.mitre.org/techniques/{tid.replace('.', '/')}/"}
 

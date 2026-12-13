@@ -286,6 +286,8 @@ def _run(
                             "overrides at your own risk")
     elif done and hello is not None and rc == 0:
         status = "ok"
+    elif done and hello is not None and rc == 1 and errors:
+        status = "failed"  # orderly exit: the task reported why (bad evidence, not a worker fault)
     else:
         status = "crashed"
         detail = detail or ("worker exited without done" if rc == 0 else "")

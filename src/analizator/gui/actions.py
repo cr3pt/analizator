@@ -1,0 +1,132 @@
+# FILE: src/analizator/gui/actions.py
+"""Menu bar and toolbar of the main window (T-040g).
+
+Every command sits in a menu; the toolbar keeps only the everyday ones, grouped, with icons from
+the Qt style (no files, nothing downloaded). Theme and language choices are kept in QSettings.
+"""
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QSettings, QSize, Qt
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence
+from PySide6.QtWidgets import QApplication, QStyle, QToolBar
+
+from analizator.gui import theme
+from analizator.gui.dialogs import message
+from analizator.gui.i18n import LANGUAGES, language, tr
+
+if TYPE_CHECKING:
+    from analizator.gui.app import MainWindow
+
+SP = QStyle.StandardPixmap
+SEP = None
+TOOLBAR = ("wizard", SEP, "open", "add", SEP, "scan", "timeline", SEP, "report")
+THEME_NAMES = {"system": "System", "light": "Light", "dark": "Dark"}
+
+
+def settings() -> QSettings:
+    return QSettings("analizator", "analizator")
+
+
+def _specs(win: MainWindow) -> dict[str, list]:
+    """menu title -> [(name, text, icon, shortcut, slot) or SEP]"""
+    ct = win.ct
+    return {
+        "&Case": [("wizard", "Open evidence...", SP.SP_DialogOpenButton, QKeySequence.StandardKey.Open,
+                   win.open_wizard), SEP,
+                  ("new", "New case...", SP.SP_FileDialogNewFolder, QKeySequence.StandardKey.New, win.new_case_dialog),
+                  ("open", "Open case...", SP.SP_DirOpenIcon, "Ctrl+Shift+O", win.open_case_dialog),
+                  ("add", "Add image...", SP.SP_DriveHDIcon, "Ctrl+I", win.add_image_dialog), SEP,
+                  ("browse", "Browse image (no case)...", SP.SP_FileDialogContentsView, None, win.browse_image),
+                  ("examiner", "Examiner...", SP.SP_DirHomeIcon, None, win.set_examiner), SEP,
+                  ("quit", "Quit", SP.SP_DialogCloseButton, QKeySequence.StandardKey.Quit, win.close)],
+        "&Analysis": [("scan", "Scan...", SP.SP_MediaPlay, "Ctrl+R", win.scan),
+                      ("timeline", "Timeline", SP.SP_FileDialogListView, "Ctrl+T", ct.build_timeline), SEP,
+                      ("rules", "Rules and databases...", SP.SP_BrowserReload, None, win.rules_dialog)],
+        "A&nnotate": [("tag", "Tag...", SP.SP_FileDialogInfoView, None, lambda: ct.annotate("tag")),
+                      ("note", "Note...", SP.SP_FileIcon, None, lambda: ct.annotate("note")),
+                      ("bookmark", "Bookmark...", SP.SP_ArrowDown, "Ctrl+B", lambda: ct.annotate("bookmark"))],
+        "&Report": [("report", "Report...", SP.SP_DialogSaveButton, "Ctrl+E", ct.export_report),
+                    ("verify", "Verify audit log", SP.SP_DialogApplyButton, None, ct.verify_audit)],
+    }
+
+
+def _action(win: MainWindow, text: str, icon: SP, shortcut: str | QKeySequence.StandardKey | None,
+            slot: Callable[[], object]) -> QAction:
+    action = QAction(win.style().standardIcon(icon), tr(text), win)
+    if shortcut is not None:
+        action.setShortcut(QKeySequence(shortcut))
+    tip = tr(text).rstrip(".")
+    action.setToolTip(f"{tip} ({action.shortcut().toString(QKeySequence.SequenceFormat.NativeText)})"
+                      if shortcut is not None else tip)
+    action.triggered.connect(lambda _checked=False, f=slot: f())
+    return action
+
+
+def build(win: MainWindow) -> dict[str, QAction]:
+    actions: dict[str, QAction] = {}
+    bar = win.menuBar()
+    for title, items in _specs(win).items():
+        menu = bar.addMenu(tr(title))
+        for item in items:
+            if item is SEP:
+                menu.addSeparator()
+                continue
+            name, text, icon, shortcut, slot = item
+            actions[name] = _action(win, text, icon, shortcut, slot)
+            menu.addAction(actions[name])
+    _view_menu(win)
+    help_menu = bar.addMenu(tr("&Help"))
+    about = help_menu.addAction(tr("About analizator"))
+    about.triggered.connect(lambda: message(win, tr("ABOUT"), warning=False))
+    _toolbar(win, actions)
+    return actions
+
+
+def _toolbar(win: MainWindow, actions: dict[str, QAction]) -> None:
+    tool = QToolBar(tr("Main toolbar"))
+    tool.setObjectName("main")
+    tool.setMovable(False)
+    tool.setIconSize(QSize(20, 20))
+    tool.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    for name in TOOLBAR:
+        if name is SEP:
+            tool.addSeparator()
+        else:
+            tool.addAction(actions[name])
+    win.addToolBar(tool)
+
+
+def _view_menu(win: MainWindow) -> None:
+    menu = win.menuBar().addMenu(tr("&View"))
+    themes = menu.addMenu(tr("Theme"))
+    group = QActionGroup(win)
+    current = str(settings().value("ui/theme", "system"))
+    for mode in theme.MODES:
+        act = themes.addAction(tr(THEME_NAMES[mode]))
+        act.setCheckable(True)
+        act.setChecked(mode == current)
+        act.triggered.connect(lambda _c=False, m=mode: set_theme(m))
+        group.addAction(act)
+    langs = menu.addMenu(tr("Language"))
+    lgroup = QActionGroup(win)
+    for code, name in LANGUAGES.items():
+        act = langs.addAction(name)
+        act.setCheckable(True)
+        act.setChecked(code == language())
+        act.triggered.connect(lambda _c=False, c=code: _set_language(win, c))
+        lgroup.addAction(act)
+    menu.addSeparator()
+    menu.addAction(win.case_dock.toggleViewAction())
+
+
+def set_theme(mode: str) -> None:
+    settings().setValue("ui/theme", mode)
+    app = QApplication.instance()
+    if isinstance(app, QApplication):
+        theme.apply(app, mode)
+
+
+def _set_language(win: MainWindow, code: str) -> None:
+    settings().setValue("ui/lang", code)
+    message(win, tr("The language changes the next time analizator starts."), warning=False)
