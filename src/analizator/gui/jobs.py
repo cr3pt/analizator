@@ -92,6 +92,17 @@ def hash_job(case: str, image: str, examiner: str | None = None, unlock: Unlock 
     return Job(f"Add evidence {Path(image).name}", ("hash", *_case(case, examiner), *t.args()), env=t.env())
 
 
+def acquire_job(case: str, source: str, out: str, fmt: str = "raw", examiner: str | None = None,
+                meta: dict[str, str] | None = None) -> Job:
+    """RAW/E01 image of a device; acquire records it as evidence of the case (E01 headers from meta)."""
+    args = ["acquire", *_case(case, examiner), source, "--out", out, "--format", fmt]
+    for name, value in (meta or {}).items():
+        if name not in ("case-number", "evidence-number", "description", "notes"):
+            raise ValueError(f"unknown E01 header {name!r}")
+        args += [f"--{name}", value] if value else []
+    return Job(f"Acquire {Path(source).name}", tuple(args), writes=out)
+
+
 def scan_job(case: str, target: Target, disabled: list[str], examiner: str | None = None,
              hashdb: str | None = None, yara: str | None = None, tz: str | None = None) -> Job:
     known = set(detector_help())
