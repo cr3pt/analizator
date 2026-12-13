@@ -32,6 +32,10 @@ class WorkerFailed(RuntimeError):
     """The worker did not finish normally (crash, limit, protocol or sandbox error)."""
 
 
+class EvidenceError(RuntimeError):
+    """The worker ran normally and reported that it cannot use the evidence (e.g. no filesystem)."""
+
+
 class InProcessFs:
     def __init__(self, fs: Any) -> None:
         self._fs = fs
@@ -134,6 +138,8 @@ class WorkerFs:
                          params={**params, "volume": self._volume,
                                  "secret_kind": self._unlock[0] if self._unlock else None})
         errors = list(res.errors)
+        if res.status == "failed":
+            raise EvidenceError("; ".join(errors[-3:])[:500])
         if res.status != "ok":
             last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]
             raise WorkerFailed(f"worker {res.status}: {'; '.join([*errors[-3:], *last])}"[:500])

@@ -63,6 +63,8 @@ def _run(handler: Any, params: dict[str, Any], sandbox: bool, limits: Limits,
     from analizator.worker.supervisor import run_worker
 
     res = run_worker(TASK, limits, handler, params=params, sandbox=sandbox, secret=secret)
+    if res.status == "failed":
+        raise IsolatedImageError(f"{params['container']}: {'; '.join(res.errors[-3:])}"[:500])
     if res.status != "ok" or len(res.artifacts) != 1:
         last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]
         kind = params["container"]

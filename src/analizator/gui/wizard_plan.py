@@ -14,7 +14,7 @@ from pathlib import Path
 
 from analizator.commands_fs import _check_tz
 from analizator.gui import jobs
-from analizator.imageio import sniff
+from analizator.imageio import check_not_archive, sniff
 
 SOURCES = ("case", "image", "device")  # evidence already in the case | image file | device to acquire
 ENCRYPTED = "encrypted-dmg"
@@ -108,6 +108,8 @@ def check_image(path: str) -> str:
         kind = sniff(str(p))
     except OSError as exc:
         raise ValueError(f"cannot read {p}: {exc}") from exc
+    if kind == "archive":
+        check_not_archive(str(p))
     if kind == "logical":
         raise ValueError("this is a logical archive (collect); open the files it lists instead")
     return kind
