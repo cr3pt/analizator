@@ -118,4 +118,25 @@ PL: dict[str, str] = {
     "Select a file to preview it safely.": "Wybierz plik, aby bezpiecznie go podejrzeć.",
     "Decoded in the sandbox; shown as plain text, tables and raw pixels.":
         "Zdekodowane w piaskownicy; pokazane jako czysty tekst, tabele i surowe piksele.",
+    # T-045e: LLM assistant
+    "LLM assistant": "Asystent LLM", "LLM assistant...": "Asystent LLM...",
+    "Summary of the case": "Podsumowanie sprawy", "Ask a question": "Zadaj pytanie",
+    "Hypotheses and ATT&CK": "Hipotezy i ATT&CK",
+    "Explain the selected artifact": "Wyjaśnij zaznaczony artefakt",
+    "Question about the case": "Pytanie o sprawę", "Run": "Uruchom",
+    "Cited records (double click)": "Cytowane rekordy (dwuklik)", "History": "Historia",
+    "empty = the only model on the server": "puste = jedyny model na serwerze",
+    "Save settings": "Zapisz ustawienia", "Model:": "Model:", "Local endpoint:": "Lokalny endpoint:",
+    "Open a case first.": "Najpierw otwórz sprawę.",
+    "type a question first": "Najpierw wpisz pytanie.",
+    "select an artifact first": "Najpierw zaznacz artefakt na karcie Artefakty.",
+    "LLM_BANNER": "Wygenerowane przez lokalny LLM ({model}). To trop, nie dowód: sprawdź każde "
+                  "twierdzenie w cytowanych rekordach.",
+    "Claims:": "Twierdzenia:", "ATT&CK:": "ATT&CK:", "Gaps / next steps:": "Luki / następne kroki:",
+    "UNVERIFIED: no valid record": "NIEPOTWIERDZONE: brak poprawnego rekordu",
+    "Removed (not in the given records/catalogue):": "Usunięte (spoza przekazanych rekordów/katalogu):",
+    "The model did not return the expected JSON:": "Model nie zwrócił oczekiwanego JSON:",
+    "LLM_HINT": "Lokalny model językowy (Ollama, llama.cpp, LM Studio) dostaje tylko rekordy z bazy "
+                "sprawy, nigdy bajty dowodu, i tylko przez localhost. Odpowiedź to trop, nie dowód: "
+                "sprawdź każde twierdzenie w cytowanych rekordach.",
 }

@@ -194,3 +194,26 @@ def _subparser(parser: argparse.ArgumentParser, name: str) -> argparse.ArgumentP
         if isinstance(action, argparse._SubParsersAction):
             return action.choices[name]
     raise KeyError(name)
+
+
+def llm_job(case: str, task: str, examiner: str | None = None, question: str | None = None,
+            artifact: int | None = None, lang: str = "en") -> Job:
+    """`llm <task> --json` (T-045e): the only network is the CLI's loopback-only call."""
+    from analizator.llm.types import TASKS
+
+    if task not in TASKS:
+        raise ValueError(f"unknown assistant task {task!r}")
+    args = ["llm", task, *_case(case, examiner), "--json", "--lang", lang]
+    if task == "ask":
+        if not question or not question.strip():
+            raise ValueError("type a question first")
+        args.append(question.strip())
+    if task == "explain":
+        if artifact is None:
+            raise ValueError("select an artifact first")
+        args += ["--artifact", str(artifact)]
+    return Job(f"LLM {task}", tuple(args))
+
+
+def llm_config_job(url: str, model: str) -> Job:
+    return Job("LLM settings", ("llm", "config", "--url", url.strip(), "--model", model.strip()))

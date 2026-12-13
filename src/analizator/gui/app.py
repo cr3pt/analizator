@@ -104,7 +104,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.central)
 
     def _update_actions(self) -> None:
-        for name in ("add", "tag", "note", "bookmark", "report", "verify"):
+        for name in ("add", "tag", "note", "bookmark", "report", "verify", "assistant"):
             self.actions_by_name[name].setEnabled(self.case is not None)
         for name in ("scan", "timeline"):
             self.actions_by_name[name].setEnabled(self.case is not None and self.session is not None)
@@ -345,6 +345,15 @@ class MainWindow(QMainWindow):
         from analizator.gui.rules_dialog import RulesDialog
 
         RulesDialog(self, run=self.run).exec()
+
+    def assistant_dialog(self) -> None:
+        """Local LLM over the open case (T-045e); reads only the case database, never evidence."""
+        from analizator.gui.assistant_dialog import AssistantDialog
+
+        if self.case is None:
+            self._error(tr("Open a case first."))
+            return
+        AssistantDialog(self).exec()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         if self.session:

@@ -1,0 +1,172 @@
+# FILE: src/analizator/gui/assistant_dialog.py
+"""Analysis > LLM assistant...: ask a local model about the open case (T-045e, SPEC §7).
+
+The query runs as `analizator llm <task> --json` in a child process (same audit as the CLI). The
+answer is untrusted text: shown only in a read-only QPlainTextEdit under a fixed banner; cited
+records are listed separately and open the artifact from the case, never anything from evidence.
+"""
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
+
+from analizator.gui import assistant_model as am
+from analizator.gui import jobs, runner
+from analizator.gui.i18n import language, tr
+from analizator.llm import config
+
+if TYPE_CHECKING:
+    from analizator.gui.app import MainWindow
+
+TASKS = (("summary", "Summary of the case"), ("ask", "Ask a question"),
+         ("hypotheses", "Hypotheses and ATT&CK"), ("explain", "Explain the selected artifact"))
+RunJob = Callable[[jobs.Job], tuple[int, list[str]]]
+
+
+def _plain_label(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    return label
+
+
+class AssistantDialog(QDialog):
+    def __init__(self, win: MainWindow, run_job: RunJob | None = None) -> None:
+        super().__init__(win)
+        self.win = win
+        self._run_job = run_job or (lambda job: runner.run_job(self, job))
+        self.setWindowTitle(tr("LLM assistant"))
+        self.resize(1000, 640)
+        self.task = QComboBox()
+        for key, text in TASKS:
+            self.task.addItem(tr(text), key)
+        self.question = QLineEdit()
+        self.question.setPlaceholderText(tr("Question about the case"))
+        self.question.returnPressed.connect(self.ask)
+        self.task.currentIndexChanged.connect(self._task_changed)
+        run = QPushButton(tr("Run"))
+        run.clicked.connect(self.ask)
+        top = QHBoxLayout()
+        for tw in (self.task, self.question, run):
+            top.addWidget(tw)
+        top.setStretch(1, 1)
+        self.banner = _plain_label(tr("LLM_HINT"))
+        self.banner.setObjectName("llmBanner")
+        font = self.banner.font()
+        font.setBold(True)
+        self.banner.setFont(font)
+        self.answer_view = QPlainTextEdit()
+        self.answer_view.setReadOnly(True)
+        self.cited = QListWidget()
+        self.cited.itemDoubleClicked.connect(lambda item: self.open_ref(item.text()))
+        self.history = QListWidget()
+        self.history.itemClicked.connect(self._history_clicked)
+        side = QWidget()
+        side_lay = QVBoxLayout(side)
+        side_lay.setContentsMargins(0, 0, 0, 0)
+        for w in (QLabel(tr("Cited records (double click)")), self.cited, QLabel(tr("History")),
+                  self.history):
+            side_lay.addWidget(w)
+        split = QSplitter()
+        split.addWidget(self.answer_view)
+        split.addWidget(side)
+        split.setStretchFactor(0, 3)
+        lay = QVBoxLayout(self)
+        lay.addLayout(top)
+        lay.addWidget(self.banner)
+        lay.addWidget(split, 1)
+        lay.addLayout(self._settings())
+        self._task_changed()
+        self.refresh_history()
+
+    def _settings(self) -> QFormLayout:
+        cfg = config.load()
+        self.url, self.model = QLineEdit(cfg.endpoint), QLineEdit(cfg.model)
+        self.model.setPlaceholderText(tr("empty = the only model on the server"))
+        save = QPushButton(tr("Save settings"))
+        save.clicked.connect(self.save_settings)
+        row = QHBoxLayout()
+        for w in (self.url, QLabel(tr("Model:")), self.model, save):
+            row.addWidget(w)
+        form = QFormLayout()
+        form.addRow(tr("Local endpoint:"), row)
+        return form
+
+    def _task_changed(self, _index: int = 0) -> None:
+        self.question.setEnabled(self.task.currentData() == "ask")
+
+    def _selected_artifact(self) -> int | None:
+        row = self.win.artifacts.selected()
+        return int(row["id"]) if row and str(row.get("id", "")).isdigit() else None
+
+    def ask(self) -> int:
+        if self.win.case is None:
+            QMessageBox.information(self, tr("LLM assistant"), tr("Open a case first."))
+            return 1
+        try:
+            job = jobs.llm_job(str(self.win.case.dir), self.task.currentData(), self.win.examiner,
+                               self.question.text(), self._selected_artifact(), language())
+        except ValueError as exc:
+            QMessageBox.information(self, tr("LLM assistant"), tr(str(exc)))
+            return 1
+        code, lines = self._run_job(job)
+        if code != 0:
+            self.answer_view.setPlainText("\n".join(lines))
+            return code
+        try:
+            self.show_answer(am.parse_output(lines))
+        except ValueError as exc:
+            self.answer_view.setPlainText(f"{exc}\n\n" + "\n".join(lines))
+            return 1
+        self.refresh_history()
+        return 0
+
+    def show_answer(self, doc: dict[str, Any]) -> None:
+        self.banner.setText(am.banner(str(doc.get("model", "?"))))
+        self.answer_view.setPlainText(am.render(doc))
+        self.cited.clear()
+        self.cited.addItems(am.refs(doc))
+
+    def refresh_history(self) -> None:
+        self.history.clear()
+        if self.win.case is None:
+            return
+        for h in am.history(str(self.win.case.dir)):
+            item = QListWidgetItem(f"#{h['id']} {h['task']} {h['question'][:60]}")
+            item.setData(Qt.ItemDataRole.UserRole, h["doc"])
+            self.history.addItem(item)
+
+    def _history_clicked(self, item: QListWidgetItem) -> None:
+        self.show_answer(item.data(Qt.ItemDataRole.UserRole))
+
+    def open_ref(self, ref: str) -> bool:
+        """A<id>: show that artifact row of the case (Artifacts tab data), like a double click."""
+        if not ref.startswith("A"):
+            return False
+        for row in self.win.artifacts.base_rows():
+            if str(row.get("id")) == ref[1:]:
+                self.win.artifacts.show_text(row, "detail")
+                return True
+        return False
+
+    def save_settings(self) -> int:
+        code, lines = self._run_job(jobs.llm_config_job(self.url.text(), self.model.text()))
+        if code != 0:
+            QMessageBox.warning(self, tr("LLM assistant"), "\n".join(lines))
+        return code
