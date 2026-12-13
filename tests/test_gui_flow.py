@@ -120,6 +120,9 @@ def test_scan_dialog_toggles(qapp):
     dlg.boxes["tcc"].setChecked(True)
     dlg.yara.setText(" r.yar ")
     assert "tcc" not in dlg.disabled() and dlg.yara_path() == "r.yar"
+    assert dlg.clamav_db() is None
+    dlg.clamav.setText(" /db ")
+    assert dlg.clamav_db() == "/db"
     assert "TCC" in dlg.boxes["tcc"].toolTip()
 
 

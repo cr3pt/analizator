@@ -38,6 +38,16 @@ def yara_rules(value: str, store: Store | None = None) -> tuple[bytes, str, int,
     return data, str(stats.get("compiled_sha256", "")), int(stats.get("source_files", 0)), name
 
 
+def clamav_db(value: str, store: Store | None = None) -> tuple[str, str]:
+    """(signature directory, source name) after checking every file against the manifest."""
+    store = store or Store()
+    name = _pick(value, "clamav", store)
+    problems = store.verify(name)
+    if problems:
+        raise ValueError("; ".join(problems[:3]) + "; run `analizator rules update " + name + "`")
+    return str(store.path(name)), name
+
+
 def hashdb_path(value: str, store: Store | None = None) -> tuple[str, str]:
     store = store or Store()
     name = _pick(value, "nsrl", store)

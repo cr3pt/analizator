@@ -1,0 +1,80 @@
+# FILE: src/analizator/detect/clamav_scan.py
+"""ClamAV detector (T-046a): file contents scanned with the host's libclamav inside the worker.
+
+Config (from the parent, validated here): {"lib": libclamav path, "db": signature directory,
+"max_size": bytes, "certs": ClamAV CA directory or absent}. Both directories are added to the worker sandbox's read list by the parent;
+the worker reads the evidence only through the filesystem abstraction (IPC), as for YARA.
+"""
+import os
+from collections.abc import Iterable, Iterator
+from typing import Any
+
+from analizator.contracts.protocols import FileSystem
+from analizator.contracts.types import Artifact, FileEntry
+
+MODULE = "detect.clamav"
+MAX_SIZE = 100 * 1024 * 1024  # clamscan's default --max-filesize
+MAX_SIZE_CAP = 1 << 30
+# Bounds for what ClamAV unpacks from one file (archives, documents): its own defaults, explicit.
+ENGINE_LIMITS = {"max_filesize": MAX_SIZE, "max_scansize": 400 << 20, "max_recursion": 17,
+                 "max_files": 10_000, "max_scantime": 120_000}
+TEMP_BYTES = 4 << 30  # RLIMIT_FSIZE for the worker: ClamAV unpacks into its per-run directory
+CONFIG_KEYS = frozenset({"lib", "db", "max_size", "certs"})
+
+
+def validate(cfg: Any) -> dict[str, Any]:
+    if not isinstance(cfg, dict) or set(cfg) - CONFIG_KEYS or not {"lib", "db"} <= set(cfg):
+        raise ValueError("clamav config must be {lib, db[, max_size, certs]}")
+    if any(type(cfg[k]) is not str or not os.path.isabs(cfg[k]) for k in ("lib", "db")):
+        raise ValueError("clamav lib and db must be absolute paths")
+    if cfg.get("certs") is not None and (type(cfg["certs"]) is not str or not os.path.isabs(cfg["certs"])):
+        raise ValueError("clamav certs must be an absolute path")
+    size = cfg.get("max_size", MAX_SIZE)
+    if type(size) is not int or not 0 < size <= MAX_SIZE_CAP:
+        raise ValueError(f"clamav max_size must be 1..{MAX_SIZE_CAP}")
+    return {**cfg, "max_size": size}
+
+
+def read_dirs(cfg: dict[str, Any]) -> tuple[str, ...]:
+    """What the worker sandbox must let libclamav read: signatures, the library (+ deps), CA certs."""
+    from analizator.detect.clamav_lib import library_dirs
+
+    return tuple(dict.fromkeys((cfg["db"], *library_dirs(cfg["lib"]), *([cfg["certs"]] if cfg.get("certs") else []))))
+
+
+def severity(signature: str) -> str:
+    """Heuristics.* and PUA.* are leads, not verdicts; .UNOFFICIAL = the examiner's own signatures."""
+    head = signature.split(".", 1)[0]
+    if head == "Heuristics":
+        return "medium"
+    if head == "PUA":
+        return "low"
+    return "high"
+
+
+def scan_clamav(fs: FileSystem, entries: Iterable[FileEntry], cfg: dict[str, Any], errors: list[str],
+                tmpdir: str) -> Iterator[Artifact]:
+    from analizator.detect.clamav_lib import Engine
+    from analizator.detect.hashlist import file_chunks
+
+    cfg = validate(cfg)
+    limits = {**ENGINE_LIMITS, "max_filesize": cfg["max_size"]}
+    engine = Engine(cfg["lib"], cfg["db"], tmpdir, limits, cfg.get("certs"))
+    info = {"engine": engine.version, "signatures": engine.signatures}
+    try:
+        for e in entries:
+            if e.kind != "file" or e.size == 0 or not e.allocated:
+                continue
+            if e.size > cfg["max_size"]:
+                errors.append(f"{e.path}: clamav skipped, size {e.size} exceeds {cfg['max_size']}")
+                continue
+            try:
+                name = engine.scan(b"".join(file_chunks(fs, e)), e.path.rsplit("/", 1)[-1])
+            except (OSError, ValueError) as exc:
+                errors.append(f"{e.path}: clamav: {exc}")
+                continue
+            if name is not None:
+                yield Artifact(MODULE, "clamav_match", e.path, e.mtime_ns,
+                               {"signature": name, "severity": severity(name), "size": e.size, **info})
+    finally:
+        engine.close()

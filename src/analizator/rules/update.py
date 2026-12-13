@@ -54,7 +54,22 @@ def summary(stats: dict[str, Any]) -> str:
     return ", ".join(f"{k}={v}" for k, v in stats.items() if not isinstance(v, dict) and "sha" not in k)
 
 
+def update_clamav(s: Source, store: Store, sandbox: bool, say: Say) -> dict[str, Any]:
+    """No direct download: the host's freshclam fetches (incrementally) into the staging copy."""
+    from analizator.rules.clamav import build_clamav
+
+    with store.staging(s.name) as staged:
+        stats = build_clamav(staged, store.path(s.name) if store.entry(s.name) else None, sandbox, say)
+        entry = {"kind": s.kind, "url": s.url, "license": s.license, "version": stats.pop("version"),
+                 "stats": stats}
+        store.commit(s.name, staged, entry)
+    say(f"{s.name}: installed {entry['version']} ({stats['signatures']} signatures, ClamAV {stats['engine']})")
+    return entry
+
+
 def update_one(s: Source, store: Store, sandbox: bool = True, say: Say = _say) -> dict[str, Any]:
+    if s.kind == "clamav":
+        return update_clamav(s, store, sandbox, say)
     expected = ""
     if s.checksum_url:
         expected = build.parse_nsrl_sha(fetch_text(s.checksum_url), s.url.rsplit("/", 1)[1])

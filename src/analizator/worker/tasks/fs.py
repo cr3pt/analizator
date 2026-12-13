@@ -6,10 +6,10 @@ The parent exposes ONE partition window as evidence (offsets start at 0). Operat
 - scan:    run detectors that need file contents (signatures, launchd, macho, ...) and stream artifacts
 - digests: stream "file_digest" artifacts (MD5/SHA-1/SHA-256); the parent matches hash lists
 - search:  full-text / regex hits ("search_hit" artifacts, detect/search.py)
+- preview: safe preview blocks of one file (preview/run.py, T-044)
 Params are validated strictly; anything unexpected is a hard error (exit 2).
 """
 import base64
-import os
 from collections.abc import Iterator
 from typing import Any, BinaryIO
 
@@ -17,17 +17,21 @@ from analizator import __version__
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.worker.client import Channel, RemoteImage
 from analizator.worker.tasks.fs_carve import run_carve
+from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_clamav
 
-OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve"})
+__all__ = ["SIMPLE", "scan_artifacts"]
+
+OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
-                       "notes", "keychain", "spotlight", "authlog", "journal", "shellhistory", "cron", "trash", "yara"})
+                       "notes", "keychain", "spotlight", "authlog", "journal", "shellhistory", "cron", "trash", "yara",
+                       "clamav"})
 MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
-         "max_hits", "types", "scope", "secret_kind", "container", "window"}
+         "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page"}
 
 
 class TaskParamsError(ValueError):
@@ -39,7 +43,7 @@ def validate(params: Any) -> dict[str, Any]:
         raise TaskParamsError(f"invalid params keys: {sorted(params) if isinstance(params, dict) else params!r}")
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
          "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated", "secret_kind": None,
-         "container": None, "window": None, **params}
+         "container": None, "window": None, "clamav": None, "plugin": "auto", "page": 0, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -65,6 +69,11 @@ def validate(params: Any) -> dict[str, Any]:
             header_regex(p["types"])
         except (ValueError, TypeError) as exc:
             raise TaskParamsError(str(exc)) from exc
+    if p["op"] == "preview":
+        from analizator.preview.run import check_params
+
+        if not check_params(p["plugin"], p["page"]):
+            raise TaskParamsError("preview: unknown plugin or bad page")
     _validate_container(p)
     if p["secret_kind"] not in (None, "password", "recovery"):
         raise TaskParamsError("secret_kind must be password or recovery")
@@ -73,6 +82,10 @@ def validate(params: Any) -> dict[str, Any]:
     dets = p["detectors"]
     if type(dets) is not list or any(d not in DETECTORS for d in dets) or len(set(dets)) != len(dets):
         raise TaskParamsError(f"detectors must be a subset of {sorted(DETECTORS)}")
+    try:
+        p["clamav"] = validate_clamav(p["clamav"], "clamav" in dets)
+    except ValueError as exc:
+        raise TaskParamsError(str(exc)) from exc
     return p
 
 
@@ -97,63 +110,6 @@ def children(fs: Any, path: str) -> Iterator[FileEntry]:
         if e.path.rsplit("/", 1)[0] != base:
             break
         yield e
-
-
-def _worker_rules() -> bytes:
-    from analizator.detect.yara_scan import RULES_FILE
-    from analizator.worker.bootstrap import TMP_ENV
-
-    with open(os.path.join(os.environ[TMP_ENV], RULES_FILE), "rb") as fh:
-        return fh.read()
-
-
-# detector -> (module, functions called as fn(fs, fs.walk(), errors)); order = scan order
-SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
-    "signatures": ("analizator.detect.signatures", ("scan_signatures",)),
-    "launchd": ("analizator.detect.persistence_launchd", ("scan_launchd",)),
-    "quarantine": ("analizator.artifacts.macos_quarantine", ("scan_events_db", "scan_xattrs")),
-    "tcc": ("analizator.artifacts.macos_tcc", ("scan_tcc",)),
-    "dsstore": ("analizator.artifacts.macos_dsstore", ("scan_dsstore",)),
-    "macho": ("analizator.detect.macho_scan", ("scan_macho",)),
-    "profiles": ("analizator.artifacts.macos_profiles", ("scan_profiles",)),
-    "btm": ("analizator.artifacts.macos_btm", ("scan_btm",)),
-    "system": ("analizator.artifacts.macos_system", ("scan_system",)),
-    "fsevents": ("analizator.artifacts.macos_fsevents", ("scan_fsevents",)),
-    "knowledgec": ("analizator.artifacts.macos_knowledgec", ("scan_knowledgec",)),
-    "biome": ("analizator.artifacts.macos_biome", ("scan_biome",)),
-    "unifiedlog": ("analizator.artifacts.macos_unifiedlog", ("scan_unifiedlog",)),
-    "browsers": ("analizator.artifacts.browsers", ("scan_browsers",)),
-    "messages": ("analizator.artifacts.macos_messages", ("scan_messages",)),
-    "notes": ("analizator.artifacts.macos_notes", ("scan_notes",)),
-    "keychain": ("analizator.artifacts.macos_keychain", ("scan_keychain",)),
-    "spotlight": ("analizator.artifacts.macos_spotlight", ("scan_spotlight",)),
-    "authlog": ("analizator.artifacts.unix_auth", ("scan_authlog",)),
-    "journal": ("analizator.artifacts.linux_journal", ("scan_journal",)),
-}
-
-
-def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
-                   rules: bytes | None = None) -> Iterator[Artifact]:
-    import importlib
-
-    dets = p["detectors"]
-    for name, (module, funcs) in SIMPLE.items():
-        if name in dets:
-            mod = importlib.import_module(module)
-            for fn in funcs:
-                yield from getattr(mod, fn)(fs, fs.walk(), errors)
-    if "shellhistory" in dets or "cron" in dets:
-        from analizator.artifacts.unix_shell import scan_shell
-
-        yield from scan_shell(fs, fs.walk(), errors, "shellhistory" in dets, "cron" in dets)
-    if "trash" in dets:
-        from analizator.artifacts.macos_trash import scan_trash
-
-        yield from scan_trash(fs, fs.walk(), errors)
-    if "yara" in dets:
-        from analizator.detect.yara_scan import scan_yara
-
-        yield from scan_yara(fs, fs.walk(), rules if rules is not None else _worker_rules(), errors)
 
 
 def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[Artifact]:
@@ -212,6 +168,10 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         data = fs.read(p["path"], p["offset"], p["length"])
         ch.artifact(Artifact(META_MODULE, "file_data", p["path"], None,
                              {"offset": p["offset"], "b64": base64.b64encode(data).decode("ascii")}))
+    elif p["op"] == "preview":
+        from analizator.preview.run import run_preview
+
+        run_preview(fs, p["path"], p["plugin"], p["page"], p["max_size"], ch.artifact)
     elif p["op"] == "search":
         from analizator.detect.search import search_files
 

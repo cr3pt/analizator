@@ -39,3 +39,9 @@ incompressible noise); file system metadata is untouched.
   -encryption AES-128|AES-256 -stdinpass -srcfolder` (encrcdsa v2, key wrapped with AES-192). Header, key record, the
   first and the last two encrypted blocks kept, the rest zeroed. Before trimming, both decrypted with the password to
   UDIF images whose `a.txt`/`ls.bin` matched the other samples (checked during development).
+- `poi/*.doc`, `poi/*.xls`, `poi/quick.msg`: unchanged copies from Apache POI `test-data/` (document/, spreadsheet/,
+  hsmf/; Apache License 2.0, https://github.com/apache/poi) for the OLE2 preview (T-044f): Word text, VBA macros
+  (SimpleMacro.doc/.xls), BIFF8 sheets, an Outlook message.
+- `javalibpst/dist-list.pst.gz`, `javalibpst/example-2013.ost.gz`: gzip of unchanged `src/test/resources/` files from
+  java-libpst (https://github.com/rjohnsondev/java-libpst, Apache License 2.0 per its pom.xml) for the PST/OST
+  preview (T-044h).

@@ -35,7 +35,7 @@ from analizator.ipc.messages import (
     decode,
     encode,
 )
-from analizator.worker.bootstrap import NO_SANDBOX_ENV, SANDBOX_EXIT, TMP_ENV
+from analizator.worker.bootstrap import NO_SANDBOX_ENV, READ_ENV, SANDBOX_EXIT, TMP_ENV
 from analizator.worker.client import MAX_ERRORS
 from analizator.worker.gate import refuse_unsandboxed_windows, require_worker_sandbox
 from analizator.worker.limits import Limits
@@ -185,16 +185,19 @@ def run_worker(
     python: str | None = None, params: dict[str, Any] | None = None,
     on_artifact: ArtifactSink | None = None, on_entry: EntrySink | None = None,
     files: Mapping[str, bytes] | None = None, sandbox: bool = True, secret: str | None = None,
+    read_dirs: Sequence[str] = (),
 ) -> WorkerResult:
     """Run `module` in a sandboxed worker. With on_artifact/on_entry results are streamed to the
     callbacks (not kept in WorkerResult.artifacts); max_artifacts still applies to artifacts.
     files: examiner-side inputs (e.g. compiled rules) written into the worker's per-run
     directory, readable by the worker under its sandbox; names must be plain file names.
     sandbox=False (only from --unsafe-no-sandbox) skips Landlock/seccomp; rlimits still apply.
-    secret: passed only in the worker's environment (unlock.SECRET_ENV), never in argv or a file."""
+    secret: passed only in the worker's environment (unlock.SECRET_ENV), never in argv or a file.
+    read_dirs: examiner-side directories the sandbox also lets the worker read (T-046: ClamAV)."""
     require_worker_sandbox()  # even with sandbox=False: the flag never unlocks an unsandboxed host
     refuse_unsandboxed_windows(sandbox)
-    with _workdir(extra_pythonpath) as (tmpdir, starter):
+    read_dirs = [os.path.abspath(d) for d in read_dirs]
+    with _workdir([*extra_pythonpath, *read_dirs]) as (tmpdir, starter):
         for name, data in (files or {}).items():
             if not _FILE_NAME.fullmatch(name):
                 raise ValueError(f"invalid worker file name {name!r}")
@@ -202,7 +205,7 @@ def run_worker(
                 fh.write(data)
         sinks = _Sinks(on_read, on_artifact, on_entry)
         return _run(module, limits, sinks, extra_pythonpath, python, tmpdir, params, sandbox, secret,
-                    starter)
+                    starter, read_dirs)
 
 
 def _popen(cmd: list[str], env: dict[str, str], cwd: str, limits: Limits) -> subprocess.Popen[bytes]:
@@ -226,12 +229,14 @@ def _workdir(extra_pythonpath: Sequence[str]) -> Iterator[tuple[str, Starter]]:
 def _run(
     module: str, limits: Limits, sinks: _Sinks, extra_pythonpath: Sequence[str],
     python: str | None, tmpdir: str, params: dict[str, Any] | None, sandbox: bool = True,
-    secret: str | None = None, starter: Starter = _popen,
+    secret: str | None = None, starter: Starter = _popen, read_dirs: Sequence[str] = (),
 ) -> WorkerResult:
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
            TMP_ENV: tmpdir, "TMPDIR": tmpdir}
     if not sandbox:
         env[NO_SANDBOX_ENV] = "1"
+    if read_dirs:
+        env[READ_ENV] = os.pathsep.join(read_dirs)
     if secret is not None:
         from analizator.unlock import SECRET_ENV
 

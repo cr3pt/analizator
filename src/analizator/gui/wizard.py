@@ -125,7 +125,7 @@ class OptionsPage(Page):
         self.tz.setCurrentText(tz or "UTC")
         self.scan = QCheckBox(tr("Scan with detectors (persistence, malware, artifacts)"))
         self.scan.setChecked(True)
-        self.detectors = QPushButton(tr("Detectors, hash database, YARA..."))
+        self.detectors = QPushButton(tr("Detectors, hash database, YARA, ClamAV..."))
         self.detectors.clicked.connect(self._choose)
         self.scan.toggled.connect(self.detectors.setEnabled)
         self.chosen = plain(tr("All detectors."))
@@ -144,10 +144,13 @@ class OptionsPage(Page):
             box.setChecked(name not in self.plan.disabled)
         dlg.hashdb.setText(self.plan.hashdb or "")
         dlg.yara.setText(self.plan.yara or "")
+        dlg.clamav.setText(self.plan.clamav or "")
         if dlg.exec():
             self.plan.disabled, self.plan.hashdb, self.plan.yara = dlg.disabled(), dlg.hashdb_path(), dlg.yara_path()
+            self.plan.clamav = dlg.clamav_db()
             off = ", ".join(self.plan.disabled)
-            extra = [x for x in (self.plan.hashdb, self.plan.yara) if x]
+            extra = [x for x in (self.plan.hashdb, self.plan.yara, self.plan.clamav and f"ClamAV {self.plan.clamav}")
+                     if x]
             self.chosen.setText((f"Disabled: {off}" if off else "All detectors.") +
                                 (f"\nAlso: {', '.join(extra)}" if extra else ""))
 

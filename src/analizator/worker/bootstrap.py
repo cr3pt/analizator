@@ -26,6 +26,9 @@ SANDBOX_EXIT = 3
 # Set ONLY by the supervisor (it builds the worker environment from scratch) for --unsafe-no-sandbox.
 NO_SANDBOX_ENV = "ANALIZATOR_WORKER_UNSAFE_NO_SANDBOX"
 MAX_PARAMS = 64 * 1024
+# Examiner-side directories (e.g. ClamAV signatures, libclamav) the sandbox may also read; set ONLY
+# by the supervisor, os.pathsep-separated absolute paths.
+READ_ENV = "ANALIZATOR_WORKER_READ"
 
 
 def _sandbox() -> None:
@@ -50,7 +53,10 @@ def _sandbox() -> None:
     tmpdir = os.environ.get(TMP_ENV, "")
     if not tmpdir or not os.path.isabs(tmpdir):
         raise LandlockError(f"{TMP_ENV} is not set to an absolute path")
-    apply_sandbox(tmpdir)
+    extra = [p for p in os.environ.get(READ_ENV, "").split(os.pathsep) if p]
+    if any(not os.path.isabs(p) for p in extra):
+        raise LandlockError(f"{READ_ENV} must list absolute paths")
+    apply_sandbox(tmpdir, extra)
 
 
 def main(argv: list[str]) -> int:

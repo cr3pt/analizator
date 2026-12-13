@@ -19,6 +19,7 @@ Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
 | libewf-python | 20260924, wheele cp310-cp315; experimental | LGPL-3 | E01. Dynamiczne linkowanie |
 | PySide6 | 6.12.1 (Python <3.16) | LGPL-3 | GUI |
 | yara-x | 1.25.0, wheele abi3 (dzialaja na 3.15); yara-python 4.5.4 bez cp315 | BSD-3 | YARA, extra `yara` |
+| libclamav (ClamAV hosta) | 1.5.5 (apt Ubuntu 24.04; Homebrew, MSI); ctypes, bez bindingu Pythona (brak wheeli cp315) | GPL-2 (biblioteka hosta, ladowana dynamicznie w workerze) | Detektor `clamav` (T-046), opcjonalny; bazy przez freshclam hosta |
 | apfs-fuse | rozwoj wstrzymany od 03.2023; FUSE | GPL-2 | NIE zalezmy (montowanie, §4.2) |
 Narzedzia dev: pytest 9.2, ruff 0.17.7 (jawna lista regul w pyproject), mypy 2.4.1 (konfiguracja w pyproject).
 ## §4 Bezpieczenstwo (krytyczne)
@@ -46,7 +47,7 @@ Nie rob izolacji "w Pythonie" (exec/eval, ograniczone builtins) - w procesie nie
 SQLite (opcjonalnie PostgreSQL).
 ## §6 Kolejnosc MVP
 RAW/E01/DMG, GPT/APFS, drzewo plikow, hashe, audyt, os czasu macOS, detekcje, raport.
-## §7 Asystent LLM (T-045, projekt 2026-12-13; czeka na akceptacje Marcina)
+## §7 Asystent LLM (T-045, zaakceptowany przez Marcina 2026-12-13, tylko lokalnie)
 7.1 Cel: podsumowanie sprawy/osi czasu, pytania o sprawe z odnosnikami do artefaktow, hipotezy z mapowaniem ATT&CK, wyjasnienie artefaktu. Wynik = wskazowka dla analityka, nie dowod.
 7.2 Dostawca: HTTP zgodne z OpenAI `/v1/chat/completions` + `response_format: json_schema` (Ollama, llama.cpp `llama-server`, LM Studio, vLLM). Klient na stdlib (urllib), bez nowej zaleznosci. Domyslnie `http://127.0.0.1:11434/v1` (Ollama).
 7.3 Offline: endpoint tylko loopback (127.0.0.0/8, ::1; nazwa rozwiazana i sprawdzona przed polaczeniem), bez proxy systemowego, bez przekierowan, limit czasu i rozmiaru odpowiedzi. Siec tylko w poleceniach `llm`. Chmura: brak (zmiana tylko decyzja Marcina, osobny dostawca z jawnym opt-in w sprawie i audytem).

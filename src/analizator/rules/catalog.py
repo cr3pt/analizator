@@ -10,7 +10,7 @@ _GH = "https://github.com"
 @dataclass(frozen=True, slots=True)
 class Source:
     name: str
-    kind: str  # yara | sigma | attack | nsrl
+    kind: str  # yara | sigma | attack | nsrl | clamav
     url: str
     license: str
     description: str
@@ -39,6 +39,10 @@ SOURCES: tuple[Source, ...] = (
            "enterprise-attack.json",
            "MITRE ATT&CK Terms of Use (royalty-free, attribution required)",
            "MITRE ATT&CK Enterprise (STIX 2.1) -> offline technique catalogue", True, "50 MB", 512 << 20),
+    Source("clamav", "clamav", "https://database.clamav.net (via the host's freshclam)",
+           "ClamAV signatures: GPL-2.0 (Cisco Talos); needs ClamAV installed on the host",
+           "ClamAV official signatures (main, daily, bytecode) -> `scan --clamav installed`", False, "350 MB",
+           2 << 30),
     Source("nsrl-modern-minimal", "nsrl", f"{_NSRL}_modern_minimal.zip",
            "NIST NSRL RDS: public domain (US government work)",
            f"NIST NSRL RDS {NSRL_RELEASE} modern minimal -> hash database (known-good)", False, "18 GB",
@@ -52,9 +56,10 @@ BY_NAME = {s.name: s for s in SOURCES}
 
 
 def select(names: list[str] | None, include_all: bool = False) -> list[Source]:
-    """names=None: the default set (or every source with include_all, NSRL excluded: opt-in by name)."""
+    """names=None: the default set (or every source with include_all). NSRL and ClamAV (needs the host's
+    ClamAV) are opt-in by name."""
     if names is None:
-        return [s for s in SOURCES if s.default or (include_all and s.kind != "nsrl")]
+        return [s for s in SOURCES if s.default or (include_all and s.kind not in ("nsrl", "clamav"))]
     unknown = [n for n in names if n not in BY_NAME]
     if unknown:
         raise ValueError(f"unknown source(s): {', '.join(unknown)}; see `analizator rules list --available`")
