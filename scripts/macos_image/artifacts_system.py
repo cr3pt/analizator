@@ -3,6 +3,7 @@
 import datetime as dt
 import plistlib
 
+import benign_data as bd
 import binfmt as b
 from model import HOME, HOST, USER, Plan, ts
 
@@ -52,22 +53,29 @@ def installs(p: Plan) -> None:
              "processName": "installer", "packageIdentifiers": ["com.google.Chrome"]},
             {"date": _d(ts("2026-11-20 10:19:10")), "displayName": "Player Update", "displayVersion": "1.0",
              "processName": "Installer", "packageIdentifiers": ["com.helper.playerupdate.pkg"]}]
-    p.root("Library/Receipts/InstallHistory.plist", plistlib.dumps(hist), ts("2026-11-20 10:19:10"))
+    hist += [{"date": _d(ts(t)), "displayName": n, "displayVersion": v, "processName": pr, "packageIdentifiers": [pk]}
+             for t, n, v, pr, pk in bd.INSTALLS]
+    hist.sort(key=lambda d: d["date"])
+    p.root("Library/Receipts/InstallHistory.plist", plistlib.dumps(hist), ts("2026-11-21 08:45:00"))
     log = (f"2026-11-18 09:00:00Z {HOST} softwareupdated[412]: Installed \"macOS 26.1\" (26.1)\n"
            f"2026-11-18 12:30:00Z {HOST} installer[1501]: Installed \"Google Chrome\" (142.0)\n"
            f"2026-11-20 10:19:05Z {HOST} installer[2210]: Package Authoring Error: unsigned package com.helper.playerupdate.pkg\n"
            f"2026-11-20 10:19:10Z {HOST} installer[2210]: Installed \"Player Update\" (1.0)\n")
-    p.root("private/var/log/install.log", log, ts("2026-11-20 10:19:10"))
-    sys_log = (f"Nov 20 08:55:00 {HOST} loginwindow[150]: USER_PROCESS: 151 console\n"
-               f"Nov 20 10:21:40 {HOST} sudo[2301]:     {USER} : TTY=ttys000 ; PWD=/{HOME} ; USER=root ; "
-               "COMMAND=/bin/cp /Users/Shared/.helper/updater /Library/PrivilegedHelperTools/com.helper.updaterd\n"
-               f"Nov 20 10:21:55 {HOST} sudo[2305]:     {USER} : TTY=ttys000 ; PWD=/{HOME} ; USER=root ; "
-               "COMMAND=/bin/launchctl load -w /Library/LaunchDaemons/com.apple.sysmond.plist\n"
-               f"Nov 20 10:30:12 {HOST} sudo[2399]:     {USER} : 3 incorrect password attempts ; TTY=ttys001 ; "
-               f"PWD=/{HOME} ; USER=root ; COMMAND=/usr/bin/csrutil status\n")
-    p.root("private/var/log/system.log", sys_log, ts("2026-11-20 10:30:12"))
-    p.note("InstallHistory.plist: 3 instalacje (w tym „Player Update” 2026-11-20 10:19:10); install.log; "
-           "system.log: 2 udane sudo + 1 nieudane (3 błędne hasła)")
+    log += "".join(f"{t.replace(' ', 'T')}Z {HOST} {pr}[{900 + i}]: Installed \"{n}\" ({v})\n"
+                   for i, (t, n, v, pr, _) in enumerate(bd.INSTALLS))
+    p.root("private/var/log/install.log", log, ts("2026-11-21 08:45:00"))
+    attack = [(ts("2026-11-20 08:55:00"), f"{HOST} loginwindow[150]: USER_PROCESS: 151 console"),
+              (ts("2026-11-20 10:21:40"), f"{HOST} sudo[2301]:     {USER} : TTY=ttys000 ; PWD=/{HOME} ; USER=root ; "
+               "COMMAND=/bin/cp /Users/Shared/.helper/updater /Library/PrivilegedHelperTools/com.helper.updaterd"),
+              (ts("2026-11-20 10:21:55"), f"{HOST} sudo[2305]:     {USER} : TTY=ttys000 ; PWD=/{HOME} ; USER=root ; "
+               "COMMAND=/bin/launchctl load -w /Library/LaunchDaemons/com.apple.sysmond.plist"),
+              (ts("2026-11-20 10:30:12"), f"{HOST} sudo[2399]:     {USER} : 3 incorrect password attempts ; TTY=ttys001 ; "
+               f"PWD=/{HOME} ; USER=root ; COMMAND=/usr/bin/csrutil status")]
+    sys_log = "".join(_d(t).strftime("%b %d %H:%M:%S ") + line + "\n"
+                      for t, line in sorted(attack + bd.sudo_lines(HOST, USER)))
+    p.root("private/var/log/system.log", sys_log, ts("2026-11-22 20:00:00"))
+    p.note("InstallHistory.plist: 9 instalacji (w tym „Player Update” 2026-11-20 10:19:10); install.log; "
+           "system.log: 2 podejrzane sudo + 1 nieudane (3 błędne hasła) + 4 zwykłe sudo")
 
 
 def daemons(p: Plan) -> None:

@@ -17,6 +17,7 @@ odpowiadają scenariuszowi. Na APFS robiony jest też snapshot przed usunięciem
 | `build.py` | scenariusz, tar, initrd, VM, GPT, E01, sumy |
 | `model.py` | `Plan`/`Item`: pliki, xattr, kroki w VM, ground truth |
 | `artifacts_system.py`, `artifacts_user.py`, `artifacts_files.py` | artefakty scenariusza |
+| `benign_data.py`, `benign_files.py` | łagodne tło (deterministyczne) |
 | `binfmt.py` | .DS_Store, Mach-O (atrapa), FSEvents, JPEG/PNG/PDF/ZIP, xattr, Notes |
 | `guest_init.sh`, `guest_xattr.c` | /init VM oraz statyczny pomocnik (xattr `osx.*`, snapshot APFS) |
 
@@ -37,9 +38,10 @@ cd scripts/macos_image
 python3 build.py /tmp/out --kernel /boot/vmlinuz-$K --apfs-module /tmp/linux-apfs-rw/apfs.ko
 python3 build.py /tmp/out --fs hfsplus --kernel /boot/vmlinuz-$K      # wariant HFS+
 ```
-Budowa trwa ok. 10 s (VM pod TCG, bez KVM).
+Budowa trwa ok. 25 s (VM pod TCG, bez KVM).
 
 ## Ograniczenia
+- Łagodne tło (benign_data.py, benign_files.py): ~240 wizyt, 51 wiadomości, 124 sesje aplikacji, 60 zdjęć, filmy, muzyka, poczta, podpisane aplikacje (podpis-atrapa).
 - Jeden wolumin (bez podziału System/Data); brak Unified Logs, Biome, Spotlight, Keychain i BTM.
 - Snapshot APFS widzi apfsck; libfsapfs 20201107 z apt nie czyta jego superbloku, analizator go nie listuje (T-010d).
 - Usuniętych plików APFS nie odzyska `recover` (brak wsparcia); znajdzie je `carve --all`.

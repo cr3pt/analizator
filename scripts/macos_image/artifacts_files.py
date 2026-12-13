@@ -3,8 +3,9 @@
 mismatched files."""
 from pathlib import Path
 
+import benign_data as bd
 import binfmt as b
-from artifacts_user import cocoa, sqlite_bytes
+from artifacts_user import T_END, cocoa, sqlite_bytes
 from model import HOME, Plan, ts
 
 T_MSG = ts("2026-11-19 18:30:00")
@@ -24,23 +25,30 @@ def messages(p: Plan) -> None:
                   created_date INTEGER, filename TEXT, mime_type TEXT, transfer_name TEXT, total_bytes INTEGER);
                 CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);"""
     peer = "+48000000001"   # fictional number
-    msgs = [(T_MSG, 0, "Cześć, wysłałem Ci link do aktualizacji odtwarzacza"),
-            (T_MSG + 60, 1, "OK, zainstaluję jutro"),
-            (T_MSG + 120, 0, "Hasło do archiwum: test1234 (syntetyczne)")]
-    rows = [("INSERT INTO handle (ROWID, id, country, service) VALUES (1, ?, 'pl', 'iMessage')", (peer,)),
-            ("INSERT INTO chat (ROWID, guid, style, state, chat_identifier, service_name) VALUES (1, ?, 45, 3, ?, 'iMessage')",
-             (f"iMessage;-;{peer}", peer))]
-    for i, (t, me, txt) in enumerate(msgs, 1):
+    handles = [peer, *bd.CONTACTS]
+    msgs = [(T_MSG, peer, 0, "Cześć, wysłałem Ci link do aktualizacji odtwarzacza"),
+            (T_MSG + 60, peer, 1, "OK, zainstaluję jutro"),
+            (T_MSG + 120, peer, 0, "Hasło do archiwum: test1234 (syntetyczne)")]
+    rows = []
+    for h, ident in enumerate(handles, 1):
+        svc = "iMessage"
+        rows += [("INSERT INTO handle (ROWID, id, country, service) VALUES (?, ?, 'pl', ?)", (h, ident, svc)),
+                 ("INSERT INTO chat (ROWID, guid, style, state, chat_identifier, service_name) VALUES (?, ?, 45, 3, ?, ?)",
+                  (h, f"{svc};-;{ident}", ident, svc))]
+    for i, (t, who, me, txt) in enumerate(sorted(msgs + bd.messages()), 1):
+        h = handles.index(who) + 1
         ns = (t - b.COCOA) * 1_000_000_000
         rows += [("INSERT INTO message (ROWID, guid, text, handle_id, service, date, date_read, is_from_me, is_read) "
-                  "VALUES (?, ?, ?, 1, 'iMessage', ?, ?, ?, 1)", (i, f"MSG-{i:04d}", txt, ns, ns + 5_000_000_000, me)),
-                 ("INSERT INTO chat_message_join VALUES (1, ?, ?)", (i, ns))]
+                  "VALUES (?, ?, ?, ?, 'iMessage', ?, ?, ?, 1)", (i, f"MSG-{i:04d}", txt, h, ns, ns + 5_000_000_000, me)),
+                 ("INSERT INTO chat_message_join VALUES (?, ?, ?)", (h, i, ns))]
+        if txt.startswith("Hasło do archiwum"):
+            att_msg = i
     rows += [("INSERT INTO attachment VALUES (1, 'ATT-1', ?, ?, 'image/png', 'screenshot.png', 1234)",
               (T_MSG - b.COCOA, "~/Library/Messages/Attachments/ab/01/ATT-1/screenshot.png")),
-             ("INSERT INTO message_attachment_join VALUES (3, 1)", ())]
-    p.add(f"{HOME}/Library/Messages/chat.db", sqlite_bytes(script, rows), T_MSG + 180)
+             ("INSERT INTO message_attachment_join VALUES (?, 1)", (att_msg,))]
+    p.add(f"{HOME}/Library/Messages/chat.db", sqlite_bytes(script, rows), T_END)
     p.add(f"{HOME}/Library/Messages/Attachments/ab/01/ATT-1/screenshot.png", b.png(seed=7), T_MSG + 120)
-    p.note(f"iMessage chat.db: 3 wiadomości z {peer} (fikcyjny), 1 załącznik PNG")
+    p.note(f"iMessage chat.db: 51 wiadomości w 4 rozmowach; podejrzane 3 z {peer} (fikcyjny), 1 załącznik PNG; reszta łagodna")
 
 
 def notes(p: Plan) -> None:
@@ -49,11 +57,14 @@ def notes(p: Plan) -> None:
                   ZCREATIONDATE1 TIMESTAMP, ZCREATIONDATE3 TIMESTAMP, ZMODIFICATIONDATE1 TIMESTAMP, ZNOTEDATA INTEGER,
                   ZMARKEDFORDELETION INTEGER);
                 CREATE TABLE ZICNOTEDATA (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, ZNOTE INTEGER, ZDATA BLOB);"""
-    rows = [("INSERT INTO ZICNOTEDATA VALUES (1, 9, 1, ?)", (b.note_blob("Lista zakupów: mleko, chleb. VPN: vpn.example.org"),)),
-            ("INSERT INTO ZICCLOUDSYNCINGOBJECT VALUES (1, 12, 'Lista zakupów', NULL, ?, ?, 1, 0)",
-             (cocoa(t), cocoa(t + 600)))]
-    p.add(f"{HOME}/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite", sqlite_bytes(script, rows), t + 600)
-    p.note("Notes: 1 notatka „Lista zakupów” (2026-11-19 20:00 UTC)")
+    all_notes = [(t, "Lista zakupów", "Lista zakupów: mleko, chleb. VPN: vpn.example.org"), *bd.notes()]
+    rows = []
+    for i, (nt, title, body) in enumerate(all_notes, 1):
+        rows += [("INSERT INTO ZICNOTEDATA VALUES (?, 9, ?, ?)", (i, i, b.note_blob(f"{title}\n{body}"))),
+                 ("INSERT INTO ZICCLOUDSYNCINGOBJECT VALUES (?, 12, ?, NULL, ?, ?, ?, 0)",
+                  (i, title, cocoa(nt), cocoa(nt + 600), i))]
+    p.add(f"{HOME}/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite", sqlite_bytes(script, rows), T_END)
+    p.note("Notes: 7 notatek (lista zakupów, przepis, plan spotkania, hasło Wi-Fi gości itd.)")
 
 
 def knowledgec_tcc(p: Plan) -> None:
@@ -63,12 +74,12 @@ def knowledgec_tcc(p: Plan) -> None:
                   ZSECONDSFROMGMT INTEGER, ZCREATIONDATE TIMESTAMP, ZSOURCE INTEGER);"""
     apps = [("com.apple.Safari", "2026-11-20 10:10:00", 600), ("com.apple.Terminal", "2026-11-20 10:20:00", 300),
             ("com.google.Chrome", "2026-11-21 14:00:00", 420), ("com.apple.MobileSMS", "2026-11-19 18:29:00", 240)]
+    usage = sorted([(a, ts(st), d) for a, st, d in apps] + bd.app_usage(), key=lambda x: x[1])
     rows = []
-    for i, (app, start, dur) in enumerate(apps, 1):
-        s = ts(start)
+    for i, (app, s, dur) in enumerate(usage, 1):
         rows.append(("INSERT INTO ZOBJECT VALUES (?, '/app/usage', ?, NULL, NULL, ?, ?, 3600, ?, NULL)",
                      (i, app, cocoa(s), cocoa(s + dur), cocoa(s + dur))))
-    p.root("private/var/db/CoreDuet/Knowledge/knowledgeC.db", sqlite_bytes(script, rows), ts("2026-11-21 14:08:00"))
+    p.root("private/var/db/CoreDuet/Knowledge/knowledgeC.db", sqlite_bytes(script, rows), T_END)
     tcc = """CREATE TABLE access (service TEXT NOT NULL, client TEXT NOT NULL, client_type INTEGER NOT NULL,
                auth_value INTEGER NOT NULL, auth_reason INTEGER NOT NULL, auth_version INTEGER NOT NULL,
                csreq BLOB, policy_id INTEGER, indirect_object_identifier_type INTEGER,
@@ -83,7 +94,7 @@ def knowledgec_tcc(p: Plan) -> None:
     usr_rows = [(ins, ("kTCCServiceCamera", "us.zoom.xos", 0, 2, 3, ts("2026-11-19 09:00:00"))),
                 (ins, ("kTCCServiceMicrophone", "com.helper.updater", 0, 0, 3, ts("2026-11-20 10:23:00")))]
     p.add(f"{HOME}/Library/Application Support/com.apple.TCC/TCC.db", sqlite_bytes(tcc, usr_rows), ts("2026-11-20 10:23:00"))
-    p.note("KnowledgeC (systemowy): 4 sesje /app/usage; TCC systemowy: Full Disk Access dla /Users/Shared/.helper/updater "
+    p.note("KnowledgeC (systemowy): 124 sesje /app/usage; TCC systemowy: Full Disk Access dla /Users/Shared/.helper/updater "
            "i Accessibility dla com.helper.updater; TCC użytkownika: kamera zoom, odmowa mikrofonu dla com.helper.updater")
 
 
@@ -95,7 +106,8 @@ def finder(p: Plan) -> None:
     p.add(f"{HOME}/Downloads/.DS_Store", b.ds_store([b.iloc("PlayerUpdate_2026.dmg", 60, 60), b.iloc("raport_Q3.zip", 160, 60)]), t)
     trash_t = ts("2026-11-22 09:10:00")
     p.add(f"{HOME}/.Trash/Installer_old.pkg", b"SYNTHETIC-PKG-PLACEHOLDER\n", trash_t)
-    p.add(f"{HOME}/.Trash/.DS_Store", b.ds_store(b.put_back("Installer_old.pkg", f"{HOME}/Downloads/", "Installer_old.pkg")), trash_t)
+    p.add(f"{HOME}/.Trash/.DS_Store", b.ds_store(b.put_back("Installer_old.pkg", f"{HOME}/Downloads/", "Installer_old.pkg")
+                                                 + b.put_back("stary_szkic.docx", f"{HOME}/Documents/", "stary_szkic.docx")), trash_t)
     p.note("Finder: .DS_Store na Desktop i Downloads (Iloc); Kosz: Installer_old.pkg z put-back -> ~/Downloads/")
 
 

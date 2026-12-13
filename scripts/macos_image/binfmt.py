@@ -139,3 +139,62 @@ def _pb(field: int, payload: bytes) -> bytes:
 def note_blob(text: str) -> bytes:
     note = b"\x08\x01" + _pb(2, text.encode())
     return gzip.compress(_pb(1, b"x") + _pb(2, b"\x08\x00" + _pb(3, note)), mtime=0)
+
+
+# --- benign content ---
+def macho_signed(ident: str, team: str) -> bytes:
+    """Mach-O stub (no code) with a code signature: CodeDirectory (hardened runtime), CMS blob placeholder."""
+    size, iob = 96, 96
+    cd = bytearray(size)
+    struct.pack_into(">IIIIIIIII", cd, 0, 0xFADE0C02, 0, 0x20500, 0x10000, 0, iob, 0, 0, 0)
+    cd[36:40] = bytes([32, 2, 0, 12])
+    struct.pack_into(">I", cd, 48, iob + len(ident) + 1)
+    cd += ident.encode() + b"\x00" + team.encode() + b"\x00"
+    struct.pack_into(">I", cd, 4, len(cd))
+    cms = struct.pack(">II", 0xFADE0B01, 8 + 32) + b"SYNTHETIC-CMS-NOT-A-REAL-SIGNATUR"[:32]
+    blobs = [(0, bytes(cd)), (0x10000, cms)]
+    off = 12 + 8 * len(blobs)
+    index, data = b"", b""
+    for slot, blob in blobs:
+        index += struct.pack(">II", slot, off + len(data))
+        data += blob
+    sig = struct.pack(">III", 0xFADE0CC0, off + len(data), len(blobs)) + index + data
+    lc = b"/usr/lib/libSystem.B.dylib\x00"
+    lc += bytes(-(24 + len(lc)) % 8)
+    dylib = struct.pack("<IIIIII", 0x0C, 24 + len(lc), 24, 2, 0x10000, 0x10000) + lc
+    sizeofcmds = len(dylib) + 16
+    dataoff = 32 + sizeofcmds + 256
+    head = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, 2, sizeofcmds, 0x200085, 0)
+    return head + dylib + struct.pack("<IIII", 0x1D, 16, dataoff, len(sig)) + bytes(256) + sig
+
+
+def noise(rng, n: int) -> bytes:
+    """Incompressible bytes without 0xFF (no false JPEG markers inside media payloads)."""
+    return rng.randbytes(n).replace(b"\xff", b"\xfe")
+
+
+def photo(rng, n: int, label: str) -> bytes:
+    head = jpeg(label)[:-2 - 2048]
+    return head + b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00" + noise(rng, n) + b"\xff\xd9"
+
+
+def mov(rng, n: int) -> bytes:
+    ftyp = struct.pack(">I", 20) + b"ftypqt  " + struct.pack(">I", 0x200) + b"qt  "
+    return ftyp + struct.pack(">I", 8 + n) + b"mdat" + noise(rng, n)
+
+
+def m4a(rng, n: int) -> bytes:
+    ftyp = struct.pack(">I", 24) + b"ftypM4A " + struct.pack(">I", 0) + b"M4A mp42"
+    return ftyp + struct.pack(">I", 8 + n) + b"mdat" + noise(rng, n)
+
+
+def docx(text: str) -> bytes:
+    body = ('<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/'
+            f'wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>')
+    return zip_bytes({"[Content_Types].xml": b'<?xml version="1.0"?><Types/>', "word/document.xml": body.encode()})
+
+
+def emlx(sender: str, to: str, subject: str, date: str, body: str) -> bytes:
+    msg = (f"From: {sender}\nTo: {to}\nSubject: {subject}\nDate: {date}\nMIME-Version: 1.0\n"
+           f"Content-Type: text/plain; charset=utf-8\n\n{body}\n").encode()
+    return f"{len(msg)}\n".encode() + msg + plistlib.dumps({"flags": 8590195713})

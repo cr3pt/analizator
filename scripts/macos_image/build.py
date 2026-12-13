@@ -10,7 +10,6 @@ See scripts/macos_image/README.md.
 import argparse
 import hashlib
 import io
-import shlex
 import shutil
 import subprocess
 import sys
@@ -21,6 +20,7 @@ from pathlib import Path
 import artifacts_files as af
 import artifacts_system as asys
 import artifacts_user as au
+import benign_files as bf
 from model import GID, HOME, UID, Plan, q, ts
 
 HERE = Path(__file__).resolve().parent
@@ -36,7 +36,8 @@ EMPTY_DIRS = ("Applications/Utilities", "Library/Caches", "System/Library/Extens
 def scenario(fs: str) -> Plan:
     p = Plan()
     for fn in (asys.layout, asys.installs, asys.daemons, asys.fsevents, au.safari, au.chrome, au.downloads,
-               au.persistence, af.messages, af.notes, af.knowledgec_tcc, af.finder, af.mismatch_and_deleted):
+               au.persistence, af.messages, af.notes, af.knowledgec_tcc, af.finder, af.mismatch_and_deleted,
+               bf.apps, bf.documents, bf.media, bf.mail, bf.finder_extra):
         fn(p)
     if fs == "apfs":
         p.step(SNAPSHOT[1], f"guest_xattr snap /mnt {SNAPSHOT[0]}")
@@ -44,29 +45,40 @@ def scenario(fs: str) -> Plan:
     return p
 
 
-def payload_tar(p: Plan, out: Path) -> None:
-    with tarfile.open(out, "w", format=tarfile.GNU_FORMAT) as tar:
-        for it in p.items:
-            ti = tarfile.TarInfo(it.path)
-            ti.mtime, ti.mode, ti.uid, ti.gid = it.t, it.mode, it.uid, it.gid
-            if it.data is None:
-                ti.type, ti.linkname = tarfile.SYMTYPE, it.link
-                tar.addfile(ti)
-            else:
-                ti.size = len(it.data)
-                tar.addfile(ti, io.BytesIO(it.data))
-    with out.open("ab") as f:                       # virtio disk: whole sectors
-        f.write(bytes(-out.stat().st_size % 4096))
+def payload_tar(p: Plan, out: Path) -> dict[int, tuple[int, int]]:
+    """One tar per event time, concatenated at 512-byte boundaries: time -> (first sector, sectors)."""
+    groups: dict[int, list] = {}
+    for it in p.items:
+        groups.setdefault(it.t, []).append(it)
+    segs: dict[int, tuple[int, int]] = {}
+    with out.open("wb") as f:
+        for t in sorted(groups):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w", format=tarfile.GNU_FORMAT) as tar:
+                for it in groups[t]:
+                    ti = tarfile.TarInfo(it.path)
+                    ti.mtime, ti.mode, ti.uid, ti.gid = it.t, it.mode, it.uid, it.gid
+                    if it.data is None:
+                        ti.type, ti.linkname = tarfile.SYMTYPE, it.link
+                        tar.addfile(ti)
+                    else:
+                        ti.size = len(it.data)
+                        tar.addfile(ti, io.BytesIO(it.data))
+            data = buf.getvalue()
+            segs[t] = (f.tell() // 512, len(data) // 512)
+            f.write(data)
+        f.write(bytes(-f.tell() % 4096))             # virtio disk: whole sectors
+    return segs
 
 
-def actions(p: Plan) -> str:
+def actions(p: Plan, segs: dict[int, tuple[int, int]]) -> str:
     """Shell for the VM: set the clock to each event time, then extract / set xattrs / run steps."""
     xattrs: dict[str, list[str]] = {}
     for path, name, value in p.xattrs:
         xattrs.setdefault(path, []).append(f"guest_xattr set {q(path)} {name} {value.hex()}")
-    events: dict[int, list[str]] = {}
+    events: dict[int, list[str]] = {t: [f"dd if=/dev/vdb bs=512 skip={s} count={n} 2>/dev/null | tar -x -C /mnt"]
+                                    for t, (s, n) in segs.items()}
     for it in p.items:
-        events.setdefault(it.t, []).append(f"tar -x -f /dev/vdb -C /mnt {shlex.quote(it.path)}")
         events[it.t] += xattrs.pop(it.path, [])
     if xattrs:
         raise SystemExit(f"xattrs without a file: {sorted(xattrs)}")
@@ -170,9 +182,9 @@ def main(argv: list[str] | None = None) -> int:
     plan = scenario(a.fs)
     with tempfile.TemporaryDirectory(prefix="macos-image-") as tmp:
         work = Path(tmp)
-        payload_tar(plan, work / "payload.tar")
+        segs = payload_tar(plan, work / "payload.tar")
         (work / "rd").mkdir()
-        (work / "rd/actions.sh").write_text(actions(plan))
+        (work / "rd/actions.sh").write_text(actions(plan, segs))
         rd = initrd(work, a.fs, a.apfs_module, kver)
         vol = make_volume(work, a.fs, vol_size)
         run_vm(a.kernel, rd, vol, work / "payload.tar", a.out / f"{a.name}.vm.log")
