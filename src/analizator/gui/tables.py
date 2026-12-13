@@ -1,24 +1,39 @@
 # FILE: src/analizator/gui/tables.py
 """Filterable read-only table over a list of row dicts (artifacts, timeline, annotations; T-040b).
 
+T-040i: a click on a column header opens an Excel-style value filter (gui/filter_popup.py); a double
+click calls `opener(row, key)`, by default a window with the full cell text (gui/cell_dialog.py).
+
 QTableView + a list model: millions of timeline rows stay cheap (only visible cells are drawn).
 Cells are returned as plain strings for DisplayRole, so Qt never interprets markup.
 """
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, QTimer
+from PySide6.QtCore import (
+    QAbstractTableModel,
+    QModelIndex,
+    QPersistentModelIndex,
+    QPoint,
+    Qt,
+    QTimer,
+)
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QTableView,
     QVBoxLayout,
     QWidget,
 )
 
 from analizator.gui.casedata import matches
+from analizator.gui.cell_dialog import CellDialog
+from analizator.gui.column_filter import ColumnFilters
+from analizator.gui.filter_popup import FilterPopup
 from analizator.gui.i18n import tr
 
 Index = QModelIndex | QPersistentModelIndex
@@ -30,6 +45,7 @@ class RowsModel(QAbstractTableModel):
         super().__init__()
         self.columns = list(columns)  # (key, header)
         self.rows: list[dict[str, Any]] = []
+        self.filters = ColumnFilters()
 
     def set_rows(self, rows: list[dict[str, Any]]) -> None:
         self.beginResetModel()
@@ -50,8 +66,17 @@ class RowsModel(QAbstractTableModel):
 
     def headerData(self, section: int, orientation: Qt.Orientation,  # noqa: N802
                    role: int = Qt.ItemDataRole.DisplayRole) -> Any:
-        if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:
-            return tr(self.columns[section][1])
+        if orientation != Qt.Orientation.Horizontal:
+            return None
+        on = self.filters.active(self.columns[section][0])
+        if role == Qt.ItemDataRole.DisplayRole:
+            return tr(self.columns[section][1]) + (" \u25bc" if on else "")
+        if role == Qt.ItemDataRole.FontRole and on:
+            font = QFont()
+            font.setBold(True)
+            return font
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return tr("Click to filter by values; double-click a cell to see all of it")
         return None
 
 
@@ -60,6 +85,7 @@ class FilterTable(QWidget):
         super().__init__(parent)
         self.all_rows: list[dict[str, Any]] = []
         self.predicate: Callable[[dict[str, Any]], bool] | None = None  # extra filter, e.g. time range
+        self.opener: Callable[[dict[str, Any], str], None] | None = None  # double click; None = text window
         self.model = RowsModel(columns)
         self.view = QTableView()
         self.view.setModel(self.model)
@@ -71,6 +97,9 @@ class FilterTable(QWidget):
         self.view.setSortingEnabled(False)
         self.view.horizontalHeader().setStretchLastSection(True)
         self.view.verticalHeader().setVisible(False)
+        self.view.horizontalHeader().setSectionsClickable(True)
+        self.view.horizontalHeader().sectionClicked.connect(self.column_filter_dialog)
+        self.view.doubleClicked.connect(self._double_clicked)
         self.filter = QLineEdit()
         self.filter.setPlaceholderText(tr("Filter (text in any column)"))
         self.filter.setClearButtonEnabled(True)
@@ -83,7 +112,11 @@ class FilterTable(QWidget):
         self.count.setTextFormat(Qt.TextFormat.PlainText)
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
+        self.clear_filters = QPushButton(tr("Clear column filters"))
+        self.clear_filters.clicked.connect(self.clear_column_filters)
+        self.clear_filters.setVisible(False)
         top.addWidget(self.filter, 1)
+        top.addWidget(self.clear_filters)
         top.addWidget(self.count)
         self.toolbar = top  # owners add their own controls (time zone, buttons)
         lay = QVBoxLayout(self)
@@ -95,13 +128,19 @@ class FilterTable(QWidget):
         self.all_rows = rows
         self.apply()
 
-    def apply(self) -> None:
+    def base_rows(self) -> list[dict[str, Any]]:
+        """Rows passing the text and extra filters, before the column filters."""
         keys = [k for k, _ in self.model.columns]
         text = self.filter.text()
         shown = [r for r in self.all_rows if matches(r, text, keys)] if text.strip() else self.all_rows
         if self.predicate is not None:
             shown = [r for r in shown if self.predicate(r)]
+        return shown
+
+    def apply(self) -> None:
+        shown = self.model.filters.apply(self.base_rows())
         self.model.set_rows(shown)
+        self.clear_filters.setVisible(bool(self.model.filters))
         if len(shown) <= 5000:  # sizing reads every row
             self.view.resizeColumnsToContents()
             for c in range(self.model.columnCount()):
@@ -111,3 +150,45 @@ class FilterTable(QWidget):
     def selected(self) -> dict[str, Any] | None:
         rows = self.view.selectionModel().selectedRows()
         return self.model.rows[rows[0].row()] if rows else None
+
+    # -- column filters (T-040i) -----------------------------------------------------------------
+    def set_column_filter(self, key: str, values: frozenset[str] | None) -> None:
+        self.model.filters.set(key, values)
+        self.apply()
+        self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.model.columnCount() - 1)
+
+    def clear_column_filters(self) -> None:
+        self.model.filters.clear()
+        self.apply()
+        self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.model.columnCount() - 1)
+
+    def filter_popup(self, column: int) -> FilterPopup:
+        key, header = self.model.columns[column]
+        choices = self.model.filters.choices(self.base_rows(), key)
+        return FilterPopup(tr(header), choices, self.model.filters.allowed.get(key), self)
+
+    def column_filter_dialog(self, column: int) -> None:
+        popup = self.filter_popup(column)
+        head = self.view.horizontalHeader()
+        popup.move(head.mapToGlobal(QPoint(head.sectionViewportPosition(column), head.height())))
+        if popup.exec():
+            self.set_column_filter(self.model.columns[column][0], popup.selection())
+
+    # -- double click ---------------------------------------------------------------------------
+    def _double_clicked(self, index: QModelIndex) -> None:
+        if index.isValid():
+            self.open_cell(index.row(), index.column())
+
+    def open_cell(self, row: int, column: int) -> None:
+        data, key = self.model.rows[row], self.model.columns[column][0]
+        if self.opener is not None:
+            self.opener(data, key)
+        else:
+            self.show_text(data, key)
+
+    def show_text(self, row: dict[str, Any], key: str,
+                  show_file: Callable[[], bool] | None = None) -> CellDialog:
+        dialog = CellDialog(row, key, self.model.columns, show_file, self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.show()
+        return dialog
