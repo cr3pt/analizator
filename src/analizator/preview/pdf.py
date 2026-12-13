@@ -153,7 +153,8 @@ def _extracts(doc: PdfDoc) -> list[Block]:
 
 
 def render(src: Source, opts: Options) -> Iterator[Block]:
-    doc = parse(read_all(src, opts))
+    data = read_all(src, opts)
+    doc = parse(data)
     counts = {k: sum(1 for o in doc.objects.values() if _has(o, k)) for k in KEYWORDS}
     pages = sum(1 for o in doc.objects.values() if re.search(rb"/Type\s*/Page(?![a-zA-Z])", o.body))
     props: list[tuple[str, object]] = [
@@ -163,4 +164,7 @@ def render(src: Source, opts: Options) -> Iterator[Block]:
     extracts = _extracts(doc)  # decodes streams first, so broken ones are counted in the findings
     yield blocks.properties("PDF", props)
     yield blocks.findings("Findings", _findings(doc, counts))
+    from analizator.preview.pdf_view import page_blocks
+
+    yield from page_blocks(data, opts.page)
     yield from extracts

@@ -14,7 +14,7 @@ from analizator.preview.blocks import MAX_BLOCKS, MAX_OUTPUT, Block
 from analizator.preview.plugin import HEAD, REGISTRY, Options, PreviewError, Source, choose, load
 
 MODULE = "preview"
-PART = 1 << 20
+PART = 512 << 10  # base64 of a part stays under the IPC limit for artifact data (1 MiB)
 
 
 class FsSource:

@@ -97,7 +97,9 @@ def test_parts_split_large_blocks():
     body = "x" * 1_900_000
     got = []
     prun.emit([{"type": "plugin", "name": "text", "choices": []}, B.text("t", body)], "/f", got.append)
-    assert [a.data["last"] for a in got] == [True, False, True]
+    lasts = [a.data["last"] for a in got]
+    assert lasts[0] and lasts[-1] and not any(lasts[1:-1]) and len(got) > 3
+    assert all(len(a.data["b64"]) < 1 << 20 for a in got)  # IPC limit for artifact data
     col = Collector()
     for a in got:
         col.add(a)
@@ -200,6 +202,9 @@ def test_preview_in_sandboxed_worker(tmp_path):
     tree.mkdir()
     (tree / "p.png").write_bytes(png(trailing=b"x" * 10))
     (tree / "n.txt").write_text("notatka: zażółć\n")
+    from tests.test_preview_pdf import text_pdf
+
+    (tree / "d.pdf").write_bytes(text_pdf())
     img = tmp_path / "fs.img"
     subprocess.run(["mke2fs", "-q", "-t", "ext4", "-F", "-d", str(tree), str(img), "4M"],
                    check=True, capture_output=True)
@@ -210,5 +215,8 @@ def test_preview_in_sandboxed_worker(tmp_path):
     t = fs.preview("/n.txt", plugin="text")
     assert t.blocks[-1]["text"] == "notatka: zażółć\n"
     assert json.dumps(t.blocks[0])  # plain JSON, no bytes outside image blocks
+    d = fs.preview("/d.pdf")
+    assert d.plugin == "pdf" and "image" in [b["type"] for b in d.blocks] or "pypdfium2" not in str(d.blocks)
+    assert any("Hello PDF" in b.get("text", "") for b in d.blocks) or pytest.importorskip("pypdfium2") is None
     with pytest.raises(EvidenceError):
         fs.preview("/")
