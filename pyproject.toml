@@ -67,8 +67,9 @@ external = ["BLE001", "N802"]
 [tool.mypy]
 python_version = "3.15"
 files = ["src", "tests", "scripts"]
-# Windows host support is deferred (T-012e3): not type-checked on other platforms.
-exclude = ["src/analizator/worker/(supervisor_win|sandbox_windows)\\.py$", "tests/test_supervisor_win\\.py$"]
+# Windows-only modules (ctypes.WinDLL, msvcrt): not type-checked on other platforms (T-012e3).
+exclude = ["src/analizator/worker/(supervisor_win|sandbox_windows)\\.py$", "src/analizator/worker/win/",
+           "tests/test_(supervisor_win|win_sandbox)\\.py$"]
 
 [[tool.mypy.overrides]]
 module = ["pytsk3", "pyewf", "pyfsapfs", "yara_x", "PySide6.*", "liblzfse"]
