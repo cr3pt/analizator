@@ -38,7 +38,7 @@ def main() -> int:
         print("folder:", c.folder, "granted now:", c.granted)
         print("runtime dirs:", appcontainer.runtime_dirs(launch.pythonpath()))
         print("interpreter:", launch.interpreter(), "->", os.path.realpath(launch.interpreter()))
-        py = [launch.interpreter(), *launch.PY_FLAGS, "-c", "print('ok')"]
+        py = [launch.interpreter(), *launch.PY_FLAGS, "-c", "import ctypes, _ctypes; print('ok')"]
         for name, opts in VARIANTS.items():
             _try(c, f"whoami / {name}", [WHOAMI], opts)
             _try(c, f"python / {name}", py, opts)
