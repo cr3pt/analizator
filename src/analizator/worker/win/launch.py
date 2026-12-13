@@ -44,9 +44,15 @@ def run_dir(c: Container) -> tempfile.TemporaryDirectory[str]:
     return tempfile.TemporaryDirectory(prefix="w-", dir=c.folder)
 
 
+# CreateProcessW for an AppContainer rewrites these to the container folder and fails with
+# ERROR_ENVVAR_NOT_FOUND (203) when the block lacks them (seen on Windows 11, 2026-12-13).
+_PROFILE_VARS = ("USERPROFILE", "LOCALAPPDATA", "APPDATA")
+
+
 def worker_env(tmpdir: str, extra: Mapping[str, str] | None = None) -> dict[str, str]:
     env = {"SYSTEMROOT": os.environ.get("SYSTEMROOT", r"C:\Windows"), "TMP": tmpdir, "TEMP": tmpdir,
            "PYTHONPATH": os.pathsep.join(pythonpath()), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    env.update({v: os.environ[v] for v in _PROFILE_VARS if os.environ.get(v)})
     env.update(extra or {})
     return env
 
