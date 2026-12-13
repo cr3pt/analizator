@@ -211,3 +211,15 @@ Container readers (DmgImage, VmdkImage, Qcow2Image, VhdImage, VhdxImage, SparseI
 - `rules.update.update(sources, store, sandbox=True, say) -> list[str]` (nieudane; poprzednia wersja zostaje), `update_one(...) -> dict`, `plan(...)`.
 - `rules.installed`: `is_keyword(v)` (`installed`, `installed:NAZWA`), `yara_rules(v) -> (bytes, sha256, files, name)`, `hashdb_path(v) -> (path, name)`, `attack_catalogue() -> {tid: {name, tactics, platforms, deprecated}}` (cache; `{}` gdy brak). `detect.attack.describe` najpierw korzysta z katalogu.
 - CLI: `rules list [--available] [--json]`, `rules update [ZRODLA...] [--all] [--dry-run] [--unsafe-no-sandbox]`, `rules verify [--json]` (kod 3 przy niezgodnosci), `rules path [ZRODLO]`; `scan --yara installed[:ZRODLO]`, `scan --hashdb installed[:ZRODLO]`.
+
+## Asystent LLM (T-045, pakiet llm/; SPEC §7) - PROJEKT
+- `llm.types`: `Message(role system|user, content)`, `LlmReply(text, model, finish_reason, usage{prompt,completion}, raw_sha256)`, `LlmError(RuntimeError)` (`kind`: refused_endpoint|unreachable|timeout|too_large|bad_response|model_missing).
+- `llm.provider.LlmProvider` (Protocol): `name`, `endpoint`, `model`; `models() -> list[str]`; `complete(messages, schema: dict, max_tokens=2048, timeout_s=300) -> LlmReply` (temperature 0, seed 0).
+- `llm.openai_compat.OpenAICompat(endpoint, model, api_key=None)`: `check_endpoint(url)` (tylko http(s) na loopback po rozwiazaniu nazwy), opener bez ProxyHandler i bez przekierowan, limit odpowiedzi 4 MiB.
+- `llm.config.LlmConfig(endpoint, model, context_chars=48000, timeout_s=300)`: `load()` z `<data_dir>/llm.json`, nadpisywane `ANALIZATOR_LLM_URL`, `ANALIZATOR_LLM_MODEL`, flagami `--llm-url`, `--llm-model`.
+- `llm.context.build(case, task, question=None, artifact_id=None, budget) -> Context(items: list[CtxItem(ref "A<id>", kind, ts_ns, text)], nonce, omitted, selection{...})`; `render(ctx) -> str` (bloki `<evidence>`), `sanitize(text, limit) -> str`.
+- `llm.tasks`: `TASKS = summary|ask|hypotheses|explain`; `messages(task, ctx, question) -> list[Message]`; `ANSWER_SCHEMA`.
+- `llm.answer.parse(reply, ctx, attack_catalogue) -> Answer(answer, claims[Claim(text, refs, verified)], attack[(tid, name, refs)], gaps, dropped_refs, dropped_tids)`.
+- `llm.run.ask(case, audit, provider, task, question=None, artifact_id=None) -> (answer_id, Answer)`: kontekst -> prompt -> provider -> parse -> `llm_answers` + audyt `llm_query`.
+- Case: tabela `llm_answers(id, created_ns, task, question, provider, endpoint, model, prompt TEXT, prompt_sha256, reply TEXT, reply_sha256, answer_json, context_refs)`.
+- CLI: `llm status [--json]` (endpoint, modele), `llm summary|hypotheses --case C`, `llm ask --case C "PYTANIE"`, `llm explain --case C --artifact ID`, `llm history --case C [--json]`; wspolne `--llm-url`, `--llm-model`, `--json`.
