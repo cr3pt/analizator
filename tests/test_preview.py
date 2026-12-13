@@ -239,3 +239,29 @@ def test_preview_in_sandboxed_worker(tmp_path):
         assert o.plugin == "pst" and any(b.get("title") == "Messages" for b in o.blocks)
     with pytest.raises(EvidenceError):
         fs.preview("/")
+
+
+def test_missing_decoder_is_a_clear_error(monkeypatch):
+    import builtins
+
+    real = builtins.__import__
+
+    def no_pil(name, *a, **k):
+        if name == "PIL" or name.startswith("PIL."):
+            raise ModuleNotFoundError(f"No module named {name!r}", name="PIL")
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", no_pil)
+    p = preview(b"\x89PNG\r\n\x1a\n" + bytes(64), "a.png")
+    msg = p.blocks[-1]["message"]
+    assert p.blocks[-1]["type"] == "error" and "needs the Python module PIL" in msg and "reinstall" in msg
+
+
+def test_preview_decoders_are_core_dependencies():
+    import tomllib
+    from pathlib import Path
+
+    meta = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
+    core = " ".join(meta["dependencies"])
+    for dist in ("Pillow", "pillow-heif", "pypdfium2", "olefile", "xlrd", "libpff-python"):
+        assert dist in core, dist

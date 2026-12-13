@@ -69,6 +69,10 @@ def render(src: Source, plugin: str, opts: Options) -> list[Block]:
                 break
     except PreviewError as exc:
         out.append({"type": "error", "message": str(exc)[:1000]})
+    except ImportError as exc:  # a decoder missing from this installation
+        out.append({"type": "error", "message": f"{getattr(chosen, 'NAME', '')} preview needs the Python module "
+                    f"{exc.name or exc}, which is not installed; reinstall analizator (install.sh / install.ps1, "
+                    "or: uv pip install -e .)"[:1000]})
     except Exception as exc:  # noqa: BLE001 - a hostile file must not crash the preview silently
         out.append({"type": "error", "message": f"preview failed: {type(exc).__name__}: {exc}"[:1000]})
     return out
