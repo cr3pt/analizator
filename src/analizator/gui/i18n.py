@@ -29,6 +29,9 @@ EN = {
                   "statement against the cited records.",
     "LLM_REPORT_QUESTION": "Add the LLM assistant answers to the report? They are marked as generated "
                            "text, not evidence.",
+    "LLM_SETTINGS_HINT": "Your own model server on this computer (Splash, Ollama, LM Studio, "
+                         "llama.cpp or any OpenAI-compatible one). Only localhost addresses are "
+                         "accepted; case data never leaves this machine.",
     "NSRL_WARNING": "NSRL means a download of several GB and an import that can take hours; it needs tens of GB "
                     "of free space. Continue?",
 }

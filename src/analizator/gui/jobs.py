@@ -217,5 +217,31 @@ def llm_job(case: str, task: str, examiner: str | None = None, question: str | N
     return Job(f"LLM {task}", tuple(args))
 
 
-def llm_config_job(url: str, model: str) -> Job:
-    return Job("LLM settings", ("llm", "config", "--url", url.strip(), "--model", model.strip()))
+def llm_config_job(url: str, model: str, timeout_s: float | None = None,
+                   context_chars: int | None = None, reasoning: str | None = None,
+                   api_key: str | None = None, clear_key: bool = False) -> Job:
+    """`llm config`; a new API key goes only through the child's environment, never argv."""
+    args = ["llm", "config", "--url", url.strip(), "--model", model.strip()]
+    if timeout_s is not None:
+        args += ["--timeout", f"{timeout_s:g}"]
+    if context_chars is not None:
+        args += ["--context-chars", str(context_chars)]
+    if reasoning is not None:
+        args += ["--reasoning-effort", reasoning or "default"]
+    env: dict[str, str] = {}
+    if clear_key:
+        args.append("--clear-api-key")
+    elif api_key:
+        args += ["--api-key-env", SECRET_VAR]
+        env[SECRET_VAR] = api_key
+    return Job("LLM settings", tuple(args), env=env)
+
+
+def llm_status_job(url: str, model: str = "", api_key: str | None = None) -> Job:
+    """`llm status --json` for the values typed in the settings window (not yet saved)."""
+    from analizator.llm.config import ENV_KEY
+
+    args = ["llm", "status", "--json", "--llm-url", url.strip()]
+    if model.strip():
+        args += ["--llm-model", model.strip()]
+    return Job("LLM connection test", tuple(args), env={ENV_KEY: api_key} if api_key else {})

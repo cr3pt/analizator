@@ -23,6 +23,7 @@ REPLY = {"answer": "Daemon persistence installed at 2025-10-09.",
 class Srv(BaseHTTPRequestHandler):
     models = ["qwen3:8b"]
     bodies: list[dict[str, object]] = []
+    auth: list[str | None] = []
 
     def _json(self, obj: object) -> None:
         raw = json.dumps(obj).encode()
@@ -36,6 +37,7 @@ class Srv(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         Srv.bodies.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        Srv.auth.append(self.headers.get("Authorization"))
         self._json({"model": Srv.bodies[-1]["model"], "choices": [
             {"message": {"content": json.dumps(REPLY)}, "finish_reason": "stop"}]})
 
@@ -45,7 +47,7 @@ class Srv(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def url() -> Iterator[str]:
-    Srv.models, Srv.bodies = ["qwen3:8b"], []
+    Srv.models, Srv.bodies, Srv.auth = ["qwen3:8b"], [], []
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Srv)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}/v1"
@@ -124,3 +126,20 @@ def test_report_includes_llm_only_on_request(url: str, case: str, tmp_path: Path
     assert pdf.read_bytes().startswith(b"%PDF")
     last = json.loads((Path(case) / "audit.jsonl").read_text().splitlines()[-1])["event"]
     assert last["action"] == "report_export" and last["details"]["include_llm"] is True
+
+
+def test_config_options_and_key_hidden(url: str, case: str, capsys: pytest.CaptureFixture[str],
+                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MY_KEY", "k-123")
+    assert main(["llm", "config", "--url", url, "--model", "qwen3:8b", "--timeout", "600",
+                 "--context-chars", "200000", "--reasoning-effort", "none",
+                 "--api-key-env", "MY_KEY", "--show"]) == 0
+    out = capsys.readouterr().out
+    assert "k-123" not in out and '"api_key_set": true' in out
+    assert main(["llm", "status", "--json"]) == 0
+    assert "k-123" not in capsys.readouterr().out
+    assert main(["llm", "summary", "--case", case]) == 0
+    assert Srv.bodies[-1]["reasoning_effort"] == "none"
+    assert Srv.auth[-1] == "Bearer k-123"
+    assert main(["llm", "config", "--api-key-env", "NOPE_UNSET"]) == 1
+    assert main(["llm", "config", "--timeout", "0"]) == 1

@@ -139,6 +139,19 @@ PL: dict[str, str] = {
     "LLM_REPORT_QUESTION": "Dodać do raportu odpowiedzi asystenta LLM? Będą oznaczone jako tekst "
                            "wygenerowany, nie dowód.",
     "Report": "Raport",
+    "LLM settings": "Ustawienia LLM", "Save": "Zapisz", "Cancel": "Anuluj", "LLM settings...": "Ustawienia LLM...",
+    "the only model on the server": "jedyny model na serwerze",
+    "Custom": "Własny", "Test connection": "Testuj połączenie",
+    "saved (leave empty to keep)": "zapisany (zostaw puste, aby zachować)",
+    "none (only if the server was started with a key)": "brak (tylko gdy serwer wymaga klucza)",
+    "Remove the saved key": "Usuń zapisany klucz", "model default": "domyślnie modelu",
+    "Server:": "Serwer:", "API key:": "Klucz API:", "Reasoning:": "Rozumowanie:",
+    "Time limit:": "Limit czasu:", "Context (characters):": "Kontekst (znaki):",
+    "Connected. Models on the server:": "Połączono. Modele na serwerze:",
+    "No connection:": "Brak połączenia:",
+    "LLM_SETTINGS_HINT": "Twój serwer modeli na tym komputerze (Splash, Ollama, LM Studio, llama.cpp "
+                         "albo inny zgodny z OpenAI). Przyjmowane są tylko adresy localhost; dane "
+                         "sprawy nie opuszczają tego komputera.",
     "LLM_HINT": "Lokalny model językowy (Ollama, llama.cpp, LM Studio) dostaje tylko rekordy z bazy "
                 "sprawy, nigdy bajty dowodu, i tylko przez localhost. Odpowiedź to trop, nie dowód: "
                 "sprawdź każde twierdzenie w cytowanych rekordach.",

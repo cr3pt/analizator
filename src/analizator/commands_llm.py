@@ -39,9 +39,16 @@ def add_parser(sub: Any, case: argparse.ArgumentParser) -> None:
     ls = p.add_subparsers(dest="llm_command", required=True)
     st = ls.add_parser("status", parents=[conn], help="endpoint, settings and available models")
     st.set_defaults(func=cmd_status)
-    cf = ls.add_parser("config", help="save the default endpoint/model to llm.json")
-    cf.add_argument("--url")
+    cf = ls.add_parser("config", help="save LLM settings to llm.json (owner-only file)")
+    cf.add_argument("--url", help="local endpoint, e.g. Splash http://127.0.0.1:8000/v1")
     cf.add_argument("--model")
+    cf.add_argument("--timeout", type=float, metavar="S", help="seconds to wait for an answer")
+    cf.add_argument("--context-chars", type=int, metavar="N", help="case context size")
+    cf.add_argument("--reasoning-effort", choices=[r or "default" for r in config.REASONING])
+    cf.add_argument("--api-key-env", metavar="VAR", help="read the server's API key from this "
+                    "environment variable (never pass a key as an argument)")
+    cf.add_argument("--clear-api-key", action="store_true")
+    cf.add_argument("--show", action="store_true", help="print the settings (key hidden)")
     cf.set_defaults(func=cmd_config)
     for name, text in (("summary", "summarise the case and its timeline"),
                        ("hypotheses", "competing hypotheses with ATT&CK mapping")):
@@ -61,7 +68,7 @@ def add_parser(sub: Any, case: argparse.ArgumentParser) -> None:
 
 def _provider(a: argparse.Namespace) -> tuple[OpenAICompat, config.LlmConfig]:
     cfg = config.load(a.llm_url, a.llm_model)
-    prov = OpenAICompat(cfg.endpoint, cfg.model, config.api_key())
+    prov = OpenAICompat(cfg.endpoint, cfg.model, config.api_key(cfg), cfg.reasoning_effort)
     if not prov.model:
         models = prov.models()
         if len(models) != 1:
@@ -73,9 +80,9 @@ def _provider(a: argparse.Namespace) -> tuple[OpenAICompat, config.LlmConfig]:
 
 def cmd_status(a: argparse.Namespace) -> int:
     cfg = config.load(a.llm_url, a.llm_model)
-    out: dict[str, Any] = {"config_file": str(config.config_path()), **cfg.to_json()}
+    out: dict[str, Any] = {"config_file": str(config.config_path()), **cfg.public()}
     try:
-        out["models"] = OpenAICompat(cfg.endpoint, cfg.model, config.api_key()).models()
+        out["models"] = OpenAICompat(cfg.endpoint, cfg.model, config.api_key(cfg)).models()
         out["reachable"] = True
     except LlmError as e:
         out.update(reachable=False, error=e.kind, message=str(e))
@@ -88,13 +95,31 @@ def cmd_status(a: argparse.Namespace) -> int:
 
 
 def cmd_config(a: argparse.Namespace) -> int:
-    cfg = config.load()
+    cfg = config.load_file()
+    changes: dict[str, Any] = {}
     if a.url:
         OpenAICompat(a.url, "")  # refuses a non-loopback endpoint before saving
-        cfg = replace(cfg, endpoint=a.url)
+        changes["endpoint"] = a.url.strip()
     if a.model is not None:
-        cfg = replace(cfg, model=a.model)
-    print(config.save(cfg))
+        changes["model"] = a.model.strip()
+    if a.timeout is not None:
+        changes["timeout_s"] = a.timeout
+    if a.context_chars is not None:
+        changes["context_chars"] = a.context_chars
+    if a.reasoning_effort is not None:
+        changes["reasoning_effort"] = "" if a.reasoning_effort == "default" else a.reasoning_effort
+    if a.clear_api_key:
+        changes["api_key"] = ""
+    if a.api_key_env:
+        key = os.environ.get(a.api_key_env, "")
+        if not key:
+            raise ValueError(f"environment variable {a.api_key_env} is empty or not set")
+        changes["api_key"] = key
+    if changes:
+        cfg = config.check(replace(cfg, **changes))
+        print(config.save(cfg))
+    if a.show or not changes:
+        print(json.dumps(cfg.public(), indent=1))
     return EXIT_OK
 
 
