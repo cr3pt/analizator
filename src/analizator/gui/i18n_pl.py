@@ -108,4 +108,11 @@ PL: dict[str, str] = {
         "Kliknij, aby filtrować po wartościach; dwuklik w komórkę pokazuje całą jej treść",
     "Whole row": "Cały wiersz", "Copy": "Kopiuj", "Show file": "Pokaż plik",
     "The file is not in the opened volume.": "Tego pliku nie ma w otwartym wolumenie.",
+    # safe preview (T-044)
+    "Preview": "Podgląd", "Property": "Właściwość", "Value": "Wartość",
+    "Finding": "Wykrycie", "Location": "Miejsce", "Previous": "Poprzednia",
+    "Next": "Następna", "View as:": "Pokaż jako:", "automatic": "automatycznie",
+    "Select a file to preview it safely.": "Wybierz plik, aby bezpiecznie go podejrzeć.",
+    "Decoded in the sandbox; shown as plain text, tables and raw pixels.":
+        "Zdekodowane w piaskownicy; pokazane jako czysty tekst, tabele i surowe piksele.",
 }
