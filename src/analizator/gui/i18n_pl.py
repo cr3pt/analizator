@@ -136,6 +136,9 @@ PL: dict[str, str] = {
     "UNVERIFIED: no valid record": "NIEPOTWIERDZONE: brak poprawnego rekordu",
     "Removed (not in the given records/catalogue):": "Usunięte (spoza przekazanych rekordów/katalogu):",
     "The model did not return the expected JSON:": "Model nie zwrócił oczekiwanego JSON:",
+    "LLM_REPORT_QUESTION": "Dodać do raportu odpowiedzi asystenta LLM? Będą oznaczone jako tekst "
+                           "wygenerowany, nie dowód.",
+    "Report": "Raport",
     "LLM_HINT": "Lokalny model językowy (Ollama, llama.cpp, LM Studio) dostaje tylko rekordy z bazy "
                 "sprawy, nigdy bajty dowodu, i tylko przez localhost. Odpowiedź to trop, nie dowód: "
                 "sprawdź każde twierdzenie w cytowanych rekordach.",

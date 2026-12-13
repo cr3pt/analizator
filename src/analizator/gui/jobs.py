@@ -126,9 +126,11 @@ def timeline_job(case: str, target: Target, out: str, examiner: str | None = Non
     return Job(f"Timeline {Path(target.image).name}", args, writes=out, env=target.env())
 
 
-def report_job(case: str, out: str, examiner: str | None = None, tz: str | None = None) -> Job:
+def report_job(case: str, out: str, examiner: str | None = None, tz: str | None = None,
+               include_llm: bool = False) -> Job:
     fmt = "pdf" if out.lower().endswith(".pdf") else "html"
-    args = ("report", *_case(case, examiner), "--out", out, "--format", fmt, *_tz(tz))
+    args = ("report", *_case(case, examiner), "--out", out, "--format", fmt, *_tz(tz),
+            *(["--include-llm"] if include_llm else []))
     return Job(f"Report {Path(out).name}", args, writes=out)
 
 
