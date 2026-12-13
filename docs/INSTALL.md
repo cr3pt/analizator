@@ -60,7 +60,7 @@ W GUI: Analiza > Reguly i bazy... (lista zrodel, zaznaczenie, Aktualizuj zaznacz
 a w oknie skanu przycisk "Zainstalowane" wpisuje `installed` dla YARA i bazy hashy.
 Komendy: `analizator rules list --available`, `analizator rules update --dry-run`, `analizator rules path`.
 
-ClamAV (opcjonalnie, T-044): analizator uzywa biblioteki libclamav zainstalowanego ClamAV (macOS `brew install clamav`,
+ClamAV (opcjonalnie, T-046): analizator uzywa biblioteki libclamav zainstalowanego ClamAV (macOS `brew install clamav`,
 Debian/Ubuntu `apt install clamav clamav-freshclam`, Windows instalator MSI z clamav.net); inna sciezka przez `ANALIZATOR_LIBCLAMAV`.
 Sygnatury: `analizator rules update clamav` (uruchamia freshclam do katalogu regul) albo `scan --clamav system` (baza, ktora
 aktualizuje freshclam systemu, np. `/opt/homebrew/var/lib/clamav`), albo `scan --clamav KATALOG` (wlasne .ndb/.hdb/.ldb/.yar).

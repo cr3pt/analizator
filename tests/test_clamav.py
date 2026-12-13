@@ -1,5 +1,5 @@
 # FILE: tests/test_clamav.py
-"""T-044: ClamAV (host libclamav via ctypes) in the sandboxed worker, CLI and rules store."""
+"""T-046: ClamAV (host libclamav via ctypes) in the sandboxed worker, CLI and rules store."""
 import importlib.util
 import io
 import json

@@ -193,7 +193,7 @@ def run_worker(
     directory, readable by the worker under its sandbox; names must be plain file names.
     sandbox=False (only from --unsafe-no-sandbox) skips Landlock/seccomp; rlimits still apply.
     secret: passed only in the worker's environment (unlock.SECRET_ENV), never in argv or a file.
-    read_dirs: examiner-side directories the sandbox also lets the worker read (T-044: ClamAV)."""
+    read_dirs: examiner-side directories the sandbox also lets the worker read (T-046: ClamAV)."""
     require_worker_sandbox()  # even with sandbox=False: the flag never unlocks an unsandboxed host
     refuse_unsandboxed_windows(sandbox)
     read_dirs = [os.path.abspath(d) for d in read_dirs]

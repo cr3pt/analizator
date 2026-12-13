@@ -1,5 +1,5 @@
 # FILE: src/analizator/detect/clamav_lib.py
-"""libclamav through ctypes (T-044a). No Python binding has wheels for 3.15; the C ABI is stable.
+"""libclamav through ctypes (T-046a). No Python binding has wheels for 3.15; the C ABI is stable.
 
 The library is the HOST's ClamAV (Homebrew, apt, the Windows installer), never anything from the
 evidence. Engine is used only inside the sandboxed worker: signatures are loaded from a directory

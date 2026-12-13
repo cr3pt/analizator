@@ -6,6 +6,7 @@ The parent exposes ONE partition window as evidence (offsets start at 0). Operat
 - scan:    run detectors that need file contents (signatures, launchd, macho, ...) and stream artifacts
 - digests: stream "file_digest" artifacts (MD5/SHA-1/SHA-256); the parent matches hash lists
 - search:  full-text / regex hits ("search_hit" artifacts, detect/search.py)
+- preview: safe preview blocks of one file (preview/run.py, T-044)
 Params are validated strictly; anything unexpected is a hard error (exit 2).
 """
 import base64
@@ -20,7 +21,7 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 
 __all__ = ["SIMPLE", "scan_artifacts"]
 
-OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve"})
+OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -30,7 +31,7 @@ MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
-         "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav"}
+         "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page"}
 
 
 class TaskParamsError(ValueError):
@@ -42,7 +43,7 @@ def validate(params: Any) -> dict[str, Any]:
         raise TaskParamsError(f"invalid params keys: {sorted(params) if isinstance(params, dict) else params!r}")
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
          "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated", "secret_kind": None,
-         "container": None, "window": None, "clamav": None, **params}
+         "container": None, "window": None, "clamav": None, "plugin": "auto", "page": 0, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -68,6 +69,11 @@ def validate(params: Any) -> dict[str, Any]:
             header_regex(p["types"])
         except (ValueError, TypeError) as exc:
             raise TaskParamsError(str(exc)) from exc
+    if p["op"] == "preview":
+        from analizator.preview.run import check_params
+
+        if not check_params(p["plugin"], p["page"]):
+            raise TaskParamsError("preview: unknown plugin or bad page")
     _validate_container(p)
     if p["secret_kind"] not in (None, "password", "recovery"):
         raise TaskParamsError("secret_kind must be password or recovery")
@@ -162,6 +168,10 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         data = fs.read(p["path"], p["offset"], p["length"])
         ch.artifact(Artifact(META_MODULE, "file_data", p["path"], None,
                              {"offset": p["offset"], "b64": base64.b64encode(data).decode("ascii")}))
+    elif p["op"] == "preview":
+        from analizator.preview.run import run_preview
+
+        run_preview(fs, p["path"], p["plugin"], p["page"], p["max_size"], ch.artifact)
     elif p["op"] == "search":
         from analizator.detect.search import search_files
 

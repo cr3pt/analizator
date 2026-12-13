@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from analizator.commands_fs import printable
 from analizator.gui.i18n import tr
 from analizator.gui.model import Session, as_text, format_meta, hexdump, human_size
+from analizator.gui.preview_view import PreviewView
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -44,6 +45,9 @@ class FilesView(QSplitter):
         self.tabs = QTabWidget()
         for widget, title in ((self.hex_view, "Hex"), (self.text_view, "Text"), (self.meta_view, "Metadata")):
             self.tabs.addTab(widget, tr(title))
+        self.preview_view = PreviewView()  # safe preview (T-044): loaded only while its tab is shown
+        self.tabs.addTab(self.preview_view, tr("Preview"))
+        self._previewed: tuple[str, str, int] | None = None
         self.tree.setAlternatingRowColors(True)
         self.tree.setUniformRowHeights(True)
         for col, width in enumerate((300, 90, 170)):
@@ -53,6 +57,8 @@ class FilesView(QSplitter):
         self.setSizes([620, 480])
         self.tree.itemExpanded.connect(self._expand)
         self.tree.currentItemChanged.connect(self._select)
+        self.tabs.currentChanged.connect(lambda _i: self._load_preview())
+        self.preview_view.requested.connect(self._load_preview)
 
     def show_root(self, session: Session) -> None:
         self.session = session
@@ -64,6 +70,8 @@ class FilesView(QSplitter):
         self.tree.clear()
         for view in (self.hex_view, self.text_view, self.meta_view):
             view.clear()
+        self.preview_view.clear()
+        self._previewed = None
 
     def current_path(self) -> str | None:
         item = self.tree.currentItem()
@@ -95,6 +103,8 @@ class FilesView(QSplitter):
     def _select(self, current: QTreeWidgetItem | None, _previous: QTreeWidgetItem | None = None) -> None:
         for view in (self.hex_view, self.text_view, self.meta_view):
             view.clear()
+        self.preview_view.clear()
+        self._previewed = None
         if current is None or self.session is None or current.data(0, PATH_ROLE) is None:
             return
         path = current.data(0, PATH_ROLE)
@@ -106,3 +116,24 @@ class FilesView(QSplitter):
                 self.text_view.setPlainText(as_text(data) or "(binary data)")
         except ERRORS as exc:
             self.meta_view.setPlainText(printable(str(exc)))
+        self._load_preview()
+
+    def _load_preview(self, plugin: str = "auto", page: int = 0) -> None:
+        """Decode the selected file in the sandboxed worker (one worker per request)."""
+        item = self.tree.currentItem()
+        if self.tabs.currentWidget() is not self.preview_view or item is None or self.session is None:
+            return
+        path = item.data(0, PATH_ROLE)
+        if path is None or item.data(0, KIND_ROLE) != "file" or self._previewed == (path, plugin, page):
+            return
+        self._previewed = (path, plugin, page)
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self.preview_view.show_preview(self.session.safe_preview(path, plugin, page))
+            self.preview_view.select_plugin(plugin)
+        except ERRORS as exc:
+            self.preview_view.clear(printable(str(exc)))
+        finally:
+            QApplication.restoreOverrideCursor()

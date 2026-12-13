@@ -1,5 +1,5 @@
 # FILE: src/analizator/rules/clamav.py
-"""ClamAV signatures (T-044b): install with the host's freshclam, check in the worker, resolve for scan.
+"""ClamAV signatures (T-046b): install with the host's freshclam, check in the worker, resolve for scan.
 
 `rules update clamav` runs freshclam (the official updater: mirrors, CDN etiquette, incremental
 .cdiff updates, signature checks) into a staging copy of the installed set, then has the sandboxed

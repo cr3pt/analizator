@@ -1,5 +1,5 @@
 # FILE: src/analizator/detect/clamav_scan.py
-"""ClamAV detector (T-044a): file contents scanned with the host's libclamav inside the worker.
+"""ClamAV detector (T-046a): file contents scanned with the host's libclamav inside the worker.
 
 Config (from the parent, validated here): {"lib": libclamav path, "db": signature directory,
 "max_size": bytes, "certs": ClamAV CA directory or absent}. Both directories are added to the worker sandbox's read list by the parent;

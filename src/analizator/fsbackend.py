@@ -29,6 +29,9 @@ ArtifactSink = Callable[[Artifact], None]
 
 
 MAX_READ_OP = 1 << 20
+# One preview (T-044): one file decoded by an untrusted-format decoder, so tight limits.
+PREVIEW_LIMITS = Limits(memory_bytes=1536 << 20, cpu_seconds=60, wall_seconds=120.0, max_artifacts=4096)
+PREVIEW_MAX_BYTES = 64 << 20
 
 
 class WorkerFailed(RuntimeError):
@@ -103,6 +106,15 @@ class InProcessFs:
     def read(self, path: str, offset: int, size: int) -> bytes:
         return bytes(self._fs.read(path, max(0, offset), max(0, min(size, MAX_READ_OP))))
 
+    def preview(self, path: str, plugin: str = "auto", page: int = 0) -> Any:
+        """Tests with fake filesystems only: same blocks and validation as the worker path."""
+        from analizator.preview.run import run_preview
+        from analizator.preview.validate import Collector
+
+        col = Collector()
+        run_preview(self._fs, path, plugin, page, PREVIEW_MAX_BYTES, col.add)
+        return col.result()
+
 
 class WorkerFs:
     def __init__(self, img: Any, part: Partition, limits: Limits = FS_LIMITS, volume: int = 0,
@@ -155,7 +167,7 @@ class WorkerFs:
 
     def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None,
              clamav: dict[str, Any] | None = None) -> list[str]:
-        """clamav: {lib, db[, max_size]} (T-044): both directories become sandbox read paths, and the
+        """clamav: {lib, db[, max_size]} (T-046): both directories become sandbox read paths, and the
         worker gets room for the signature set (memory) and for ClamAV's unpacked temp files."""
         from analizator.detect.yara_scan import RULES_FILE
 
@@ -228,3 +240,25 @@ class WorkerFs:
         if len(chunks) != 1:
             raise WorkerFailed("read: worker returned no data")
         return chunks[0]
+
+    def preview(self, path: str, plugin: str = "auto", page: int = 0) -> Any:
+        """Safe preview blocks (preview.validate.Preview); decoding only in the worker (T-044)."""
+        from analizator.preview.validate import Collector, PreviewInvalid
+
+        col, bad = Collector(), list[str]()
+
+        def part(a: Artifact) -> None:
+            if not bad:
+                try:
+                    col.add(a)
+                except PreviewInvalid as exc:
+                    bad.append(str(exc))
+
+        self._run({"op": "preview", "path": path, "plugin": plugin, "page": page,
+                   "max_size": PREVIEW_MAX_BYTES}, on_artifact=part, limits=PREVIEW_LIMITS)
+        try:
+            if bad:
+                raise PreviewInvalid(bad[0])
+            return col.result()
+        except PreviewInvalid as exc:
+            raise WorkerFailed(f"preview: worker sent an invalid preview ({exc})") from exc

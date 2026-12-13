@@ -1,5 +1,5 @@
 # FILE: src/analizator/gui/scan_dialog.py
-"""Scan options: detector check boxes (from the CLI's --no-<name> options), hash DB, YARA (T-040b), ClamAV (T-044)."""
+"""Scan options: detector check boxes (from the CLI's --no-<name> options), hash DB, YARA (T-040b), ClamAV (T-046)."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,

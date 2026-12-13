@@ -1,5 +1,5 @@
 # FILE: src/analizator/worker/tasks/clamav_check.py
-"""Load a ClamAV signature directory with libclamav inside the sandboxed worker (T-044b).
+"""Load a ClamAV signature directory with libclamav inside the sandboxed worker (T-046b).
 
 Used by `rules update clamav` (downloaded signature files are untrusted input to libclamav's
 parsers) and by `rules verify`-style checks. Params: {"lib", "db"} (absolute paths that the
