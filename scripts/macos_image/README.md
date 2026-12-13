@@ -6,6 +6,16 @@ APFS „Macintosh HD” (opcjonalnie HFS+), z artefaktami macOS pod parsery anal
 Wszystkie dane są syntetyczne: fikcyjny użytkownik `jdoe`, domeny `*.example`, numer `+48000000001`,
 „złośliwe” elementy to atrapy (Mach-O bez kodu, skrypty `exit 0`, adresy w domenach `.example`).
 
+## Gotowy obraz (bez budowania)
+Zbudowany obraz z 2026-12-13 leży w GitHub Release
+[`test-data-macos-synthetic-2026-12-13`](https://github.com/cr3pt/analizator/releases/tag/test-data-macos-synthetic-2026-12-13)
+(pre-release): `macos_synthetic.E01` (167 MB), `macos_synthetic.raw.zip`, `SHA256SUMS`, `README.md`
+(ground truth i oczekiwane wyniki). Obrazu nie trzymamy w historii gita (rozmiar).
+```sh
+shasum -a 256 -c SHA256SUMS --ignore-missing            # Linux: sha256sum -c --ignore-missing
+analizator scan --case ./sprawa --partition 2 macos_synthetic.E01   # oczekiwane 595 artefaktów, 0 błędów
+```
+
 ## Jak to działa
 Wolumin zapisuje prawdziwy sterownik Linuksa (linux-apfs-rw lub hfsplus) w jednorazowej VM qemu
 (bez sieci; widzi tylko dysk woluminu i tar z danymi). `/actions.sh` w VM ustawia zegar na czas
