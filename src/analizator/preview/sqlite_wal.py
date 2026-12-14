@@ -25,19 +25,18 @@ def _checksum(data: bytes, big: bool, s0: int, s1: int) -> tuple[int, int]:
     return s0, s1
 
 
-def apply_wal(db: bytes, wal: bytes, max_size: int) -> WalResult | None:
+def frames(wal: bytes) -> tuple[int, list[tuple[int, int, bytes]]]:
+    """(page size, [(page number, commit size, page bytes)]) of the valid frame chain; size 0 = not a WAL."""
     if len(wal) < 32:
-        return None
+        return 0, []
     magic, _, page_size, _, salt1, salt2, c0, c1 = struct.unpack(">8I", wal[:32])
     if magic not in WAL_MAGIC or page_size < 512 or page_size > 65536 or page_size & (page_size - 1):
-        return None
+        return 0, []
     big = magic & 1 == 1
     s = _checksum(wal[:24], big, 0, 0)
     if s != (c0, c1):
-        return None
-    pages: dict[int, bytes] = {}
-    committed: dict[int, bytes] = {}
-    db_pages, count, applied = 0, 0, 0
+        return 0, []
+    out = []
     frame = 24 + page_size
     for off in range(32, len(wal) - frame + 1, frame):
         pgno, commit, fs1, fs2, f0, f1 = struct.unpack(">6I", wal[off:off + 24])
@@ -46,18 +45,29 @@ def apply_wal(db: bytes, wal: bytes, max_size: int) -> WalResult | None:
         s = _checksum(wal[off:off + 8] + wal[off + 24:off + frame], big, *s)
         if s != (f0, f1):
             break
-        pages[pgno] = wal[off + 24:off + frame]
-        count += 1
+        out.append((pgno, commit, wal[off + 24:off + frame]))
+    return page_size, out
+
+
+def apply_wal(db: bytes, wal: bytes, max_size: int) -> WalResult | None:
+    page_size, chain = frames(wal)
+    if not page_size:
+        return None
+    pages: dict[int, bytes] = {}
+    committed: dict[int, bytes] = {}
+    db_pages, applied = 0, 0
+    for count, (pgno, commit, data) in enumerate(chain, 1):
+        pages[pgno] = data
         if commit:
             committed.update(pages)
             pages.clear()
             db_pages, applied = commit, count
     if not committed:
-        return WalResult(db, 0, count)
+        return WalResult(db, 0, len(chain))
     if db_pages * page_size > max_size:
         return None
     out = bytearray(db[:db_pages * page_size].ljust(db_pages * page_size, b"\0"))
     for pgno, data in committed.items():
         if pgno <= db_pages:
             out[(pgno - 1) * page_size:pgno * page_size] = data
-    return WalResult(bytes(out), applied, count - applied)
+    return WalResult(bytes(out), applied, len(chain) - applied)

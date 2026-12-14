@@ -103,23 +103,39 @@ def _query_blocks(g: Guard, query: str, offset: int) -> Iterator[Block]:
     yield blocks.table("Query result", cols, rows, more)
 
 
+Extra = tuple[str, list[str], list[list[Any]]]
+
+
+def _extra_page(opts: Options, name: str, cols: list[str], rows: list[list[Any]]) -> Iterator[Block]:
+    """A table computed in the worker (recovered records): sliced here, no SQL."""
+    part = rows[opts.offset:opts.offset + PAGE_ROWS]
+    more = opts.offset + PAGE_ROWS < len(rows)
+    yield blocks.cursor(opts.offset, len(part), len(rows), more, "", "")
+    yield blocks.table(f"Table: {name}", cols, part, more)
+
+
 def browse(g: Guard, props: list[tuple[str, Any]], found: list[dict[str, str]], opts: Options,
-           title: str) -> Iterator[Block]:
+           title: str, extra: list[Extra] | None = None) -> Iterator[Block]:
     g.reset()
     schema = g.con.execute("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").fetchall()
     tables = [r[1] for r in schema if r[0] in ("table", "view")]
     triggers = [r for r in schema if r[0] == "trigger"]
     if triggers:
         found.append(blocks.finding("info", "triggers", f"{len(triggers)} triggers (never fired: read-only copy)"))
-    counts = [[t, count(g, t)] for t in tables[:500]]
+    tables = tables[:500]
+    counts = [[t, count(g, t)] for t in tables]
+    extra = extra or []
+    counts += [[name, len(rows)] for name, _cols, rows in extra]
     yield blocks.properties(title, props + [("objects in schema", len(schema))])
     yield blocks.findings("Findings", found)
     yield blocks.table("Tables", ["Table", "Rows"], counts)
-    if tables:
-        index = min(opts.page, len(tables) - 1)
-        yield blocks.nav(index, len(tables), "table")
+    if counts:
+        index = min(opts.page, len(counts) - 1)
+        yield blocks.nav(index, len(counts), "table")
         query = check_query(opts.query)
-        if query:
+        if index >= len(tables) and not query:
+            yield from _extra_page(opts, *extra[index - len(tables)])
+        elif query:
             yield from _query_blocks(g, query, opts.offset)
         else:
             cols, rows, more = table_page(g, tables[index], opts.offset)

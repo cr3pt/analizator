@@ -15,6 +15,7 @@ from analizator.preview import blocks
 from analizator.preview.blocks import Block
 from analizator.preview.plugin import Options, PreviewError, Source, read_all
 from analizator.preview.sqlite_browse import Guard, browse
+from analizator.preview.sqlite_deleted import deleted_tables, table_infos
 from analizator.preview.sqlite_wal import apply_wal
 
 NAME = "sqlite"
@@ -48,6 +49,7 @@ def render(src: Source, opts: Options) -> Iterator[Block]:
     data = read_all(src, opts)
     props: list[tuple[str, Any]] = header(data)
     found: list[dict[str, str]] = []
+    original = data
     wal = _sidecar(src, "-wal", opts)
     if wal:
         res = apply_wal(data, wal, opts.max_bytes)
@@ -69,6 +71,15 @@ def render(src: Source, opts: Options) -> Iterator[Block]:
     except ArtifactDbError as exc:
         raise PreviewError(str(exc)) from exc
     try:
-        yield from browse(Guard(con), props, found, opts, "SQLite database")
+        extra, complete = deleted_tables(con, table_infos(con), data, original, wal)
+        if not complete:
+            found.append(blocks.finding("info", "deleted_scan_limited", "deleted-record search stopped at its "
+                                        "size/time limit; some free space was not examined"))
+        if extra:
+            n = sum(len(rows) for _name, _cols, rows in extra)
+            found.append(blocks.finding("medium", "deleted_records", f"{n} deleted or older record versions "
+                                        "recovered (freeblocks, free page space, freelist, -wal); see the "
+                                        "[deleted] tables"))
+        yield from browse(Guard(con), props, found, opts, "SQLite database", extra)
     finally:
         con.close()
