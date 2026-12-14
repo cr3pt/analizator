@@ -18,6 +18,17 @@ class Source:
     size_hint: str
     max_bytes: int  # download cap (hostile or broken server)
     checksum_url: str = ""  # NSRL publishes "SHA1(<file>)= <hex>"
+    mirrors: tuple[str, ...] = ()  # same file elsewhere; tried in turn when a transfer breaks
+
+
+# NIST has no mirror or torrent (checked 2026-12-14): the other endpoints of the same S3 bucket are
+# separate entry points; the published SHA-1 still has to match, whichever one served the bytes.
+_S3_ENDPOINTS = ("https://s3.us-east-1.amazonaws.com/", "https://s3.dualstack.us-east-1.amazonaws.com/")
+
+
+def s3_mirrors(url: str) -> tuple[str, ...]:
+    path = url.removeprefix("https://s3.amazonaws.com/")
+    return tuple(e + path for e in _S3_ENDPOINTS) if path != url else ()
 
 
 SOURCES: tuple[Source, ...] = (
@@ -46,11 +57,11 @@ SOURCES: tuple[Source, ...] = (
     Source("nsrl-modern-minimal", "nsrl", f"{_NSRL}_modern_minimal.zip",
            "NIST NSRL RDS: public domain (US government work)",
            f"NIST NSRL RDS {NSRL_RELEASE} modern minimal -> hash database (known-good)", True, "18 GB",
-           64 << 30, checksum_url=f"{_NSRL}_modern_minimal.zip.sha"),
+           64 << 30, checksum_url=f"{_NSRL}_modern_minimal.zip.sha", mirrors=s3_mirrors(f"{_NSRL}_modern_minimal.zip")),
     Source("nsrl-ios-minimal", "nsrl", f"{_NSRL}_ios_minimal.zip",
            "NIST NSRL RDS: public domain (US government work)",
            f"NIST NSRL RDS {NSRL_RELEASE} iOS minimal -> hash database (known-good)", True, "5.6 GB",
-           64 << 30, checksum_url=f"{_NSRL}_ios_minimal.zip.sha"),
+           64 << 30, checksum_url=f"{_NSRL}_ios_minimal.zip.sha", mirrors=s3_mirrors(f"{_NSRL}_ios_minimal.zip")),
 )
 BY_NAME = {s.name: s for s in SOURCES}
 
