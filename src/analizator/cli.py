@@ -107,6 +107,13 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--no-shellhistory", action="store_true", help="skip bash/zsh history")
     sc.add_argument("--no-cron", action="store_true", help="skip crontabs")
     sc.add_argument("--no-trash", action="store_true", help="skip Trash items and Put Back locations")
+    sc.add_argument("--no-mft", action="store_true",
+                    help="skip NTFS $MFT (volume summary, deleted records, timestomping)")
+    sc.add_argument("--no-usnjrnl", action="store_true", help="skip NTFS USN journal $UsnJrnl:$J (can be millions)")
+    sc.add_argument("--no-logfile", action="store_true", help="skip NTFS $LogFile (file names in log records)")
+    sc.add_argument("--no-recyclebin", action="store_true", help="skip Windows Recycle Bin $I files")
+    sc.add_argument("--no-pagefile", action="store_true",
+                    help="skip pagefile.sys/swapfile.sys strings and PE headers (reads the whole file)")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x), or 'installed[:SOURCE]' "
                          "(compiled by `rules update`)")
     sc.add_argument("--clamav", metavar="DB", help="scan file contents with ClamAV (host's libclamav, in the "

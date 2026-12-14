@@ -38,6 +38,11 @@ SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
     "spotlight": ("analizator.artifacts.macos_spotlight", ("scan_spotlight",)),
     "authlog": ("analizator.artifacts.unix_auth", ("scan_authlog",)),
     "journal": ("analizator.artifacts.linux_journal", ("scan_journal",)),
+    "mft": ("analizator.artifacts.ntfs_mft", ("scan_mft",)),
+    "usnjrnl": ("analizator.artifacts.ntfs_usn", ("scan_usnjrnl",)),
+    "logfile": ("analizator.artifacts.ntfs_logfile", ("scan_logfile",)),
+    "recyclebin": ("analizator.artifacts.windows_recyclebin", ("scan_recyclebin",)),
+    "pagefile": ("analizator.artifacts.windows_pagefile", ("scan_pagefile",)),
 }
 
 
