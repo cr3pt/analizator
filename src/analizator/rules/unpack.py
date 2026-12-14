@@ -1,6 +1,7 @@
 # FILE: src/analizator/rules/unpack.py
 """Safe extraction of downloaded ZIP archives: only wanted suffixes, no traversal, size caps."""
 import zipfile
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 MAX_MEMBERS = 50_000
@@ -14,7 +15,8 @@ def _safe_name(name: str) -> PurePosixPath | None:
 
 
 def extract(archive: Path, dest: Path, suffixes: tuple[str, ...], max_total: int,
-            max_file: int | None = None, strip: int = 0) -> list[Path]:
+            max_file: int | None = None, strip: int = 0,
+            progress: Callable[[int], None] | None = None) -> list[Path]:
     """Extract members whose name ends with one of suffixes into dest; skip everything else.
     strip: leading path components to drop. Returns the written paths (sorted)."""
     out: list[Path] = []
@@ -37,12 +39,12 @@ def extract(archive: Path, dest: Path, suffixes: tuple[str, ...], max_total: int
             target = dest.joinpath(*rel.parts[strip:])
             target.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(info) as src, open(target, "xb") as dst:
-                _copy(src, dst, info.file_size)
+                _copy(src, dst, info.file_size, progress)
             out.append(target)
     return sorted(out)
 
 
-def _copy(src, dst, declared: int) -> None:  # type: ignore[no-untyped-def]
+def _copy(src, dst, declared: int, progress: Callable[[int], None] | None = None) -> None:  # type: ignore[no-untyped-def]
     """Copy at most `declared` bytes: a member whose real size exceeds its header is rejected."""
     left = declared
     while chunk := src.read(min(1 << 20, left + 1)):
@@ -50,5 +52,7 @@ def _copy(src, dst, declared: int) -> None:  # type: ignore[no-untyped-def]
         if left < 0:
             raise ValueError("member larger than its declared size")
         dst.write(chunk)
+        if progress:
+            progress(declared - left)
     if left:
         raise ValueError("member shorter than its declared size")

@@ -8,7 +8,14 @@ from typing import Any
 
 from analizator.rules import build
 from analizator.rules.catalog import Source
-from analizator.rules.fetch import Download, fetch, fetch_text, release_tag
+from analizator.rules.fetch import (
+    Download,
+    fetch,
+    fetch_text,
+    keep_finished,
+    release_tag,
+    resume_state,
+)
 from analizator.rules.store import Store
 
 Say = Callable[[str], None]
@@ -31,13 +38,15 @@ def _progress(say: Say, name: str) -> Callable[[int, int | None], None]:
     step = [256 << 20]
 
     def tick(n: int, total: int | None) -> None:
-        if n >= step[0]:  # large downloads only (NSRL): every 256 MiB
+        # large downloads only (NSRL): every 256 MiB, and the last chunk (else it stopped at 17664/17905)
+        if n >= step[0] or (n == total and step[0] > 256 << 20):
             step[0] = n + (256 << 20)
             say(f"progress: {name}: {n >> 20} MiB" + (f" / {total >> 20} MiB" if total else ""))
     return tick
 
 
-def _build(s: Source, dl: Download, path: Path, staged: Path, sandbox: bool, expected: str) -> dict[str, Any]:
+def _build(s: Source, dl: Download, path: Path, staged: Path, sandbox: bool, expected: str,
+           say: Say = _say) -> dict[str, Any]:
     match s.kind:
         case "yara":
             return build.build_yara(s, path, staged, sandbox)
@@ -46,7 +55,7 @@ def _build(s: Source, dl: Download, path: Path, staged: Path, sandbox: bool, exp
         case "attack":
             return build.build_attack(s, path, staged)
         case "nsrl":
-            return build.build_nsrl(s, path, staged, expected, dl.sha1)
+            return build.build_nsrl(s, path, staged, expected, dl.sha1, say)
     raise ValueError(f"unknown kind {s.kind}")
 
 
@@ -77,12 +86,15 @@ def _download_path(s: Source, store: Store, say: Say) -> Path:
     dl_dir = store.root / f".download-{s.name}"
     dl_dir.mkdir(parents=True, exist_ok=True)
     path = dl_dir / s.url.rsplit("/", 1)[1]
+    keep_finished(path)  # a previous run was killed after the download (e.g. during the NSRL import)
     for old in dl_dir.iterdir():
         if not old.name.startswith(path.name + ".part"):  # finished file or another release
             shutil.rmtree(old) if old.is_dir() else old.unlink()
     part = path.with_name(path.name + ".part")
     if part.is_file() and part.stat().st_size:
-        say(f"{s.name}: resuming an interrupted download at {part.stat().st_size >> 20} MiB")
+        have, _, total = resume_state(part)
+        say(f"{s.name}: " + ("reusing the finished download (checking it)" if have and have == total
+                             else f"resuming an interrupted download at {part.stat().st_size >> 20} MiB"))
     return path
 
 
@@ -129,9 +141,11 @@ def update_one(s: Source, store: Store, sandbox: bool = True, say: Say = _say,
         if cur and dl.sha256 == prev.get("sha256"):
             return _keep(s, store, "downloaded file identical to the installed one", say,
                          {"etag": dl.etag, "last_modified": dl.last_modified})
-        entry = _install(s, store, dl, path, sandbox, expected)
+        entry = _install(s, store, dl, path, sandbox, expected, say)
     finally:  # a .part file (interrupted transfer) stays for the next run to resume
         path.unlink(missing_ok=True)
+        if not path.with_name(path.name + ".part").exists():
+            path.with_name(path.name + ".part.json").unlink(missing_ok=True)
         if not any(path.parent.iterdir()):
             path.parent.rmdir()
     say(f"{s.name}: installed {entry['version']}, {dl.size >> 10} KiB, sha256 {dl.sha256[:16]}... "
@@ -139,9 +153,10 @@ def update_one(s: Source, store: Store, sandbox: bool = True, say: Say = _say,
     return entry
 
 
-def _install(s: Source, store: Store, dl: Download, path: Path, sandbox: bool, expected: str) -> dict[str, Any]:
+def _install(s: Source, store: Store, dl: Download, path: Path, sandbox: bool, expected: str,
+             say: Say = _say) -> dict[str, Any]:
     with store.staging(s.name) as staged:
-        stats = _build(s, dl, path, staged, sandbox, expected)
+        stats = _build(s, dl, path, staged, sandbox, expected, say)
         entry = {"kind": s.kind, "url": s.url, "final_url": dl.final_url, "license": s.license,
                  "version": stats.pop("version", "") or release_tag(dl.final_url) or dl.fetched_utc[:10],
                  "download": {"size": dl.size, "sha256": dl.sha256, "sha1": dl.sha1,

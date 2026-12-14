@@ -41,6 +41,8 @@ Ponowna instalacja nie pobiera tego samego drugi raz: plik jest pobierany tylko 
 zmiane (ETag/Last-Modified, NSRL: opublikowany SHA-1) albo lokalna kopia jest uszkodzona; `--force` wymusza pobranie.
 Zerwane lub zawieszone pobieranie jest ponawiane i wznawiane od miejsca przerwania (takze przy kolejnym
 uruchomieniu); NSRL ma zapasowe endpointy S3 (NIST nie udostepnia innego lustra).
+NSRL po pobraniu jest rozpakowywany i importowany (komunikaty z postepem): wymaga duzo miejsca (iOS: archiwum
+5,6 GB -> baza 35 GiB tymczasowo; modern ~3x wiecej) i trwa godzinami. Przerwany import nie pobiera pliku ponownie.
 Domyslnie WSZYSTKO (decyzja Marcina 2026-12-13, T-047): ClamAV z menedzera pakietow (brew / apt / dnf / pacman / zypper,
 Windows: winget Cisco.ClamAV), gdy go brak, i wszystkie zrodla z tabeli, takze NSRL (~24 GB pobierania, import godzinami).
 Wlasny zestaw = odejmowanie: `--without nsrl,clamav,sigma-all` / `-Without ...` (nazwy zrodel albo rodzaje: yara, sigma, attack,

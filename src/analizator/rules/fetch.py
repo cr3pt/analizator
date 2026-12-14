@@ -108,15 +108,25 @@ def _meta_path(part: Path) -> Path:
     return part.with_name(part.name + ".json")
 
 
-def _resume_from(part: Path) -> tuple[int, str]:
-    """Bytes already downloaded and the validator they belong to (0, "" = start anew)."""
+def resume_state(part: Path) -> tuple[int, str, int | None]:
+    """Bytes already downloaded, their validator and the file's total (0, "", None = start anew)."""
     try:
         meta = json.loads(_meta_path(part).read_text(encoding="utf-8"))
         have = part.stat().st_size
     except (OSError, ValueError):
-        return 0, ""
+        return 0, "", None
     v = meta.get("validator") if isinstance(meta, dict) else None
-    return (have, v) if isinstance(v, str) and v and have > 0 else (0, "")
+    total = meta.get("total") if isinstance(meta, dict) and isinstance(meta.get("total"), int) else None
+    return (have, v, total) if isinstance(v, str) and v and have > 0 else (0, "", None)
+
+
+def keep_finished(dest: Path) -> None:
+    """A finished download whose build was killed: turn it back into a complete .part, so the
+    next fetch() reuses it without the network (NSRL: the published SHA-1 is checked anyway)."""
+    part = dest.with_name(dest.name + ".part")
+    meta = _meta_path(part)
+    if dest.is_file() and meta.is_file():
+        os.replace(dest, part)
 
 
 def _request(src: str, have: int, validator: str, etag: str, last_modified: str) -> urllib.request.Request:
@@ -134,7 +144,11 @@ def _request(src: str, have: int, validator: str, etag: str, last_modified: str)
 
 def _attempt(src: str, url: str, dest: Path, part: Path, max_bytes: int, progress: Progress | None,
              etag: str, last_modified: str) -> Download:
-    have, validator = _resume_from(part)
+    have, validator, known = resume_state(part)
+    if have and have == known:
+        n, s256, s1 = _hash_file(part)
+        os.replace(part, dest)
+        return Download(url, url, n, s256, s1, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), validator, "")
     hops: list[str] = []
     try:
         resp = _opener(hops).open(_request(src, have, validator, etag, last_modified), timeout=TIMEOUT)
@@ -161,8 +175,7 @@ def _attempt(src: str, url: str, dest: Path, part: Path, max_bytes: int, progres
         # GitHub: latest -> releases/download/<tag>/... -> release-assets host; keep the tagged hop
         final = next((h for h in hops if "/releases/download/" in h), resp.geturl())
     n, s256, s1 = hashes if hashes else _hash_file(part)
-    os.replace(part, dest)
-    _meta_path(part).unlink(missing_ok=True)
+    os.replace(part, dest)  # <dest>.part.json stays until the caller has built from dest (keep_finished)
     return Download(url, final, n, s256, s1, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), new_etag, lm)
 
 
