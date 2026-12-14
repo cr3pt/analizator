@@ -30,7 +30,7 @@ def make_zip(path: Path, members: dict[str, bytes]) -> Path:
 
 def serve(monkeypatch, files: dict[str, Path], final: str = "", texts: dict[str, str] | None = None):
     """Patch the network: URL -> local file (copied as if downloaded)."""
-    def fake_fetch(url, dest, max_bytes, progress=None):
+    def fake_fetch(url, dest, max_bytes, progress=None, etag="", last_modified=""):
         src = files[url]
         if src.stat().st_size > max_bytes:
             raise ValueError("too big")

@@ -24,6 +24,8 @@ def add_parser(sub: Any) -> None:
     up.add_argument("--without", metavar="LIST", default="",
                     help="leave out these sources or kinds, comma-separated (e.g. nsrl,clamav or sigma-all)")
     up.add_argument("--all", action="store_true", help="every source (the default; kept for older scripts)")
+    up.add_argument("--force", action="store_true",
+                    help="download and rebuild even when the installed copy is intact and the server reports it unchanged")
     up.add_argument("--dry-run", action="store_true", help="show what would be fetched; no network")
     up.add_argument("--unsafe-no-sandbox", action="store_true",
                     help="DANGEROUS: compile downloaded YARA rules / load ClamAV signatures in a worker without the OS sandbox")
@@ -73,7 +75,7 @@ def cmd_update(a: argparse.Namespace) -> int:
     if a.dry_run:
         print("--dry-run: nothing downloaded")
         return EXIT_OK
-    failed = update(sources, store, sandbox=not a.unsafe_no_sandbox)
+    failed = update(sources, store, sandbox=not a.unsafe_no_sandbox, force=a.force)
     return EXIT_ERR if failed else EXIT_OK
 
 

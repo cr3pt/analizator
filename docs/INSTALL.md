@@ -37,6 +37,8 @@ lustro: zmienna `UV_PYTHON_INSTALL_MIRROR`).
 ## Reguly i bazy do analizy (T-042)
 Ostatni krok instalacji: `analizator rules update`. To jedyne miejsce, gdzie analizator korzysta z sieci; analiza
 czyta tylko lokalna kopie. Blad pobierania nie przerywa instalacji (ponow: `analizator rules update`).
+Ponowna instalacja nie pobiera tego samego drugi raz: plik jest pobierany tylko wtedy, gdy serwer zglasza
+zmiane (ETag/Last-Modified, NSRL: opublikowany SHA-1) albo lokalna kopia jest uszkodzona; `--force` wymusza pobranie.
 Domyslnie WSZYSTKO (decyzja Marcina 2026-12-13, T-047): ClamAV z menedzera pakietow (brew / apt / dnf / pacman / zypper,
 Windows: winget Cisco.ClamAV), gdy go brak, i wszystkie zrodla z tabeli, takze NSRL (~24 GB pobierania, import godzinami).
 Wlasny zestaw = odejmowanie: `--without nsrl,clamav,sigma-all` / `-Without ...` (nazwy zrodel albo rodzaje: yara, sigma, attack,
