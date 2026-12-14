@@ -47,7 +47,7 @@ def _builder(action: int, arg1: str | None, *_: Any) -> int:
     return sqlite3.SQLITE_OK
 
 
-def _new_db() -> sqlite3.Connection:
+def new_db() -> sqlite3.Connection:
     con = sqlite3.connect(":memory:", isolation_level=None)
     con.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
     con.setconfig(sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA, False)
@@ -96,7 +96,7 @@ def render(src: Source, opts: Options) -> Iterator[Block]:
     data = read_all(src, opts)
     codec, guessed = detect(data[:1 << 20])
     body = data.decode(codec, errors="replace")
-    con = _new_db()
+    con = new_db()
     try:
         dialect, items = statements(body)
         ok, failed, examples = load(con, items)
