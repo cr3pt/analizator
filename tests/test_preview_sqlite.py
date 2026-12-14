@@ -3,6 +3,7 @@ import sqlite3
 
 from analizator.fsbackend import InProcessFs
 from analizator.preview import sqlite as psql
+from analizator.preview import sqlite_browse as browse
 from analizator.preview.sqlite_wal import apply_wal
 from tests.test_preview import FakeFs, preview
 
@@ -62,8 +63,8 @@ def test_wal_applied_in_memory_and_page_choice(tmp_path):
 
 def test_runaway_queries_are_interrupted(tmp_path, monkeypatch):
     db, _ = make_db(tmp_path)
-    monkeypatch.setattr(psql, "MAX_STEPS", 0)
-    monkeypatch.setattr(psql, "STEP", 1)
+    monkeypatch.setattr(browse, "MAX_STEPS", 0)
+    monkeypatch.setattr(browse, "STEP", 1)
     p = preview(db, "m.db")
     assert p.blocks[-1]["type"] == "error" and "interrupted" in p.blocks[-1]["message"]
 
@@ -72,3 +73,52 @@ def test_not_sqlite_and_garbage():
     assert psql.probe(b"SQLite format 3\x00", "x") == 95 and psql.probe(b"xx", "a.db") == 0
     p = preview(b"SQLite format 3\x00" + b"\xff" * 4000, "bad.db")
     assert p.blocks[-1]["type"] == "error"
+
+
+def big_db(tmp_path, n=2500):
+    path = tmp_path / "big.db"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+    con.executemany("INSERT INTO t VALUES (?, ?)", [(i, f"v{i}") for i in range(1, n + 1)])
+    con.commit()
+    con.close()
+    return path.read_bytes()
+
+
+def block(p, kind, title=None):
+    return [b for b in p.blocks if b["type"] == kind and (title is None or b.get("title") == title)][0]
+
+
+def test_row_pages(tmp_path):
+    fs = InProcessFs(FakeFs({"/big.db": big_db(tmp_path)}))
+    first = fs.preview("/big.db")
+    assert block(first, "cursor") == {"type": "cursor", "offset": 0, "count": 1000, "total": 2500, "more": True,
+                                      "query": "", "table": "t"}
+    last = fs.preview("/big.db", offset=2000)
+    cur, table = block(last, "cursor"), block(last, "table", "Table: t")
+    assert cur["count"] == 500 and not cur["more"] and table["rows"][0][:2] == [2001, 2001]
+
+
+def test_analyst_query_is_read_only(tmp_path):
+    fs = InProcessFs(FakeFs({"/big.db": big_db(tmp_path)}))
+    q = fs.preview("/big.db", query="SELECT v, count(*) AS n FROM t WHERE id % 1000 = 0 GROUP BY v ORDER BY v;")
+    assert block(q, "table", "Query result")["rows"] == [["v1000", 1], ["v2000", 1]]
+    assert block(q, "cursor")["query"].startswith("SELECT v") and block(q, "cursor")["total"] == 2
+    rec = fs.preview("/big.db", query="WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) "
+                                      "SELECT x FROM c", offset=5000)
+    assert block(rec, "cursor")["more"] and block(rec, "table", "Query result")["rows"][0] == [5001]
+    for bad in ("DELETE FROM t", "UPDATE t SET v = 1", "ATTACH DATABASE '/tmp/x.db' AS x",
+                "PRAGMA writable_schema = 1", "SELECT load_extension('/tmp/evil')", "CREATE TABLE z (a)",
+                "SELECT 1; DELETE FROM t", "SELECT zeroblob(100000000)"):
+        p = fs.preview("/big.db", query=bad)
+        err = block(p, "error")["message"]
+        assert err.startswith("query failed"), (bad, err)
+        assert block(p, "cursor")["count"] == 0 and block(p, "table", "Tables")["rows"] == [["t", 2500]]
+
+
+def test_query_budget_interrupts(tmp_path, monkeypatch):
+    fs = InProcessFs(FakeFs({"/big.db": big_db(tmp_path, 10)}))
+    monkeypatch.setattr(browse, "MAX_STEPS", 50_000)
+    p = fs.preview("/big.db", query="WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) "
+                                    "SELECT count(*) FROM c")
+    assert "interrupted" in block(p, "error")["message"]

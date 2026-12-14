@@ -185,7 +185,9 @@ def test_in_process_backend_and_task_params():
     with pytest.raises(ValueError):
         fs.preview("/dir")
     assert validate({"op": "preview", "size": 1, "plugin": "image"})["plugin"] == "image"
-    for bad in ({"plugin": "../x"}, {"page": -1}, {"page": True}):
+    assert validate({"op": "preview", "size": 1, "query": "SELECT 1", "offset": 1000})["query"] == "SELECT 1"
+    for bad in ({"plugin": "../x"}, {"page": -1}, {"page": True}, {"query": 1}, {"query": "x" * 8001},
+                {"query": "SELECT '\x00'"}, {"offset": -1}):
         with pytest.raises(TaskParamsError):
             validate({"op": "preview", "size": 1, **bad})
 
@@ -232,6 +234,8 @@ def test_preview_in_sandboxed_worker(tmp_path):
     m = fs.preview("/m.db", page=1)
     rows = [b for b in m.blocks if b.get("title", "").startswith("Table:")][0]["rows"]
     assert [r[2] for r in rows] == ["cześć\\u202e", "z WAL"]
+    q = fs.preview("/m.db", page=1, offset=1, query='SELECT body FROM "msg ""x""" ORDER BY id')
+    assert [b for b in q.blocks if b.get("title") == "Query result"][0]["rows"] == [["z WAL"]]
     import importlib.util
 
     if importlib.util.find_spec("pypff"):

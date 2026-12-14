@@ -1,24 +1,23 @@
 # FILE: src/analizator/preview/sqlite.py
-"""SQLite preview (T-044i): tables, schema and rows from an in-memory copy, read-only.
+"""SQLite preview (T-044i, browser T-051a): tables, schema and row pages from an in-memory copy.
 
 The database (with its -wal applied in memory when valid) is deserialized into a private
-in-memory connection: defensive, trusted_schema off, query_only, a progress handler that
-stops runaway queries. The evidence file is never opened by SQLite, so nothing is checkpointed.
+in-memory connection: defensive, trusted_schema off, query_only; sqlite_browse.Guard adds a
+read-only authorizer and a step budget. The evidence file is never opened by SQLite, so nothing
+is checkpointed.
 """
-import sqlite3
 import struct
 from collections.abc import Iterator
 from typing import Any
 
 from analizator.artifacts.sqlite_mem import SQLITE_MAGIC, ArtifactDbError, open_bytes
 from analizator.preview import blocks
-from analizator.preview.blocks import MAX_COLS, MAX_ROWS, Block
+from analizator.preview.blocks import Block
 from analizator.preview.plugin import Options, PreviewError, Source, read_all
+from analizator.preview.sqlite_browse import Guard, browse
 from analizator.preview.sqlite_wal import apply_wal
 
 NAME = "sqlite"
-MAX_STEPS = 50_000_000  # VM steps per query before it is interrupted
-STEP = 1000
 SUFFIXES = (".db", ".sqlite", ".sqlite3", ".sqlitedb", ".storedata")
 
 
@@ -45,31 +44,6 @@ def _sidecar(src: Source, suffix: str, opts: Options) -> bytes | None:
     return None if other is None else read_all(other, opts)
 
 
-def _quote(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
-def _rows(con: sqlite3.Connection, table: str) -> tuple[list[str], list[list[Any]], bool]:
-    for sql in (f"SELECT rowid AS _rowid_, * FROM {_quote(table)}", f"SELECT * FROM {_quote(table)}"):
-        try:
-            cur = con.execute(sql + f" LIMIT {MAX_ROWS + 1}")
-            break
-        except sqlite3.Error:
-            continue
-    else:
-        raise PreviewError(f"table {table!r} cannot be read")
-    cols = [d[0] for d in cur.description][:MAX_COLS]
-    rows = [list(r)[:MAX_COLS] for r in cur.fetchall()]
-    return cols, rows[:MAX_ROWS], len(rows) > MAX_ROWS
-
-
-def _count(con: sqlite3.Connection, table: str) -> int | str:
-    try:
-        return int(con.execute(f"SELECT count(*) FROM {_quote(table)}").fetchone()[0])
-    except sqlite3.Error as exc:
-        return f"error: {exc}"
-
-
 def render(src: Source, opts: Options) -> Iterator[Block]:
     data = read_all(src, opts)
     props: list[tuple[str, Any]] = header(data)
@@ -94,39 +68,7 @@ def render(src: Source, opts: Options) -> Iterator[Block]:
         con = open_bytes(data)
     except ArtifactDbError as exc:
         raise PreviewError(str(exc)) from exc
-    steps = [0]
-
-    def progress() -> int:
-        steps[0] += STEP
-        return 1 if steps[0] > MAX_STEPS else 0
-
-    con.set_progress_handler(progress, STEP)
-    con.row_factory = None
     try:
-        yield from _body(con, props, found, opts, steps)
+        yield from browse(Guard(con), props, found, opts, "SQLite database")
     finally:
         con.close()
-
-
-def _body(con: sqlite3.Connection, props: list[tuple[str, Any]], found: list[dict[str, str]],
-          opts: Options, steps: list[int]) -> Iterator[Block]:
-    schema = con.execute("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").fetchall()
-    tables = [r[1] for r in schema if r[0] == "table"]
-    triggers = [r for r in schema if r[0] == "trigger"]
-    if triggers:
-        found.append(blocks.finding("info", "triggers", f"{len(triggers)} triggers (never fired: read-only copy)"))
-    counts = []
-    for t in tables[:500]:
-        steps[0] = 0
-        counts.append([t, _count(con, t)])
-    yield blocks.properties("SQLite database", props + [("objects in schema", len(schema))])
-    yield blocks.findings("Findings", found)
-    yield blocks.table("Tables", ["Table", "Rows"], counts)
-    if tables:
-        index = min(opts.page, len(tables) - 1)
-        yield blocks.nav(index, len(tables), "table")
-        steps[0] = 0
-        cols, rows, truncated = _rows(con, tables[index])
-        yield blocks.table(f"Table: {tables[index]}", cols, rows, truncated)
-    yield blocks.text("Schema (SQL, not executed)", "\n\n".join(f"-- {r[0]} {r[1]}\n{r[3] or ''}" for r in schema),
-                      "sql")
