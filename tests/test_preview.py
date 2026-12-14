@@ -218,8 +218,10 @@ def test_preview_in_sandboxed_worker(tmp_path):
 
     pst = Path(__file__).parent / "data" / "javalibpst" / "dist-list.pst.gz"
     (tree / "o.pst").write_bytes(gzip.decompress(pst.read_bytes()))
+    ese_gz = Path(__file__).parent / "data" / "ese" / "Catalog1.edb.gz"
+    (tree / "Catalog1.edb").write_bytes(gzip.decompress(ese_gz.read_bytes()))
     img = tmp_path / "fs.img"
-    subprocess.run(["mke2fs", "-q", "-t", "ext4", "-F", "-d", str(tree), str(img), "8M"],
+    subprocess.run(["mke2fs", "-q", "-t", "ext4", "-F", "-d", str(tree), str(img), "16M"],
                    check=True, capture_output=True)
     ev = open_evidence(str(img))
     fs = WorkerFs(ev, Partition(0, 0, ev.info().size, "none", ""))
@@ -241,6 +243,8 @@ def test_preview_in_sandboxed_worker(tmp_path):
     if importlib.util.find_spec("pypff"):
         o = fs.preview("/o.pst")  # libpff (native) under Landlock + seccomp
         assert o.plugin == "pst" and any(b.get("title") == "Messages" for b in o.blocks)
+    c = fs.preview("/Catalog1.edb", query="SELECT count(*) FROM namespace")
+    assert c.plugin == "ese" and [b for b in c.blocks if b.get("title") == "Query result"][0]["rows"] == [[1373]]
     with pytest.raises(EvidenceError):
         fs.preview("/")
 
