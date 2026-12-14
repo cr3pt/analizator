@@ -21,19 +21,19 @@ class Source:
 
 
 SOURCES: tuple[Source, ...] = (
-    Source("yara-forge-core", "yara", f"{_GH}/YARAHQ/yara-forge/releases/latest/download/yara-forge-rules-core.zip",
-           "mixed: per rule set (licence in each set header of the .yar)",
-           "YARA Forge core: ~5000 curated YARA rules (high accuracy, low FP)", True, "2 MB", 64 << 20),
     Source("yara-forge-extended", "yara",
            f"{_GH}/YARAHQ/yara-forge/releases/latest/download/yara-forge-rules-extended.zip",
            "mixed: per rule set (licence in each set header of the .yar)",
-           "YARA Forge extended: more rules, more false positives", False, "5 MB", 128 << 20),
+           "YARA Forge extended: more rules, more false positives", True, "5 MB", 128 << 20),
+    Source("yara-forge-core", "yara", f"{_GH}/YARAHQ/yara-forge/releases/latest/download/yara-forge-rules-core.zip",
+           "mixed: per rule set (licence in each set header of the .yar)",
+           "YARA Forge core: ~5000 curated YARA rules (high accuracy, low FP)", True, "2 MB", 64 << 20),
+    Source("sigma-all", "sigma", f"{_GH}/SigmaHQ/sigma/releases/latest/download/sigma_all_rules.zip",
+           "Detection Rule License (DRL) 1.1", "SigmaHQ all rules (incl. experimental)", True, "3 MB",
+           128 << 20),
     Source("sigma-core", "sigma", f"{_GH}/SigmaHQ/sigma/releases/latest/download/sigma_core.zip",
            "Detection Rule License (DRL) 1.1", "SigmaHQ core rules (stable/test, high+critical)", True, "1.5 MB",
            64 << 20),
-    Source("sigma-all", "sigma", f"{_GH}/SigmaHQ/sigma/releases/latest/download/sigma_all_rules.zip",
-           "Detection Rule License (DRL) 1.1", "SigmaHQ all rules (incl. experimental)", False, "3 MB",
-           128 << 20),
     Source("attack-enterprise", "attack",
            "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/"
            "enterprise-attack.json",
@@ -41,26 +41,32 @@ SOURCES: tuple[Source, ...] = (
            "MITRE ATT&CK Enterprise (STIX 2.1) -> offline technique catalogue", True, "50 MB", 512 << 20),
     Source("clamav", "clamav", "https://database.clamav.net (via the host's freshclam)",
            "ClamAV signatures: GPL-2.0 (Cisco Talos); needs ClamAV installed on the host",
-           "ClamAV official signatures (main, daily, bytecode) -> `scan --clamav installed`", False, "350 MB",
+           "ClamAV official signatures (main, daily, bytecode) -> `scan --clamav installed`", True, "350 MB",
            2 << 30),
     Source("nsrl-modern-minimal", "nsrl", f"{_NSRL}_modern_minimal.zip",
            "NIST NSRL RDS: public domain (US government work)",
-           f"NIST NSRL RDS {NSRL_RELEASE} modern minimal -> hash database (known-good)", False, "18 GB",
+           f"NIST NSRL RDS {NSRL_RELEASE} modern minimal -> hash database (known-good)", True, "18 GB",
            64 << 30, checksum_url=f"{_NSRL}_modern_minimal.zip.sha"),
     Source("nsrl-ios-minimal", "nsrl", f"{_NSRL}_ios_minimal.zip",
            "NIST NSRL RDS: public domain (US government work)",
-           f"NIST NSRL RDS {NSRL_RELEASE} iOS minimal -> hash database (known-good)", False, "5.6 GB",
+           f"NIST NSRL RDS {NSRL_RELEASE} iOS minimal -> hash database (known-good)", True, "5.6 GB",
            64 << 30, checksum_url=f"{_NSRL}_ios_minimal.zip.sha"),
 )
 BY_NAME = {s.name: s for s in SOURCES}
 
 
-def select(names: list[str] | None, include_all: bool = False) -> list[Source]:
-    """names=None: the default set (or every source with include_all). NSRL and ClamAV (needs the host's
-    ClamAV) are opt-in by name."""
-    if names is None:
-        return [s for s in SOURCES if s.default or (include_all and s.kind not in ("nsrl", "clamav"))]
-    unknown = [n for n in names if n not in BY_NAME]
+KINDS = ("yara", "sigma", "attack", "nsrl", "clamav")
+
+
+def select(names: list[str] | None, include_all: bool = False, without: list[str] | None = None) -> list[Source]:
+    """names=None: every source (Marcin 2026-12-13: default = everything, custom = subtracting);
+    without: source names or kinds (yara, sigma, attack, nsrl, clamav) to leave out.
+    include_all: kept for older callers, same as the default now. Order = catalogue order: within a
+    kind the most complete set comes first, so `installed` picks it."""
+    drop = set(without or ())
+    bad = [n for n in drop if n not in BY_NAME and n not in KINDS]
+    unknown = [n for n in names or () if n not in BY_NAME] + bad
     if unknown:
         raise ValueError(f"unknown source(s): {', '.join(unknown)}; see `analizator rules list --available`")
-    return [BY_NAME[n] for n in dict.fromkeys(names)]
+    chosen = list(SOURCES) if names is None else [BY_NAME[n] for n in dict.fromkeys(names)]
+    return [s for s in chosen if s.name not in drop and s.kind not in drop]

@@ -15,7 +15,11 @@ param(
     [ValidateSet("auto", "winget", "scoop", "script")][string]$UvMethod = "auto",
     [switch]$NoRules,
     [ValidatePattern('^[a-z0-9,-]*$')][string]$Rules = "",
-    [switch]$AllRules
+    [switch]$AllRules,  # domyslne od T-047; zostawione dla starych skryptow
+    # Domyslnie wszystko (ClamAV z winget + wszystkie reguly i bazy, w tym NSRL ~24 GB); wlasny zestaw = odejmowanie.
+    [ValidatePattern('^[a-z0-9,-]*$')][string]$Without = "",
+    [switch]$NoNsrl,
+    [switch]$NoClamAV
 )
 $ErrorActionPreference = "Stop"
 $script:OrigPath = $env:PATH
@@ -66,6 +70,15 @@ function Resolve-Uv {
     if (-not $script:Uv) { Fail "uv nie znaleziony po instalacji; otworz nowe okno PowerShell i uruchom instalator ponownie" }
 }
 
+function Find-ClamAV {
+    $c = Get-Command freshclam -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($c) { return $c.Source }
+    foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if ($base) { $p = Join-Path $base "ClamAV\freshclam.exe"; if (Test-Path $p -PathType Leaf) { return $p } }
+    }
+    ""
+}
+
 function Get-Environment {
     $isWin = ($env:OS -eq "Windows_NT") -or ($env:AI_FORCE_WINDOWS -eq "1")
     if (-not $isWin) { Fail "install.ps1 jest dla Windows; na macOS i Linuksie uzyj ./install.sh" }
@@ -84,7 +97,7 @@ function Get-Environment {
     $uvPath = Find-Uv
     [pscustomobject]@{
         Arch = $arch; Build = $build; Name = $name; Admin = $admin; Uv = $uvPath
-        Winget = (Have "winget"); Scoop = (Have "scoop"); Cl = (Have "cl")
+        Winget = (Have "winget"); Scoop = (Have "scoop"); Cl = (Have "cl"); ClamAV = (Find-ClamAV)
         Ps = $PSVersionTable.PSVersion.ToString()
     }
 }
@@ -150,13 +163,35 @@ function Add-AppSteps([string]$src, [string]$extras) {
     }
 }
 
-# Reguly i bazy (T-042): jedyny krok z siecia poza instalacja pakietow; blad = ostrzezenie, nie przerwanie.
+# Reguly i bazy (T-042, T-047): domyslnie wszystko, -Without/-NoNsrl/-NoClamAV odejmuja; blad = ostrzezenie.
+$script:Skip = New-Object System.Collections.Generic.List[string]
+foreach ($w in $Without.Split(",")) { if ($w -and -not $script:Skip.Contains($w)) { $script:Skip.Add($w) } }
+if ($NoNsrl -and -not $script:Skip.Contains("nsrl")) { $script:Skip.Add("nsrl") }
+if ($NoClamAV -and -not $script:Skip.Contains("clamav")) { $script:Skip.Add("clamav") }
+
 function Get-RulesArgs([string]$extras) {
-    if ($Rules) { return ($Rules.Split(",") | Where-Object { $_ }) -join " " }
-    $yara = $extras.Split(",") -contains "yara"
-    if ($AllRules) { if ($yara) { return "--all" } else { return "sigma-core sigma-all attack-enterprise" } }
-    if (-not $yara) { return "sigma-core attack-enterprise" }
-    return ""
+    $w = @($script:Skip)
+    if (-not ($extras.Split(",") -contains "yara")) { $w += "yara" }
+    $tail = ""
+    if ($w) { $tail = "--without " + ($w -join ",") }
+    if ($Rules) { return ((@($Rules.Split(",") | Where-Object { $_ }) + $tail) -join " ").Trim() }
+    return $tail
+}
+
+function Test-WantsClamAV {
+    if ($NoRules -or $script:Skip.Contains("clamav")) { return $false }
+    if ($Rules) { return ($Rules.Split(",") -contains "clamav") }
+    return $true
+}
+
+function Add-ClamAVStep($envInfo) {
+    if (-not (Test-WantsClamAV) -or $envInfo.ClamAV) { return }
+    if (-not $envInfo.Winget) {
+        Warn "brak winget: ClamAV pomijam (instalator MSI z clamav.net, potem: analizator rules update clamav)"
+        $script:Skip.Add("clamav"); return
+    }
+    Add-Step "ClamAV z winget (Cisco.ClamAV: libclamav + freshclam; instalator MSI moze poprosic o zgode administratora)" `
+        "winget install --id Cisco.ClamAV -e --accept-source-agreements --accept-package-agreements"
 }
 
 function Invoke-Rules([string]$src, [string]$ruleArgs) {
@@ -177,8 +212,13 @@ function Invoke-Rules([string]$src, [string]$ruleArgs) {
 function Add-RulesStep([string]$src, [string]$extras) {
     if ($NoRules) { return }
     $ruleArgs = Get-RulesArgs $extras
-    $desc = "SigmaHQ core, MITRE ATT&CK Enterprise (~55 MB)"
-    if ($extras.Split(",") -contains "yara") { $desc = "YARA Forge core, $desc" }
+    $parts = @()
+    if (($extras.Split(",") -contains "yara") -and -not $script:Skip.Contains("yara")) { $parts += "YARA Forge extended+core" }
+    if (-not $script:Skip.Contains("sigma")) { $parts += "SigmaHQ all+core" }
+    if (-not $script:Skip.Contains("attack")) { $parts += "MITRE ATT&CK (~50 MB)" }
+    if (-not $script:Skip.Contains("clamav")) { $parts += "sygnatury ClamAV (~350 MB)" }
+    if (-not $script:Skip.Contains("nsrl")) { $parts += "NSRL modern+iOS (~24 GB, import godzinami; pominiesz: -NoNsrl)" }
+    $desc = $parts -join ", "
     if ($Rules) { $desc = $Rules }
     $q = $src.Replace("'", "''")
     Add-Step "Reguly i bazy do analizy: $desc (siec tylko w tym kroku; YARA kompilowana w sandboxie workera)" `
@@ -203,6 +243,9 @@ function Show-Environment($e, [string]$src, [string]$extras) {
     $uvText = "brak"
     if ($e.Uv) { $uvText = $e.Uv }
     Say "uv:          $uvText"
+    $clamText = "brak"
+    if ($e.ClamAV) { $clamText = $e.ClamAV }
+    Say "ClamAV:      $clamText"
     Say "Zrodla:      $src"
     $mode = "narzedzie"
     if ($Dev) { $mode = "deweloperski" }
@@ -265,6 +308,7 @@ $envInfo = Get-Environment
 $extras = Resolve-Extras $Extras
 $src = Resolve-Source $Source
 Add-UvStep $envInfo
+Add-ClamAVStep $envInfo
 Add-AppSteps $src $extras
 Add-RulesStep $src $extras
 Show-Environment $envInfo $src $extras

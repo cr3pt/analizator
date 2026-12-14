@@ -13,7 +13,7 @@ import pytest
 
 from analizator.rules import fetch as fetch_mod
 from analizator.rules import update as upd
-from analizator.rules.catalog import BY_NAME, select
+from analizator.rules.catalog import BY_NAME, SOURCES, select
 from analizator.rules.store import Store
 from analizator.rules.unpack import extract
 
@@ -53,8 +53,14 @@ def install_yara(monkeypatch, tmp_path: Path, rules: dict[str, bytes] | None = N
 
 
 def test_default_selection_and_unknown():
-    assert [s.name for s in select(None)] == ["yara-forge-core", "sigma-core", "attack-enterprise"]
-    assert "nsrl-modern-minimal" not in [s.name for s in select(None, include_all=True)]
+    everything = [s.name for s in select(None)]
+    assert everything == [s.name for s in SOURCES] == [s.name for s in select(None, include_all=True)]
+    assert everything.index("yara-forge-extended") < everything.index("yara-forge-core")  # `installed` = fuller
+    assert [s.name for s in select(None, without=["nsrl", "clamav", "sigma-all"])] == [
+        "yara-forge-extended", "yara-forge-core", "sigma-core", "attack-enterprise"]
+    assert [s.name for s in select(["clamav", "sigma-core"], without=["clamav"])] == ["sigma-core"]
+    with pytest.raises(ValueError, match="unknown source"):
+        select(None, without=["nsrll"])
     assert [s.name for s in select(["nsrl-ios-minimal"])] == ["nsrl-ios-minimal"]
     with pytest.raises(ValueError, match="unknown source"):
         select(["nope"])
@@ -236,7 +242,10 @@ def test_cli_list_dry_run_verify(capsys, tmp_path):
 
     assert main(["rules", "update", "--dry-run"]) == 0
     out = capsys.readouterr().out
-    assert "yara-forge-core" in out and "nothing downloaded" in out and "nsrl" not in out
+    assert "yara-forge-core" in out and "nothing downloaded" in out and "nsrl-ios" in out and "clamav" in out
+    assert main(["rules", "update", "--dry-run", "--without", "nsrl,clamav"]) == 0
+    out = capsys.readouterr().out
+    assert "sigma-all" in out and "nsrl" not in out and "clamav" not in out
     assert main(["rules", "list", "--available", "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)["sources"]
     assert {r["name"] for r in rows} == set(BY_NAME)

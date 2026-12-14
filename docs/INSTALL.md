@@ -37,16 +37,22 @@ lustro: zmienna `UV_PYTHON_INSTALL_MIRROR`).
 ## Reguly i bazy do analizy (T-042)
 Ostatni krok instalacji: `analizator rules update`. To jedyne miejsce, gdzie analizator korzysta z sieci; analiza
 czyta tylko lokalna kopie. Blad pobierania nie przerywa instalacji (ponow: `analizator rules update`).
-`--no-rules` / `-NoRules` pomija krok, `--rules a,b` / `-Rules a,b` wybiera zrodla, `--all-rules` / `-AllRules` = wszystko poza NSRL i ClamAV (te tylko z nazwy, np. `--rules clamav`).
+Domyslnie WSZYSTKO (decyzja Marcina 2026-12-13, T-047): ClamAV z menedzera pakietow (brew / apt / dnf / pacman / zypper,
+Windows: winget Cisco.ClamAV), gdy go brak, i wszystkie zrodla z tabeli, takze NSRL (~24 GB pobierania, import godzinami).
+Wlasny zestaw = odejmowanie: `--without nsrl,clamav,sigma-all` / `-Without ...` (nazwy zrodel albo rodzaje: yara, sigma, attack,
+nsrl, clamav), skroty `--no-nsrl` / `-NoNsrl` i `--no-clamav` / `-NoClamAV` (bez pakietu i sygnatur). `--no-rules` / `-NoRules`
+pomija krok, `--rules a,b` / `-Rules a,b` pobiera tylko wskazane. `--all-rules` / `-AllRules` = domyslne (zgodnosc wstecz).
+`analizator rules update` bez nazw tez pobiera wszystko; `--without` odejmuje. Przy dwoch zestawach jednego rodzaju `installed`
+wybiera pelniejszy (YARA Forge extended, Sigma all).
 
 | Zrodlo | Domyslnie | Rozmiar | Licencja | Do czego |
 |---|---|---|---|---|
-| yara-forge-core | tak (z extra yara) | 2 MB, ~5000 regul | rozne, per zestaw (naglowek w .yar) | `scan --yara installed` |
-| yara-forge-extended | nie | 3 MB, ~10800 regul | jw. | `scan --yara installed:yara-forge-extended` |
-| sigma-core / sigma-all | core tak | 1,5 / 3 MB | Detection Rule License 1.1 | na razie tylko pobierane (dopasowanie: T-042e) |
+| yara-forge-extended | tak (z extra yara) | 3 MB, ~10800 regul | rozne, per zestaw (naglowek w .yar) | `scan --yara installed` |
+| yara-forge-core | tak (z extra yara) | 2 MB, ~5000 regul | jw. | `scan --yara installed:yara-forge-core` (mniej falszywych trafien) |
+| sigma-all / sigma-core | tak | 3 / 1,5 MB | Detection Rule License 1.1 | na razie tylko pobierane (dopasowanie: T-042e) |
 | attack-enterprise | tak | 50 MB (STIX) | MITRE ATT&CK Terms of Use | nazwy i taktyki technik w raporcie i eksporcie Sigma |
-| clamav | nie | ~350 MB (main, daily, bytecode) | GPL-2 (Cisco Talos) | `scan --clamav installed`; pobiera freshclam z zainstalowanego ClamAV |
-| nsrl-modern-minimal / nsrl-ios-minimal | nie | 18 GB / 5,6 GB | NIST, domena publiczna | `scan --hashdb installed` (znane dobre pliki) |
+| clamav | tak | ~350 MB (main, daily, bytecode) | GPL-2 (Cisco Talos) | `scan --clamav installed`; pobiera freshclam z zainstalowanego ClamAV |
+| nsrl-modern-minimal / nsrl-ios-minimal | tak | 18 GB / 5,6 GB | NIST, domena publiczna | `scan --hashdb installed` (znane dobre pliki) |
 
 Katalog: macOS `~/Library/Application Support/analizator/rules` (z `.metadata_never_index`), Linux `~/.local/share/analizator/rules`,
 Windows `%LOCALAPPDATA%\analizator\rules`; inny przez `ANALIZATOR_DATA_DIR`. `manifest.json` zapisuje URL, wersje (tag wydania),

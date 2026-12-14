@@ -8,7 +8,7 @@ set -euo pipefail
 PY_VER="3.15"
 ALL_EXTRAS="fs,e01,apfs,yara,gui,dmg"
 EXTRAS="all"; DRY=0; YES=0; DEV=0; NO_GUI=0; NO_SYSTEM=0; UV_METHOD="auto"; SRC=""
-NO_RULES=0; ALL_RULES=0; RULES=""
+NO_RULES=0; RULES=""; WITHOUT=""
 
 usage() {
   cat <<'EOF'
@@ -21,9 +21,15 @@ Uzycie: ./install.sh [opcje]
   --source KATALOG   katalog zrodel (domyslnie: katalog tego skryptu)
   --no-system        nie instaluj pakietow systemowych (tylko wypisz brakujace)
   --uv-method M      skad wziac uv, gdy go brak: auto|brew|pkg|pipx|script
-  --no-rules         nie pobieraj regul i baz (YARA, Sigma, ATT&CK); pozniej: analizator rules update
-  --rules LISTA      zrodla do pobrania, np. yara-forge-core,nsrl-modern-minimal (lista: analizator rules list --available)
-  --all-rules        wszystkie zrodla poza NSRL i ClamAV (te tylko przez --rules)
+Domyslnie instaluje i pobiera WSZYSTKO: ClamAV (z menedzera pakietow, jesli go brak) i wszystkie
+reguly i bazy: YARA Forge extended+core, SigmaHQ all+core, MITRE ATT&CK, sygnatury ClamAV (~350 MB),
+NSRL modern+iOS (~24 GB pobierania, import trwa godzinami). Wlasny zestaw = odejmowanie:
+  --without LISTA    pomin zrodla albo rodzaje (yara, sigma, attack, nsrl, clamav), np. --without nsrl,clamav
+  --no-nsrl          to samo co --without nsrl
+  --no-clamav        bez ClamAV: nie instaluj pakietu i nie pobieraj sygnatur
+  --no-rules         nie pobieraj regul i baz wcale; pozniej: analizator rules update
+  --rules LISTA      tylko te zrodla, np. yara-forge-core,sigma-core (lista: analizator rules list --available)
+  --all-rules        (domyslne; zostawione dla starych skryptow)
 EOF
 }
 
@@ -46,7 +52,10 @@ parse_args() {
       --uv-method) [ $# -ge 2 ] || die "--uv-method wymaga wartosci"; UV_METHOD="$2"; shift ;;
       --no-rules) NO_RULES=1 ;;
       --rules) [ $# -ge 2 ] || die "--rules wymaga wartosci"; RULES="$2"; shift ;;
-      --all-rules) ALL_RULES=1 ;;
+      --all-rules) ;;
+      --without) [ $# -ge 2 ] || die "--without wymaga wartosci"; WITHOUT="${WITHOUT:+$WITHOUT,}$2"; shift ;;
+      --no-nsrl) WITHOUT="${WITHOUT:+$WITHOUT,}nsrl" ;;
+      --no-clamav) WITHOUT="${WITHOUT:+$WITHOUT,}clamav" ;;
       -h|--help) usage; exit 0 ;;
       *) usage >&2; die "nieznana opcja: $1" ;;
     esac
@@ -54,6 +63,7 @@ parse_args() {
   done
   case "$UV_METHOD" in auto|brew|pkg|pipx|script) ;; *) die "zla wartosc --uv-method: $UV_METHOD" ;; esac
   case "$RULES" in *[!a-z0-9,-]*) die "zla wartosc --rules: $RULES (nazwy zrodel oddzielone przecinkami)" ;; esac
+  case "$WITHOUT" in *[!a-z0-9,-]*) die "zla wartosc --without: $WITHOUT (nazwy lub rodzaje oddzielone przecinkami)" ;; esac
 }
 
 # --- wykrywanie (AI_UNAME_S, AI_UNAME_M, AI_OS_RELEASE: tylko dla testow) ---
@@ -70,6 +80,10 @@ detect() {
   esac
   CC_OK=0; { have cc || have gcc || have clang; } && CC_OK=1
   [ "$OS" = Darwin ] && ! xcode-select -p >/dev/null 2>&1 && CC_OK=0
+  CLAMAV=""
+  for c in freshclam /opt/homebrew/bin/freshclam /usr/local/bin/freshclam; do
+    if have "$c"; then CLAMAV="$(command -v "$c")"; break; fi
+  done
   UV_BIN="$(command -v uv || true)"
   [ -z "$UV_BIN" ] && [ -x "$HOME/.local/bin/uv" ] && UV_BIN="$HOME/.local/bin/uv"
   return 0
@@ -153,6 +167,9 @@ pkg_names() {  # $1 = grupa: build|gui|fetch
     zypper:gui) echo libglib-2_0-0 libEGL1 libGL1 fontconfig libdbus-1-3 libxkbcommon0 libxkbcommon-x11-0 \
       libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libwayland-cursor0 ;;
     *:fetch) echo curl ca-certificates ;;
+    apt:clamav) echo clamav clamav-freshclam ;;
+    dnf:clamav) echo clamav clamav-update ;;
+    pacman:clamav|zypper:clamav) echo clamav ;;
     *:pipx) echo pipx ;;
   esac
 }
@@ -220,6 +237,31 @@ plan_system() {
   add "Pakiety systemowe ($PKG): $miss" "$(pkg_install_cmd "$miss")" 1
 }
 
+without() { case ",$WITHOUT," in *",$1,"*) return 0 ;; esac; return 1; }
+
+wants_clamav() {  # pakiet ClamAV potrzebny, gdy jego sygnatury sa w zestawie regul
+  [ "$NO_RULES" = 1 ] && return 1
+  without clamav && return 1
+  [ -n "$RULES" ] && { case ",$RULES," in *",clamav,"*) return 0 ;; esac; return 1; }
+  return 0
+}
+
+plan_clamav() {  # libclamav + freshclam hosta (T-046); skan i tak idzie w workerze w sandboxie
+  wants_clamav || return 0
+  [ -n "$CLAMAV" ] && return 0
+  if [ "$OS" = Darwin ]; then
+    if [ "$PKG" = brew ]; then add "ClamAV z Homebrew (libclamav + freshclam do sygnatur)" "$BREW_Q install clamav"
+    else warn "brak Homebrew: ClamAV pomijam (recznie: brew install clamav, potem analizator rules update clamav)"; WITHOUT="${WITHOUT:+$WITHOUT,}clamav"; fi
+    return 0
+  fi
+  local p; p="$(pkg_names clamav)"
+  if [ -z "$PKG" ] || [ -z "$p" ] || [ "$NO_SYSTEM" = 1 ]; then
+    warn "ClamAV pomijam (brak pakietu dla '${PKG:-?}' albo --no-system); zainstaluj recznie, potem: analizator rules update clamav"
+    WITHOUT="${WITHOUT:+$WITHOUT,}clamav"; return 0
+  fi
+  add "ClamAV ($PKG): $p (libclamav + freshclam do sygnatur)" "$(pkg_install_cmd "$p")" 1
+}
+
 pick_uv_method() {
   local m="$UV_METHOD"
   if [ "$m" = auto ]; then
@@ -258,9 +300,11 @@ plan_app() {
 }
 
 rules_args() {  # argumenty `analizator rules update` (bez YARA, gdy brak extra yara: nie ma czym kompilowac)
-  if [ -n "$RULES" ]; then echo "${RULES//,/ }"; return 0; fi
-  if [ "$ALL_RULES" = 1 ]; then has_extra yara && echo "--all" || echo "sigma-core sigma-all attack-enterprise"; return 0; fi
-  has_extra yara || echo "sigma-core attack-enterprise"
+  local w="$WITHOUT"
+  has_extra yara || w="${w:+$w,}yara"
+  if [ -n "$RULES" ]; then echo "${RULES//,/ }${w:+ --without $w}"; return 0; fi
+  [ -n "$w" ] && echo "--without $w"
+  return 0
 }
 
 plan_rules() {
@@ -274,10 +318,13 @@ plan_rules() {
 
 rules_desc() {
   [ -n "$RULES" ] && { echo "$RULES"; return 0; }
-  local d="SigmaHQ core, MITRE ATT&CK Enterprise (~55 MB)"
-  has_extra yara && d="YARA Forge core, $d"
-  [ "$ALL_RULES" = 1 ] && d="$d + YARA Forge extended, Sigma all"
-  echo "$d"
+  local d=""
+  has_extra yara && ! without yara && d="YARA Forge extended+core, "
+  without sigma || d="${d}SigmaHQ all+core, "
+  without attack || d="${d}MITRE ATT&CK (~50 MB), "
+  without clamav || d="${d}sygnatury ClamAV (~350 MB), "
+  without nsrl || d="${d}NSRL modern+iOS (~24 GB, import godzinami; pominiesz: --without nsrl), "
+  echo "${d%, }"
 }
 
 show_env() {
@@ -286,6 +333,7 @@ show_env() {
   say "Pakiety:     ${PKG:-brak rozpoznanego menedzera}"
   say "uv:          ${UV_BIN:-brak}"
   say "Kompilator:  $([ "$CC_OK" = 1 ] && echo jest || echo brak)"
+  say "ClamAV:      ${CLAMAV:-brak}"
   say "Zrodla:      $SRC"
   say "Tryb:        $([ "$DEV" = 1 ] && echo deweloperski || echo narzedzie) | extras: ${EXTRAS:-brak}"
   [ "$OS" = Linux ] && say "Landlock:    $LANDLOCK"
@@ -361,7 +409,7 @@ main() {
   detect; resolve_extras; resolve_source
   export PATH="$HOME/.local/bin:$PATH"
   if [ "$PKG" = brew ] && [ "$BREW" != brew ]; then PATH="$(dirname "$BREW"):$PATH"; export PATH; fi
-  plan_system; plan_uv; plan_app; plan_rules
+  plan_system; plan_clamav; plan_uv; plan_app; plan_rules
   show_env; show_plan
   if [ "$DRY" = 1 ]; then say ""; say "--dry-run: niczego nie zmieniono."; exit 0; fi
   confirm
