@@ -119,7 +119,7 @@ def render(src: Source, opts: Options) -> Iterator[Block]:
     try:
         import pypff
     except ImportError as exc:
-        raise PreviewError("PST/OST preview needs libpff-python (extra 'preview')") from exc
+        raise PreviewError("PST/OST preview needs libpff-python (reinstall analizator)") from exc
     pff = pypff.file()
     try:
         pff.open_file_object(SourceFile(src))

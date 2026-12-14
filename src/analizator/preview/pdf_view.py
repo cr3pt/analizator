@@ -25,7 +25,7 @@ def page_blocks(data: bytes, page: int) -> list[Block]:
         import pypdfium2 as pdfium
         import pypdfium2.raw as raw
     except ImportError:
-        return [{"type": "error", "message": "page view needs pypdfium2 (extra 'preview')"}]
+        return [{"type": "error", "message": "page view needs pypdfium2 (reinstall analizator)"}]
     try:
         doc = pdfium.PdfDocument(data)
     except pdfium.PdfiumError as exc:
