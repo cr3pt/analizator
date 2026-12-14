@@ -1,8 +1,9 @@
 # FILE: src/analizator/imageio/archive.py
-"""Compressed files and archives given in place of a disk image: recognised by magic, never unpacked.
+"""Compressed files and archives given in place of a disk image: recognised by magic.
 
-Evidence stays read-only, so the tool does not decompress: the examiner extracts the image
-(outside the case folder) and opens the result.
+Analysis commands never decompress on the fly: the examiner unpacks the archive first with
+`analizator unpack` (T-048: decoded in the sandboxed worker, written next to the archive with a
+manifest of hashes) or Unpack... in the GUI, and opens the unpacked image.
 """
 
 # (magic, offset, name); the first match wins
@@ -42,4 +43,4 @@ def archive_format(head: bytes) -> str | None:
 
 def not_a_disk_image(path: str, name: str) -> NotADiskImage:
     return NotADiskImage(f"{path} is a {name} archive, not a disk image: decompress it first "
-                         "(outside the case folder) and open the extracted image")
+                         f"(analizator unpack, or Unpack... in the GUI) and open the unpacked image")

@@ -155,4 +155,13 @@ PL: dict[str, str] = {
     "LLM_HINT": "Lokalny model językowy (Ollama, llama.cpp, LM Studio) dostaje tylko rekordy z bazy "
                 "sprawy, nigdy bajty dowodu, i tylko przez localhost. Odpowiedź to trop, nie dowód: "
                 "sprawdź każde twierdzenie w cytowanych rekordach.",
+    # unpacking archived images (T-048)
+    "Unpack...": "Rozpakuj...", "Unpack archive": "Rozpakuj archiwum", "Archive password": "Hasło archiwum",
+    "The archive is encrypted. Password:": "Archiwum jest zaszyfrowane. Hasło:",
+    "Wrong password. Try again:": "Złe hasło. Spróbuj ponownie:",
+    "No disk image was unpacked from the archive.": "Z archiwum nie rozpakowano żadnego obrazu dysku.",
+    "Choose an archive (zip, gzip, xz, ...) to unpack.": "Wybierz archiwum (zip, gzip, xz, ...) do rozpakowania.",
+    "UNPACK_CONFIRM": "{name} to archiwum {fmt}, a nie obraz dysku.\n\nRozpakować je do {folder}? "
+                      "Nic nie zostanie nadpisane; obok archiwum powstanie manifest z hashami.",
+    "ARCHIVE_DETECTED": "archiwum {fmt}: kliknij Rozpakuj..., aby rozpakować je obok archiwum",
 }

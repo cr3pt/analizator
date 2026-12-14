@@ -170,8 +170,27 @@ class MainWindow(QMainWindow):
         if path:
             self.add_image(path)
 
+    def _unpacked(self, path: str) -> str | None:
+        """path itself, or for an archive (zip, gzip, ...) the image unpacked next to it (T-048)."""
+        from analizator.gui import unpack_flow
+        from analizator.gui.unpack_model import archive_kind
+
+        try:
+            fmt = archive_kind(path)
+        except OSError:
+            return path  # the command that reads it reports the real error
+        if fmt is None:
+            return path
+        if not unpack_flow.confirm(self, path, fmt):
+            return None
+        return unpack_flow.unpack(self, path)
+
     def add_image(self, path: str) -> bool:
         assert self.case is not None
+        unpacked = self._unpacked(path)
+        if unpacked is None:
+            return False
+        path = unpacked
         try:
             kind = sniff(path)
         except OSError:
@@ -226,7 +245,7 @@ class MainWindow(QMainWindow):
 
     def browse_image(self) -> None:
         path = pick_open(self, tr("Browse image (read-only, nothing is recorded)"))
-        if path:
+        if path and (path := self._unpacked(path) or ""):
             self.load_image(path)
 
     def load_image(self, path: str) -> None:

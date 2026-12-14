@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.commands_fs import printable
+from analizator.gui import unpack_model as um
 from analizator.gui import wizard_plan as wp
 from analizator.gui.case_fields import NewCaseFields
 from analizator.gui.casedata import CaseView
@@ -154,7 +155,8 @@ class SourcePage(Page):
         self.meta = {name: QLineEdit() for name in ("case-number", "evidence-number", "description", "notes")}
         self.stack.addWidget(self._form(("Evidence", self.existing)))
         self.stack.addWidget(self._form(("Image", path_row(self.image, ("Browse...", self._browse_image),
-                                                           ("Bundle...", self._browse_bundle))),
+                                                           ("Bundle...", self._browse_bundle),
+                                                           ("Unpack...", self._unpack))),
                                         ("Format", self.detected)))
         self.stack.addWidget(self._form(("Source", self.device), ("", plain(wp.device_hint())),
                                         ("New image", path_row(self.out, ("Browse...", self._browse_out))),
@@ -202,8 +204,29 @@ class SourcePage(Page):
         if path := pick_save(self, "New image file (never overwritten)", start=self.out.text()):
             self.out.setText(path)
 
+    def _unpack(self) -> None:
+        """Archived image (zip, gzip, ...): unpack it next to the archive and use the unpacked image."""
+        from analizator.gui import unpack_flow
+
+        archive = str(Path(self.image.text().strip()).expanduser().absolute())
+        try:
+            fmt = um.archive_kind(archive) if self.image.text().strip() else None
+        except OSError as exc:
+            self.detected.setText(printable(str(exc)))
+            return
+        if fmt is None:
+            self.detected.setText(tr("Choose an archive (zip, gzip, xz, ...) to unpack."))
+            return
+        image = unpack_flow.unpack(self, archive)
+        if image:
+            self.image.setText(image)
+            self._sniff()
+
     def _sniff(self) -> None:
         try:
+            if fmt := um.archive_kind(self.image.text().strip()):
+                self.detected.setText(tr("ARCHIVE_DETECTED").format(fmt=fmt))
+                return
             kind = wp.check_image(self.image.text())
             self.detected.setText(wp.FORMAT_NAMES.get(kind, kind))
         except ValueError as exc:
