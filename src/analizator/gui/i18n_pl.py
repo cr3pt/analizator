@@ -114,7 +114,9 @@ PL: dict[str, str] = {
     # safe preview (T-044)
     "Preview": "Podgląd", "Property": "Właściwość", "Value": "Wartość",
     "Finding": "Wykrycie", "Location": "Miejsce", "Previous": "Poprzednia",
-    "Next": "Następna", "View as:": "Pokaż jako:", "automatic": "automatycznie",
+    "Next": "Następna", "Run query": "Wykonaj zapytanie", "Show table": "Pokaż tabelę",
+    "Previous rows": "Poprzednie wiersze", "Next rows": "Następne wiersze", "SQL (read-only):": "SQL (tylko odczyt):",
+    "Query result": "Wynik zapytania", "Rows": "Wiersze", "View as:": "Pokaż jako:", "automatic": "automatycznie",
     "Select a file to preview it safely.": "Wybierz plik, aby bezpiecznie go podejrzeć.",
     "Decoded in the sandbox; shown as plain text, tables and raw pixels.":
         "Zdekodowane w piaskownicy; pokazane jako czysty tekst, tabele i surowe piksele.",

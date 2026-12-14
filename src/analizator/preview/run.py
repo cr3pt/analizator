@@ -14,6 +14,7 @@ from analizator.preview.blocks import MAX_BLOCKS, MAX_OUTPUT, Block
 from analizator.preview.plugin import HEAD, REGISTRY, Options, PreviewError, Source, choose, load
 
 MODULE = "preview"
+MAX_QUERY = 8000  # characters of an analyst's database query (T-051a)
 PART = 512 << 10  # base64 of a part stays under the IPC limit for artifact data (1 MiB)
 
 
@@ -95,13 +96,15 @@ def emit(blocks: list[Block], path: str, send: Callable[[Artifact], None]) -> No
 
 
 def run_preview(fs: Any, path: str, plugin: str, page: int, max_bytes: int,
-                send: Callable[[Artifact], None]) -> None:
+                send: Callable[[Artifact], None], offset: int = 0, query: str = "") -> None:
     e = fs.stat(path)
     if e.kind != "file":
         raise PreviewError(f"{path}: not a regular file")
     src = FsSource(fs, path, e.size)
-    emit(render(src, plugin, Options(page=page, max_bytes=max_bytes)), path, send)
+    emit(render(src, plugin, Options(page=page, max_bytes=max_bytes, offset=offset, query=query)), path, send)
 
 
-def check_params(plugin: Any, page: Any) -> bool:
-    return (plugin == "auto" or plugin in REGISTRY) and type(page) is int and 0 <= page < 1 << 20
+def check_params(plugin: Any, page: Any, offset: Any = 0, query: Any = "") -> bool:
+    return ((plugin == "auto" or plugin in REGISTRY) and type(page) is int and 0 <= page < 1 << 20
+            and type(offset) is int and 0 <= offset < 1 << 48
+            and type(query) is str and len(query) <= MAX_QUERY and "\x00" not in query)

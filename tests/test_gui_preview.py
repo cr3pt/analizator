@@ -26,8 +26,19 @@ def png():
 
 from tests.test_preview_pdf import text_pdf  # noqa: E402
 
+
+def sqlite_bytes(n=1500):
+    import sqlite3
+
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+    con.executemany("INSERT INTO t VALUES (?, ?)", [(i, f"v{i}") for i in range(1, n + 1)])
+    con.commit()
+    return con.serialize()
+
+
 FILES = {"/a.txt": b"<b>bold</b>\x1b[31m", "/p.png": png(), "/x.bin": bytes(range(256)),
-         "/t.pdf": text_pdf(("one", "two"))}
+         "/t.pdf": text_pdf(("one", "two")), "/m.db": sqlite_bytes()}
 
 
 class FakeFs:
@@ -95,7 +106,7 @@ def test_image_drawn_from_raw_pixels_and_plugin_switch(win):
     assert any("no safe preview" in t for t in labels)
     select(win, "a.txt")
     fv.preview_view.requested.emit("text", 0)
-    assert fv._previewed == ("/a.txt", "text", 0) and fv.preview_view.plugin() == "text"
+    assert fv._previewed == ("/a.txt", "text", 0, 0, "") and fv.preview_view.plugin() == "text"
 
 
 def test_pdf_pages_navigation(win):
@@ -106,5 +117,29 @@ def test_pdf_pages_navigation(win):
     pv = fv.preview_view
     assert pv.next_btn.isVisibleTo(pv) and not pv.prev_btn.isEnabled() and pv.page_label.text() == "page 1 / 2"
     pv.next_btn.click()
-    assert fv._previewed == ("/t.pdf", "auto", 1) and pv.page_label.text() == "page 2 / 2"
+    assert fv._previewed == ("/t.pdf", "auto", 1, 0, "") and pv.page_label.text() == "page 2 / 2"
     assert not pv.next_btn.isEnabled()
+
+
+def test_database_rows_and_query(win):
+    fv = win.files
+    fv.tabs.setCurrentWidget(fv.preview_view)
+    select(win, "m.db")
+    bar = fv.preview_view.db_bar
+    assert bar.isVisibleTo(fv.preview_view) and bar.rows_label.text() == "Rows: 1–1000 / 1500"
+    assert not bar.prev_btn.isEnabled() and bar.next_btn.isEnabled() and '"t"' in bar.query_edit.placeholderText()
+    bar.next_btn.click()
+    assert fv._previewed == ("/m.db", "auto", 0, 1000, "") and bar.rows_label.text() == "Rows: 1001–1500 / 1500"
+    bar.query_edit.setText("SELECT v FROM t WHERE id > 1498")
+    bar.run_btn.click()
+    assert bar.rows_label.text() == "Query result: 1–2 / 2" and bar.clear_btn.isEnabled()
+    tables = fv.preview_view.body.findChildren(QTableWidget)
+    assert any(t.rowCount() == 2 and t.item(1, 0).text() == "v1500" for t in tables)
+    bar.query_edit.setText("DELETE FROM t")
+    bar.run_btn.click()
+    labels = [lb.text() for lb in fv.preview_view.body.findChildren(QLabel)]
+    assert any("not authorized" in t for t in labels) and bar.query_edit.text() == "DELETE FROM t"
+    bar.clear_btn.click()
+    assert fv._previewed == ("/m.db", "auto", 0, 0, "") and bar.query_edit.text() == ""
+    select(win, "a.txt")
+    assert not bar.isVisibleTo(fv.preview_view)

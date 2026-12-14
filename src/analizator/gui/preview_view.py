@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analizator.gui.db_bar import DbBar
 from analizator.gui.i18n import tr
 
 FINDING_COLUMNS = ("Severity", "Finding", "Detail", "Location")
@@ -86,9 +87,10 @@ def block_widget(block: dict[str, Any]) -> QWidget:
 
 
 class PreviewView(QWidget):
-    """requested(plugin, page): the user picked another plugin or page."""
+    """requested(plugin, page): another plugin or page; browse(plugin, page, offset, query): rows/SQL."""
 
     requested = Signal(str, int)
+    browse = Signal(str, int, int, str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -109,12 +111,15 @@ class PreviewView(QWidget):
         scroll.setWidget(self.body)
         layout = QVBoxLayout(self)
         layout.addLayout(bar)
+        self.db_bar = DbBar()
+        layout.addWidget(self.db_bar)
         layout.addWidget(self.status)
         layout.addWidget(scroll, 1)
         self._page, self._pages = 0, 1
         self.plugin_box.activated.connect(lambda _i: self.requested.emit(self.plugin(), 0))
         self.prev_btn.clicked.connect(lambda: self.requested.emit(self.plugin(), self._page - 1))
         self.next_btn.clicked.connect(lambda: self.requested.emit(self.plugin(), self._page + 1))
+        self.db_bar.browse.connect(lambda offset, query: self.browse.emit(self.plugin(), self._page, offset, query))
         self.clear()
 
     def plugin(self) -> str:
@@ -128,6 +133,8 @@ class PreviewView(QWidget):
                 widget.deleteLater()
         self.status.setText(message or tr("Select a file to preview it safely."))
         self.plugin_box.clear()
+        self.db_bar.reset()
+        self._page, self._pages = 0, 1
         for w in (self.prev_btn, self.next_btn, self.page_label):
             w.setVisible(False)
 
@@ -139,6 +146,9 @@ class PreviewView(QWidget):
         for block in preview.blocks:
             if block["type"] == "nav":
                 self._set_nav(block)
+                continue
+            if block["type"] == "cursor":
+                self.db_bar.show_cursor(block)
                 continue
             if block.get("title"):
                 self.body_layout.addWidget(plain_label(block["title"], bold=True))
