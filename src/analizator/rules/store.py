@@ -102,8 +102,9 @@ class Store:
         data["updated_utc"] = entry["installed_utc"]
         self._write_manifest(data)
 
-    def verify(self, name: str) -> list[str]:
-        """Problems with an installed source: missing, changed or unexpected files."""
+    def verify(self, name: str, quick: bool = False) -> list[str]:
+        """Problems with an installed source: missing, changed or unexpected files.
+        quick=True compares sizes only (used to decide whether a re-download can be skipped)."""
         e = self.entry(name)
         if e is None:
             return [f"{name}: not installed"]
@@ -113,11 +114,19 @@ class Store:
             p = base / rel
             if not p.is_file():
                 problems.append(f"{name}: missing {rel}")
-            elif sha256_file(p) != meta.get("sha256"):
+            elif p.stat().st_size != meta.get("size") if quick else sha256_file(p) != meta.get("sha256"):
                 problems.append(f"{name}: changed {rel}")
         extra = {p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file()} - set(expected)
         problems += [f"{name}: unexpected {rel}" for rel in sorted(extra)]
         return problems
+
+    def record_check(self, name: str, download: dict[str, Any]) -> None:
+        """Remote file unchanged: keep the installed copy, store fresh validators and check time."""
+        data = self.manifest()
+        e = data["sources"][name]
+        e["download"] = {**e.get("download", {}), **{k: v for k, v in download.items() if v}}
+        e["checked_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        self._write_manifest(data)
 
     def verified_file(self, name: str, rel: str, quick: bool = False) -> Path:
         """Path of one installed file after checking it against the manifest: SHA-256, or only the

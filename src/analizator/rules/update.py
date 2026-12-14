@@ -22,7 +22,7 @@ def plan(sources: list[Source], store: Store) -> list[str]:
     lines = [f"target: {store.root}"]
     for s in sources:
         cur = store.entry(s.name)
-        have = f"installed {cur.get('version') or '?'}" if cur else "not installed"
+        have = f"installed {cur.get('version') or '?'}, fetched again only if changed" if cur else "not installed"
         lines.append(f"- {s.name} ({s.size_hint}, {have}): {s.url}\n    licence: {s.license}")
     return lines
 
@@ -67,39 +67,78 @@ def update_clamav(s: Source, store: Store, sandbox: bool, say: Say) -> dict[str,
     return entry
 
 
-def update_one(s: Source, store: Store, sandbox: bool = True, say: Say = _say) -> dict[str, Any]:
+def _reusable(s: Source, store: Store, force: bool, say: Say) -> dict[str, Any] | None:
+    """Installed entry that may be kept when the remote file is unchanged; None = download anew."""
+    cur = store.entry(s.name)
+    if force or not cur or cur.get("url") != s.url or not isinstance(cur.get("download"), dict):
+        return None
+    if problems := store.verify(s.name, quick=True):
+        say(f"{s.name}: installed copy damaged ({problems[0]}); downloading again")
+        return None
+    return cur
+
+
+def _keep(s: Source, store: Store, why: str, say: Say, validators: dict[str, str] | None = None) -> dict[str, Any]:
+    store.record_check(s.name, validators or {})
+    entry = store.entry(s.name) or {}
+    say(f"{s.name}: up to date ({entry.get('version') or '?'}; {why}), not downloaded again")
+    return entry
+
+
+def update_one(s: Source, store: Store, sandbox: bool = True, say: Say = _say,
+               force: bool = False) -> dict[str, Any]:
+    """Install one source. Without force an intact installed copy is kept when the server reports
+    the file unchanged (ETag/Last-Modified, NSRL: published SHA-1) or the download is identical."""
     if s.kind == "clamav":
         return update_clamav(s, store, sandbox, say)
     expected = ""
     if s.checksum_url:
         expected = build.parse_nsrl_sha(fetch_text(s.checksum_url), s.url.rsplit("/", 1)[1])
+    cur = _reusable(s, store, force, say)
+    prev: dict[str, Any] = cur["download"] if cur else {}
+    if cur and expected and str(prev.get("sha1", "")).lower() == expected.lower():
+        return _keep(s, store, "published SHA-1 matches the installed download", say)
     dl_dir = store.root / f".download-{s.name}"
     shutil.rmtree(dl_dir, ignore_errors=True)
     dl_dir.mkdir(parents=True)
     try:
         path = dl_dir / s.url.rsplit("/", 1)[1]
-        say(f"{s.name}: downloading {s.url}")
-        dl = fetch(s.url, path, s.max_bytes, _progress(say, s.name))
-        with store.staging(s.name) as staged:
-            stats = _build(s, dl, path, staged, sandbox, expected)
-            entry = {"kind": s.kind, "url": s.url, "final_url": dl.final_url, "license": s.license,
-                     "version": stats.pop("version", "") or release_tag(dl.final_url) or dl.fetched_utc[:10],
-                     "download": {"size": dl.size, "sha256": dl.sha256, "sha1": dl.sha1,
-                                  "fetched_utc": dl.fetched_utc}, "stats": stats}
-            store.commit(s.name, staged, entry)
+        say(f"{s.name}: {'checking' if cur else 'downloading'} {s.url}")
+        dl = fetch(s.url, path, s.max_bytes, _progress(say, s.name),
+                   str(prev.get("etag", "")), str(prev.get("last_modified", "")))
+        if dl is None:
+            return _keep(s, store, "server: not modified", say)
+        if cur and dl.sha256 == prev.get("sha256"):
+            return _keep(s, store, "downloaded file identical to the installed one", say,
+                         {"etag": dl.etag, "last_modified": dl.last_modified})
+        entry = _install(s, store, dl, path, sandbox, expected)
     finally:
         shutil.rmtree(dl_dir, ignore_errors=True)
-    say(f"{s.name}: installed {entry['version']}, {dl.size >> 10} KiB, sha256 {dl.sha256[:16]}... ({summary(stats)})")
+    say(f"{s.name}: installed {entry['version']}, {dl.size >> 10} KiB, sha256 {dl.sha256[:16]}... "
+        f"({summary(entry['stats'])})")
     return entry
 
 
-def update(sources: list[Source], store: Store, sandbox: bool = True, say: Say = _say) -> list[str]:
+def _install(s: Source, store: Store, dl: Download, path: Path, sandbox: bool, expected: str) -> dict[str, Any]:
+    with store.staging(s.name) as staged:
+        stats = _build(s, dl, path, staged, sandbox, expected)
+        entry = {"kind": s.kind, "url": s.url, "final_url": dl.final_url, "license": s.license,
+                 "version": stats.pop("version", "") or release_tag(dl.final_url) or dl.fetched_utc[:10],
+                 "download": {"size": dl.size, "sha256": dl.sha256, "sha1": dl.sha1,
+                              "fetched_utc": dl.fetched_utc, "etag": dl.etag,
+                              "last_modified": dl.last_modified}, "stats": stats}
+        store.commit(s.name, staged, entry)
+    return entry
+
+
+def update(sources: list[Source], store: Store, sandbox: bool = True, say: Say = _say,
+           force: bool = False) -> list[str]:
     """Install each source; a failing source keeps its previous version. Returns the failures."""
     store.ensure()
     failed = []
     for s in sources:
         try:
-            update_one(s, store, sandbox, say)
+            update_one(s, store, sandbox, say, force)
         except (OSError, ValueError, RuntimeError) as exc:
             failed.append(s.name)
             say(f"{s.name}: FAILED ({type(exc).__name__}: {exc}); previous version kept")
