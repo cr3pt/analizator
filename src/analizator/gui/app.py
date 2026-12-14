@@ -5,8 +5,11 @@ Reading evidence goes through gui/model.Session (sandboxed worker). Every change
 the matching CLI command in a child process (gui/jobs.py, gui/runner.py), so the audit log is the
 same as in the terminal. Every QLabel is PLAIN text; evidence strings never reach rich text.
 """
+import re
 import shlex
 import sys
+from collections.abc import Callable
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
@@ -14,6 +17,7 @@ from PySide6.QtWidgets import (
     QDockWidget,
     QListWidgetItem,
     QMainWindow,
+    QMessageBox,
     QPlainTextEdit,
     QStackedWidget,
     QTabWidget,
@@ -22,6 +26,7 @@ from PySide6.QtWidgets import (
 from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
 from analizator.gui import actions, i18n, jobs, runner, theme
+from analizator.gui.background import BackgroundJob, ScanStatus, on_finish
 from analizator.gui.case_fields import ask_new_case
 from analizator.gui.case_panel import CasePanel, StartPage, label
 from analizator.gui.case_tabs import CaseTabs
@@ -75,6 +80,11 @@ class MainWindow(QMainWindow):
         self._update_actions()
         self.status = label(tr("Ready"), wrap=False)
         self.statusBar().addWidget(self.status, 1)
+        self.scan_job: BackgroundJob | None = None
+        self.scan_case: Path | None = None
+        self.scan_status = ScanStatus()
+        self.scan_status.show_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.artifacts))
+        self.statusBar().addPermanentWidget(self.scan_status)
         self.statusBar().addPermanentWidget(label(tr("STATUS_READONLY"), "muted", wrap=False))
         if case:
             self.open_case(case)
@@ -108,6 +118,8 @@ class MainWindow(QMainWindow):
             self.actions_by_name[name].setEnabled(self.case is not None)
         for name in ("scan", "timeline"):
             self.actions_by_name[name].setEnabled(self.case is not None and self.session is not None)
+        if self.scanning:
+            self.actions_by_name["scan"].setEnabled(False)
         opened = self.case is not None or self.session is not None
         self.central.setCurrentWidget(self.tabs if opened else self.start_page)
         self.case_dock.setVisible(opened)
@@ -344,20 +356,57 @@ class MainWindow(QMainWindow):
             return
         self.run_scan(dlg.disabled(), dlg.hashdb_path(), dlg.yara_path(), dlg.clamav_db())
 
+    @property
+    def scanning(self) -> bool:
+        return getattr(self, "scan_job", None) is not None and self.scan_job.running  # type: ignore[union-attr]
+
     def run_scan(self, disabled: list[str], hashdb: str | None = None, yara: str | None = None,
-                 clamav: str | None = None) -> int:
+                 clamav: str | None = None, then: Callable[[int], object] | None = None) -> int:
+        """Starts the scan in the background (T-050): the disk stays browsable while it runs.
+
+        Returns 0 once started (or the exit code when it ended at once); then(code) runs at its end.
+        """
         target = self.target()
         assert self.case is not None and target is not None
+        if self.scanning:
+            self._error(tr("A scan is already running. Wait for it or cancel it first."))
+            return 1
         try:
             job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz, clamav)
         except ValueError as exc:
             self._error(str(exc))
             return 1
-        code = self.run(job)
-        self.ct.refresh()
+        self._log("$ analizator " + shlex.join(job.args) + "  &")
+        bg = self.scan_job = BackgroundJob(self, job)
+        self.scan_case = self.case.dir
+        self.scan_status.watch(bg)
+        bg.start()
+        on_finish(bg, lambda code: self._scan_done(bg, code, then))
+        self._update_actions()
+        return bg.code or 0
+
+    def _scan_done(self, bg: BackgroundJob, code: int, then: Callable[[int], object] | None) -> None:
+        self._log(f"[{bg.job.title}]")
+        for line in bg.output:
+            self._log(line)
+        self._log(f"exit {code}\n")
+        same_case = self.case is not None and self.case.dir == self.scan_case
+        if same_case:
+            self.ct.refresh()
+        self._update_actions()
+        title = bg.job.title
         if code == 0:
-            self.tabs.setCurrentWidget(self.artifacts)
-        return code
+            m = re.search(r"artifacts=(\d+) errors=(\d+)", "\n".join(bg.output))
+            found = f": {m[1]} {tr('artifacts')}, {m[2]} {tr('errors')}" if m else ""
+            self.scan_status.ended(f"{title}: {tr('done')}{found}", same_case)
+        elif code == runner.CANCELLED:
+            self.scan_status.ended(f"{title}: {tr('cancelled')}", False)
+        else:
+            self.scan_status.ended(f"{title}: {tr('failed')} (exit {code})", False)
+            tail = "\n".join(bg.output[-15:])
+            self._error(f"{title}: {tr('failed')} (exit {code})\n\n{tail}")
+        if then is not None:
+            then(code)
 
     def rules_dialog(self) -> None:
         """YARA/Sigma/ATT&CK/NSRL content (T-042f); needs no case and reads no evidence."""
@@ -381,6 +430,13 @@ class MainWindow(QMainWindow):
         LlmSettingsDialog(self).exec()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if self.scanning:
+            ask = QMessageBox.question(self, "analizator", tr("A scan is still running. Stop it and quit?"))
+            if ask != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+            assert self.scan_job is not None
+            self.scan_job.cancel()
         if self.session:
             self.session.close()
         super().closeEvent(event)
