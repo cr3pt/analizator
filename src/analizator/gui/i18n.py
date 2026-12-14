@@ -10,6 +10,9 @@ import os
 LANGUAGES = {"en": "English", "pl": "Polski"}
 # longer English texts are kept here under a short key
 EN = {
+    "UNPACK_CONFIRM": "{name} is a {fmt} archive, not a disk image.\n\nUnpack it into {folder}? "
+                      "Nothing is overwritten; a manifest with the hashes is written next to the archive.",
+    "ARCHIVE_DETECTED": "{fmt} archive: press Unpack... to unpack it next to the archive",
     "START_HINT": "Open evidence... walks through every step: a new or existing case, the disk image or "
                   "device, encryption, partition and scan. You can also open a case you already have, "
                   "or browse an image without recording anything.",

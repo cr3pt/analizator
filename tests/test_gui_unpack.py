@@ -1,0 +1,136 @@
+# FILE: tests/test_gui_unpack.py
+"""T-048 in the GUI: archive detection, password prompts, picking the unpacked image."""
+import contextlib
+import io
+import json
+import os
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from analizator import cli
+from analizator.gui import jobs
+from analizator.gui import unpack_model as um
+
+ZIPCRYPTO = Path(__file__).parent / "data" / "unpack_zipcrypto.zip"
+
+
+def test_job_keeps_the_password_out_of_argv():
+    job = jobs.unpack_job("/ev/a.zip", "sekret")
+    assert "sekret" not in job.argv() and job.env == {jobs.SECRET_VAR: "sekret"}
+    assert jobs.unpack_job("/ev/a.gz").args == ("unpack", "/ev/a.gz")
+
+
+def test_archive_kind_and_zip_flag(tmp_path):
+    plain = tmp_path / "p.zip"
+    with zipfile.ZipFile(plain, "w") as z:
+        z.writestr("a", b"x")
+    assert um.archive_kind(str(plain)) == "zip" and not um.zip_encrypted(str(plain))
+    assert um.zip_encrypted(str(ZIPCRYPTO))
+    (tmp_path / "d.raw").write_bytes(bytes(1024))
+    assert um.archive_kind(str(tmp_path / "d.raw")) is None and um.archive_kind(str(tmp_path)) is None
+    assert um.password_problem(["x", "error: wrong-password: no"]) == "wrong-password"
+    assert um.password_problem(["error: bad crc"]) is None
+
+
+def test_unpacked_image_prefers_the_first_e01_segment(tmp_path):
+    ewf = b"EVF\x09\x0d\x0a\xff\x00" + bytes(100)
+    for name, data in (("notes.txt", b"hello"), ("d.E02", ewf), ("d.E01", ewf), ("empty.raw", b"")):
+        (tmp_path / name).write_bytes(data)
+    man = {"out_dir": str(tmp_path), "files": [{"path": p} for p in ("notes.txt", "d.E02", "d.E01", "empty.raw")]
+           + [{"path": None, "error": "refused"}]}
+    (tmp_path / "a.zip.unpack.json").write_text(json.dumps({"out_dir": str(tmp_path), "files": []}))
+    (tmp_path / "a.zip.unpack-2.json").write_text(json.dumps(man))
+    assert um.latest_manifest(str(tmp_path / "a.zip")).name == "a.zip.unpack-2.json"
+    assert um.unpacked_image(str(tmp_path / "a.zip")) == str(tmp_path / "d.E01")
+    assert um.unpacked_image(str(tmp_path / "none.zip")) is None
+
+
+qt = pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from analizator.gui import unpack_flow  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+def _run_cli(job: jobs.Job) -> tuple[int, list[str]]:
+    out = io.StringIO()
+    saved = {k: os.environ.get(k) for k in job.env}
+    os.environ.update(job.env)
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = cli.main(list(job.args))
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
+    return code, out.getvalue().splitlines()
+
+
+def test_flow_asks_again_after_a_wrong_password(qapp, tmp_path):
+    pyzipper = pytest.importorskip("pyzipper")
+    arch = tmp_path / "e.zip"
+    with pyzipper.AESZipFile(arch, "w", encryption=pyzipper.WZ_AES) as z:
+        z.setpassword(b"good")
+        z.writestr("img/disk.raw", bytes(4096))
+    answers, asked = ["bad", "good"], []
+
+    def ask(reason):
+        asked.append(reason)
+        return answers.pop(0)
+
+    image = unpack_flow.unpack(None, str(arch), run=_run_cli, ask=ask)  # type: ignore[arg-type]
+    assert image == str(tmp_path / "img" / "disk.raw")
+    assert asked == ["The archive is encrypted. Password:", "Wrong password. Try again:"]
+
+
+def test_flow_cancelled_password_unpacks_nothing(qapp, tmp_path):
+    arch = tmp_path / ZIPCRYPTO.name
+    arch.write_bytes(ZIPCRYPTO.read_bytes())
+    ran = []
+    assert unpack_flow.unpack(None, str(arch), run=lambda j: ran.append(j) or (0, []),  # type: ignore[arg-type]
+                              ask=lambda r: None) is None
+    assert ran == []
+
+
+def test_wizard_source_page_unpacks_into_the_image_field(qapp, tmp_path, monkeypatch):
+    from analizator.gui.wizard_pages import SourcePage
+
+    arch = tmp_path / "disk.raw.gz"
+    import gzip
+
+    arch.write_bytes(gzip.compress(bytes(4096)))
+    page = SourcePage()
+    page.image.setText(str(arch))
+    page._sniff()
+    assert "gzip archive" in page.detected.text() and "Unpack" in page.detected.text()
+    monkeypatch.setattr(unpack_flow, "unpack", lambda parent, a: unpack_archive_path(a))
+    page._unpack()
+    assert page.image.text() == str(tmp_path / "disk.raw")
+
+
+def unpack_archive_path(archive: str) -> str:
+    from analizator.unpack import unpack_archive
+
+    return unpack_archive(archive).unpacked[0]
+
+
+def test_add_image_offers_to_unpack_an_archive(qapp, tmp_path, monkeypatch):
+    from analizator.gui.app import MainWindow
+
+    arch = tmp_path / "a.zip"
+    with zipfile.ZipFile(arch, "w") as z:
+        z.writestr("disk.raw", b"x")
+    monkeypatch.setattr(unpack_flow, "confirm", lambda parent, path, fmt: fmt == "zip")
+    monkeypatch.setattr(unpack_flow, "unpack", lambda parent, path: path + ".img")
+    assert MainWindow._unpacked(None, str(arch)) == str(arch) + ".img"  # type: ignore[arg-type]
+    (tmp_path / "d.raw").write_bytes(bytes(512))
+    assert MainWindow._unpacked(None, str(tmp_path / "d.raw")) == str(tmp_path / "d.raw")  # type: ignore[arg-type]
+    monkeypatch.setattr(unpack_flow, "confirm", lambda parent, path, fmt: False)
+    assert MainWindow._unpacked(None, str(arch)) is None  # type: ignore[arg-type]

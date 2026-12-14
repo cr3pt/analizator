@@ -15,6 +15,7 @@ from analizator import (
     commands_report,
     commands_rules,
     commands_search,
+    commands_unpack,
     unlock,
 )
 from analizator.gui import launch
@@ -135,6 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
     se.add_argument("--json", action="store_true")
     se.set_defaults(func=commands_search.cmd_search)
     commands_recover.add_parser(sub, [case, fsp])
+    commands_unpack.add_parser(sub, [case])
 
     commands_case.add_parsers(sub, case)
 

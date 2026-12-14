@@ -1,0 +1,94 @@
+# FILE: src/analizator/commands_unpack.py
+"""CLI `unpack` (T-048): unpack an archived image next to the archive, through the sandboxed worker."""
+import argparse
+import getpass
+import json
+import os
+import sys
+import time
+from typing import Any
+
+from analizator.commands import EXIT_OK, _case
+from analizator.unpack import UnpackError, UnpackResult, unpack_archive
+
+PROGRESS_EVERY_S = 5.0
+
+
+def _password(a: argparse.Namespace) -> str | None:
+    if a.password_env:
+        value = os.environ.get(a.password_env, "")
+        if not value:
+            raise ValueError(f"${a.password_env} is empty or not set")
+        return value
+    if a.password_prompt:
+        return getpass.getpass("Archive password: ") or None
+    return None
+
+
+def _progress() -> Any:
+    state = {"t": time.monotonic()}
+
+    def show(total: int) -> None:
+        now = time.monotonic()
+        if now - state["t"] >= PROGRESS_EVERY_S:
+            state["t"] = now
+            print(f"progress: unpacked {total / 2**30:.2f} GiB", file=sys.stderr, flush=True)
+
+    return show
+
+
+def _audit(a: argparse.Namespace, action: str, target: str, sha256: str | None = None, **details: Any) -> None:
+    case = _case(a)
+    if case is None:
+        return
+    try:
+        case.audit.append(case.examiner, action, target, sha256=sha256, details=details)
+    finally:
+        case.close()
+
+
+def cmd_unpack(a: argparse.Namespace) -> int:
+    password = _password(a)  # before anything is read
+    try:
+        r = unpack_archive(a.archive, password, out_dir=a.out, sandbox=not a.unsafe_no_sandbox,
+                           max_total=a.max_total, progress=_progress())
+    except UnpackError as exc:
+        _audit(a, "unpack_failed", os.path.abspath(a.archive), error=str(exc)[:300], code=exc.code,
+               password_used=password is not None)
+        raise ValueError(f"{exc.code}: {exc}" if exc.code else str(exc)) from exc
+    _audit(a, "unpack", r.archive, r.archive_digests.sha256, manifest=r.manifest, out=r.out_dir,
+           files=[{k: f.get(k) for k in ("path", "size", "sha256", "error")} for f in r.files][:1000],
+           skipped=len(r.skipped), errors=r.errors[:20], password_used=password is not None)
+    _print(a, r)
+    return EXIT_OK
+
+
+def _print(a: argparse.Namespace, r: UnpackResult) -> None:
+    if a.json:
+        print(json.dumps({"archive": r.archive, "format": r.format, "archive_sha256": r.archive_digests.sha256,
+                          "out": r.out_dir, "manifest": r.manifest, "unpacked": r.unpacked, "files": r.files,
+                          "skipped": r.skipped, "errors": r.errors}, indent=2, ensure_ascii=False))
+        return
+    for f in r.files:
+        print(f"{f['path'] or '-'}\t{f['size']}\t{f.get('sha256', '-')}\t{f['error'] or 'ok'}")
+    for s in r.skipped:
+        print(f"skipped\t{s['member']}\t{s['reason']}")
+    print(f"unpacked={len(r.unpacked)} out={r.out_dir} manifest={r.manifest}")
+    for e in r.errors:
+        print(f"warning: {e}", file=sys.stderr)
+
+
+def add_parser(sub: Any, parents: list[argparse.ArgumentParser]) -> None:
+    up = sub.add_parser("unpack", parents=parents,
+                        help="unpack an archived image (gzip, bzip2, xz, zstd, lz4, zip, tar) next to the archive")
+    up.add_argument("archive")
+    up.add_argument("--out", metavar="DIR", help="folder for the unpacked files (default: the archive's folder)")
+    g = up.add_mutually_exclusive_group()
+    g.add_argument("--password-env", metavar="VAR", help="archive password, read from $VAR")
+    g.add_argument("--password-prompt", action="store_true", help="ask for the archive password (no echo)")
+    up.add_argument("--max-total", type=int, default=0, metavar="BYTES",
+                    help="stop after this many unpacked bytes (default: no limit; 1 GiB is always left free)")
+    up.add_argument("--unsafe-no-sandbox", action="store_true",
+                    help="DANGEROUS: decode the archive without Landlock/seccomp")
+    up.add_argument("--json", action="store_true")
+    up.set_defaults(func=cmd_unpack)
