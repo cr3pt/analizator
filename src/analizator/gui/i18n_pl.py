@@ -164,4 +164,9 @@ PL: dict[str, str] = {
     "UNPACK_CONFIRM": "{name} to archiwum {fmt}, a nie obraz dysku.\n\nRozpakować je do {folder}? "
                       "Nic nie zostanie nadpisane; obok archiwum powstanie manifest z hashami.",
     "ARCHIVE_DETECTED": "archiwum {fmt}: kliknij Rozpakuj..., aby rozpakować je obok archiwum",
+    "Show artifacts": "Pokaż artefakty", "artifacts": "artefaktów", "errors": "błędów", "done": "gotowe",
+    "cancelled": "anulowano", "failed": "błąd",
+    "A scan is already running. Wait for it or cancel it first.":
+        "Skanowanie już trwa. Poczekaj na koniec albo je anuluj.",
+    "A scan is still running. Stop it and quit?": "Skanowanie wciąż trwa. Przerwać je i zakończyć?",
 }

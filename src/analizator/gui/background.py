@@ -1,0 +1,152 @@
+# FILE: src/analizator/gui/background.py
+"""A CLI job (gui/jobs.py) running in the background, without a modal window (scan, T-050).
+
+The main window stays usable: Files, previews, Artifacts and Timeline can be browsed while the
+child process works. Progress and a Cancel button sit in the status bar (ScanStatus); the output
+goes to the Log tab when the job ends.
+"""
+import time
+from collections.abc import Callable
+
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
+from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QPushButton, QWidget
+
+from analizator.gui import runner
+from analizator.gui.case_panel import label
+from analizator.gui.i18n import tr
+from analizator.gui.jobs import Job
+
+
+class BackgroundJob(QObject):
+    progress = Signal(str)
+    finished = Signal(int)
+
+    def __init__(self, parent: QObject | None, job: Job) -> None:
+        super().__init__(parent)
+        self.job = job
+        self.code: int | None = None
+        self.output: list[str] = []
+        self.started = time.monotonic()
+        self._buf = b""
+        self._cancelled = False
+        self.proc = QProcess(self)
+        self.proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.proc.readyReadStandardOutput.connect(self._read)
+        self.proc.finished.connect(self._finished)
+        self.proc.errorOccurred.connect(self._error)
+
+    @property
+    def running(self) -> bool:
+        return self.code is None
+
+    def start(self) -> None:
+        if runner.IN_PROCESS:  # tests: the in-process run blocks, so the job ends before start returns
+            dlg = runner.JobDialog(None, self.job)
+            dlg._run_here()
+            self.output = dlg.output
+            self._done(dlg.code if dlg.code is not None else 1)
+            return
+        argv = self.job.argv()
+        env = QProcessEnvironment.systemEnvironment()
+        for key, value in self.job.env.items():
+            env.insert(key, value)
+        self.proc.setProcessEnvironment(env)
+        self.proc.start(argv[0], argv[1:])
+
+    def cancel(self) -> None:
+        if self.code is None:
+            self._cancelled = True
+            self.proc.kill()
+            self.proc.waitForFinished(5000)
+
+    def _read(self) -> None:
+        self._buf += bytes(self.proc.readAllStandardOutput().data())
+        *lines, self._buf = self._buf.split(b"\n")
+        for raw in lines:
+            self._line(raw.decode("utf-8", errors="replace"))
+
+    def _line(self, text: str) -> None:
+        line = runner.clean(text)
+        if line.startswith("progress: "):
+            self.progress.emit(line.removeprefix("progress: "))
+        else:
+            self.output.append(line)
+
+    def _finished(self, code: int, status: QProcess.ExitStatus) -> None:
+        if self._buf:
+            self._line(self._buf.decode("utf-8", errors="replace"))
+            self._buf = b""
+        if self._cancelled:
+            self._done(runner.CANCELLED)
+        else:
+            self._done(1 if status == QProcess.ExitStatus.CrashExit else code)
+
+    def _error(self, err: QProcess.ProcessError) -> None:
+        if err == QProcess.ProcessError.FailedToStart and self.code is None:
+            self.output.append(f"cannot start {self.job.argv()[0]}")
+            self._done(1)
+
+    def _done(self, code: int) -> None:
+        if self.code is None:
+            self.code = code
+            self.finished.emit(code)
+
+
+class ScanStatus(QWidget):
+    """Status bar part: what runs, its last progress line, elapsed time and Cancel."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.job: BackgroundJob | None = None
+        self.text = label("", wrap=False)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 0)
+        self.bar.setMaximumWidth(120)
+        self.bar.setTextVisible(False)
+        self.cancel = QPushButton(tr("Cancel"))
+        self.show_btn = QPushButton(tr("Show artifacts"))
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        for w in (self.text, self.bar, self.cancel, self.show_btn):
+            lay.addWidget(w)
+        self.cancel.clicked.connect(lambda: self.job and self.job.cancel())
+        self._progress = ""
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._render)
+        self.hide()
+
+    def watch(self, job: BackgroundJob) -> None:
+        self.job, self._progress = job, ""
+        job.progress.connect(self._on_progress)
+        self.bar.show()
+        self.cancel.show()
+        self.show_btn.hide()
+        self.show()
+        self._render()
+        self.timer.start(1000)
+
+    def ended(self, text: str, can_show: bool) -> None:
+        self.timer.stop()
+        self.bar.hide()
+        self.cancel.hide()
+        self.show_btn.setVisible(can_show)
+        self.text.setText(text)
+
+    def _on_progress(self, text: str) -> None:
+        self._progress = text
+        self._render()
+
+    def _render(self) -> None:
+        if self.job is None or not self.job.running:
+            return
+        secs = int(time.monotonic() - self.job.started)
+        tail = f": {self._progress}" if self._progress else ""
+        self.text.setText(f"{self.job.job.title} ({secs} s){tail}")
+
+
+def on_finish(job: BackgroundJob, then: Callable[[int], None]) -> None:
+    """Calls then(code) when job ends, also when it already ended (in-process tests)."""
+    if job.code is not None:
+        then(job.code)
+    else:
+        job.finished.connect(then)

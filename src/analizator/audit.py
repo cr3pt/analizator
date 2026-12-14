@@ -7,6 +7,7 @@ import time
 from dataclasses import asdict, dataclass
 
 from analizator.contracts.types import AuditEvent
+from analizator.filelock import locked
 
 GENESIS = "0" * 64
 
@@ -68,6 +69,34 @@ def _with_sidecar(res: VerifyResult, path: str) -> VerifyResult:
     return res
 
 
+def tail_head(path: str) -> str:
+    """Hash of the last entry, read again before every append: another process (a background scan,
+    a tag added from the GUI) may have extended the chain since this one opened it."""
+    try:
+        with open(path, "rb") as fh:
+            end = fh.seek(0, os.SEEK_END)
+            step, data = 4096, b""
+            while end > 0 and data.count(b"\n") < 2:
+                start = max(0, end - step)
+                fh.seek(start)
+                data = fh.read(end - start) + data
+                end = start
+    except FileNotFoundError:
+        return GENESIS
+    lines = data.rstrip(b"\n").rsplit(b"\n", 1)
+    if not lines[-1]:
+        return GENESIS
+    try:
+        rec = json.loads(lines[-1])
+        stored = rec["hash"]
+        ok = event_hash(AuditEvent(**rec["event"])) == stored
+    except (ValueError, KeyError, TypeError):
+        ok = False
+    if not ok:
+        raise ValueError("audit log corrupt: last entry is malformed or its hash does not match")
+    return str(stored)
+
+
 class AuditLog:
     def __init__(self, path: str) -> None:
         res = verify(path)
@@ -88,7 +117,8 @@ class AuditLog:
         sha256: str | None = None,
         details: dict[str, object] | None = None,
     ) -> AuditEvent:
-        with self._lock:
+        with self._lock, locked(self._path + ".lock"):
+            self._head = tail_head(self._path)
             ev = AuditEvent(
                 time.time_ns(), actor, action, target, self._head, sha256, details or {}
             )
@@ -96,7 +126,8 @@ class AuditLog:
             return ev
 
     def record(self, event: AuditEvent) -> None:
-        with self._lock:
+        with self._lock, locked(self._path + ".lock"):
+            self._head = tail_head(self._path)
             if event.prev_hash != self._head:
                 raise ValueError("prev_hash does not match current chain head")
             self._write(event)
