@@ -30,7 +30,7 @@ def make_zip(path: Path, members: dict[str, bytes]) -> Path:
 
 def serve(monkeypatch, files: dict[str, Path], final: str = "", texts: dict[str, str] | None = None):
     """Patch the network: URL -> local file (copied as if downloaded)."""
-    def fake_fetch(url, dest, max_bytes, progress=None, etag="", last_modified=""):
+    def fake_fetch(url, dest, max_bytes, progress=None, etag="", last_modified="", **_):
         src = files[url]
         if src.stat().st_size > max_bytes:
             raise ValueError("too big")
@@ -40,7 +40,7 @@ def serve(monkeypatch, files: dict[str, Path], final: str = "", texts: dict[str,
         return fetch_mod.Download(url, final or url, len(data), hashlib.sha256(data).hexdigest(),
                                   hashlib.sha1(data).hexdigest(), "2026-12-13T00:00:00Z")
     monkeypatch.setattr(upd, "fetch", fake_fetch)
-    monkeypatch.setattr(upd, "fetch_text", lambda url: (texts or {})[url])
+    monkeypatch.setattr(upd, "fetch_text", lambda url, **_: (texts or {})[url])
 
 
 def install_yara(monkeypatch, tmp_path: Path, rules: dict[str, bytes] | None = None) -> Store:

@@ -24,9 +24,9 @@ class Server:
                  texts: dict[str, str] | None = None) -> None:
         self.files, self.conditional, self.calls = files, conditional, []
         monkeypatch.setattr(upd, "fetch", self.fetch)
-        monkeypatch.setattr(upd, "fetch_text", lambda url: (texts or {})[url])
+        monkeypatch.setattr(upd, "fetch_text", lambda url, **_: (texts or {})[url])
 
-    def fetch(self, url, dest, max_bytes, progress=None, etag="", last_modified=""):
+    def fetch(self, url, dest, max_bytes, progress=None, etag="", last_modified="", **_):
         data = self.files[url].read_bytes()
         tag = f'"{hashlib.sha256(data).hexdigest()}"'
         self.calls.append(etag)

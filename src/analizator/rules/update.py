@@ -67,6 +67,25 @@ def update_clamav(s: Source, store: Store, sandbox: bool, say: Say) -> dict[str,
     return entry
 
 
+def _checksum_mirrors(s: Source) -> tuple[str, ...]:
+    name = s.url.rsplit("/", 1)[1]
+    return tuple(m[: -len(name)] + s.checksum_url.rsplit("/", 1)[1] for m in s.mirrors if m.endswith(name))
+
+
+def _download_path(s: Source, store: Store, say: Say) -> Path:
+    """<rules>/.download-<source>/<file>; keeps only this file's partial download (resumable)."""
+    dl_dir = store.root / f".download-{s.name}"
+    dl_dir.mkdir(parents=True, exist_ok=True)
+    path = dl_dir / s.url.rsplit("/", 1)[1]
+    for old in dl_dir.iterdir():
+        if not old.name.startswith(path.name + ".part"):  # finished file or another release
+            shutil.rmtree(old) if old.is_dir() else old.unlink()
+    part = path.with_name(path.name + ".part")
+    if part.is_file() and part.stat().st_size:
+        say(f"{s.name}: resuming an interrupted download at {part.stat().st_size >> 20} MiB")
+    return path
+
+
 def _reusable(s: Source, store: Store, force: bool, say: Say) -> dict[str, Any] | None:
     """Installed entry that may be kept when the remote file is unchanged; None = download anew."""
     cur = store.entry(s.name)
@@ -93,27 +112,28 @@ def update_one(s: Source, store: Store, sandbox: bool = True, say: Say = _say,
         return update_clamav(s, store, sandbox, say)
     expected = ""
     if s.checksum_url:
-        expected = build.parse_nsrl_sha(fetch_text(s.checksum_url), s.url.rsplit("/", 1)[1])
+        expected = build.parse_nsrl_sha(fetch_text(s.checksum_url, mirrors=_checksum_mirrors(s)),
+                                        s.url.rsplit("/", 1)[1])
     cur = _reusable(s, store, force, say)
     prev: dict[str, Any] = cur["download"] if cur else {}
     if cur and expected and str(prev.get("sha1", "")).lower() == expected.lower():
         return _keep(s, store, "published SHA-1 matches the installed download", say)
-    dl_dir = store.root / f".download-{s.name}"
-    shutil.rmtree(dl_dir, ignore_errors=True)
-    dl_dir.mkdir(parents=True)
+    path = _download_path(s, store, say)
     try:
-        path = dl_dir / s.url.rsplit("/", 1)[1]
         say(f"{s.name}: {'checking' if cur else 'downloading'} {s.url}")
         dl = fetch(s.url, path, s.max_bytes, _progress(say, s.name),
-                   str(prev.get("etag", "")), str(prev.get("last_modified", "")))
+                   str(prev.get("etag", "")), str(prev.get("last_modified", "")),
+                   mirrors=s.mirrors, say=lambda m: say(f"{s.name}: {m}"))
         if dl is None:
             return _keep(s, store, "server: not modified", say)
         if cur and dl.sha256 == prev.get("sha256"):
             return _keep(s, store, "downloaded file identical to the installed one", say,
                          {"etag": dl.etag, "last_modified": dl.last_modified})
         entry = _install(s, store, dl, path, sandbox, expected)
-    finally:
-        shutil.rmtree(dl_dir, ignore_errors=True)
+    finally:  # a .part file (interrupted transfer) stays for the next run to resume
+        path.unlink(missing_ok=True)
+        if not any(path.parent.iterdir()):
+            path.parent.rmdir()
     say(f"{s.name}: installed {entry['version']}, {dl.size >> 10} KiB, sha256 {dl.sha256[:16]}... "
         f"({summary(entry['stats'])})")
     return entry
