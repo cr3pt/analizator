@@ -154,6 +154,9 @@ RecoveryWriter(out_dir, max_size, max_total).feed(artifact) -> rekord | None; cl
 Worker op "recover" (path, max_size); InProcessFs/WorkerFs.recover(max_size, sink, path="/").
 CLI: `recover IMAGE --case C [--partition N] [--path /] [--max-size] [--max-total] [--json]`; audyt recover_start / recover_done (sha256 manifestu) / recover_failed.
 
+## ISO 9660 i UDF (T-069)
+`fs.udf.is_udf(src, size)`, `UdfFileSystem(src, offset, length)` (fs_type "udf"; vol: block_size, maps, name); `fs.iso9660.is_iso9660(src, size)`, `Iso9660FileSystem(src, offset, length)` (fs_type "iso9660", rock_ridge, volume_name). Oba: walk/stat/read/xattrs jak FileSystem, bledy UdfError/IsoError (ValueError). worker/tasks/fs.open_fs: UDF -> ISO 9660 -> pytsk3.
+
 ## Eksport plikow i lista hashy (T-064)
 `recover.export_messages(fs, entries, max_size, errors)` = ten sam strumien `recover_data`, plik przydzielony czytany `fs.read(path, off, n)`; `RecoveryWriter(out_dir, max_size, max_total, namer=seq_name, keep_empty=False)`, `Namer = Callable[[int, str], str]`; `export_names.KeepNames()` (files/<oczyszczona sciezka>), `clean_component(name)`.
 Worker op "export" (path, recursive, max_size): `export_entries(fs, path, recursive)` = jeden plik albo drzewo; op "digests" ma teraz `path`. InProcessFs/WorkerFs `.export(path, recursive, max_size, sink)`, `.digests(max_size, sink, path="/")`.

@@ -142,7 +142,8 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[
 
 def open_fs(image: Any, size: int, volume: int, secret: str | None = None, kind: str | None = None,
             snapshot: str | None = None) -> Any:
-    """APFS container -> libfsapfs (one volume) or own parser (snapshot); anything else -> pytsk3."""
+    """APFS container -> libfsapfs (one volume) or own parser (snapshot); UDF and ISO 9660 ->
+    own parsers (T-069); anything else -> pytsk3."""
     from analizator.fs.apfs import ApfsFileSystem, is_apfs
 
     apfs = size >= 4096 and is_apfs(image)
@@ -156,6 +157,14 @@ def open_fs(image: Any, size: int, volume: int, secret: str | None = None, kind:
         if kind == "recovery":
             return ApfsFileSystem(image, 0, size, volume, recovery_key=secret)
         return ApfsFileSystem(image, 0, size, volume, password=secret)
+    from analizator.fs.udf import UdfFileSystem, is_udf
+
+    if is_udf(image, size):  # before pytsk3: UDF bridge discs also carry ISO 9660, UDF has the full names
+        return UdfFileSystem(image, 0, size)
+    from analizator.fs.iso9660 import Iso9660FileSystem, is_iso9660
+
+    if is_iso9660(image, size):
+        return Iso9660FileSystem(image, 0, size)
     from analizator.fs.tsk import TskFileSystem
 
     return TskFileSystem(image, Partition(0, 0, size, "none", ""))
