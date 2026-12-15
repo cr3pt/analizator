@@ -27,24 +27,46 @@ class Job:
 
 @dataclass(frozen=True, slots=True)
 class Unlock:
-    """Password (encrypted DMG or APFS volume) or FileVault recovery key, with the legal basis for it."""
-    kind: str  # "password" | "recovery"
+    """Password (encrypted DMG, APFS or BitLocker volume), FileVault/BitLocker recovery key or BitLocker
+    startup key file (.BEK; secret = its path), with the legal basis for it. key_id: BitLocker protector
+    Identifier to try only that protector."""
+    kind: str  # "password" | "recovery" | "bek"
     secret: str = field(repr=False)
     legal_basis: str
+    key_id: str | None = None
 
     def __post_init__(self) -> None:
-        if self.kind not in ("password", "recovery"):
+        if self.kind not in ("password", "recovery", "bek"):
             raise ValueError(f"unknown unlock kind {self.kind!r}")
         if not self.secret:
-            raise ValueError("empty password")
+            raise ValueError("empty password" if self.kind != "bek" else "choose the .BEK file")
         if not self.legal_basis.strip():
             raise ValueError("unlocking needs a legal basis (warrant, consent, ...)")
+        if self.key_id is not None:
+            import uuid
+
+            try:
+                object.__setattr__(self, "key_id", str(uuid.UUID(self.key_id.strip().strip("{}"))))
+            except ValueError as exc:
+                raise ValueError(f"Identifier is not a GUID: {self.key_id!r}") from exc
 
     def args(self) -> list[str]:
-        opt = "--password-env" if self.kind == "password" else "--recovery-key-env"
-        return [opt, SECRET_VAR, "--legal-basis", self.legal_basis.strip()]
+        if self.kind == "bek":
+            out = ["--bek-file", self.secret]
+        else:
+            out = ["--password-env" if self.kind == "password" else "--recovery-key-env", SECRET_VAR]
+        out += ["--key-id", self.key_id] if self.key_id else []
+        return [*out, "--legal-basis", self.legal_basis.strip()]
+
+    def env(self) -> dict[str, str]:
+        return {} if self.kind == "bek" else {SECRET_VAR: self.secret}
 
     def pair(self) -> tuple[str, str]:
+        """(kind, secret) as the worker takes it: a .BEK file is read here and passed as hex."""
+        if self.kind == "bek":
+            from analizator.unlock import bek_hex
+
+            return "bek", bek_hex(self.secret)
         return self.kind, self.secret
 
 
@@ -68,7 +90,7 @@ class Target:
         return out + (self.unlock.args() if self.unlock else [])
 
     def env(self) -> dict[str, str]:
-        return {SECRET_VAR: self.unlock.secret} if self.unlock else {}
+        return self.unlock.env() if self.unlock else {}
 
 
 def case_dir(path: str) -> str:

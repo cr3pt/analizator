@@ -71,12 +71,21 @@ PL: dict[str, str] = {
     "Browse...": "Przeglądaj...", "Bundle...": "Pakiet...", "New image": "Nowy obraz", "RAW (dd)": "RAW (dd)",
     "EnCase E01": "EnCase E01", "E01 case number": "E01: numer sprawy", "E01 evidence number": "E01: numer dowodu",
     "E01 description": "E01: opis", "E01 notes": "E01: notatki", "Encryption": "Szyfrowanie",
-    "A password or FileVault recovery key is used only with a legal basis (warrant, consent, order). "
-    "The audit log records the basis, never the secret.":
-        "Hasła lub klucza odzyskiwania FileVault używa się tylko na podstawie prawnej (nakaz, zgoda, "
-        "postanowienie). Dziennik audytu zapisuje podstawę, nigdy sekret.",
-    "The evidence is encrypted (DMG password or FileVault APFS volume)":
-        "Dowód jest zaszyfrowany (hasło DMG lub wolumen APFS z FileVault)",
+    "A password, FileVault or BitLocker recovery key or BitLocker startup key file is used only with a legal "
+    "basis (warrant, consent, order). The audit log records the basis, never the secret.":
+        "Hasła, klucza odzyskiwania FileVault lub BitLocker albo pliku klucza startowego BitLocker używa się "
+        "tylko na podstawie prawnej (nakaz, zgoda, postanowienie). Dziennik audytu zapisuje podstawę, nigdy sekret.",
+    "The evidence is encrypted (DMG, FileVault APFS or BitLocker volume)":
+        "Dowód jest zaszyfrowany (DMG, wolumen APFS z FileVault lub wolumin BitLocker)",
+    "Recovery key (FileVault or BitLocker)": "Klucz odzyskiwania (FileVault lub BitLocker)",
+    "BitLocker startup key file (.BEK)": "Plik klucza startowego BitLocker (.BEK)",
+    "BitLocker startup key file": "Plik klucza startowego BitLocker", "Choose...": "Wybierz...",
+    "Any protector": "Dowolny protektor", "Key Identifier (BitLocker)": "Identyfikator klucza (BitLocker)",
+    "BitLocker: the Identifier shown next to the recovery key (Microsoft account, manage-bde, printout)":
+        "BitLocker: identyfikator podany przy kluczu odzyskiwania (konto Microsoft, manage-bde, wydruk)",
+    "path of the .BEK file": "ścieżka pliku .BEK", "recovery password": "klucz odzyskiwania",
+    "password": "hasło", "startup key": "klucz startowy", "clear key": "klucz jawny (ochrona wstrzymana)",
+    "TPM and PIN": "TPM i PIN", "smart card": "karta inteligentna",
     "Secret": "Sekret", "Password": "Hasło", "FileVault recovery key": "Klucz odzyskiwania FileVault",
     "The partition table is read in the sandboxed worker. Next opens the chosen file system once to check "
     "that it can be read.": "Tablicę partycji odczytuje proces w piaskownicy. Dalej otwiera raz wybrany "
