@@ -42,6 +42,7 @@ from analizator.gui.dialogs import (
 from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.i18n import tr
 from analizator.gui.mail_tab import MailTab
+from analizator.gui.memory_model import dump_paths
 from analizator.gui.memory_tab import MemoryTab
 from analizator.gui.model import Session, partition_label
 from analizator.gui.scan_dialog import ScanDialog
@@ -169,8 +170,9 @@ class MainWindow(QMainWindow):
                         "commands that change the case will refuse to run. Rename it in Finder.")
         self.evidence.blockSignals(True)
         self.evidence.clear()
+        scanned = set(dump_paths(view))
         for ev in evidence:
-            if ev.format == "memory":
+            if ev.format == "memory" or ev.path in scanned:
                 continue  # memory dumps live in the Memory tab (T-059d), not in Files
             item = QListWidgetItem(printable(ev.label))
             item.setToolTip(printable(f"{ev.path}\nsize {ev.size}\nsha256 {ev.sha256}"))
@@ -214,6 +216,8 @@ class MainWindow(QMainWindow):
         if unpacked is None:
             return False
         path = unpacked
+        if (taken := self.memory.take_evidence(path)) is not None:
+            return taken  # a memory dump: memory scan in the background (T-059h)
         try:
             kind = sniff(path)
         except OSError:
@@ -271,7 +275,7 @@ class MainWindow(QMainWindow):
 
     def browse_image(self) -> None:
         path = pick_open(self, tr("Browse image (read-only, nothing is recorded)"))
-        if path and (path := self._unpacked(path) or ""):
+        if path and (path := self._unpacked(path) or "") and self.memory.take_evidence(path) is None:
             self.load_image(path)
 
     def load_image(self, path: str) -> None:
@@ -288,7 +292,7 @@ class MainWindow(QMainWindow):
             self.parts.blockSignals(False)
             self.image = None
             self._update_actions()
-            self._error(str(exc))
+            self.memory.open_failed(path, str(exc))
             return
         self.image = path
         self.ct.dates.set_reference(*self.session.reference())
@@ -350,7 +354,7 @@ class MainWindow(QMainWindow):
             self.files.show_root(self.session)
         except ERRORS as exc:
             self.status.setText(printable(f"{self.image}: {exc}"))
-            self._error(str(exc))
+            self.memory.open_failed(self.image or "", str(exc))
             return False
         snap = self.snapshot.currentData()
         self.status.setText(f"{printable(self.session.img.info().path)} | {fs_type}"

@@ -14,6 +14,18 @@ EN = {
                       "with them.",
     "UNPACK_CONFIRM": "{name} is a {fmt} archive, not a disk image.\n\nUnpack it into {folder}? "
                       "Nothing is overwritten; a manifest with the hashes is written next to the archive.",
+    "MEMORY_DETECTED": "{name} is a memory dump ({fmt}), not a disk image. It goes to the Memory tab: "
+                       "memory scan runs in the background.",
+    "MEMORY_NO_CASE": "{name} is a memory dump ({fmt}), not a disk image. Memory dumps are analysed in a "
+                      "case: open or create one, then use Analysis > Memory dump... (Ctrl+M).",
+    "MEMORY_ASK": "{name} has no partition table or file system that analizator recognises.\n\n"
+                  "Is it a memory dump (RAM)? Analyse it in the Memory tab?",
+    "NO_FILESYSTEM": "No file system was recognised in {name}. analizator reads APFS, HFS+, NTFS, ext2/3/4, "
+                     "FAT and exFAT, with or without a partition table; choose another partition if the "
+                     "image has several. A memory dump (RAM) goes in with Analysis > Memory dump... "
+                     "(Ctrl+M).\n\nDetails: {detail}",
+    "WIZARD_MEMORY_HINT": "Optional: a RAM dump of the same system. It is scanned after the disk and "
+                          "linked with it (memory correlate).",
     "ARCHIVE_DETECTED": "{fmt} archive: press Unpack... to unpack it next to the archive",
     "START_HINT": "Open evidence... walks through every step: a new or existing case, the disk image or "
                   "device, encryption, partition and scan. You can also open a case you already have, "

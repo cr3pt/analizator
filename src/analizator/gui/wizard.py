@@ -140,6 +140,16 @@ class OptionsPage(Page):
         self.body.addLayout(form)
         self.finish_layout()
 
+    def initializePage(self) -> None:  # noqa: N802 - Qt naming
+        disk = self.plan.source != wp.MEMORY  # a dump alone: only `memory scan` runs (T-059h)
+        for w in (self.scan, self.detectors, self.timeline):
+            w.setEnabled(disk)
+        if disk:
+            self.detectors.setEnabled(self.scan.isChecked())
+        else:
+            self.scan.setChecked(True)
+            self.timeline.setChecked(False)
+
     def _choose(self) -> None:
         dlg = ScanDialog(self, self.plan.image)
         for name, box in dlg.boxes.items():
@@ -160,6 +170,9 @@ class OptionsPage(Page):
         p = self.plan
         p.tz = wp.check_tz(self.tz.currentText())
         p.scan, p.timeline = self.scan.isChecked(), self.timeline.isChecked()
+        if p.source == wp.MEMORY:
+            p.scan, p.timeline = False, False
+            return
         if p.scan:
             p.scan_job()  # unknown detectors / nothing enabled -> ValueError here, not after acquisition
 
@@ -189,6 +202,6 @@ class OpenWizard(QWizard):
         self.plan = wp.Plan(examiner=examiner, tz=tz)
         self.pages = (CasePage(examiner), SourcePage(), UnlockPage(), PartitionPage(), OptionsPage(tz),
                       SummaryPage())
-        for page in self.pages:
-            self.addPage(page)
+        ids = [self.addPage(page) for page in self.pages]
+        self.options_id = ids[4]
         self.resize(760, 560)

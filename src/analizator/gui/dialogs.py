@@ -72,6 +72,14 @@ def message(parent: QWidget, text: str, warning: bool = True) -> None:
     box.exec()
 
 
+def ask_yes(parent: QWidget, title: str, text: str) -> bool:
+    box = QMessageBox(QMessageBox.Icon.Question, title, printable(text).replace("\\u000a", "\n"),
+                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setDefaultButton(QMessageBox.StandardButton.Yes)
+    return box.exec() == QMessageBox.StandardButton.Yes
+
+
 LOCKED_HINTS = ("a password is needed", "wrong password", "encrypted and locked", "BitLocker volume is locked",
                 "wrong recovery password", "wrong startup key", "no matching")
 
