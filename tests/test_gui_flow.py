@@ -9,7 +9,7 @@ pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QMessageBox
 
 from analizator import commands_fs
 from analizator.contracts.types import FileEntry
@@ -217,7 +217,7 @@ def test_locked_image_asks_for_password_and_passes_it_on(qapp, fake, tmp_path, m
     real = app_mod.Session
     seen = []
 
-    def session(path, tz=None, unlock=None):
+    def session(path, tz=None, unlock=None, key_id=None):
         seen.append(unlock)
         if unlock != ("password", "dobre"):
             raise RuntimeError("encrypted disk image: a password is needed (--password-env/--password-prompt)")
@@ -253,7 +253,7 @@ def test_unlock_dialog_validates(qapp, monkeypatch):
     monkeypatch.setattr(dialogs.UnlockDialog, "exec", fake_exec)
     u = dialogs.ask_unlock(None, "x.dmg")
     assert (u.kind, u.secret, u.legal_basis) == ("password", "pw", "nakaz")
-    assert dialogs.UnlockDialog(None, "x").secret.echoMode() == dialogs.QLineEdit.EchoMode.Password
+    assert dialogs.UnlockDialog(None, "x").secret.echoMode() == QLineEdit.EchoMode.Password
 
 
 def test_child_gets_secret_only_through_environment(qapp):
