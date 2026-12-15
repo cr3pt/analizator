@@ -2,6 +2,7 @@
 """Parent side of memory dump analysis (T-059): serve the dump to the "memory" worker, check what
 comes back. The dump is only pread here (like a RAW image); every header is parsed in the worker."""
 import os
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
@@ -15,7 +16,10 @@ from analizator.worker.limits import Limits
 TASK = "analizator.worker.tasks.memory"
 META_MODULE = "worker.memory"
 LIMITS = Limits(memory_bytes=1 << 30, cpu_seconds=7 * 86_400, wall_seconds=7 * 86_400.0, max_artifacts=2_000_000)
-ALLOWED = {("memory", "memory_hit"), ("memory", "kernel_banner"), ("memory.yara", "yara_match")}
+ALLOWED = {("memory", k) for k in ("memory_hit", "kernel_banner", "memory_url", "memory_email", "memory_endpoint",
+                                   "memory_cmdline", "memory_shell_history", "memory_image", "memory_hive")} \
+    | {("memory.yara", "yara_match")}
+_TECHNIQUE = re.compile(r"T\d{4}(?:\.\d{3})?")
 MAX_DEPTH, MAX_ITEMS, MAX_STR = 4, 64, 512
 
 
@@ -67,7 +71,9 @@ def run_memory(path: str, params: dict[str, Any], sink: Callable[[Artifact], Non
             return
         if (a.module, a.kind) not in ALLOWED or sink is None:
             raise MemoryDumpError(f"worker sent an unexpected artifact {a.module}/{a.kind}")
-        sink(replace(a, source_path=path, data=clean(dict(a.data)), attack=()))
+        ts = a.timestamp_ns if type(a.timestamp_ns) is int and abs(a.timestamp_ns) < 1 << 62 else None
+        attack = tuple(t for t in a.attack[:8] if type(t) is str and _TECHNIQUE.fullmatch(t))
+        sink(replace(a, source_path=path, timestamp_ns=ts, data=clean(dict(a.data)), attack=attack))
 
     img = RawImage(path)
     try:

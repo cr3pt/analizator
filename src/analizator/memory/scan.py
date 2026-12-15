@@ -1,5 +1,6 @@
 # FILE: src/analizator/memory/scan.py
-"""One streaming pass over physical memory (T-059b): text/regex hits, YARA matches, kernel banners.
+"""One streaming pass over physical memory (T-059b): text/regex hits, YARA matches, kernel banners and
+symbol-less artifacts (T-059c: carve_strings, carve_headers).
 
 Runs only in the worker. Chunks of a memory run overlap by OVERLAP bytes; a hit is reported by the
 chunk in which it starts outside the overlap tail (or by the run's last chunk), so it is never
@@ -13,6 +14,8 @@ from typing import Any
 
 from analizator.contracts.types import Artifact
 from analizator.detect.search import Compiled, _context, compile_patterns
+from analizator.memory.carve_headers import headers
+from analizator.memory.carve_strings import Tally, history, suspicious, tally_strings, texts
 from analizator.memory.dump import Dump
 
 MODULE = "memory"
@@ -20,6 +23,7 @@ CHUNK = 16 << 20
 OVERLAP = 4096
 MAX_BANNERS = 64
 MAX_YARA_OFFSETS = 20
+COUNTED = frozenset({"memory_hit", "yara_match"})  # what --max-hits limits
 BANNERS = (("linux", re.compile(rb"Linux version \d+\.\d+[\x20-\x7e]{10,300}")),
            ("darwin", re.compile(rb"Darwin Kernel Version \d+\.\d+[\x20-\x7e]{5,300}")),
            ("windows", re.compile(rb"Windows (?:NT )?\d+\.\d+ \(?[Bb]uild \d{4,5}[\x20-\x7e]{0,120}")))
@@ -31,6 +35,7 @@ class Options:
     yara: bytes | None
     banners: bool
     max_hits: int
+    carve: bool = False
 
 
 def _new_hit(start: int, chunk_len: int, last: bool) -> bool:
@@ -77,6 +82,17 @@ def _yara(scanner: Any, phys: int, buf: bytes, last: bool, fo: int) -> Iterator[
             "chunk": [phys, len(buf)], "matches": sorted(hits, key=lambda h: h["phys"])[:MAX_YARA_OFFSETS]})
 
 
+def _carve(tally: Tally, phys: int, buf: bytes, last: bool) -> Iterator[Artifact]:
+    def is_new(at: int) -> bool:
+        return _new_hit(at, len(buf), last)
+
+    ts = texts(buf)
+    tally_strings(tally, phys, ts, is_new)
+    yield from suspicious(phys, ts, is_new)
+    yield from history(phys, ts, is_new)
+    yield from headers(phys, buf, is_new)
+
+
 def _scanner(rules: bytes | None) -> Any:
     if rules is None:
         return None
@@ -90,6 +106,7 @@ def scan_dump(dump: Dump, opts: Options, errors: list[str],
               progress: Callable[[int], None] | None = None) -> Iterator[Artifact]:
     pats = compile_patterns(opts.patterns) if opts.patterns else []
     scanner, seen, hits, done = _scanner(opts.yara), set[bytes](), 0, 0
+    tally = Tally()
     for phys, buf, last in dump.layer.chunks(CHUNK, OVERLAP):
         fo = dump.layer.file_offset(phys) or 0
         found: list[Iterator[Artifact]] = [_search(pats, phys, buf, last, fo)]
@@ -97,9 +114,11 @@ def scan_dump(dump: Dump, opts: Options, errors: list[str],
             found.append(_banners(seen, phys, buf, last, fo))
         if scanner is not None:
             found.append(_yara(scanner, phys, buf, last, fo))
+        if opts.carve:
+            found.append(_carve(tally, phys, buf, last))
         for it in found:
             for art in it:
-                if art.kind != "kernel_banner":
+                if art.kind in COUNTED:
                     hits += 1
                     if hits > opts.max_hits:
                         errors.append(f"memory scan: limit of {opts.max_hits} hits reached")
@@ -108,3 +127,6 @@ def scan_dump(dump: Dump, opts: Options, errors: list[str],
         done += len(buf) - (0 if last else OVERLAP)
         if progress is not None:
             progress(done)
+    yield from tally.artifacts()
+    if tally.dropped:
+        errors.append(f"memory scan: {tally.dropped} more unique URLs/e-mails/endpoints not kept")
