@@ -25,7 +25,30 @@ class FsSource:
 
     def sibling(self, suffix: str) -> FsSource | None:
         """Companion file next to this one (database -wal/-journal); None if absent."""
-        path = self._path + suffix
+        return self._at(self._path + suffix)
+
+    def neighbor(self, name: str) -> FsSource | None:
+        """Another file of the same directory (.frm next to .ibd/.MYD); None if absent."""
+        if not name or "/" in name or name in (".", ".."):
+            return None
+        return self._at(self._path.rsplit("/", 1)[0] + "/" + name if "/" in self._path else name)
+
+    def neighbors(self, prefix: str, suffix: str, limit: int = 100_000) -> list[FsSource]:
+        """Files of the same directory named prefix*suffix (MySQL 8 MyISAM: <table>_<id>.sdi)."""
+        folder = self._path.rsplit("/", 1)[0] if "/" in self._path else "/"
+        out: list[FsSource] = []
+        try:
+            for n, e in enumerate(self._fs.walk(folder)):
+                if n >= limit:
+                    break
+                parent, _, base = e.path.rpartition("/")
+                if (parent or "/") == folder and e.kind == "file" and base.startswith(prefix) and base.endswith(suffix):
+                    out.append(FsSource(self._fs, e.path, e.size))
+        except (OSError, ValueError, AttributeError, LookupError):
+            return out
+        return out
+
+    def _at(self, path: str) -> FsSource | None:
         try:
             e = self._fs.stat(path)
         except (OSError, ValueError, KeyError, LookupError):
