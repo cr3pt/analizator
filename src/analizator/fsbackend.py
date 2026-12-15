@@ -125,6 +125,24 @@ class InProcessFs:
         return col.result()
 
 
+class _ControlHandler:
+    """Evidence read handler plus the serve-mode control channel (Stat on the CONTROL index)."""
+
+    def __init__(self, inner: Any, control: int, next_request: Callable[[], int | None]) -> None:
+        self._inner, self._control, self._next = inner, control, next_request
+
+    def __call__(self, req: Any) -> bytes:
+        return bytes(self._inner(req))
+
+    def stat(self, file: int) -> int | None:
+        if file == self._control:
+            return self._next()
+        inner = getattr(self._inner, "stat", None)
+        if inner is None:
+            raise OSError("stat not supported")
+        return inner(file)  # type: ignore[no-any-return]
+
+
 class WorkerFs:
     def __init__(self, img: Any, part: Partition, limits: Limits = FS_LIMITS, volume: int = 0,
                  sandbox: bool = True, unlock: tuple[str, str] | None = None,
@@ -139,7 +157,7 @@ class WorkerFs:
     def _run(self, params: dict[str, Any], on_artifact: ArtifactSink | None = None,
              on_entry: EntrySink | None = None, meta_kind: str | None = None,
              files: dict[str, bytes] | None = None, limits: Limits | None = None,
-             read_dirs: tuple[str, ...] = ()) -> list[str]:
+             read_dirs: tuple[str, ...] = (), wrap: Callable[[Any], Any] | None = None) -> list[str]:
         """meta_kind: worker.fs metadata artifact routed to on_artifact (others are dropped)."""
         from analizator.worker.supervisor import run_worker
 
@@ -164,6 +182,8 @@ class WorkerFs:
         else:
             handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
             params = {**params, "size": handler.size}
+        if wrap is not None:
+            handler = wrap(handler)
         res = run_worker(TASK, limits or self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
                          sandbox=self._sandbox, read_dirs=read_dirs, secret=self._unlock[1] if self._unlock else None,
                          params={**params, "volume": self._volume, "snapshot": self._snapshot, "key_id": self._key_id,
@@ -258,6 +278,16 @@ class WorkerFs:
         if state["next"] != self._part.length:
             raise WorkerFailed(f"dump: worker sent {state['next']} of {self._part.length} bytes")
         return errors
+
+    def serve(self, next_request: Callable[[], int | None], sink: ArtifactSink) -> list[str]:
+        """T-070: long-lived worker answering reads; next_request() blocks and returns the encoded
+        request (fs_dump.run_serve) or None to stop. Chunks go to sink unvalidated: the caller checks."""
+        from analizator.worker.tasks.fs_dump import CONTROL, KIND
+
+        def wrap(inner: Any) -> Any:
+            return _ControlHandler(inner, CONTROL, next_request)
+
+        return self._run({"op": "serve"}, on_artifact=sink, meta_kind=KIND, wrap=wrap)
 
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
         got: list[FileEntry] = []

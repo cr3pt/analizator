@@ -24,7 +24,7 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 __all__ = ["SIMPLE", "scan_artifacts"]
 
 OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
-                 "snapshots", "bitlocker", "export", "dump"})
+                 "snapshots", "bitlocker", "export", "dump", "serve"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -200,10 +200,11 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         image = RemoteImage(ch, p["size"])
     if p["op"] == "bitlocker":
         return bitlocker.info(ch, image)
-    if p["op"] == "dump":  # decoded bytes of the window; decrypted only when a secret was given (T-065)
-        from analizator.worker.tasks.fs_dump import run_dump
+    if p["op"] in ("dump", "serve"):  # decoded bytes of the window; decrypted only with a secret (T-065/T-070)
+        from analizator.worker.tasks.fs_dump import run_dump, run_serve
 
-        return run_dump(ch, bitlocker.layer(ch, image, p, secret) if secret else image, p["size"])
+        src = bitlocker.layer(ch, image, p, secret) if secret else image
+        return (run_dump if p["op"] == "dump" else run_serve)(ch, src, p["size"])
     image = bitlocker.layer(ch, image, p, secret)
     if p["op"] == "carve" and p["scope"] == "all":
         return run_carve(ch, image, p, None)

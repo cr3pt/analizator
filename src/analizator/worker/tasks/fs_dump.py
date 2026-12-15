@@ -21,3 +21,17 @@ def run_dump(ch: Channel, image: Any, size: int) -> None:
             raise ValueError(f"short read at {off}: {len(data)} of {n} bytes")
         ch.artifact(Artifact(META_MODULE, KIND, "/", None, {"offset": off, "b64": base64.b64encode(data).decode()}))
         off += n
+
+
+CONTROL = (1 << 48) - 1  # Stat on this file index = "next read request" (T-070 serve mode)
+LEN_BITS = 20  # request = offset << LEN_BITS | length; offsets below 8 TiB
+
+
+def run_serve(ch: Channel, image: Any, size: int) -> None:
+    """Serve reads of the decoded window until the parent answers None (T-070 `expose`)."""
+    while (cmd := ch.stat(CONTROL)) is not None:
+        off, n = cmd >> LEN_BITS, cmd & ((1 << LEN_BITS) - 1)
+        if not 0 < n <= CHUNK or off >= size:
+            raise ValueError(f"bad serve request {off}+{n}")
+        data = bytes(image.read_at(off, min(n, size - off)))
+        ch.artifact(Artifact(META_MODULE, KIND, "/", None, {"offset": off, "b64": base64.b64encode(data).decode()}))

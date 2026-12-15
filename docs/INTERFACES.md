@@ -157,6 +157,10 @@ CLI: `recover IMAGE --case C [--partition N] [--path /] [--max-size] [--max-tota
 ## Konwersja obrazow (T-065)
 Worker op "dump" (fs task, okno partycji; z sekretem przez bitlocker.layer): artefakty worker.fs/image_chunk {offset, b64 <= 512 KiB}. `WorkerFs.dump(sink(offset, bytes))` sprawdza ciaglosc i dlugosc = partycja. CLI `convert IMAGE --out X.dd|X.E01 [--format raw|e01] [--partition N] [unlock] [--segment-size MiB] [--case-number ...] [--no-verify] [--json] [--case C]`; sidecar X.json (AcquireResult + partition, decrypted, source_stored_md5_match); exit 3 przy niezgodnosci. GUI: jobs.convert_job(case, target, out, whole), export_flow.convert_image(win, out, whole).
 
+## Wirtualny obraz tylko do odczytu (T-070)
+Worker op "serve" (fs_dump.run_serve): petla `ch.stat(CONTROL)` -> `offset << 20 | length` (length <= 512 KiB) albo None = koniec; odpowiedz image_chunk. `WorkerFs.serve(next_request, sink)`, `_ControlHandler(inner, CONTROL, next_request)`, `WorkerFs._run(..., wrap=)`.
+expose.py: `DirectSource(img, part)`, `Window(src, offset, size)`, `WorkerSource(worker_fs, size)` (.read(offset, size), .size, .bytes_served, .close()), `SourceError`. expose_fuse.py: `mount_options(platform)`, `build_ops(fuse, files, mtime)`, `run(files, mountpoint)`, `load_fuse()`. CLI `expose IMAGE MOUNTPOINT [--partition N] [unlock] [--case C]`.
+
 ## ISO 9660 i UDF (T-069)
 `fs.udf.is_udf(src, size)`, `UdfFileSystem(src, offset, length)` (fs_type "udf"; vol: block_size, maps, name); `fs.iso9660.is_iso9660(src, size)`, `Iso9660FileSystem(src, offset, length)` (fs_type "iso9660", rock_ridge, volume_name). Oba: walk/stat/read/xattrs jak FileSystem, bledy UdfError/IsoError (ValueError). worker/tasks/fs.open_fs: UDF -> ISO 9660 -> pytsk3.
 

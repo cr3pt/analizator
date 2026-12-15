@@ -12,6 +12,7 @@ from analizator import (
     commands_case,
     commands_convert,
     commands_export,
+    commands_expose,
     commands_fs,
     commands_llm,
     commands_memory,
@@ -184,6 +185,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_recover.add_parser(sub, [case, fsp])
     commands_export.add_parser(sub, [case, fsp])
     commands_convert.add_parser(sub, [case, fsp])
+    commands_expose.add_parser(sub, [case, fsp])
     commands_unpack.add_parser(sub, [case])
     commands_memory.add_parser(sub, case, fsp)
 
