@@ -206,4 +206,12 @@ PL: dict[str, str] = {
     "executable": "plik wykonywalny", "registry hive": "hive rejestru", "linked disk": "powiązany dysk",
     "file on disk": "plik na dysku", "no file on disk": "brak pliku na dysku", "URL in history": "URL w historii",
     "not in disk history": "brak w historii na dysku",
+    # paged hex / text and the preview window (T-060)
+    "Fit window": "Do okna", "Rows:": "Wiersze:", "Show as:": "Pokaż jako:", "ASCII (as in Hex)": "ASCII (jak w Hex)",
+    "Rows shown at once; 0 = as many as fit the window": "Liczba wierszy naraz; 0 = tyle, ile mieści okno",
+    "Go to offset": "Idź do offsetu",
+    "Byte offset: 0x1f0, 1f0h or 496; Enter jumps there": "Offset w bajtach: 0x1f0, 1f0h albo 496; Enter przechodzi",
+    "Double click a file to preview it in a new window": "Dwuklik na pliku otwiera podgląd w nowym oknie",
+    "[first {n} of {total} bytes; choose ASCII to page through the whole file]":
+        "[pierwsze {n} z {total} bajtów; wybierz ASCII, aby przewijać cały plik]",
 }
