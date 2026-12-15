@@ -199,6 +199,21 @@ class TskFileSystem:
         n = min(size, max(0, int(f.info.meta.size) - offset))
         return bytes(f.read_random(offset, n)) if n else b""
 
+    def read_attr(self, path: str, attr_type: int, name: str, limit: int) -> bytes | None:
+        """Whole attribute `attr_type` named `name` ("" = unnamed) of a file, at most `limit` bytes;
+        None if absent. NTFS index attributes ($INDEX_ROOT/$INDEX_ALLOCATION/$BITMAP) have no
+        $DATA path, so the view index parser (T-052g) reads them here."""
+        f = self._open(path)
+        for attr in f:
+            if int(attr.info.type) != attr_type:
+                continue
+            raw = attr.info.name or b""
+            if (raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)) != name:
+                continue
+            n = min(int(attr.info.size), limit)
+            return bytes(f.read_random(0, n, attr.info.type, attr.info.id)) if n else b""
+        return None
+
     def xattrs(self, path: str) -> dict[str, bytes]:
         f = self._open(path)
         out: dict[str, bytes] = {}

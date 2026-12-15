@@ -146,3 +146,34 @@ def logfile(records: list[tuple[int, int, int, bytes]], page: int = 4096) -> byt
     struct.pack_into("<QIHHH", rc, 8, records[-1][0] if records else 0, 0, 1, 0, off)
     rcrd_page = with_fixup(rc, 0x28, page // 512)
     return rst_page * 2 + bytes(page) * 2 + rcrd_page + bytes(page) * 3
+
+
+def view_entry(key: bytes, data: bytes = b"", last: bool = False) -> bytes:
+    """Generic (non-$I30) index entry; `last` = end marker with no key."""
+    if last:
+        return struct.pack("<HHIHHH", 0, 0, 0, 16, 0, 2) + b"\0\0"
+    dofs = (16 + len(key) + 7) & ~7 if data else 0
+    elen = ((dofs or 16 + len(key)) + len(data) + 7) & ~7
+    head = struct.pack("<HHIHHH", dofs, len(data), 0, elen, len(key), 0) + b"\0\0"
+    body = (head + key).ljust(dofs or elen, b"\0") + data
+    return body.ljust(elen, b"\0")
+
+
+def index_root(entries: list[bytes], block_size: int = 4096, large: bool = False, attr_type: int = 0) -> bytes:
+    body = b"".join(entries) + view_entry(b"", last=True)
+    hdr = struct.pack("<IIIB", 16, 16 + len(body), 16 + len(body), int(large)) + b"\0\0\0"
+    return struct.pack("<IIIB", attr_type, 16, block_size, 1) + b"\0\0\0" + hdr + body
+
+
+def indx_block(entries: list[bytes], slack: list[bytes] = (), size: int = 4096, vcn: int = 0) -> bytes:  # type: ignore[assignment]
+    """INDX block with fixups; `slack` entries are written after the end marker (outside `used`)."""
+    live = b"".join(entries) + view_entry(b"", last=True)
+    body = bytearray(size)
+    body[0:4] = b"INDX"
+    struct.pack_into("<Q", body, 16, vcn)
+    first = 64  # header 24 + INDEX_HEADER 16 + USA at 40 (9 words for 4 KiB) fit below 64
+    struct.pack_into("<IIIB", body, 24, first - 24, first - 24 + len(live), size - 24, 0)
+    body[first:first + len(live)] = live
+    tail = b"".join(slack)
+    body[first + len(live):first + len(live) + len(tail)] = tail
+    return with_fixup(body, 40, size // 512)
