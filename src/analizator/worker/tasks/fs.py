@@ -24,7 +24,7 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 __all__ = ["SIMPLE", "scan_artifacts"]
 
 OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
-                 "snapshots", "bitlocker"})
+                 "snapshots", "bitlocker", "export"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -123,10 +123,19 @@ def children(fs: Any, path: str) -> Iterator[FileEntry]:
         yield e
 
 
+def export_entries(fs: Any, path: str, recursive: bool) -> Iterator[FileEntry]:
+    """One file, or the files under a directory (all levels, or direct children only)."""
+    top = fs.stat(path)
+    if top.kind != "dir":
+        yield top
+        return
+    yield from fs.walk(path) if recursive else children(fs, path)
+
+
 def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[Artifact]:
     from analizator.detect.hashlist import digest_files
 
-    for e, d in digest_files(fs, fs.walk(), errors, p["max_size"]):
+    for e, d in digest_files(fs, fs.walk(p["path"]), errors, p["max_size"]):
         yield Artifact("detect.hashlist", "file_digest", e.path, e.mtime_ns,
                        {"size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256})
 
@@ -224,6 +233,11 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         from analizator.recover import recover_messages
 
         for a in recover_messages(fs, fs.walk(p["path"]), p["max_size"], errors):
+            ch.artifact(a)
+    elif p["op"] == "export":
+        from analizator.recover import export_messages
+
+        for a in export_messages(fs, export_entries(fs, p["path"], p["recursive"]), p["max_size"], errors):
             ch.artifact(a)
     else:
         arts = scan_artifacts(fs, p, errors) if p["op"] == "scan" else digest_artifacts(fs, p, errors)

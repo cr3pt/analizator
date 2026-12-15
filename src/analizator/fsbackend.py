@@ -66,11 +66,11 @@ class InProcessFs:
             sink(a)
         return self._errors(errors)
 
-    def digests(self, max_size: int, sink: ArtifactSink) -> list[str]:
+    def digests(self, max_size: int, sink: ArtifactSink, path: str = "/") -> list[str]:
         from analizator.worker.tasks.fs import digest_artifacts
 
         errors: list[str] = []
-        for a in digest_artifacts(self._fs, {"max_size": max_size}, errors):
+        for a in digest_artifacts(self._fs, {"max_size": max_size, "path": path}, errors):
             sink(a)
         return self._errors(errors)
 
@@ -89,6 +89,15 @@ class InProcessFs:
 
         errors: list[str] = []
         for a in recover_messages(self._fs, self._fs.walk(path), max_size, errors):
+            sink(a)
+        return self._errors(errors)
+
+    def export(self, path: str, recursive: bool, max_size: int, sink: ArtifactSink) -> list[str]:
+        from analizator.recover import export_messages
+        from analizator.worker.tasks.fs import export_entries
+
+        errors: list[str] = []
+        for a in export_messages(self._fs, export_entries(self._fs, path, recursive), max_size, errors):
             sink(a)
         return self._errors(errors)
 
@@ -201,8 +210,8 @@ class WorkerFs:
         return self._run({**params, "clamav": clamav}, on_artifact=sink, files=files, limits=limits,
                          read_dirs=read_dirs(clamav))
 
-    def digests(self, max_size: int, sink: ArtifactSink) -> list[str]:
-        return self._run({"op": "digests", "max_size": max_size}, on_artifact=sink)
+    def digests(self, max_size: int, sink: ArtifactSink, path: str = "/") -> list[str]:
+        return self._run({"op": "digests", "max_size": max_size, "path": path}, on_artifact=sink)
 
     def search(self, patterns: list[dict[str, Any]], max_hits: int, max_size: int, sink: ArtifactSink,
                path: str = "/") -> list[str]:
@@ -213,6 +222,12 @@ class WorkerFs:
         from analizator.recover import KIND
 
         return self._run({"op": "recover", "max_size": max_size, "path": path}, on_artifact=sink, meta_kind=KIND)
+
+    def export(self, path: str, recursive: bool, max_size: int, sink: ArtifactSink) -> list[str]:
+        from analizator.recover import KIND
+
+        return self._run({"op": "export", "path": path, "recursive": recursive, "max_size": max_size},
+                         on_artifact=sink, meta_kind=KIND)
 
     def carve(self, types: list[str], scope: str, sink: ArtifactSink) -> list[str]:
         from analizator.recover import KIND

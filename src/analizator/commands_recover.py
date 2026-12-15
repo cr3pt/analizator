@@ -58,14 +58,17 @@ def _free_dir(case_dir: str, rel: str) -> str:
     return cand
 
 
+OUT_DIRS = {"recover": "recovered/", "carve": "carved/", "export": "exported/"}
+
+
 def export(a: argparse.Namespace, action: str, details: dict[str, Any], call: Callable[[Any, Any], list[str]],
-           to_artifact: Callable[[dict[str, Any], str, Partition], Artifact]) -> int:
+           to_artifact: Callable[[dict[str, Any], str, Partition], Artifact],
+           make_writer: Callable[[str], RecoveryWriter] | None = None) -> int:
     if not a.case:
         raise ValueError(f"--case is required for {action}")
     case = _case(a)
     assert case is not None
-    out_rel = _free_dir(a.case, ("recovered/" if action == "recover" else "carved/")
-                        + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+    out_rel = _free_dir(a.case, OUT_DIRS[action] + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
     out_dir = str(Path(a.case) / out_rel)
     try:
         with opened(a) as (_, fs, part):
@@ -74,7 +77,7 @@ def export(a: argparse.Namespace, action: str, details: dict[str, Any], call: Ca
                                        "max_total": a.max_total, "out": out_rel, "tool_version": __version__,
                                        "sandbox": _sandbox(a), **audit_details(a)})
             Path(out_dir).parent.mkdir(exist_ok=True)
-            writer = RecoveryWriter(out_dir, a.max_size, a.max_total)
+            writer = (make_writer or (lambda d: RecoveryWriter(d, a.max_size, a.max_total)))(out_dir)
 
             def sink(art: Artifact) -> None:
                 rec = writer.feed(art)

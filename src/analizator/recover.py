@@ -12,7 +12,7 @@ import base64
 import binascii
 import hashlib
 import os
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 from analizator.contracts.types import Artifact, FileEntry
@@ -44,14 +44,30 @@ def recover_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, error
             reason = "metadata reused" if size is None else f"larger than {max_size} bytes"
             yield _msg(seq, e, offset=0, b64="", last=True, error=reason)
             continue
-        yield from _file(fs, seq, e, size)
+        yield from _file(seq, e, size, lambda off, n, ino=e.inode: fs.read_inode(ino, off, n))
 
 
-def _file(fs: Any, seq: int, e: FileEntry, size: int) -> Iterator[Artifact]:
+def export_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, errors: list[str]) -> Iterator[Artifact]:
+    """Allocated regular files (T-064), same stream as recovery; read by path, so any filesystem works."""
+    seq = 0
+    for e in entries:
+        if not e.allocated or e.kind != "file":
+            continue
+        if seq >= MAX_FILES:
+            errors.append(f"export: limit of {MAX_FILES} files reached")
+            return
+        seq += 1
+        if e.size > max_size:
+            yield _msg(seq, e, offset=0, b64="", last=True, error=f"larger than {max_size} bytes")
+            continue
+        yield from _file(seq, e, e.size, lambda off, n, path=e.path: fs.read(path, off, n))
+
+
+def _file(seq: int, e: FileEntry, size: int, read: Callable[[int, int], bytes]) -> Iterator[Artifact]:
     off = 0
     try:
         while off < size:
-            data = fs.read_inode(e.inode, off, min(CHUNK, size - off))
+            data = read(off, min(CHUNK, size - off))
             if not data:
                 break
             yield _msg(seq, e, offset=off, b64=base64.b64encode(data).decode("ascii"), last=False)
@@ -60,17 +76,31 @@ def _file(fs: Any, seq: int, e: FileEntry, size: int) -> Iterator[Artifact]:
         yield _msg(seq, e, offset=off, b64="", last=True, error=f"read failed at {off}: {exc}"[:300])
         return
     yield _msg(seq, e, offset=off, b64="", last=True, size=size, mtime_ns=e.mtime_ns, ctime_ns=e.ctime_ns,
-               btime_ns=e.btime_ns, error=None if off == size else f"short read: {off} of {size} bytes")
+               btime_ns=e.btime_ns, atime_ns=e.atime_ns,
+               error=None if off == size else f"short read: {off} of {size} bytes")
 
 
 class RecoveryError(ValueError):
     pass
 
 
+TIME_KEYS = ("mtime_ns", "atime_ns", "ctime_ns", "btime_ns")
+Namer = Callable[[int, str], str]
+
+
+def seq_name(seq: int, path: str) -> str:
+    return f"{seq:06d}.bin"
+
+
 class RecoveryWriter:
-    def __init__(self, out_dir: str, max_size: int, max_total: int) -> None:
+    """namer: output name relative to out_dir for (seq, evidence path); default <seq>.bin.
+    keep_empty: keep zero-byte files (export), recovery drops them."""
+
+    def __init__(self, out_dir: str, max_size: int, max_total: int, namer: Namer = seq_name,
+                 keep_empty: bool = False) -> None:
         os.makedirs(out_dir, mode=0o700, exist_ok=False)
         self.out_dir, self.max_size, self.max_total = out_dir, max_size, max_total
+        self._namer, self._keep_empty = namer, keep_empty
         self.total = 0
         self.records: list[dict[str, Any]] = []
         self._cur: dict[str, Any] | None = None
@@ -78,7 +108,9 @@ class RecoveryWriter:
     def _open(self, seq: int, a: Artifact) -> dict[str, Any]:
         if self.records and seq <= self.records[-1]["seq"]:
             raise RecoveryError(f"recover stream out of order at {seq}")
-        name = f"{seq:06d}.bin"
+        name = self._namer(seq, a.source_path)
+        if os.path.dirname(name):
+            os.makedirs(os.path.join(self.out_dir, os.path.dirname(name)), mode=0o700, exist_ok=True)
         fd = os.open(os.path.join(self.out_dir, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL
                      | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
         return {"seq": seq, "inode": a.data.get("inode"), "path": a.source_path, "file": name, "fd": fd,
@@ -120,7 +152,7 @@ class RecoveryWriter:
         md5, sha1, sha256 = (h.hexdigest() for h in cur.pop("h"))
         size = cur.pop("written")
         path = os.path.join(self.out_dir, cur["file"])
-        if size:
+        if size or self._keep_empty:
             os.chmod(path, 0o400)
         else:
             os.remove(path)
@@ -128,7 +160,7 @@ class RecoveryWriter:
         err = d.get("error")
         rec = {**cur, "size": size, "md5": md5, "sha1": sha1, "sha256": sha256,
                "error": str(err)[:300] if err else None,
-               **{k: d.get(k) if type(d.get(k)) is int else None for k in ("mtime_ns", "ctime_ns", "btime_ns")}}
+               **{k: d.get(k) if type(d.get(k)) is int else None for k in TIME_KEYS}}
         self.records.append(rec)
         self._cur = None
         return rec
