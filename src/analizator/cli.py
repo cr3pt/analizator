@@ -128,6 +128,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="skip Local/Session Storage and IndexedDB of Chromium browsers and Electron apps (LevelDB)")
     sc.add_argument("--no-mail", action="store_true",
                     help="skip finding mail stores (PST/OST, mbox, folders of .eml/.emlx/.msg) for the Mail tab")
+    sc.add_argument("--no-apfsmeta", action="store_true",
+                    help="skip APFS clones, sparse files and firmlinks (own parser over the volume's file-system tree)")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x), or 'installed[:SOURCE]' "
                          "(compiled by `rules update`)")
     sc.add_argument("--clamav", metavar="DB", help="scan file contents with ClamAV (host's libclamav, in the "

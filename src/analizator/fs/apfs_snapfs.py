@@ -157,6 +157,9 @@ class ApfsSnapshotFileSystem:
             out[name] = self._xattr_data(rec, name, 0, MAX_ATTR)
         return out
 
+    def meta_tree(self) -> FsTree:
+        return self.tree
+
     def added_time_ns(self, path: str) -> int | None:
         norm = "/" + path.strip("/")
         if norm == "/":
