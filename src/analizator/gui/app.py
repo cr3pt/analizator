@@ -42,6 +42,7 @@ from analizator.gui.dialogs import (
 from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.i18n import tr
 from analizator.gui.mail_tab import MailTab
+from analizator.gui.memory_tab import MemoryTab
 from analizator.gui.model import Session, partition_label
 from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.tables import FilterTable
@@ -73,6 +74,7 @@ class MainWindow(QMainWindow):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
         self.mail = MailTab(self)  # tab shown only when mail stores are found (T-055c)
+        self.memory = MemoryTab(self)  # tab shown only when the case has memory dumps (T-059d)
         self.artifacts.opener = lambda row, key: self.open_row(self.artifacts, row, key)
         self.ct.timeline.opener = lambda row, key: self.open_row(self.ct.timeline, row, key)
         self.tabs.setDocumentMode(True)
@@ -118,9 +120,9 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.central)
 
     def _update_actions(self) -> None:
-        for name in ("add", "tag", "note", "bookmark", "report", "verify", "assistant"):
+        for name in ("add", "tag", "note", "bookmark", "report", "verify", "assistant", "memory"):
             self.actions_by_name[name].setEnabled(self.case is not None)
-        for name in ("scan", "timeline"):
+        for name in ("scan", "timeline", "correlate"):
             self.actions_by_name[name].setEnabled(self.case is not None and self.session is not None)
         if self.scanning:
             self.actions_by_name["scan"].setEnabled(False)
@@ -166,6 +168,8 @@ class MainWindow(QMainWindow):
         self.evidence.blockSignals(True)
         self.evidence.clear()
         for ev in evidence:
+            if ev.format == "memory":
+                continue  # memory dumps live in the Memory tab (T-059d), not in Files
             item = QListWidgetItem(printable(ev.label))
             item.setToolTip(printable(f"{ev.path}\nsize {ev.size}\nsha256 {ev.sha256}"))
             item.setData(EVIDENCE_ROLE, ev.path)
@@ -240,6 +244,7 @@ class MainWindow(QMainWindow):
         except ERRORS as exc:
             self._error(str(exc))
         self.mail.refresh()
+        self.memory.refresh()
 
     def show_file(self, path: str) -> bool:
         """Selects path in the Files tab (with its safe preview); False when the opened volume lacks it."""
@@ -398,6 +403,14 @@ class MainWindow(QMainWindow):
             job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz, clamav)
         except ValueError as exc:
             self._error(str(exc))
+            return 1
+        return self.run_background(job, then)
+
+    def run_background(self, job: jobs.Job, then: Callable[[int], object] | None = None) -> int:
+        """One case-writing job at a time in the background (scan, memory scan, correlate)."""
+        assert self.case is not None
+        if self.scanning:
+            self._error(tr("A scan is already running. Wait for it or cancel it first."))
             return 1
         self._log("$ analizator " + shlex.join(job.args) + "  &")
         bg = self.scan_job = BackgroundJob(self, job)

@@ -42,6 +42,8 @@ def _specs(win: MainWindow) -> dict[str, list]:
                   ("quit", "Quit", SP.SP_BrowserStop, QKeySequence.StandardKey.Quit, win.close)],
         "&Analysis": [("scan", "Scan...", SP.SP_FileDialogContentsView, "Ctrl+R", win.scan),
                       ("timeline", "Timeline", SP.SP_FileDialogListView, "Ctrl+T", ct.build_timeline), SEP,
+                      ("memory", "Memory dump...", SP.SP_DriveFDIcon, "Ctrl+M", win.memory.add_dump),
+                      ("correlate", "Correlate memory with disk", SP.SP_ArrowRight, None, win.memory.correlate), SEP,
                       ("rules", "Rules and databases...", SP.SP_BrowserReload, None, win.rules_dialog),
                       ("assistant", "LLM assistant...", SP.SP_MessageBoxQuestion, "Ctrl+L",
                        win.assistant_dialog),
