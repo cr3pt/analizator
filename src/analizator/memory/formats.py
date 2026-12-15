@@ -1,6 +1,7 @@
 # FILE: src/analizator/memory/formats.py
 """Memory dump format detection from the first bytes (T-059a). No size or extension heuristics:
-anything without a known header is a raw (flat) physical memory image (.raw, .mem, .vmem, AVML v1 = LiME)."""
+anything without a known header is a raw (flat) physical memory image (.raw, .mem, .vmem, AVML v1 = LiME).
+A process minidump (MDMP) holds virtual memory of one process (T-059g)."""
 import struct
 
 from analizator.imageio.archive import archive_format
@@ -13,7 +14,7 @@ VMWARE_STATE = {b"\xd0\xbe\xd2\xbe", b"\xd1\xba\xd1\xba", b"\xd2\xbe\xd2\xbe", b
 HIBERFIL = {b"hibr", b"wake", b"rstr", b"hors"}
 EWF = (b"EVF\x09\x0d\x0a\xff\x00", b"EVF2\x0d\x0a\x81\x00")
 
-SUPPORTED = ("raw", "lime", "elfcore", "crashdump64", "crashdump32")
+SUPPORTED = ("raw", "lime", "elfcore", "crashdump64", "crashdump32", "minidump")
 # kind -> what the examiner can do instead (shown with the refusal)
 UNSUPPORTED = {
     "avml": "AVML-compressed dump: convert it with `avml-convert --format lime` (uncompressed LiME)",
@@ -35,6 +36,8 @@ def detect(head: bytes) -> str:
         return "avml"
     if magic == ELF:
         return "elfcore" if len(head) >= 18 and struct.unpack_from("<H", head, 16)[0] == 4 else "elf"
+    if magic == b"MDMP":
+        return "minidump"
     if head[:8] == b"PAGEDU64":
         return "crashdump64"
     if head[:8] == b"PAGEDUMP":

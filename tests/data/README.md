@@ -56,3 +56,6 @@ incompressible noise); file system metadata is untouched.
   page-aligned PE header, a Run key). Generator: tests/test_pagefile.py `synthetic_pagefile()`.
 - `evtx/security.evtx.gz`, `evtx/system.evtx.gz`: Windows Event Logs from python-evtx's test data
   (https://github.com/williballenthin/python-evtx, tests/data, Apache-2.0); used by tests/test_evtx.py (T-056).
+- `breakpad_minidump2.dmp`: Windows XP x86 process minidump from Google Breakpad's test data
+  (https://github.com/google/breakpad, src/processor/testdata/minidump2.dmp, BSD-3-Clause); expected values
+  from minidump2.stackwalk.out in the same folder; used by tests/test_memory_minidump.py (T-059g).

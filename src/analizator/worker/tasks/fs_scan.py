@@ -51,6 +51,7 @@ SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
     "syslog": ("analizator.artifacts.unix_syslog", ("scan_syslog",)),
     "logins": ("analizator.artifacts.unix_logins", ("scan_logins",)),
     "packages": ("analizator.artifacts.unix_packages", ("scan_packages",)),
+    "minidump": ("analizator.artifacts.windows_minidump", ("scan_minidump",)),
     "binids": ("analizator.artifacts.binary_ids", ("scan_binids",)),
 }
 

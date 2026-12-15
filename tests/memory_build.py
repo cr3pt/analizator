@@ -80,3 +80,35 @@ def page(fill: bytes, marker: bytes = b"", at: int = 100) -> bytes:
     p = bytearray(fill * (PAGE // len(fill)))
     p[at:at + len(marker)] = marker
     return bytes(p)
+
+
+def minidump(modules: list[str], ranges: list[tuple[int, bytes]], pid: int = 672, stamp: int = 1734260000,
+             created: int = 1734250000) -> bytes:
+    """MDMP with SystemInfo, MiscInfo, ModuleList, ThreadList and Memory64List."""
+    streams: list[tuple[int, bytes]] = []
+    streams.append((7, struct.pack("<HHHBBIII", 9, 6, 0, 8, 1, 10, 0, 19045, ) + b"\0" * 36))
+    streams.append((15, struct.pack("<IIIIII", 24, 3, pid, created, 0, 0)))
+    streams.append((3, struct.pack("<I", 0)))
+    n = len(streams) + 2
+    dir_rva = 32
+    data_rva = dir_rva + 12 * n
+    blobs, directory = b"", b""
+    for stype, blob in streams:
+        directory += struct.pack("<III", stype, len(blob), data_rva + len(blobs))
+        blobs += blob
+    # module list with names placed after it
+    names_rva = data_rva + len(blobs) + 4 + 108 * len(modules)
+    mod_blob, name_blob = struct.pack("<I", len(modules)), b""
+    for i, name in enumerate(modules):
+        enc = name.encode("utf-16-le")
+        mod_blob += struct.pack("<QIIII", 0x7FF800000000 + i * 0x100000, 0x80000 + i, 0, 0x5E000000 + i,
+                                names_rva + len(name_blob)) + b"\0" * (108 - 24)
+        name_blob += struct.pack("<I", len(enc)) + enc + b"\0\0"
+    directory += struct.pack("<III", 4, len(mod_blob), data_rva + len(blobs))
+    blobs += mod_blob + name_blob
+    mem_rva = data_rva + len(blobs) + 16 + 16 * len(ranges)
+    mem = struct.pack("<QQ", len(ranges), mem_rva) + b"".join(struct.pack("<QQ", a, len(d)) for a, d in ranges)
+    directory += struct.pack("<III", 9, len(mem), data_rva + len(blobs))
+    blobs += mem + b"".join(d for _, d in ranges)
+    header = b"MDMP" + struct.pack("<IIIIIQ", 0xA793, n, dir_rva, 0, stamp, 0x2)
+    return header + directory + blobs
