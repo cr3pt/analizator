@@ -14,7 +14,7 @@ from typing import IO, Any, BinaryIO
 from analizator import __version__
 from analizator.contracts.types import Artifact
 from analizator.ipc.messages import MAX_READ
-from analizator.unpack.members import FORMATS, UNSUPPORTED, Member, PasswordError, iter_members
+from analizator.unpack.members import FORMATS, Member, PasswordError, iter_members
 from analizator.worker.client import Channel, RemoteImage
 
 META_MODULE = "worker.unpack"
@@ -25,7 +25,7 @@ MAX_MEMBERS = 1_000_000
 def validate(params: Any) -> dict[str, Any]:
     if not isinstance(params, dict) or set(params) != {"format", "size"}:
         raise ValueError("params must be {format, size}")
-    if params["format"] not in (*FORMATS, *UNSUPPORTED) or type(params["size"]) is not int or params["size"] <= 0:
+    if params["format"] not in FORMATS or type(params["size"]) is not int or params["size"] <= 0:
         raise ValueError("bad archive format or size")
     return params
 
@@ -83,8 +83,58 @@ def _send(ch: Channel, seq: int, m: Member, stream: IO[bytes]) -> None:
                      mtime=m.mtime, error=error))
 
 
+class _Sink:
+    """unpack.sevenzip.Sink over the channel: same messages as _send, written as py7zr pushes."""
+
+    def __init__(self, ch: Channel) -> None:
+        self.ch, self.seq, self.name, self.off = ch, 0, "", 0
+        self.size: int | None = None
+        self.mtime: int | None = None
+        self.buf = bytearray()
+
+    def _next(self) -> int:
+        self.seq += 1
+        if self.seq > MAX_MEMBERS:
+            raise ValueError(f"more than {MAX_MEMBERS} members")
+        return self.seq
+
+    def skip(self, name: str, reason: str) -> None:
+        self.ch.artifact(_msg("unpack_skip", self._next(), name, reason=reason[:300]))
+
+    def begin(self, name: str, size: int | None, mtime: int | None) -> None:
+        self._next()
+        self.name, self.size, self.mtime, self.off = name, size, mtime, 0
+        self.buf.clear()
+
+    def write(self, data: bytes) -> None:
+        self.buf += data
+        while len(self.buf) >= CHUNK:
+            self._flush(bytes(self.buf[:CHUNK]))
+            del self.buf[:CHUNK]
+
+    def _flush(self, data: bytes) -> None:
+        self.ch.artifact(_msg("unpack_data", self.seq, self.name, offset=self.off, last=False,
+                              b64=base64.b64encode(data).decode("ascii")))
+        self.off += len(data)
+
+    def end(self, error: str | None) -> None:
+        if self.buf:
+            self._flush(bytes(self.buf))
+            self.buf.clear()
+        if error is None and self.size is not None and self.off != self.size:
+            error = f"short member: {self.off} of {self.size} bytes"
+        self.ch.artifact(_msg("unpack_data", self.seq, self.name, offset=self.off, b64="", last=True,
+                              size=self.off, mtime=self.mtime, error=error))
+
+
 def run(ch: Channel, p: dict[str, Any], password: str | None) -> None:
     fh = io.BufferedReader(_RemoteFile(RemoteImage(ch, p["size"]), p["size"]), 1 << 20)
+    if p["format"] == "7z":
+        from analizator.unpack import sevenzip
+
+        if sevenzip.available():
+            sevenzip.extract(fh, password, _Sink(ch))  # type: ignore[arg-type]
+            return
     seq = 0
     for m in iter_members(fh, p["format"], password):  # type: ignore[arg-type]
         seq += 1

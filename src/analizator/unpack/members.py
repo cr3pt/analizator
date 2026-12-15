@@ -5,6 +5,7 @@ iter_members() turns a seekable file object holding the archive into Member reco
 compressed streams (gzip, bzip2, xz, zstd, lz4) holding a tar are unpacked as that tar; any other
 stream is one member with name None (the parent names it after the archive). Only regular files
 are unpacked: directories are implied by paths, links and devices are skipped with a reason.
+RAR and 7z come from the host's libarchive (unpack.libarchive), 7z preferably from py7zr (unpack.sevenzip).
 """
 import io
 import stat
@@ -15,8 +16,7 @@ from dataclasses import dataclass
 from typing import IO, Any
 
 STREAM_FORMATS = ("gzip", "bzip2", "xz", "zstd", "lz4")
-FORMATS = (*STREAM_FORMATS, "tar", "zip")
-UNSUPPORTED = {"7z": "7z", "rar": "RAR"}
+FORMATS = (*STREAM_FORMATS, "tar", "zip", "7z", "rar")
 TAR_HEAD = 512
 
 
@@ -135,9 +135,6 @@ def _zip(fh: IO[bytes], password: str | None) -> Iterator[Member]:
 
 
 def iter_members(fh: IO[bytes], fmt: str, password: str | None = None) -> Iterator[Member]:
-    if fmt in UNSUPPORTED:
-        raise ValueError(f"{UNSUPPORTED[fmt]} archives are not unpacked yet: extract them with 7-Zip "
-                         "and open the extracted image")
     if fmt not in FORMATS:
         raise ValueError(f"unknown archive format {fmt!r}")
     if fmt == "zip":
@@ -145,6 +142,11 @@ def iter_members(fh: IO[bytes], fmt: str, password: str | None = None) -> Iterat
         return
     if fmt == "tar":
         yield from _tar(fh)
+        return
+    if fmt in ("7z", "rar"):  # 7z with py7zr goes through unpack.sevenzip (push model) instead
+        from analizator.unpack import libarchive
+
+        yield from libarchive.iter_members(fh, fmt)
         return
     stream = _decompressor(fh, fmt)
     head = stream.read(TAR_HEAD)

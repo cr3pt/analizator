@@ -45,6 +45,9 @@ SCOPE_ABSTRACT_UNIX_SOCKET, SCOPE_SIGNAL = 1 << 0, 1 << 1
 READ = FS_READ_FILE | FS_READ_DIR
 WRITE_TMP = READ | FS_WRITE_FILE | FS_MAKE_REG | FS_MAKE_DIR | FS_REMOVE_FILE | FS_REMOVE_DIR
 SYSTEM_READ_PATHS = ("/usr/lib", "/usr/lib64", "/lib", "/lib64", "/usr/share/zoneinfo")
+# Single files readable after restriction: os.urandom falls back to /dev/urandom on interpreters
+# built without getrandom(), and `import multiprocessing` (py7zr, T-048b) calls it. Same as macOS.
+SYSTEM_READ_FILES = ("/dev/urandom",)
 
 
 class LandlockError(RuntimeError):
@@ -131,6 +134,9 @@ def landlock_restrict(tmpdir: str, read_paths: Iterable[str]) -> int:
         for path in read_paths:
             if os.path.isdir(path):
                 _add_rule(libc, ruleset_fd, path, READ & handled_fs(abi))
+        for path in SYSTEM_READ_FILES:
+            if os.path.exists(path):
+                _add_rule(libc, ruleset_fd, path, FS_READ_FILE)
         _add_rule(libc, ruleset_fd, tmpdir, WRITE_TMP & handled_fs(abi))
         if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
             raise LandlockError(f"prctl(NO_NEW_PRIVS) failed: errno={ctypes.get_errno()}")
