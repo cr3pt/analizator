@@ -99,6 +99,7 @@ class ApfsFileSystem:
         self.errors: list[str] = []
         self._file = SourceFile(src, offset, length)
         self._window = (src, offset, length, volume)
+        self._secret = recovery_key if recovery_key is not None else password
         try:
             self._container = self._lib.container()
             self._container.open_file_object(self._file)
@@ -185,12 +186,7 @@ class ApfsFileSystem:
 
     def meta_tree(self) -> Any:
         """The live volume's fs tree through the own parser (fs/apfs_meta: clones, sparse, firmlinks)."""
-        from analizator.fs.apfs_snap import ApfsContainer
-        from analizator.fs.apfs_tree import FsTree
+        from analizator.fs.apfs_snapfs import ApfsSnapshotFileSystem
 
         src, offset, length, volume = self._window
-        c = ApfsContainer(src, offset, length)
-        vol = c.volume(volume)
-        if not vol.fs_flags & 1:
-            raise ApfsOpenError(f"volume {volume} is encrypted: own metadata parsing needs an unencrypted volume")
-        return FsTree(c.blk, vol.omap_paddr, vol.root_tree_oid, None, vol.hashed_names)
+        return ApfsSnapshotFileSystem(src, offset, length, volume, None, self._secret).tree

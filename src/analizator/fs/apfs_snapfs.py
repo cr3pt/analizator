@@ -2,13 +2,15 @@
 """FileSystem (contracts.protocols) over an APFS snapshot, from own parsing (T-010d2).
 
 Paths, kinds and times follow fs/apfs.py (libfsapfs) so that the live volume and a snapshot can
-be compared. Encrypted volumes are refused; decmpfs-compressed files are decoded by apfs_decmpfs.
+be compared. Encrypted volumes are unlocked by apfs_crypto (software encryption, password or
+recovery key); decmpfs-compressed files are decoded by apfs_decmpfs.
 """
 import stat
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 from analizator.contracts.types import FileEntry
+from analizator.fs.apfs_crypto import unlock_volume
 from analizator.fs.apfs_decmpfs import UF_COMPRESSED, DecmpfsError, decmpfs_size, read_compressed
 from analizator.fs.apfs_obj import ApfsFormatError
 from analizator.fs.apfs_snap import ApfsContainer, Snapshot
@@ -40,18 +42,25 @@ def _t(v: int) -> int | None:
 class ApfsSnapshotFileSystem:
     fs_type = "apfs"
 
-    def __init__(self, src: ImageSource, offset: int, length: int, volume: int, snapshot: str) -> None:
+    def __init__(self, src: ImageSource, offset: int, length: int, volume: int, snapshot: str | None,
+                 password: str | None = None) -> None:
+        """snapshot=None: the live volume (own parser instead of libfsapfs, for apfs_meta).
+        password: password or personal recovery key of an encrypted volume (T-010d5)."""
         self.errors: list[str] = []
         self.container = ApfsContainer(src, offset, length)
         vol = self.container.volume(volume)
-        self.snapshot: Snapshot = self.container.find_snapshot(vol, snapshot)
-        sb = self.container.snapshot_sb(vol, self.snapshot)
+        self.snapshot: Snapshot | None = None
+        sb, max_xid = vol, None
+        if snapshot is not None:
+            self.snapshot = self.container.find_snapshot(vol, snapshot)
+            sb, max_xid = self.container.snapshot_sb(vol, self.snapshot), self.snapshot.xid
+        key = None
         if not vol.fs_flags & FS_UNENCRYPTED:
-            raise ApfsFormatError(f"volume {volume} is encrypted: snapshots of encrypted volumes "
-                                  "are not supported yet")
+            if password is None:
+                raise ApfsFormatError(f"volume {volume} is encrypted and locked (see --password-prompt)")
+            key = unlock_volume(self.container.blk, self.container.blk.read(0), vol.uuid, password)
         self.volume_name = vol.name
-        self.tree = FsTree(self.container.blk, vol.omap_paddr, sb.root_tree_oid, self.snapshot.xid,
-                           sb.hashed_names)
+        self.tree = FsTree(self.container.blk, vol.omap_paddr, sb.root_tree_oid, max_xid, sb.hashed_names, key)
         self._cache: dict[str, tuple[int, Records]] = {}
 
     def _resolve(self, path: str) -> tuple[str, Records]:

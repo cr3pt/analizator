@@ -8,6 +8,7 @@ import struct
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+from analizator.fs.apfs_crypto import SECTOR, DecryptingBlocks, VolumeKey
 from analizator.fs.apfs_obj import ApfsFormatError, Blocks, Omap, walk_from
 
 OBJ_ID_MASK = (1 << 60) - 1
@@ -87,9 +88,11 @@ class FsTree:
     """Records of one file-system tree, looked up by object id."""
 
     def __init__(self, blk: Blocks, omap_paddr: int, root_oid: int, max_xid: int | None,
-                 hashed_names: bool) -> None:
-        self.blk, self.hashed = blk, hashed_names
-        self.omap = Omap(blk, omap_paddr, max_xid)
+                 hashed_names: bool, key: VolumeKey | None = None) -> None:
+        self.hashed = hashed_names
+        self.omap = Omap(blk, omap_paddr, max_xid)  # object maps are never encrypted
+        # encrypted volume: tree nodes and file data are AES-XTS (apfs_crypto, T-010d5)
+        self.blk: Blocks = DecryptingBlocks(blk, key) if key is not None else blk
         self.root = self.omap.lookup(root_oid)
 
     def raw(self, oid: int) -> Iterator[tuple[int, bytes, bytes]]:
@@ -135,30 +138,39 @@ class FsTree:
 
     def extents(self, private_id: int) -> list[tuple[int, int, int]]:
         """(logical offset, length, physical block or 0 for a hole), sorted by offset."""
+        return [e[:3] for e in self.extents_crypto(private_id)]
+
+    def extents_crypto(self, private_id: int) -> list[tuple[int, int, int, int]]:
+        """extents() plus each extent's crypto_id (XTS tweak of its first sector)."""
         out = []
         for t, k, v in self.raw(private_id):
             if t == T_FILE_EXTENT and len(k) >= 16 and len(v) >= 16:
                 logical, = struct.unpack_from("<Q", k, 8)
                 lf, phys = struct.unpack_from("<QQ", v)
-                out.append((logical, lf & ((1 << 56) - 1), phys))
+                crypto = struct.unpack_from("<Q", v, 16)[0] if len(v) >= 24 else 0
+                out.append((logical, lf & ((1 << 56) - 1), phys, crypto))
                 if len(out) > MAX_EXTENTS:
                     raise ApfsFormatError(f"object {private_id}: too many extents")
         return sorted(out)
 
     def read_stream(self, private_id: int, size: int, offset: int, n: int,
-                    exts: list[tuple[int, int, int]] | None = None) -> bytes:
+                    exts: list[tuple[int, int, int, int]] | None = None) -> bytes:
         n = max(0, min(n, size - offset))
         if not n:
             return b""
         out = bytearray(n)  # holes and gaps read as zeros (sparse files)
         bs = self.blk.bs
-        for logical, length, phys in exts if exts is not None else self.extents(private_id):
+        for logical, length, phys, crypto in exts if exts is not None else self.extents_crypto(private_id):
             lo, hi = max(offset, logical), min(offset + n, logical + length)
             if lo >= hi or not phys:
                 continue
             first = phys + (lo - logical) // bs
             skip = (lo - logical) % bs
             count = (skip + hi - lo + bs - 1) // bs
-            data = self.blk.read(first, count)[skip:skip + hi - lo]
+            if isinstance(self.blk, DecryptingBlocks):
+                sector = (crypto + first - phys) * (bs // SECTOR)  # crypto_id counts blocks
+                data = self.blk.read_tweak(first, count, sector)[skip:skip + hi - lo]
+            else:
+                data = self.blk.read(first, count)[skip:skip + hi - lo]
             out[lo - offset:lo - offset + len(data)] = data
         return bytes(out)
