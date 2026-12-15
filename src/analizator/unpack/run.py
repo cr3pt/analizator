@@ -55,7 +55,7 @@ def detect_format(path: str) -> str:
     with open(path, "rb") as fh:
         fmt = archive_format(fh.read(HEAD_BYTES))
     if fmt is None:
-        raise UnpackError(f"{path} is not a recognised archive (gzip, bzip2, xz, zstd, lz4, zip, tar)")
+        raise UnpackError(f"{path} is not a recognised archive (gzip, bzip2, xz, zstd, lz4, zip, tar, 7z, RAR)")
     return fmt
 
 
@@ -123,8 +123,8 @@ def unpack_archive(path: str, password: str | None = None, *, out_dir: str | Non
         writer.close()
         blob.close()
         hasher.join()
-    if res.status != "ok" and not writer.files:
-        raise _worker_failure(res)
+    if res.status != "ok" and (not writer.files or _worker_failure(res).code):
+        raise _worker_failure(res)  # password errors win: the members begun were dropped
     digests = box[0]
     if isinstance(digests, Exception):
         raise UnpackError(f"cannot hash {path}: {digests}")

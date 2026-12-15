@@ -27,6 +27,10 @@ Instaluje tylko brakujace elementy:
 - `uv tool install "analizator[extras] @ <repo>"` (izolowany venv, skrot `~/.local/bin/analizator`);
 - `uv tool update-shell` tylko gdy `~/.local/bin` nie ma w PATH.
 
+Archiwa 7z i RAR (`analizator unpack`, T-048b): RAR v4/v5 i 7z dekoduje libarchive hosta (macOS i Linux maja ja
+w systemie; Windows: zainstaluj libarchive lub ustaw `ANALIZATOR_LIBARCHIVE`); libarchive nie odszyfrowuje RAR/7z.
+7z z haslem (AES) i wszystkimi koderami: extra `7z` (`--extras all,7z`; py7zr, kompiluje pybcj/inflate64).
+
 Nie robi: nie wylacza SIP, Gatekeepera ani zabezpieczen jadra, nie nadaje Full Disk Access (tylko instrukcja:
 Ustawienia systemowe > Prywatnosc i ochrona > Pelny dostep do dysku > Terminal; potrzebne tylko do zywego systemu i /dev/rdiskN).
 

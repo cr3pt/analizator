@@ -171,10 +171,10 @@ def test_corrupt_member_leaves_no_file(tmp_path):
 
 
 @pytest.mark.parametrize("fmt", ["7z", "rar"])
-def test_unsupported_formats_say_so(tmp_path, fmt):
+def test_truncated_7z_rar_fail_cleanly(tmp_path, fmt):  # T-048b: decoded now, see test_unpack_7z_rar.py
     magic = b"7z\xbc\xaf\x27\x1c" if fmt == "7z" else b"Rar!\x1a\x07\x00"
     (tmp_path / f"a.{fmt}").write_bytes(magic + bytes(100))
-    with pytest.raises(UnpackError, match="not unpacked yet"):
+    with pytest.raises(UnpackError, match="unpack worker failed"):
         unpack_archive(str(tmp_path / f"a.{fmt}"))
 
 
