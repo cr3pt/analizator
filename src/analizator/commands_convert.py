@@ -6,7 +6,7 @@ Containers (E01, DMG, VMDK, VHD(X), qcow2, sparse*) are decoded only in the sand
 which streams the bytes; the parent hashes them (MD5/SHA-1/SHA-256) and writes the new image
 exclusively (0444), then re-reads it to verify, as `acquire` does. `--partition N` converts one
 partition; with an unlock option it is written decrypted (BitLocker, LUKS, VeraCrypt), which needs
---legal-basis.
+--legal-basis; `--shadow N` writes that Volume Shadow Copy of the NTFS volume (T-066).
 Without --partition an unlock option only opens an encrypted DMG.
 The source is never written.
 """
@@ -46,9 +46,9 @@ class _Hasher:
 
 
 def _stream(img: Any, part: Partition, unlock: tuple[str, str] | None, kid: str | None, sandbox: bool,
-            sink: Any) -> Digests:
+            sink: Any, shadow: int | None = None) -> Digests:
     out = _Hasher(sink)
-    if unlock is None and not isinstance(img, IsolatedImage):  # plain RAW: nothing to decode
+    if unlock is None and shadow is None and not isinstance(img, IsolatedImage):  # plain RAW: nothing to decode
         off = 0
         while off < part.length:
             data = img.read_at(part.offset + off, min(CHUNK, part.length - off))
@@ -57,7 +57,8 @@ def _stream(img: Any, part: Partition, unlock: tuple[str, str] | None, kid: str 
             out.write(data)
             off += len(data)
     else:
-        WorkerFs(img, part, sandbox=sandbox, unlock=unlock, key_id=kid).dump(lambda _off, data: out.write(data))
+        WorkerFs(img, part, sandbox=sandbox, unlock=unlock, key_id=kid, shadow=shadow).dump(
+            lambda _off, data: out.write(data))
     return out.digests()
 
 
@@ -78,12 +79,14 @@ def convert(a: argparse.Namespace) -> tuple[AcquireResult, dict[str, str]]:
         sector = img.info().sector_size or 512
         res = AcquireResult(a.image, a.out, part.length, sector, Digests(0, "", "", ""), format=a.format,
                             started_ns=time.time_ns())
-        stored = dict(img.stored_hashes()) if isinstance(img, IsolatedImage) and a.partition is None else {}
+        whole = a.partition is None and getattr(a, "shadow", None) is None
+        stored = dict(img.stored_hashes()) if isinstance(img, IsolatedImage) and whole else {}
         meta = EwfMeta(a.case_number, a.evidence_number, a.description or f"converted from {os.path.basename(a.image)}",
                        a.examiner or "", a.notes, f"an {__version__}", f"{platform.system()} {platform.release()}")
 
         def run(sink: Any) -> Digests:
-            return _stream(img, part, unlock if a.partition is not None else None, kid, sandbox, sink)
+            return _stream(img, part, unlock if a.partition is not None else None, kid, sandbox, sink,
+                           getattr(a, "shadow", None))
 
         res.digests, res.files = (_write_raw(a.out, run) if a.format == "raw"
                                   else _write_e01(a.out, res, meta, a.segment_size << 20, False, run))
@@ -114,7 +117,8 @@ def cmd_convert(a: argparse.Namespace) -> int:
             raise
         d = res.digests
         stored_ok = None if not stored.get("md5") else stored["md5"].lower() == d.md5
-        info = {**res.to_json(), "partition": a.partition, "decrypted": bool(audit_details(a)),
+        info = {**res.to_json(), "partition": a.partition, "shadow": getattr(a, "shadow", None),
+                "decrypted": bool(audit_details(a)),
                 "source_stored_md5_match": stored_ok, "tool_version": __version__, "host": platform.node()}
         _sidecar(a.out + ".json", info)
         bad = res.verified is False or stored_ok is False

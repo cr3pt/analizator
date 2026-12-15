@@ -15,7 +15,10 @@ PL: dict[str, str] = {
         "Język zmieni się po ponownym uruchomieniu programu analizator.",
     # main window
     "Case": "Sprawa", "Evidence": "Dowody", "File system": "System plików", "Partition": "Partycja",
-    "APFS snapshot": "Snapshot APFS", "Live volume (no snapshot)": "Bieżący wolumin (bez snapshotu)",
+    "APFS snapshot": "Snapshot APFS", "Snapshot / shadow copy": "Snapshot / kopia w tle",
+    "Read the volume as it was in this APFS snapshot or Volume Shadow Copy":
+        "Czytaj wolumin w stanie z tego snapshotu APFS albo kopii w tle (VSS)",
+    "Shadow copy": "Kopia w tle", "Live volume (no snapshot)": "Bieżący wolumin (bez snapshotu)",
     "Read the APFS volume as it was in this snapshot": "Czytaj wolumin APFS w stanie z tego snapshotu",
     "APFS volume": "Wolumen APFS", "APFS volume index inside the container": "Numer wolumenu APFS w kontenerze",
     "No case open": "Brak otwartej sprawy",

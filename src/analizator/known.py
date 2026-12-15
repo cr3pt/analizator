@@ -111,4 +111,6 @@ def hidden_paths(a: Any, part: Any) -> set[str]:
         return set()
     if not a.case:
         raise ValueError("--hide-known needs --case (a case scanned with --hashdb)")
-    return read_known(a.case, Scope.of(a.image, part.index, getattr(a, "volume", 0), getattr(a, "snapshot", None)))
+    shadow = getattr(a, "shadow", None)
+    view = f"vss:{shadow}" if shadow is not None else getattr(a, "snapshot", None)
+    return read_known(a.case, Scope.of(a.image, part.index, getattr(a, "volume", 0), view))

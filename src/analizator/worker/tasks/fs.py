@@ -26,7 +26,8 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 __all__ = ["SIMPLE", "scan_artifacts"]
 
 OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
-                 "snapshots", "bitlocker", "export", "dump", "serve"})
+                 "snapshots", "bitlocker", "export", "dump", "serve",
+                 "shadows"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -39,8 +40,9 @@ META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page",
-         "query", "snapshot", "key_id"}
+         "query", "snapshot", "key_id", "shadow"}
 MAX_SNAP_NAME = 255
+MAX_SHADOW = 512
 
 
 class TaskParamsError(ValueError):
@@ -53,7 +55,7 @@ def validate(params: Any) -> dict[str, Any]:
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
          "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated", "secret_kind": None,
          "container": None, "window": None, "clamav": None, "plugin": "auto", "page": 0, "query": "", "snapshot": None,
-         "key_id": None, **params}
+         "key_id": None, "shadow": None, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -88,6 +90,9 @@ def validate(params: Any) -> dict[str, Any]:
     snap = p["snapshot"]
     if snap is not None and (type(snap) is not str or not 0 < len(snap) <= MAX_SNAP_NAME):
         raise TaskParamsError(f"snapshot must be a name of 1..{MAX_SNAP_NAME} characters")
+    sh = p["shadow"]
+    if sh is not None and (type(sh) is not int or not 0 < sh <= MAX_SHADOW or snap is not None):
+        raise TaskParamsError(f"shadow must be 1..{MAX_SHADOW} (and not with snapshot)")
     if p["secret_kind"] not in SECRET_KINDS or not valid_key_id(p["key_id"]):
         raise TaskParamsError("secret_kind must be password, recovery, bek or veracrypt and key_id a GUID")
     if type(p["max_hits"]) is not int or not 0 < p["max_hits"] <= MAX_HITS:
@@ -172,6 +177,15 @@ def open_fs(image: Any, size: int, volume: int, secret: str | None = None, kind:
     return TskFileSystem(image, Partition(0, 0, size, "none", ""))
 
 
+def list_shadows(ch: Channel, image: Any) -> None:
+    """One vss_store artifact per Volume Shadow Copy, oldest first (T-066)."""
+    from analizator.fs.vss import Volume
+
+    for s in Volume(image).stores:
+        ch.artifact(Artifact(META_MODULE, "vss_store", "/", s.creation_ns or None,
+                             {k: (v[:MAX_NAME] if isinstance(v, str) else v) for k, v in s.info.items()}))
+
+
 def list_snapshots(ch: Channel, image: Any, size: int) -> None:
     """One apfs_volume artifact per volume, with its snapshots (T-010d1)."""
     from analizator.fs.apfs import is_apfs
@@ -191,6 +205,13 @@ def list_snapshots(ch: Channel, image: Any, size: int) -> None:
 def _size(view: Any, image: Any, p: dict[str, Any]) -> int:
     """Window size, or the decrypted volume's size once an encryption layer replaced the image."""
     return int(p["size"]) if view is image else int(view.info().size)
+
+
+def _shadow(image: Any, index: int) -> Any:
+    from analizator.fs.vss import Volume
+    from analizator.fs.vss_read import ShadowVolume
+
+    return ShadowVolume(Volume(image), index)
 
 
 def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
@@ -213,9 +234,19 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         from analizator.worker.tasks.fs_dump import run_dump, run_serve
 
         src = crypto.layer(ch, image, p, secret) if secret else image
-        return (run_dump if p["op"] == "dump" else run_serve)(ch, src, _size(src, image, p))
+        size = _size(src, image, p)
+        if p["shadow"] is not None:
+            src = _shadow(src, p["shadow"])
+            size = src.size
+        ch.artifact(Artifact(META_MODULE, "view_size", "/", None, {"size": size}))  # before any chunk
+        return (run_dump if p["op"] == "dump" else run_serve)(ch, src, size)
     plain = crypto.layer(ch, image, p, secret)
     p, image = {**p, "size": _size(plain, image, p)}, plain
+    if p["op"] == "shadows":
+        return list_shadows(ch, image)
+    if p["shadow"] is not None:  # T-066: the volume as it was in this shadow copy
+        shadow = _shadow(image, p["shadow"])
+        p, image = {**p, "size": shadow.size}, shadow
     if p["op"] == "carve" and p["scope"] == "all":
         return run_carve(ch, image, p, None)
     if p["op"] == "snapshots":

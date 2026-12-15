@@ -85,6 +85,7 @@ class Target:
     volume: int = 0
     unlock: Unlock | None = None
     snapshot: str | None = None
+    shadow: int | None = None  # Volume Shadow Copy (T-066)
 
     def args(self) -> list[str]:
         out = [self.image]
@@ -94,6 +95,8 @@ class Target:
             out += ["--volume", str(self.volume)]
         if self.snapshot is not None:
             out += ["--snapshot", self.snapshot]
+        if self.shadow is not None:
+            out += ["--shadow", str(self.shadow)]
         return out + (self.unlock.args() if self.unlock else [])
 
     def env(self) -> dict[str, str]:

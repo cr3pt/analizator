@@ -55,24 +55,41 @@ class WorkerSource:
     """fs: a WorkerFs on the window to serve (it holds image, partition, sandbox and secret)."""
 
     def __init__(self, fs: Any, size: int) -> None:
+        """size: the window; the worker then announces the served size (smaller once decrypted)."""
         if size >= MAX_OFFSET:
             raise SourceError("image too large for the serve channel (8 TiB)")
         self.size, self.bytes_served = size, 0
         self._fs = fs
+        self._sized = threading.Event()
+        fs.on_view_size = self._set_size
         self._req: queue.Queue[int | None] = queue.Queue()
         self._rep: queue.Queue[bytes | BaseException] = queue.Queue()
         self._lock = threading.Lock()
         self._want: tuple[int, int] | None = None
+        self._failed: BaseException | None = None
         self.errors: list[str] = []
         self._thread = threading.Thread(target=self._serve, name="expose-worker", daemon=True)
         self._thread.start()
+        if not self._sized.wait(REPLY_TIMEOUT):
+            self.close()
+            raise SourceError(f"worker did not start: {'; '.join(self.errors) or 'no answer'}")
+        if self._failed is not None:
+            raise SourceError(str(self._failed)) from self._failed
+
+    def _set_size(self, n: int) -> None:
+        self.size = n
+        self._sized.set()
 
     def _serve(self) -> None:
         try:
             self.errors = self._fs.serve(self._req.get, self._chunk)
         except BaseException as exc:  # noqa: BLE001 - handed to the waiting reader
+            self._failed = exc
+            self._sized.set()
             self._rep.put(exc)
             return
+        self._failed = self._failed or SourceError("worker stopped")
+        self._sized.set()
         self._rep.put(SourceError("worker stopped"))
 
     def _chunk(self, a: Artifact) -> None:

@@ -45,6 +45,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="APFS volume index inside the container (default 0)")
     fsp.add_argument("--snapshot", metavar="NAME|XID",
                      help="APFS: read the volume as it was in this snapshot (see 'snapshots')")
+    fsp.add_argument("--shadow", type=int, metavar="N",
+                     help="NTFS: read the volume as it was in Volume Shadow Copy N (see 'shadows')")
     fsp.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
     fsp.add_argument("--unsafe-no-sandbox", action="store_true",
                      help="DANGEROUS: run evidence parsers without Landlock/seccomp (recorded in the audit log)")
@@ -84,6 +86,11 @@ def build_parser() -> argparse.ArgumentParser:
     sn.add_argument("image")
     sn.add_argument("--json", action="store_true")
     sn.set_defaults(func=commands_fs.cmd_snapshots)
+
+    vs = sub.add_parser("shadows", parents=[fsp], help="Volume Shadow Copies of an NTFS volume (own parser)")
+    vs.add_argument("image")
+    vs.add_argument("--json", action="store_true")
+    vs.set_defaults(func=commands_fs.cmd_shadows)
 
     bl = sub.add_parser("bitlocker", parents=[fsp], help="BitLocker metadata and protector Identifiers (no key needed)")
     bl.add_argument("image")

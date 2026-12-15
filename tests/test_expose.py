@@ -66,10 +66,12 @@ def test_worker_source_serves_decoded_e01_in_sandbox():
 
 class FakeFs:
     """A misbehaving worker: answers with the wrong offset."""
+    on_view_size = None
 
     def serve(self, next_request, sink):
         from analizator.contracts.types import Artifact
 
+        self.on_view_size(100)
         while (cmd := next_request()) is not None:
             sink(Artifact("worker.fs", "image_chunk", "/", None, {"offset": (cmd >> 20) + 1, "b64": "AAAA"}))
         return []

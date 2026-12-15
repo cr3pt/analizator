@@ -146,10 +146,12 @@ class _ControlHandler:
 class WorkerFs:
     def __init__(self, img: Any, part: Partition, limits: Limits = FS_LIMITS, volume: int = 0,
                  sandbox: bool = True, unlock: tuple[str, str] | None = None,
-                 snapshot: str | None = None, key_id: str | None = None) -> None:
+                 snapshot: str | None = None, key_id: str | None = None, shadow: int | None = None) -> None:
         self._img, self._part, self._limits, self._volume = img, part, limits, volume
-        self._snapshot, self._key_id = snapshot, key_id
+        self._snapshot, self._key_id, self._shadow = snapshot, key_id, shadow
         self.bitlocker: dict[str, Any] | None = None  # set when the worker unlocked a BitLocker volume
+        self.view_size: int | None = None  # dump/serve: size of the decrypted / shadow-copy view
+        self.on_view_size: Callable[[int], None] | None = None
         self._unlock = unlock
         self._sandbox = sandbox
         self.fs_type = "unknown"
@@ -167,6 +169,13 @@ class WorkerFs:
                     self.fs_type = str(a.data.get("fs_type", "unknown"))[:32]
                 elif a.kind == "bitlocker_unlocked":
                     self.bitlocker = dict(a.data)
+                elif a.kind == "view_size":
+                    v = a.data.get("size")
+                    if type(v) is not int or not 0 < v <= self._part.length or self.view_size is not None:
+                        raise WorkerFailed("worker sent a bad view size")
+                    self.view_size = v
+                    if self.on_view_size is not None:
+                        self.on_view_size(v)
                 elif a.kind == meta_kind and on_artifact is not None:
                     on_artifact(a)
             elif on_artifact is not None and meta_kind is None:
@@ -187,6 +196,7 @@ class WorkerFs:
         res = run_worker(TASK, limits or self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
                          sandbox=self._sandbox, read_dirs=read_dirs, secret=self._unlock[1] if self._unlock else None,
                          params={**params, "volume": self._volume, "snapshot": self._snapshot, "key_id": self._key_id,
+                                 "shadow": self._shadow,
                                  "secret_kind": self._unlock[0] if self._unlock else None})
         errors = list(res.errors)
         if res.status == "failed":
@@ -200,6 +210,12 @@ class WorkerFs:
         """APFS volumes of the container with their snapshots (T-010d1)."""
         out: list[dict[str, Any]] = []
         self._run({"op": "snapshots"}, on_artifact=lambda a: out.append(dict(a.data)), meta_kind="apfs_volume")
+        return out
+
+    def vss_stores(self) -> list[dict[str, Any]]:
+        """Volume Shadow Copies of the (NTFS) partition, oldest first (T-066)."""
+        out: list[dict[str, Any]] = []
+        self._run({"op": "shadows"}, on_artifact=lambda a: out.append(dict(a.data)), meta_kind="vss_store")
         return out
 
     def bitlocker_info(self) -> dict[str, Any]:
@@ -255,8 +271,9 @@ class WorkerFs:
         return self._run({"op": "carve", "types": types, "scope": scope}, on_artifact=sink, meta_kind=KIND)
 
     def dump(self, sink: Callable[[int, bytes], None]) -> list[str]:
-        """Decoded bytes of the partition in order (T-065); decrypted when the backend has a secret.
-        The worker is untrusted: offsets must be contiguous and chunks bounded."""
+        """Decoded bytes of the partition in order (T-065); decrypted when the backend has a secret, as
+        in a shadow copy with `shadow`. The worker is untrusted: it announces the view size (at most the
+        partition) first; offsets must be contiguous and chunks bounded. Size: self.view_size."""
         from analizator.worker.tasks.fs_dump import CHUNK, KIND
 
         state = {"next": 0}
@@ -269,14 +286,14 @@ class WorkerFs:
                 data = base64.b64decode(raw.encode("ascii"), validate=True)
             except (binascii.Error, UnicodeEncodeError) as exc:
                 raise WorkerFailed("dump: bad base64") from exc
-            if not data or len(data) > CHUNK or off + len(data) > self._part.length:
+            if self.view_size is None or not data or len(data) > CHUNK or off + len(data) > self.view_size:
                 raise WorkerFailed("dump: bad chunk size")
             sink(off, data)
             state["next"] = off + len(data)
 
         errors = self._run({"op": "dump"}, on_artifact=chunk, meta_kind=KIND)
-        if state["next"] != self._part.length:
-            raise WorkerFailed(f"dump: worker sent {state['next']} of {self._part.length} bytes")
+        if state["next"] != self.view_size:
+            raise WorkerFailed(f"dump: worker sent {state['next']} of {self.view_size} bytes")
         return errors
 
     def serve(self, next_request: Callable[[], int | None], sink: ArtifactSink) -> list[str]:

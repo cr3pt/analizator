@@ -31,12 +31,14 @@ def _check_mountpoint(path: str) -> None:
 def sources(img: Any, a: argparse.Namespace, sandbox: bool) -> tuple[dict[str, Any], list[Any]]:
     """name -> source, plus the sources to close."""
     stem = Path(a.image.rstrip("/\\")).stem or "image"
-    unlock, kid = secret(a), key_id(a)
-    if a.partition is not None:
+    unlock, kid, shadow = secret(a), key_id(a), getattr(a, "shadow", None)
+    if a.partition is not None or shadow is not None:
         part = select_partition(img, a.partition, sandbox=sandbox)
-        src: Any = (WorkerSource(WorkerFs(img, part, sandbox=sandbox, unlock=unlock, key_id=kid), part.length)
-                    if unlock or isinstance(img, IsolatedImage) else DirectSource(img, part))
-        return {f"{stem}.p{part.index}.raw": src}, [src]
+        fs = WorkerFs(img, part, sandbox=sandbox, unlock=unlock, key_id=kid, shadow=shadow)
+        src: Any = (WorkerSource(fs, part.length) if unlock or shadow or isinstance(img, IsolatedImage)
+                    else DirectSource(img, part))
+        name = f"{stem}.p{part.index}" if a.partition is not None else stem
+        return {f"{name}{f'.vss{shadow}' if shadow else ''}.raw": src}, [src]
     whole = Partition(0, 0, img.info().size, "whole image", "")
     base: Any = (WorkerSource(WorkerFs(img, whole, sandbox=sandbox), whole.length)
                  if isinstance(img, IsolatedImage) else DirectSource(img, whole))

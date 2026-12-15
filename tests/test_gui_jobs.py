@@ -220,3 +220,8 @@ def test_veracrypt_unlock_args_and_pair():
             jobs.Unlock("veracrypt", "p", "n", pim=pim)
     with pytest.raises(ValueError):
         jobs.Unlock("password", "p", "n", pim=5)
+
+
+def test_target_shadow_copy():
+    a = build_parser().parse_args(["ls", *jobs.Target("x.raw", 2, shadow=3).args()])
+    assert (a.partition, a.shadow, a.snapshot) == (2, 3, None)

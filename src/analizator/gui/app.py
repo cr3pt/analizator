@@ -331,12 +331,14 @@ class MainWindow(QMainWindow):
     def target(self) -> jobs.Target | None:
         if self.image is None or self.parts.count() == 0:
             return None
+        view = self.snapshot.currentData()
+        shadow = view[1] if isinstance(view, tuple) else None
         return jobs.Target(self.image, self.parts.currentData(), self.volume.value(), self.unlocks.get(self.image),
-                           self.snapshot.currentData())
+                           None if shadow is not None else view, shadow)
 
     def _partition_changed(self, _index: int = 0) -> None:
         self.panel.show_snapshots([])
-        if self._reopen() and self.session is not None and self.session.fs_type == "apfs":
+        if self._reopen() and self.session is not None and self.session.fs_type in ("apfs", "ntfs"):
             try:
                 self.panel.show_snapshots(self.session.snapshots(self.volume.value()))
             except ERRORS as exc:
@@ -360,7 +362,7 @@ class MainWindow(QMainWindow):
             return False
         snap = self.snapshot.currentData()
         self.status.setText(f"{printable(self.session.img.info().path)} | {fs_type}"
-                            + (printable(f" | snapshot {snap}") if snap else "")
+                            + (printable(f" | {self.snapshot.currentText()}") if snap else "")
                             + (f" | {tr('known files hidden')}: {len(self.files.hidden)}" if self.files.hidden else ""))
         return True
 
