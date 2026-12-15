@@ -155,13 +155,14 @@ class Session:
         rows.sort(key=lambda r: (not r.is_dir, r.name.lower()))
         return rows
 
-    def find(self, keep: Callable[[dict[str, Any]], bool], limit: int = MAX_FOUND) -> tuple[list[dict[str, Any]], bool]:
-        """Every entry of the volume whose record passes keep (one recursive walk in the worker);
-        (rows, truncated)."""
+    def find(self, keep: Callable[[dict[str, Any]], bool], limit: int = MAX_FOUND,
+             dirs: bool = False) -> tuple[list[dict[str, Any]], bool]:
+        """Every file (and folder, with dirs) of the volume whose record passes keep, from one
+        recursive walk in the worker; (rows, truncated)."""
         found: list[dict[str, Any]] = []
 
         def sink(e: FileEntry) -> None:
-            if len(found) <= limit and e.kind != "dir" and keep(rec := file_record(e, self.tz)):
+            if len(found) <= limit and (dirs or e.kind != "dir") and keep(rec := file_record(e, self.tz)):
                 found.append(rec)
 
         self._need_fs().walk("/", True, sink)

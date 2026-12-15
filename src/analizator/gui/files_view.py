@@ -53,6 +53,7 @@ class FilesView(QSplitter):
         self.found.sort_by = {"created": "btime_ns", "modified": "mtime_ns", "accessed": "atime_ns",
                               "changed": "ctime_ns"}
         self._listing = False  # the result table follows the filter once it has been asked for
+        self._shown: set[str] | None = None  # paths kept by the date filter: matches and their folders
         self.found.opener = self._reveal_found
         self.found.setVisible(False)
         left = QSplitter(Qt.Orientation.Vertical)
@@ -91,8 +92,11 @@ class FilesView(QSplitter):
         self.found.set_rows([])
         self.found.setVisible(False)
         self._listing = False
+        self._shown = None
         self.dates.set_reference(*session.reference())
         self._populate(None, "/")
+        if self.dates.rule() is not None:
+            self.apply_dates()
 
     def set_hidden(self, paths: set[str], repopulate: bool = True) -> None:
         """Rebuilds the tree from the root when the hidden set changes (expanded folders collapse)."""
@@ -139,7 +143,7 @@ class FilesView(QSplitter):
 
     def _populate(self, parent: QTreeWidgetItem | None, path: str) -> None:
         assert self.session is not None
-        rule, tz = self.dates.rule(), self.session.tz
+        tz = self.session.tz
         for row in self.session.children(path):
             if row.path in self.hidden:
                 continue
@@ -148,7 +152,7 @@ class FilesView(QSplitter):
             item.setData(0, PATH_ROLE, row.path)
             item.setData(0, KIND_ROLE, row.kind)
             item.setData(0, TIMES_ROLE, row.ns())
-            item.setHidden(rule is not None and not row.is_dir and not rule.files(row.ns()))
+            item.setHidden(not self._date_visible(row.path, row.is_dir, row.ns()))
             if row.is_dir and "deleted" not in row.flags:
                 item.addChild(QTreeWidgetItem(["..."]))
             if parent is None:
@@ -157,23 +161,62 @@ class FilesView(QSplitter):
                 parent.addChild(item)
 
     # -- date filter (T-063b) -------------------------------------------------------------------
-    def apply_dates(self) -> None:
-        """Hide loaded files outside the rule (folders stay, their content is filtered when opened)."""
+    def _date_visible(self, path: str, is_dir: bool, times: dict[str, Any]) -> bool:
+        """A file shows when it matches; a folder when it matches or holds a match (from the walk)."""
         rule = self.dates.rule()
+        if rule is None:
+            return True
+        if self._shown is not None:
+            return path in self._shown
+        return is_dir or rule.files(times)  # walk cut short: folders stay, files are checked
+
+    def apply_dates(self) -> None:
+        """One walk of the volume finds every match; the tree keeps only matches and their folders."""
+        rule = self.dates.rule()
+        self._shown = None
+        rows: list[dict[str, Any]] = []
+        if rule is not None and self.session is not None and self.session.fs is not None:
+            rows = self._walk_matches(rule)
         stack = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
         while stack:
             item = stack.pop()
             if item is None:
                 continue
             times = item.data(0, TIMES_ROLE)
-            if times is not None and item.data(0, KIND_ROLE) != "dir":
-                item.setHidden(rule is not None and not rule.files(times))
+            if times is not None:
+                item.setHidden(not self._date_visible(item.data(0, PATH_ROLE), item.data(0, KIND_ROLE) == "dir",
+                                                      times))
             stack.extend(item.child(i) for i in range(item.childCount()))
         if rule is None:
             self._listing = False
             self.found.setVisible(False)
         elif self._listing:
-            self._list_found(rule)
+            self.found.set_rows([r for r in rows if r["kind"] != "dir" and r["path"] not in self.hidden])
+            self.found.setVisible(True)
+
+    def _walk_matches(self, rule: Any) -> list[dict[str, Any]]:
+        from PySide6.QtWidgets import QApplication
+
+        assert self.session is not None
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            rows, cut = self.session.find(rule.files, dirs=True)
+        except ERRORS as exc:
+            self.failed.emit(str(exc))
+            return []
+        finally:
+            QApplication.restoreOverrideCursor()
+        if cut:
+            self.failed.emit(tr("Only the first {} matches are listed: narrow the dates.").format(len(rows)))
+            return rows
+        shown: set[str] = set()
+        for r in rows:
+            path = str(r["path"])
+            while path not in shown and path not in ("", "/"):
+                shown.add(path)
+                path = path.rsplit("/", 1)[0]
+        self._shown = shown
+        return rows
 
     def find_dates(self) -> int:
         """Every file of the volume that matches the bar, in a sortable table under the tree."""
@@ -189,25 +232,6 @@ class FilesView(QSplitter):
     def _reveal_found(self, row: dict[str, Any], _key: str) -> None:
         if not self.reveal(str(row["path"])):
             self.failed.emit(tr("The file is not in the opened volume."))
-
-    def _list_found(self, rule: Any) -> None:
-        if self.session is None or self.session.fs is None:
-            self.failed.emit(tr("Open a partition first."))
-            return
-        from PySide6.QtWidgets import QApplication
-
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            rows, cut = self.session.find(rule.files)
-        except ERRORS as exc:
-            self.failed.emit(str(exc))
-            return
-        finally:
-            QApplication.restoreOverrideCursor()
-        self.found.set_rows([r for r in rows if r.get("path") not in self.hidden])
-        self.found.setVisible(True)
-        if cut:
-            self.failed.emit(tr("Only the first {} matches are listed: narrow the dates.").format(len(rows)))
 
     def _expand(self, item: QTreeWidgetItem) -> None:
         first = item.child(0) if item.childCount() == 1 else None
