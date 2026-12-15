@@ -82,7 +82,7 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-021a pakowanie Python (wheel/sdist, extras, pipx, LICENSE) | done | 720bf63 |
 | T-021b Homebrew formula | zablokowane | — (wymaga macOS; potrzebne wydanie: tag + sdist) |
 | T-021c macOS .app (App Sandbox, hardened runtime, notaryzacja) | zablokowane | — (wymaga Maca i konta Apple Developer) |
-| T-021d AppImage (Linux) | zablokowane | — (brak dostepu do quay.io i wydan GitHub) |
+| T-021d AppImage (Linux) | done | scripts/appimage/build.sh (2026-12-15) |
 | T-022 benchmark ~100 GB, decyzja o Rust | done | 83db898 |
 | T-023 audyt przestarzalych API | done | a830dd6; 10ffc72; d39c596 |
 | T-024 minima hosta (macOS 27, Linux 7.0) | done | 895e5d8 |
@@ -174,7 +174,7 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-021a | Pakowanie Python: wheel/sdist, wersja z jednego zrodla, extras `all`, pipx/uv tool, LICENSE, test instalacji | S | T-020 | scripts/smoke_install.sh: scan w workerze z zainstalowanego wheela | DONE | 2026-12-07; docs/PACKAGING.md; Linux OK, macOS niesprawdzony |
 | T-021b | Homebrew formula (virtualenv + zasoby) | S | T-021a | `brew install --build-from-source` i `brew audit --strict` | TODO | wymaga macOS; potrzebne wydanie (tag + sdist) |
 | T-021c | macOS .app: PySide6, App Sandbox, hardened runtime, podpis Developer ID, notaryzacja | M | T-021a | Gatekeeper akceptuje .app na czystym macOS | TODO | wymaga Maca i konta Apple Developer |
-| T-021d | AppImage (Linux) z Pythonem 3.15 i extras `all` | M | T-021a | AppImage uruchamia `scan` na ext4 | BLOCKED | 2026-12-07: kontener nie ma dostepu do quay.io ani wydan GitHub (bazowy Python AppImage, appimagetool); MSI odlozone razem z Windows |
+| T-021d | AppImage (Linux) z Pythonem 3.15 i extras `all` | M | T-021a | AppImage uruchamia `scan` na ext4 | DONE | 2026-12-15: wydania GitHub juz dostepne z kontenera; scripts/appimage/build.sh (python-build-standalone 3.15.3 przez uv, wheel z extras, AppRun `python -I -m analizator`, appimagetool bez FUSE), scripts/appimage/smoke.sh (scan ext4 w workerze z Landlock+seccomp: OK), tests/test_appimage.py; x86_64 ~300 MB; GUI w AppImage wymaga bibliotek EGL/xkbcommon/fontconfig hosta; MSI odlozone razem z Windows |
 | T-022 | Benchmark na obrazie ~100 GB; decyzja co przepisac na Rust | M | T-020b | Raport z liczbami | DONE | 2026-12-07; docs/BENCHMARK.md, scripts/bench.py; zmierzone 2 GiB + ext4 20k plikow, 100 GB ekstrapolowane; cache okien w RemoteImage (scan 12,5x, digests 10x); Rust: nie teraz. Pomiar 100 GB na Macu = uzytkownik |
 | T-023 | Audyt przestarzalych API | S | - | - | DONE | |
 | T-024 | Minima hosta (macOS 27, Linux 7.0) | S | - | SPEC §1 | DONE | Windows odlozony |
