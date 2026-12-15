@@ -33,6 +33,8 @@ def mail_format(preview: Any, path: str) -> str | None:
         props: dict[str, Any] = next((b for b in preview.blocks if b["type"] == "properties"), {"items": []})
         kind = dict((str(k), v) for k, v in props["items"]).get("type", "pst")
         return str(kind).lower() if str(kind).lower() in ("pst", "ost", "pab") else "pst"
+    if preview.plugin == "olm":
+        return "olm"
     if preview.plugin == "mail":
         if any(b.get("title") == "Mailbox" for b in preview.blocks):
             return "mbox"
