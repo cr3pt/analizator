@@ -258,9 +258,10 @@ class MainWindow(QMainWindow):
         return True
 
     def open_row(self, table: FilterTable, row: dict, key: str) -> None:
-        """Double click: the Path cell shows the file; any other cell (or a missing file) its full text."""
+        """Double click: the Path cell previews the file in a new window (a directory: selects it in Files);
+        any other cell (or a missing file) shows its full text."""
         path = str(row.get("path", ""))
-        if key == "path" and self.show_file(path):
+        if key == "path" and (self.files.open_window(path) or self.show_file(path)):
             return
         table.show_text(row, key, (lambda: self.show_file(path)) if path and self.session else None)
 
@@ -479,6 +480,7 @@ class MainWindow(QMainWindow):
                 return
             assert self.scan_job is not None
             self.scan_job.cancel()
+        self.files.close_windows()
         if self.session:
             self.session.close()
         super().closeEvent(event)

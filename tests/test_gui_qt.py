@@ -79,7 +79,9 @@ def test_binary_preview_and_every_label_is_plain(window):
     for i in range(window.files.tree.topLevelItemCount()):
         if window.files.tree.topLevelItem(i).text(0) == "bin.dat":
             window.files.tree.setCurrentItem(window.files.tree.topLevelItem(i))
-    assert window.files.text_view.toPlainText() == "(binary data)"
+    pane = window.files.text_pane
+    assert pane.stack.currentWidget() is pane.ascii_view and pane.mode.currentIndex() == pane.ASCII
+    assert pane.ascii_view.toPlainText().startswith("00000000  " + "." * 16)
     from PySide6.QtCore import Qt
     assert all(lbl.textFormat() == Qt.TextFormat.PlainText for lbl in window.findChildren(QLabel))
 

@@ -19,6 +19,7 @@ REGISTRY: dict[str, str] = {
     "sqlite": "analizator.preview.sqlite",
     "sqldump": "analizator.preview.sqldump",
     "ese": "analizator.preview.ese",
+    "mysql": "analizator.preview.mysql",
     "mail": "analizator.preview.mail",
     "ole": "analizator.preview.ole",
     "pst": "analizator.preview.pst",
@@ -40,6 +41,7 @@ class Source(Protocol):
     def read(self, offset: int, length: int) -> bytes: ...
 
     # optional: def sibling(self, suffix: str) -> Source | None  (e.g. "-wal" next to a database)
+    # optional: def neighbor(self, name: str) -> Source | None  (file of the same directory: .frm)
 
 
 @dataclass(frozen=True, slots=True)

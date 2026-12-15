@@ -127,10 +127,10 @@ def test_double_click_path_opens_file_preview(qapp, tmp_path, monkeypatch):
         win.artifacts.set_rows(list(ROWS))
         col = [k for k, _ in win.artifacts.model.columns].index("path")
         win.tabs.setCurrentWidget(win.artifacts)
-        win.artifacts.open_cell(0, col)
-        assert win.tabs.currentWidget() is win.files
-        assert win.files.current_path() == "/Library/LaunchAgents/evil.plist"
-        assert "<plist/>" in win.files.text_view.toPlainText()
+        win.artifacts.open_cell(0, col)  # a file of the volume: its own preview window (T-062)
+        assert [w.path for w in win.files.windows] == ["/Library/LaunchAgents/evil.plist"]
+        assert "<plist/>" in win.files.windows[0].tabs.text_pane.text_view.toPlainText()
+        win.files.close_windows()
         win.tabs.setCurrentWidget(win.artifacts)
         win.artifacts.open_cell(1, col)  # not in the volume: text window with "Show file"
         dialog = win.artifacts.findChild(CellDialog)
