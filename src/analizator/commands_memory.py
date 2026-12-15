@@ -120,7 +120,7 @@ def cmd_memory_scan(a: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def add_parser(sub: Any, case: argparse.ArgumentParser) -> None:
+def add_parser(sub: Any, case: argparse.ArgumentParser, fsp: argparse.ArgumentParser) -> None:
     mp = sub.add_parser("memory", help="memory dumps: RAW/.mem/.vmem, LiME, ELF core, Windows crash dumps")
     ms = mp.add_subparsers(dest="memory_command", required=True)
     common = argparse.ArgumentParser(add_help=False)
@@ -142,3 +142,6 @@ def add_parser(sub: Any, case: argparse.ArgumentParser) -> None:
     sc.add_argument("--max-hits", type=int, default=10_000, help="limit of text/regex and YARA hits")
     sc.add_argument("--progress", action="store_true", help="progress lines on stderr")
     sc.set_defaults(func=cmd_memory_scan)
+    from analizator import commands_memory_link
+
+    commands_memory_link.add_parser(ms, case, fsp)

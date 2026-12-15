@@ -174,7 +174,7 @@ def build_parser() -> argparse.ArgumentParser:
     se.set_defaults(func=commands_search.cmd_search)
     commands_recover.add_parser(sub, [case, fsp])
     commands_unpack.add_parser(sub, [case])
-    commands_memory.add_parser(sub, case)
+    commands_memory.add_parser(sub, case, fsp)
 
     commands_case.add_parsers(sub, case)
 

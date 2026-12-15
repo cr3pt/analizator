@@ -31,7 +31,7 @@ DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", 
                        "notes", "keychain", "spotlight", "authlog", "journal", "shellhistory", "cron", "trash", "yara",
                        "clamav", "mft", "usnjrnl", "logfile", "recyclebin", "pagefile", "ntfsindex", "webstorage",
                        "mail", "apfsmeta", "evtx", "syslog", "logins",
-                       "packages"})
+                       "packages", "binids"})
 MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
