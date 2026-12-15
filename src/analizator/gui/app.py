@@ -127,7 +127,7 @@ class MainWindow(QMainWindow):
     def _update_actions(self) -> None:
         for name in ("add", "tag", "note", "bookmark", "report", "verify", "assistant", "memory"):
             self.actions_by_name[name].setEnabled(self.case is not None)
-        for name in ("scan", "timeline", "correlate", "export", "hashlist"):
+        for name in ("scan", "timeline", "correlate", "export", "hashlist", "convert"):
             self.actions_by_name[name].setEnabled(self.case is not None and self.session is not None)
         if self.scanning:
             self.actions_by_name["scan"].setEnabled(False)
@@ -429,6 +429,11 @@ class MainWindow(QMainWindow):
         from analizator.gui.export_flow import hash_list
 
         return hash_list(self, out)
+
+    def convert_image(self, out: str | None = None, whole: bool | None = None) -> int:
+        from analizator.gui.export_flow import convert_image
+
+        return convert_image(self, out, whole)
 
     def run_background(self, job: jobs.Job, then: Callable[[int], object] | None = None) -> int:
         """One case-writing job at a time in the background (scan, memory scan, correlate)."""

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QInputDialog, QLabel, QVBoxLayout, QWidget
 
 from analizator.commands_fs import printable
 from analizator.gui import jobs
@@ -69,3 +69,22 @@ def hash_list(win: MainWindow, out: str | None = None) -> int:
     assert win.case is not None
     return win.run_background(jobs.hashlist_job(str(win.case.dir), target, out, path if is_dir else "/",
                                                 win.examiner))
+
+
+def convert_image(win: MainWindow, out: str | None = None, whole: bool | None = None) -> int:
+    """T-065: the open image (or its selected partition, decrypted if unlocked) as a new RAW/E01."""
+    sel = _selection(win)
+    if sel is None:
+        return 1
+    target = sel[0]
+    if whole is None:
+        scopes = [tr("Whole image"), tr("Selected partition (decrypted if unlocked)")]
+        choice, ok = QInputDialog.getItem(win, tr("Convert image"), tr("What to write:"), scopes, 0, False)
+        if not ok:
+            return 1
+        whole = choice == scopes[0]
+    out = out or pick_save(win, tr("New image (.dd or .E01)"), "RAW (*.dd *.raw);;E01 (*.E01)")
+    if not out:
+        return 1
+    assert win.case is not None
+    return win.run_background(jobs.convert_job(str(win.case.dir), target, out, whole, win.examiner))

@@ -24,7 +24,7 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 __all__ = ["SIMPLE", "scan_artifacts"]
 
 OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
-                 "snapshots", "bitlocker", "export"})
+                 "snapshots", "bitlocker", "export", "dump"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -200,6 +200,10 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         image = RemoteImage(ch, p["size"])
     if p["op"] == "bitlocker":
         return bitlocker.info(ch, image)
+    if p["op"] == "dump":  # decoded bytes of the window; decrypted only when a secret was given (T-065)
+        from analizator.worker.tasks.fs_dump import run_dump
+
+        return run_dump(ch, bitlocker.layer(ch, image, p, secret) if secret else image, p["size"])
     image = bitlocker.layer(ch, image, p, secret)
     if p["op"] == "carve" and p["scope"] == "all":
         return run_carve(ch, image, p, None)

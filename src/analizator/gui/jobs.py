@@ -178,6 +178,15 @@ def hashlist_job(case: str, target: Target, out: str, path: str = "/", examiner:
     return Job(f"Hash list {path}", args, writes=out, env=target.env())
 
 
+def convert_job(case: str, target: Target, out: str, whole: bool, examiner: str | None = None) -> Job:
+    """New RAW/E01 (by extension) of the whole image or of the target partition, decrypted when the
+    target carries an unlock (T-065)."""
+    t = Target(target.image, unlock=target.unlock if target.unlock and target.unlock.kind == "password" else None) \
+        if whole else Target(target.image, target.partition, unlock=target.unlock)
+    args = ("convert", *_case(case, examiner), *t.args(), "--out", out)
+    return Job(f"Convert {Path(target.image).name}", args, writes=out, env=t.env())
+
+
 def timeline_job(case: str, target: Target, out: str, examiner: str | None = None) -> Job:
     """JSON timeline; times stay as nanoseconds in ts_ns, so the GUI can show any time zone."""
     args = ("timeline", *_case(case, examiner), *target.args(), "--format", "json", "--out", out)

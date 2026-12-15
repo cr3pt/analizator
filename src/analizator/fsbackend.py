@@ -234,6 +234,31 @@ class WorkerFs:
 
         return self._run({"op": "carve", "types": types, "scope": scope}, on_artifact=sink, meta_kind=KIND)
 
+    def dump(self, sink: Callable[[int, bytes], None]) -> list[str]:
+        """Decoded bytes of the partition in order (T-065); decrypted when the backend has a secret.
+        The worker is untrusted: offsets must be contiguous and chunks bounded."""
+        from analizator.worker.tasks.fs_dump import CHUNK, KIND
+
+        state = {"next": 0}
+
+        def chunk(a: Artifact) -> None:
+            raw, off = a.data.get("b64"), a.data.get("offset")
+            if not isinstance(raw, str) or off != state["next"]:
+                raise WorkerFailed("dump: chunk out of order")
+            try:
+                data = base64.b64decode(raw.encode("ascii"), validate=True)
+            except (binascii.Error, UnicodeEncodeError) as exc:
+                raise WorkerFailed("dump: bad base64") from exc
+            if not data or len(data) > CHUNK or off + len(data) > self._part.length:
+                raise WorkerFailed("dump: bad chunk size")
+            sink(off, data)
+            state["next"] = off + len(data)
+
+        errors = self._run({"op": "dump"}, on_artifact=chunk, meta_kind=KIND)
+        if state["next"] != self._part.length:
+            raise WorkerFailed(f"dump: worker sent {state['next']} of {self._part.length} bytes")
+        return errors
+
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
         got: list[FileEntry] = []
         sizes: dict[str, int] = {}

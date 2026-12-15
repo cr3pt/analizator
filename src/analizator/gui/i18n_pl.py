@@ -234,6 +234,9 @@ PL: dict[str, str] = {
     "Files are written read-only into the case folder, exported/.":
         "Pliki trafiają tylko do odczytu do folderu sprawy, exported/.",
     "Open a case and an image first.": "Najpierw otwórz sprawę i obraz.", "Hash list (.csv)": "Lista hashy (.csv)",
+    "Convert image...": "Konwertuj obraz...", "Convert image": "Konwersja obrazu", "Whole image": "Cały obraz",
+    "Selected partition (decrypted if unlocked)": "Wybrana partycja (odszyfrowana, jeśli odblokowana)",
+    "What to write:": "Co zapisać:", "New image (.dd or .E01)": "Nowy obraz (.dd lub .E01)",
     # date filter (T-063)
     "Date:": "Data:", "any date": "dowolna data", "created": "utworzenia", "modified": "modyfikacji",
     "accessed": "dostępu", "changed (metadata)": "zmiany metadanych", "before": "przed", "after": "po",

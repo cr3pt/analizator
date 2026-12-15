@@ -10,6 +10,7 @@ from analizator import (
     commands_acquire,
     commands_bitlocker,
     commands_case,
+    commands_convert,
     commands_export,
     commands_fs,
     commands_llm,
@@ -182,6 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
     se.set_defaults(func=commands_search.cmd_search)
     commands_recover.add_parser(sub, [case, fsp])
     commands_export.add_parser(sub, [case, fsp])
+    commands_convert.add_parser(sub, [case, fsp])
     commands_unpack.add_parser(sub, [case])
     commands_memory.add_parser(sub, case, fsp)
 

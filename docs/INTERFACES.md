@@ -154,6 +154,9 @@ RecoveryWriter(out_dir, max_size, max_total).feed(artifact) -> rekord | None; cl
 Worker op "recover" (path, max_size); InProcessFs/WorkerFs.recover(max_size, sink, path="/").
 CLI: `recover IMAGE --case C [--partition N] [--path /] [--max-size] [--max-total] [--json]`; audyt recover_start / recover_done (sha256 manifestu) / recover_failed.
 
+## Konwersja obrazow (T-065)
+Worker op "dump" (fs task, okno partycji; z sekretem przez bitlocker.layer): artefakty worker.fs/image_chunk {offset, b64 <= 512 KiB}. `WorkerFs.dump(sink(offset, bytes))` sprawdza ciaglosc i dlugosc = partycja. CLI `convert IMAGE --out X.dd|X.E01 [--format raw|e01] [--partition N] [unlock] [--segment-size MiB] [--case-number ...] [--no-verify] [--json] [--case C]`; sidecar X.json (AcquireResult + partition, decrypted, source_stored_md5_match); exit 3 przy niezgodnosci. GUI: jobs.convert_job(case, target, out, whole), export_flow.convert_image(win, out, whole).
+
 ## ISO 9660 i UDF (T-069)
 `fs.udf.is_udf(src, size)`, `UdfFileSystem(src, offset, length)` (fs_type "udf"; vol: block_size, maps, name); `fs.iso9660.is_iso9660(src, size)`, `Iso9660FileSystem(src, offset, length)` (fs_type "iso9660", rock_ridge, volume_name). Oba: walk/stat/read/xattrs jak FileSystem, bledy UdfError/IsoError (ValueError). worker/tasks/fs.open_fs: UDF -> ISO 9660 -> pytsk3.
 

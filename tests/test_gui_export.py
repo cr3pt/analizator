@@ -62,3 +62,29 @@ def test_export_and_hashlist_from_files_tab(qapp, tmp_path, monkeypatch):
     assert all(r[2] == hashlib.sha256(files[r[5][1:]]).hexdigest() for r in rows)
     assert os.stat(csv_out).st_mode & 0o222 == 0
     win.close()
+
+
+def test_convert_job():
+    u = jobs.Unlock("recovery", "1-2", "court order")
+    t = jobs.Target("/d/bl.raw", 2, unlock=u)
+    whole = jobs.convert_job("/c", t, "/o/x.E01", True)
+    assert whole.args == ("convert", "--case", "/c", "/d/bl.raw", "--out", "/o/x.E01") and whole.env == {}
+    part = jobs.convert_job("/c", t, "/o/p.dd", False)
+    assert part.args[:6] == ("convert", "--case", "/c", "/d/bl.raw", "--partition", "2")
+    assert "--recovery-key-env" in part.args and part.writes == "/o/p.dd"
+
+
+@pytest.mark.skipif(importlib.util.find_spec("pyewf") is None, reason="libewf-python not installed")
+def test_convert_from_gui(qapp, tmp_path):
+    from analizator.gui.app import MainWindow
+
+    src = os.path.join(os.path.dirname(__file__), "data", "ext2.E01")
+    case = tmp_path / "case.noindex"
+    assert cli.main(["hash", src, "--case", str(case)]) == 0
+    win = MainWindow()
+    assert win.open_case(str(case)) and win.add_image(src) and win.actions_by_name["convert"].isEnabled()
+    out = str(tmp_path / "c.dd")
+    assert win.convert_image(out, True) == 0
+    _wait(win, qapp)
+    assert hashlib.md5(open(out, "rb").read()).hexdigest() == "196066add11fb71c4c49cf1bb50d6d24"
+    win.close()
