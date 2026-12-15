@@ -80,5 +80,5 @@ files = ["src", "tests", "scripts"]
 exclude = ["src/analizator/worker/win/", "tests/test_win_sandbox\\.py$"]
 
 [[tool.mypy.overrides]]
-module = ["pytsk3", "pyewf", "pyfsapfs", "yara_x", "PySide6.*", "liblzfse", "pillow_heif", "pypdfium2", "pypdfium2.*", "olefile", "xlrd", "pypff", "pyzipper", "yaml"]
+module = ["pytsk3", "pyewf", "pyfsapfs", "yara_x", "PySide6.*", "liblzfse", "pillow_heif", "pypdfium2", "pypdfium2.*", "olefile", "xlrd", "pypff", "pyzipper", "yaml", "volatility3", "volatility3.*"]
 ignore_missing_imports = true
