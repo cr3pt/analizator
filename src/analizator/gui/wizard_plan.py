@@ -14,9 +14,11 @@ from pathlib import Path
 
 from analizator.commands_fs import _check_tz
 from analizator.gui import jobs
+from analizator.gui import memory_open as mo
 from analizator.imageio import check_not_archive, sniff
 
 SOURCES = ("case", "image", "device")  # evidence already in the case | image file | device to acquire
+MEMORY = "memory"  # Plan.source when the evidence picked is a memory dump (T-059h): no disk steps
 ENCRYPTED = "encrypted-dmg"
 FORMAT_NAMES = {
     "raw": "RAW / dd", "e01": "EnCase E01", "ex01": "EnCase Ex01", "dmg": "Apple DMG",
@@ -115,6 +117,19 @@ def check_image(path: str) -> str:
     return kind
 
 
+def check_memory(path: str) -> str:
+    """Absolute path of a memory dump given next to a disk image; ValueError for a disk image."""
+    p = Path(path.strip()).expanduser().absolute()
+    if not p.is_file():
+        raise ValueError(f"{p} is not a file")
+    if p.stat().st_size == 0:
+        raise ValueError(f"{p} is empty")
+    if mo.dump_kind(str(p)) is None and not mo.maybe_memory(str(p)):
+        raise ValueError(f"{p.name}: a partition table or file system starts in it, so it is not a memory dump; "
+                         "give it as the disk image")
+    return str(p)
+
+
 def check_device(source: str, out: str, fmt: str) -> str:
     """Normalised output path for acquiring source; the source itself is only stat()ed."""
     if not source.strip():
@@ -174,6 +189,7 @@ class Plan:
     yara: str | None = None
     clamav: str | None = None
     timeline: bool = False
+    memory: str = ""  # memory dump: the evidence itself (source MEMORY) or one more next to the disk image
 
     def acquire_job(self) -> jobs.Job | None:
         if self.source != "device":
@@ -195,8 +211,20 @@ class Plan:
         return jobs.scan_job(self.case, self.target(partition), self.disabled, self.examiner,
                              self.hashdb, self.yara, self.tz, self.clamav)
 
+    def memory_job(self) -> jobs.Job | None:
+        return jobs.memory_scan_job(self.case, self.memory, self.examiner, self.yara) if self.memory else None
+
     def summary(self) -> str:
         """What will happen, with the commands; the secret is never shown (it goes through the env)."""
+        if self.source == MEMORY:
+            kind = mo.dump_kind(self.memory)
+            job = self.memory_job()
+            assert job is not None
+            return "\n".join([f"Case: {self.case} ({'new' if self.new_case else 'existing'})",
+                              f"Examiner: {self.examiner}",
+                              f"Memory dump: {self.memory}" + (f" ({mo.kind_name(kind)})" if kind else ""),
+                              f"Time zone: {self.tz or 'UTC'}", "", "Commands:",
+                              "  analizator " + shlex.join(job.args)])
         lines = [f"Case: {self.case} ({'new' if self.new_case else 'existing'})", f"Examiner: {self.examiner}",
                  f"Evidence: {self.image}" + (f" ({FORMAT_NAMES.get(self.kind, self.kind)})" if self.kind else "")]
         if self.source == "device":
@@ -218,6 +246,10 @@ class Plan:
         lines += ["  analizator " + shlex.join(j.args) for j in steps if j is not None]
         if self.timeline:
             lines.append("  analizator timeline ... --format json (into the case's exports folder)")
+        if (mem := self.memory_job()) is not None:
+            lines.insert(lines.index("Commands:") - 1, f"Memory dump: {self.memory} (scanned, then linked with the disk)")
+            lines += ["  analizator " + shlex.join(mem.args),
+                      "  analizator memory correlate ... (the dump with the partition opened above)"]
         if self.auto_partition and self.scan:
             lines.append("  (--partition is filled in with the largest partition)")
         return "\n".join(lines)

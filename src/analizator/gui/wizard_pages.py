@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.commands_fs import printable
+from analizator.gui import memory_open as mo
 from analizator.gui import unpack_model as um
 from analizator.gui import wizard_plan as wp
 from analizator.gui.case_fields import NewCaseFields
@@ -162,9 +163,26 @@ class SourcePage(Page):
                                         ("New image", path_row(self.out, ("Browse...", self._browse_out))),
                                         ("Format", self.fmt),
                                         *((f"E01 {k.replace('-', ' ')}", e) for k, e in self.meta.items())))
+        self.memory = QLineEdit()
+        mem = QFormLayout()
+        mem.addRow(plain(tr("WIZARD_MEMORY_HINT")))
+        mem.addRow(tr("Memory dump (optional)"), path_row(self.memory, ("Browse...", self._browse_memory)))
         self.body.addLayout(row)
         self.body.addWidget(self.stack)
+        self.body.addLayout(mem)
         self.finish_layout()
+
+    def _browse_memory(self) -> None:
+        from analizator.gui.memory_tab import DUMP_FILTER
+
+        if path := pick_open(self, "Memory dump", tr(DUMP_FILTER), start=self.memory.text()):
+            self.memory.setText(path)
+
+    def nextId(self) -> int:  # noqa: N802 - Qt naming
+        """A memory dump as the evidence skips encryption and partition (T-059h)."""
+        if self.plan.source == wp.MEMORY:
+            return self.wizard().options_id  # type: ignore[attr-defined]
+        return super().nextId()
 
     def _kind_toggled(self, index: int, on: bool) -> None:
         if on:
@@ -180,10 +198,13 @@ class SourcePage(Page):
 
     def initializePage(self) -> None:  # noqa: N802 - Qt naming
         self.existing.clear()
+        self.memory_evidence: set[str] = set()
         if not self.plan.new_case:
             try:
                 for ev in CaseView(self.plan.case).evidence():
                     self.existing.addItem(printable(ev.label), ev.path)
+                    if ev.format == "memory":
+                        self.memory_evidence.add(ev.path)
             except ERRORS as exc:
                 self.error.setText(printable(str(exc)))
         has = self.existing.count() > 0
@@ -228,6 +249,9 @@ class SourcePage(Page):
                 self.detected.setText(tr("ARCHIVE_DETECTED").format(fmt=fmt))
                 return
             kind = wp.check_image(self.image.text())
+            if mem := mo.dump_kind(self.image.text().strip()):
+                self.detected.setText(f"{tr('Memory dump (RAM)')}: {mo.kind_name(mem)}")
+                return
             self.detected.setText(wp.FORMAT_NAMES.get(kind, kind))
         except ValueError as exc:
             self.detected.setText(printable(str(exc)))
@@ -235,22 +259,31 @@ class SourcePage(Page):
     def check(self) -> None:
         p = self.plan
         p.source = wp.SOURCES[self.kinds.checkedId()]
-        p.device, p.kind = "", ""
+        p.device, p.kind, p.memory = "", "", ""
         if p.source == "case":
             if self.existing.currentData() is None:
                 raise ValueError("this case has no evidence yet")
             p.image = self.existing.currentData()
+            if p.image in self.memory_evidence or mo.dump_kind(p.image):
+                p.source, p.memory, p.image = wp.MEMORY, p.image, ""
+                return
             p.kind = wp.check_image(p.image)
         elif p.source == "image":
             p.kind = wp.check_image(self.image.text())
             p.image = str(Path(self.image.text().strip()).expanduser().absolute())
             self.image.setText(p.image)
+            if mo.dump_kind(p.image):
+                p.source, p.memory, p.image, p.kind = wp.MEMORY, p.image, "", ""
+                return
         else:
             p.acq_format = self.fmt.currentData()
             p.image = wp.check_device(self.device.text(), self.out.text(), p.acq_format)
             p.device = self.device.text().strip()
             p.e01_meta = {k: e.text().strip() for k, e in self.meta.items()} if p.acq_format == "e01" else {}
             self.out.setText(p.image)
+        if self.memory.text().strip():
+            p.memory = wp.check_memory(self.memory.text())
+            self.memory.setText(p.memory)
 
 
 class UnlockPage(Page):

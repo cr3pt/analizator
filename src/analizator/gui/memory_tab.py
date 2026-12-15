@@ -2,12 +2,15 @@
 """Memory tab (T-059d): memory dumps of the case and what their scans found. Shown once the case has a
 memory dump; Analysis > Memory dump... adds one (background `memory scan`), Correlate with disk links
 the selected dump with the image and partition open in Files (`memory correlate`)."""
+from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtWidgets import QInputDialog, QPushButton
 
 from analizator.gui import jobs
-from analizator.gui.dialogs import message, pick_open
+from analizator.gui import memory_open as mo
+from analizator.gui.dialogs import ask_yes, message, pick_open
 from analizator.gui.files_view import ERRORS
 from analizator.gui.i18n import tr
 from analizator.gui.memory_model import COLUMNS, dumps, memory_rows
@@ -52,14 +55,41 @@ class MemoryTab:
         else:
             self.win.tabs.setTabText(index, title)
 
-    def add_dump(self, path: str | None = None) -> int:
+    def add_dump(self, path: str | None = None, then: Callable[[int], object] | None = None) -> int:
         if self.win.case is None:
             message(self.win, tr("Open or create a case first."))
             return 1
         path = path or pick_open(self.win, tr("Memory dump"), tr(DUMP_FILTER))
         if not path:
             return 1
-        return self.win.run_background(jobs.memory_scan_job(str(self.win.case.dir), path, self.win.examiner))
+        return self.win.run_background(jobs.memory_scan_job(str(self.win.case.dir), path, self.win.examiner),
+                                       then)
+
+    def take_evidence(self, path: str) -> bool | None:
+        """Evidence picked as a disk image that is a memory dump goes here (T-059h): None = not a dump,
+        otherwise whether its memory scan started."""
+        kind = mo.dump_kind(path)
+        if kind is None:
+            return None
+        if self.win.case is None:
+            message(self.win, tr("MEMORY_NO_CASE").format(name=Path(path).name, fmt=mo.kind_name(kind)))
+            return False
+        self.win._log(mo.detected_text(path, kind))
+        message(self.win, mo.detected_text(path, kind), warning=False)
+        return self.add_dump(path) == 0
+
+    def open_failed(self, path: str, text: str) -> None:
+        """A disk image that did not open: the plain reason, and for a file with no file system at all
+        the offer to analyse it as a memory dump."""
+        if not mo.is_no_fs_error(text):
+            self.win._error(text)
+            return
+        self.win._log(text)
+        if self.win.case is not None and mo.offer_memory(path, text):
+            if ask_yes(self.win, tr("Memory dump"), tr("MEMORY_ASK").format(name=Path(path).name)):
+                self.add_dump(path)
+                return
+        self.win._error(mo.no_fs_text(path, text))
 
     def _pick_dump(self) -> str | None:
         known = dumps(self.rows)
