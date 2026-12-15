@@ -20,7 +20,7 @@ STORE_COLUMNS = [("format", "Format"), ("client", "Client"), ("path", "Path"), (
 MESSAGE_COLUMNS = [("n", "#"), ("folder", "Folder"), ("date", "Date"), ("from", "From"), ("subject", "Subject"),
                    ("attachments", "Attachments"), ("file", "File"), ("size", "Size")]
 FOLDER_SUFFIX = {"eml": ".eml", "emlx": ".emlx", "msg": ".msg"}
-PLUGIN = {"pst": "pst", "ost": "pst", "pab": "pst", "mbox": "mail", "eml": "mail", "emlx": "mail", "msg": "ole"}
+PLUGIN = {"pst": "pst", "ost": "pst", "pab": "pst", "olm": "olm", "mbox": "mail", "eml": "mail", "emlx": "mail", "msg": "ole"}
 LIST_TITLE = "Messages"
 _HEADERS = {"#": "n", "folder": "folder", "date": "date", "from": "from", "subject": "subject",
             "attachments": "attachments", "size": "size"}

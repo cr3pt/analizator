@@ -2,7 +2,7 @@
 """Mail stores on the volume (T-055b), detector `mail`: what the GUI Mail tab lists and browses.
 
 Candidates are picked by name (cheap), then confirmed by their first bytes: Outlook PST/OST/PAB
-(!BDN + client magic), mbox (Thunderbird folders next to their .msf index, *.mbox, /var/mail),
+(!BDN + client magic), Outlook for Mac archives (.olm, a ZIP), mbox (Thunderbird folders next to their .msf index, *.mbox, /var/mail),
 and folders of single messages (.eml, Apple Mail .emlx, Outlook .msg) as one store per folder.
 Messages are not parsed here; the preview plugins do that on demand in the worker.
 """
@@ -37,6 +37,8 @@ class Folder:
 
 def client(path: str) -> str:
     low = path.lower()
+    if low.endswith(".olm"):
+        return "Outlook for Mac"
     for key, name in (("thunderbird", "Thunderbird"), ("/library/mail/", "Apple Mail"),
                       ("windows live mail", "Windows Live Mail"), ("/outlook", "Outlook"),
                       ("/microsoft/outlook", "Outlook"), ("/var/mail/", "Unix mail spool"),
@@ -54,6 +56,8 @@ def sniff(head: bytes, name: str) -> str | None:
         return OUTLOOK.get(head[8:10], "pst")
     if head.startswith(b"From ") and b"\n" in head[:1000]:
         return "mbox"
+    if low.endswith(".olm") and head.startswith(b"PK\x03\x04"):
+        return "olm"
     if low.endswith(".msg") and head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
         return "msg"
     if low.endswith(".emlx") and re.match(rb"\d{1,12}\s*\n", head):
@@ -66,7 +70,7 @@ def sniff(head: bytes, name: str) -> str | None:
 def _candidate(e: FileEntry, msf: set[str]) -> bool:
     low = e.path.lower()
     name = low.rsplit("/", 1)[-1]
-    return (low.endswith((".pst", ".ost", ".pab", ".nst", ".mbox", ".mbx", ".eml", ".emlx", ".msg"))
+    return (low.endswith((".pst", ".ost", ".pab", ".nst", ".olm", ".mbox", ".mbx", ".eml", ".emlx", ".msg"))
             or name == "mbox" or e.path in msf or low.startswith(SPOOL))
 
 
