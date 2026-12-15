@@ -1,0 +1,141 @@
+# FILE: src/analizator/commands_memory.py
+"""CLI `memory info|scan` (T-059): memory dumps (RAW/.mem/.vmem, LiME, ELF core, Windows crash dumps)."""
+import argparse
+import json
+import os
+import sys
+import time
+from typing import Any
+
+from analizator import __version__
+from analizator.commands import EXIT_OK, _case
+from analizator.commands_fs import _evidence_sha, _sandbox, _warn, _yara
+from analizator.commands_search import patterns
+from analizator.contracts.types import Artifact, ImageInfo
+from analizator.hashing import hash_image
+from analizator.imageio.raw import RawImage
+from analizator.memory.run import run_memory
+from analizator.worker.gate import require_worker_sandbox
+
+PROGRESS_EVERY_S = 5.0
+
+
+def _sandboxed(a: argparse.Namespace) -> bool:
+    if a.unsafe_no_sandbox:
+        print("WARNING: --unsafe-no-sandbox: the dump is parsed WITHOUT OS isolation", file=sys.stderr)
+    return not a.unsafe_no_sandbox
+
+
+def _print_info(info: dict[str, Any]) -> None:
+    print(f"format\t{info['format']}\nfile_size\t{info['file_size']}\nruns\t{info['runs']}\n"
+          f"mapped_bytes\t{info['mapped_bytes']}\nmax_address\t{info['max_address']:#x}")
+    for k, v in (info.get("meta") or {}).items():
+        print(f"{k}\t{json.dumps(v, ensure_ascii=False) if isinstance(v, dict | list) else v}")
+    for w in info.get("warnings") or []:
+        print(f"warning: {w}", file=sys.stderr)
+
+
+def cmd_memory_info(a: argparse.Namespace) -> int:
+    info, errors = run_memory(a.dump, {"op": "info"}, sandbox=_sandboxed(a))
+    if a.json:
+        print(json.dumps(info, indent=2, ensure_ascii=False))
+    else:
+        _print_info(info)
+    _warn(errors)
+    return EXIT_OK
+
+
+def _progress(a: argparse.Namespace) -> Any:
+    state = {"t": time.monotonic()}
+
+    def show(done: int, total: int) -> None:
+        now = time.monotonic()
+        if a.progress and now - state["t"] >= PROGRESS_EVERY_S:
+            state["t"] = now
+            print(f"progress: {done / 2**30:.2f} of {total / 2**30:.2f} GiB", file=sys.stderr, flush=True)
+
+    return show
+
+
+def _register(case: Any, path: str) -> str:
+    """SHA-256 of the dump as registered in the case; hashed (plain reads) and added when new."""
+    sha = _evidence_sha(case, path)
+    if sha is not None:
+        return sha
+    with RawImage(path) as img:
+        d = hash_image(img)
+        case.db.add_evidence(ImageInfo(path, d.size, "memory", 4096), d)
+    case.audit.append(case.examiner, "hash_done", path, sha256=d.sha256,
+                      details={"md5": d.md5, "sha1": d.sha1, "size": d.size, "format": "memory"})
+    return d.sha256
+
+
+def _dump_artifact(path: str, info: dict[str, Any]) -> Artifact:
+    """One artifact describing the dump; a crash dump's system time puts it on the timeline."""
+    t = (info.get("meta") or {}).get("system_time_ns")
+    return Artifact("memory", "memory_dump", path, t if type(t) is int else None,
+                    {"severity": "info", **{k: info[k] for k in ("format", "file_size", "runs", "mapped_bytes",
+                                                                "max_address", "meta", "warnings")}})
+
+
+def cmd_memory_scan(a: argparse.Namespace) -> int:
+    if not a.case:
+        raise ValueError("--case is required for memory scan")
+    specs = patterns(a) if (a.text or a.regex) else []
+    rules = _yara(a.yara)  # before the case: a bad rule set creates nothing
+    require_worker_sandbox()
+    path = os.path.abspath(a.dump)
+    case = _case(a)
+    assert case is not None
+    counts: dict[str, int] = {}
+    try:
+        sha = _register(case, path)
+        case.audit.append(case.examiner, "memory_scan_start", path, sha256=sha, details={
+            "patterns": specs, "banners": not a.no_banners, "max_hits": a.max_hits, "tool_version": __version__,
+            "sandbox": _sandbox(a), **({"yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}}
+                                       if rules else {})})
+
+        def sink(art: Artifact) -> None:
+            case.db.add_artifact(art)
+            counts[art.kind] = counts.get(art.kind, 0) + 1
+
+        params = {"op": "scan", "patterns": specs or None, "banners": not a.no_banners, "max_hits": a.max_hits}
+        info, errors = run_memory(path, params, sink, _progress(a), _sandboxed(a), rules[0] if rules else None)
+        case.db.add_artifact(_dump_artifact(path, info))
+        case.audit.append(case.examiner, "memory_scan_done", path, sha256=sha,
+                          details={"format": info["format"], "counts": counts, "errors": len(errors)})
+    except Exception as exc:
+        case.audit.append(case.examiner, "memory_scan_failed", path, details={"error": str(exc)[:300]})
+        raise
+    finally:
+        case.close()
+    if a.json:
+        print(json.dumps({"info": info, "counts": counts, "errors": errors[:100]}, indent=2, ensure_ascii=False))
+    else:
+        _print_info(info)
+        for k, n in sorted(counts.items()):
+            print(f"{k}\t{n}")
+    _warn(errors)
+    return EXIT_OK
+
+
+def add_parser(sub: Any, case: argparse.ArgumentParser) -> None:
+    mp = sub.add_parser("memory", help="memory dumps: RAW/.mem/.vmem, LiME, ELF core, Windows crash dumps")
+    ms = mp.add_subparsers(dest="memory_command", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("dump")
+    common.add_argument("--unsafe-no-sandbox", action="store_true",
+                        help="DANGEROUS: parse the dump without Landlock/seccomp")
+    common.add_argument("--json", action="store_true")
+    mi = ms.add_parser("info", parents=[common], help="format, memory runs and header metadata of a dump")
+    mi.set_defaults(func=cmd_memory_info)
+    sc = ms.add_parser("scan", parents=[case, common],
+                       help="search physical memory (text/regex, YARA, kernel banners); hits go to the case")
+    sc.add_argument("--text", action="append", metavar="STRING", help="literal text (UTF-8 and UTF-16LE); repeatable")
+    sc.add_argument("--regex", action="append", metavar="RE", help="Python regex over raw bytes; repeatable")
+    sc.add_argument("-i", "--ignore-case", action="store_true", help="ASCII case-insensitive")
+    sc.add_argument("--yara", metavar="PATH|installed", help="YARA rules (file, folder or `installed`)")
+    sc.add_argument("--no-banners", action="store_true", help="do not look for kernel version banners")
+    sc.add_argument("--max-hits", type=int, default=10_000)
+    sc.add_argument("--progress", action="store_true", help="progress lines on stderr")
+    sc.set_defaults(func=cmd_memory_scan)

@@ -1,0 +1,110 @@
+# FILE: src/analizator/memory/scan.py
+"""One streaming pass over physical memory (T-059b): text/regex hits, YARA matches, kernel banners.
+
+Runs only in the worker. Chunks of a memory run overlap by OVERLAP bytes; a hit is reported by the
+chunk in which it starts outside the overlap tail (or by the run's last chunk), so it is never
+reported twice. Addresses are physical; file offsets point into the dump file.
+"""
+import io
+import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Any
+
+from analizator.contracts.types import Artifact
+from analizator.detect.search import Compiled, _context, compile_patterns
+from analizator.memory.dump import Dump
+
+MODULE = "memory"
+CHUNK = 16 << 20
+OVERLAP = 4096
+MAX_BANNERS = 64
+MAX_YARA_OFFSETS = 20
+BANNERS = (("linux", re.compile(rb"Linux version \d+\.\d+[\x20-\x7e]{10,300}")),
+           ("darwin", re.compile(rb"Darwin Kernel Version \d+\.\d+[\x20-\x7e]{5,300}")),
+           ("windows", re.compile(rb"Windows (?:NT )?\d+\.\d+ \(?[Bb]uild \d{4,5}[\x20-\x7e]{0,120}")))
+
+
+@dataclass(slots=True)
+class Options:
+    patterns: list[dict[str, Any]]
+    yara: bytes | None
+    banners: bool
+    max_hits: int
+
+
+def _new_hit(start: int, chunk_len: int, last: bool) -> bool:
+    return last or start < chunk_len - OVERLAP
+
+
+def _search(pats: list[Compiled], phys: int, buf: bytes, last: bool, fo: int) -> Iterator[Artifact]:
+    for p in pats:
+        for m in p.rx.finditer(buf):
+            if m.end() == m.start() or not _new_hit(m.start(), len(buf), last):
+                continue
+            yield Artifact(MODULE, "memory_hit", "", None, {
+                "severity": "info", "pattern": p.label, "encoding": p.encoding, "phys": phys + m.start(),
+                "file_offset": fo + m.start(), "length": m.end() - m.start(),
+                "context": _context(buf, m.start(), m.end(), p.encoding == "utf-16-le")})
+
+
+def _banners(seen: set[bytes], phys: int, buf: bytes, last: bool, fo: int) -> Iterator[Artifact]:
+    for os_name, rx in BANNERS:
+        for m in rx.finditer(buf):
+            text = m.group().strip()
+            if text in seen or len(seen) >= MAX_BANNERS or not _new_hit(m.start(), len(buf), last):
+                continue
+            seen.add(text)
+            yield Artifact(MODULE, "kernel_banner", "", None, {
+                "severity": "info", "os": os_name, "banner": text.decode("ascii"), "phys": phys + m.start(),
+                "file_offset": fo + m.start()})
+
+
+def _yara(scanner: Any, phys: int, buf: bytes, last: bool, fo: int) -> Iterator[Artifact]:
+    from analizator.detect.yara_scan import severity
+
+    for rule in scanner.scan(buf).matching_rules:
+        hits = [{"pattern": p.identifier, "phys": phys + m.offset, "file_offset": fo + m.offset, "length": m.length}
+                for p in rule.patterns for m in p.matches if _new_hit(m.offset, len(buf), last)]
+        if not hits and any(True for p in rule.patterns for _ in p.matches):
+            continue  # every string match lies in the overlap: the next chunk reports the rule
+        # a rule without string matches (condition only) is reported once per chunk
+        meta = {str(k)[:64]: v if isinstance(v, int | float | bool) else str(v)[:256]
+                for k, v in list(rule.metadata)[:32]}
+        yield Artifact(f"{MODULE}.yara", "yara_match", "", None, {
+            "rule": rule.identifier, "namespace": rule.namespace, "tags": list(rule.tags), "meta": meta,
+            "severity": severity(meta), "phys": hits[0]["phys"] if hits else phys,
+            "chunk": [phys, len(buf)], "matches": sorted(hits, key=lambda h: h["phys"])[:MAX_YARA_OFFSETS]})
+
+
+def _scanner(rules: bytes | None) -> Any:
+    if rules is None:
+        return None
+    from analizator.detect.yara_scan import load_yara_x
+
+    yx = load_yara_x()
+    return yx.Scanner(yx.Rules.deserialize_from(io.BytesIO(rules)))
+
+
+def scan_dump(dump: Dump, opts: Options, errors: list[str],
+              progress: Callable[[int], None] | None = None) -> Iterator[Artifact]:
+    pats = compile_patterns(opts.patterns) if opts.patterns else []
+    scanner, seen, hits, done = _scanner(opts.yara), set[bytes](), 0, 0
+    for phys, buf, last in dump.layer.chunks(CHUNK, OVERLAP):
+        fo = dump.layer.file_offset(phys) or 0
+        found: list[Iterator[Artifact]] = [_search(pats, phys, buf, last, fo)]
+        if opts.banners:
+            found.append(_banners(seen, phys, buf, last, fo))
+        if scanner is not None:
+            found.append(_yara(scanner, phys, buf, last, fo))
+        for it in found:
+            for art in it:
+                if art.kind != "kernel_banner":
+                    hits += 1
+                    if hits > opts.max_hits:
+                        errors.append(f"memory scan: limit of {opts.max_hits} hits reached")
+                        return
+                yield art
+        done += len(buf) - (0 if last else OVERLAP)
+        if progress is not None:
+            progress(done)
