@@ -43,6 +43,7 @@ Obrazy z log2timeline/dfvfs (Apache-2.0, tests/data/README.md): APFS i HFS+ zapi
 - ext4 (dfvfs): te same pliki; xattr ext4 (w inode) i ext2 (blok zewnetrzny) zgodne z `debugfs ea_list`
 - .sparseimage (HFS+ w GPT): partycja GPT i pliki HFS+ przez workera
 - .sparseimage z hdiutil (macOS 27, APFS, pasma 4 KiB, 3 dodatkowe naglowki indeksu): pliki APFS przez workera; SHA-256 losowe.bin zgodne z Makiem przed wyzerowaniem (tests/test_mac_samples.py)
+- BitLocker (T-058): 20 wolumenow z testow cryptsetup (Windows 10/11 i 7 To Go; AES-XTS/CBC 128/256, CBC + Elephant, sektory 4K, klucz startowy .BEK, clear key, dwa klucze odzyskiwania, haslo Unicode) odszyfrowane z SHA-256 zgodnym z cryptsetup; dfvfs bdetogo.raw (Windows 7 To Go, FAT): plik /passwords.txt czytany przez pytsk3. Obrazy poza repo: scripts/fetch_bitlocker_samples.sh
 
 ## Nadal niezwalidowane
 NTFS (usuniete wpisy, $I30), XFS (pytsk3 nie otwiera xfs.raw), APFS w GPT z hdiutil i added time (tests/test_apfs_real.py na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle/.sparseimage z hdiutil na nowym macOS (T-008b), VHD stalego rozmiaru z Hyper-V.

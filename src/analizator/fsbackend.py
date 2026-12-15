@@ -119,9 +119,10 @@ class InProcessFs:
 class WorkerFs:
     def __init__(self, img: Any, part: Partition, limits: Limits = FS_LIMITS, volume: int = 0,
                  sandbox: bool = True, unlock: tuple[str, str] | None = None,
-                 snapshot: str | None = None) -> None:
+                 snapshot: str | None = None, key_id: str | None = None) -> None:
         self._img, self._part, self._limits, self._volume = img, part, limits, volume
-        self._snapshot = snapshot
+        self._snapshot, self._key_id = snapshot, key_id
+        self.bitlocker: dict[str, Any] | None = None  # set when the worker unlocked a BitLocker volume
         self._unlock = unlock
         self._sandbox = sandbox
         self.fs_type = "unknown"
@@ -137,6 +138,8 @@ class WorkerFs:
             if a.module == META_MODULE:
                 if a.kind == "fs_info":
                     self.fs_type = str(a.data.get("fs_type", "unknown"))[:32]
+                elif a.kind == "bitlocker_unlocked":
+                    self.bitlocker = dict(a.data)
                 elif a.kind == meta_kind and on_artifact is not None:
                     on_artifact(a)
             elif on_artifact is not None and meta_kind is None:
@@ -154,7 +157,7 @@ class WorkerFs:
             params = {**params, "size": handler.size}
         res = run_worker(TASK, limits or self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
                          sandbox=self._sandbox, read_dirs=read_dirs, secret=self._unlock[1] if self._unlock else None,
-                         params={**params, "volume": self._volume, "snapshot": self._snapshot,
+                         params={**params, "volume": self._volume, "snapshot": self._snapshot, "key_id": self._key_id,
                                  "secret_kind": self._unlock[0] if self._unlock else None})
         errors = list(res.errors)
         if res.status == "failed":
@@ -169,6 +172,14 @@ class WorkerFs:
         out: list[dict[str, Any]] = []
         self._run({"op": "snapshots"}, on_artifact=lambda a: out.append(dict(a.data)), meta_kind="apfs_volume")
         return out
+
+    def bitlocker_info(self) -> dict[str, Any]:
+        """Metadata and protectors (Identifiers) of a BitLocker volume, without unlocking (T-058)."""
+        out: list[dict[str, Any]] = []
+        self._run({"op": "bitlocker"}, on_artifact=lambda a: out.append(dict(a.data)), meta_kind="bitlocker_info")
+        if not out:
+            raise EvidenceError("worker returned no BitLocker metadata")
+        return out[0]
 
     def walk(self, path: str, recursive: bool, sink: EntrySink) -> list[str]:
         return self._run({"op": "walk", "path": path, "recursive": recursive}, on_entry=sink)
