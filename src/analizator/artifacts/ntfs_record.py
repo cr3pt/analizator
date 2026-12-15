@@ -1,5 +1,5 @@
 # FILE: src/analizator/artifacts/ntfs_record.py
-"""NTFS FILE record parser (T-050a): fixups, header, resident attributes, $FILE_NAME and $DATA streams.
+"""NTFS FILE record parser (T-052a): fixups, header, resident attributes, $FILE_NAME and $DATA streams.
 
 Input is untrusted: every offset is bounds-checked and a malformed record raises NtfsError, never
 IndexError/struct.error. Times are int ns since the Unix epoch (None for a zero FILETIME).

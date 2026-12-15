@@ -16,6 +16,8 @@ REGISTRY: dict[str, str] = {
     "pdf": "analizator.preview.pdf",
     "office": "analizator.preview.ooxml",
     "sqlite": "analizator.preview.sqlite",
+    "sqldump": "analizator.preview.sqldump",
+    "ese": "analizator.preview.ese",
     "mail": "analizator.preview.mail",
     "ole": "analizator.preview.ole",
     "pst": "analizator.preview.pst",
@@ -40,6 +42,8 @@ class Source(Protocol):
 class Options:
     page: int = 0
     max_bytes: int = 64 << 20  # bytes of the file a plugin may load
+    offset: int = 0  # first row of a database view (T-051a)
+    query: str = ""  # analyst's read-only SELECT for database plugins; others ignore it
 
 
 class PreviewError(ValueError):

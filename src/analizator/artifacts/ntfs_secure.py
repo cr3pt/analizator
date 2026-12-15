@@ -1,5 +1,5 @@
 # FILE: src/analizator/artifacts/ntfs_secure.py
-"""$Secure:$SDS security descriptors (T-050e): owner, group, DACL ACEs with well-known SID names.
+"""$Secure:$SDS security descriptors (T-052e): owner, group, DACL ACEs with well-known SID names.
 
 $SDS is written in 256 KiB blocks, each followed by a mirror copy; only the primary blocks are read.
 Source: Microsoft SECURITY_DESCRIPTOR_RELATIVE, ACL/ACE and SID layouts; libyal/libfsntfs $Secure.

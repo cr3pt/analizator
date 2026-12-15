@@ -86,3 +86,30 @@ def test_stale_or_forged_sidecar_detected(tmp_path):
     res = verify(p)
     assert not res.ok and res.error == "sidecar head mismatch"
     assert res.entries == 2 and res.head == log.head and res.line is None
+
+
+def test_two_writers_keep_one_chain(tmp_path):
+    """T-050: a background scan and the GUI append to one case: each reads the chain head again."""
+    from analizator.audit import AuditLog, verify
+
+    path = str(tmp_path / "audit.jsonl")
+    scan, gui = AuditLog(path), AuditLog(path)
+    scan.append("e", "scan_start", "img")
+    gui.append("e", "tag", "img:/a")
+    gui.append("e", "note", "img:/b")
+    scan.append("e", "scan_done", "img")
+    res = verify(path)
+    assert res.ok and res.entries == 4 and res.head == scan.head
+
+
+def test_append_refuses_corrupt_tail(tmp_path):
+    import pytest
+
+    from analizator.audit import AuditLog
+
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(str(path))
+    log.append("e", "a", "t")
+    path.write_text(path.read_text().replace('"a"', '"b"'))
+    with pytest.raises(ValueError, match="last entry"):
+        log.append("e", "c", "t")

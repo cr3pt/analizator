@@ -2,7 +2,7 @@
 """Runs a finished wizard plan through the main window (T-040e).
 
 Each step uses the window's own methods, so it runs as the same CLI command (gui/jobs.py) with the
-same audit log, progress window and error handling as the toolbar. The chain stops at the first
+same audit log, progress and error handling as the toolbar. The scan runs in the background. The chain stops at the first
 failure; what was done so far stays in the case.
 """
 from __future__ import annotations
@@ -28,8 +28,9 @@ def execute(win: MainWindow, plan: Plan) -> bool:
         return False
     if not _select_partition(win, plan):
         return False
-    if plan.scan and win.run_scan(plan.disabled, plan.hashdb, plan.yara) != 0:
-        return False
+    if plan.scan:  # in the background; the timeline needs its artifacts, so it follows the scan
+        then = (lambda code: code == 0 and win.ct.build_timeline()) if plan.timeline else None
+        return win.run_scan(plan.disabled, plan.hashdb, plan.yara, then=then) == 0
     return not plan.timeline or win.ct.build_timeline() == 0
 
 

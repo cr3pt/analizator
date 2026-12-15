@@ -1,5 +1,5 @@
 # FILE: src/analizator/artifacts/ntfs_meta.py
-"""Small NTFS metadata files (T-050e): $Boot, $AttrDef, $UpCase:$Info, $Bitmap; detector part `ntfsvol`.
+"""Small NTFS metadata files (T-052e): $Boot, $AttrDef, $UpCase:$Info, $Bitmap; detector part `ntfsvol`.
 
 Sources: Microsoft NTFS BIOS parameter block (PACKED_BOOT_SECTOR), libyal/libfsntfs documentation
 ($AttrDef entry, $UpCase:$Info), Carrier ch. 13.

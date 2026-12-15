@@ -1,5 +1,5 @@
 # FILE: src/analizator/artifacts/ntfs_mft.py
-"""$MFT parser and detector `mft` (T-050b): deleted records, timestomping, volume summary.
+"""$MFT parser and detector `mft` (T-052b): deleted records, timestomping, volume summary.
 
 One streaming pass over /$MFT keeps only (parent, name) per record in compact arrays, so the
 paths of deleted files can be rebuilt afterwards. Timestomping heuristics (low confidence alone):

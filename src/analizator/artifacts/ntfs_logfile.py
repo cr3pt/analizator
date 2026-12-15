@@ -1,5 +1,5 @@
 # FILE: src/analizator/artifacts/ntfs_logfile.py
-"""NTFS $LogFile (T-050d): restart area, RCRD pages, log record headers, file names; detector `logfile`.
+"""NTFS $LogFile (T-052d): restart area, RCRD pages, log record headers, file names; detector `logfile`.
 
 Best effort: records are read page by page; a record that continues on the next page is skipped.
 File names come from $FILE_NAME keys of index entries (Add/DeleteIndexEntry*) and from file records

@@ -1,5 +1,5 @@
 # FILE: src/analizator/artifacts/windows_pagefile.py
-"""pagefile.sys / swapfile.sys (T-051): strings and PE images in swapped-out memory; detector `pagefile`.
+"""pagefile.sys / swapfile.sys (T-053): strings and PE images in swapped-out memory; detector `pagefile`.
 
 Without the matching RAM image the pages cannot be mapped back to processes, so the file is read as
 a stream of 4 KiB pages: zero pages are counted, ASCII and UTF-16LE text is searched for URLs,

@@ -1,5 +1,5 @@
 # FILE: src/analizator/preview/pagefile.py
-"""Preview of pagefile.sys / swapfile.sys (T-051): strings and PE headers, one window per page."""
+"""Preview of pagefile.sys / swapfile.sys (T-053): strings and PE headers, one window per page."""
 from collections.abc import Iterator
 
 from analizator.artifacts import windows_pagefile as pf

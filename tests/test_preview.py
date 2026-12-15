@@ -185,7 +185,9 @@ def test_in_process_backend_and_task_params():
     with pytest.raises(ValueError):
         fs.preview("/dir")
     assert validate({"op": "preview", "size": 1, "plugin": "image"})["plugin"] == "image"
-    for bad in ({"plugin": "../x"}, {"page": -1}, {"page": True}):
+    assert validate({"op": "preview", "size": 1, "query": "SELECT 1", "offset": 1000})["query"] == "SELECT 1"
+    for bad in ({"plugin": "../x"}, {"page": -1}, {"page": True}, {"query": 1}, {"query": "x" * 8001},
+                {"query": "SELECT '\x00'"}, {"offset": -1}):
         with pytest.raises(TaskParamsError):
             validate({"op": "preview", "size": 1, **bad})
 
@@ -216,8 +218,10 @@ def test_preview_in_sandboxed_worker(tmp_path):
 
     pst = Path(__file__).parent / "data" / "javalibpst" / "dist-list.pst.gz"
     (tree / "o.pst").write_bytes(gzip.decompress(pst.read_bytes()))
+    ese_gz = Path(__file__).parent / "data" / "ese" / "Catalog1.edb.gz"
+    (tree / "Catalog1.edb").write_bytes(gzip.decompress(ese_gz.read_bytes()))
     img = tmp_path / "fs.img"
-    subprocess.run(["mke2fs", "-q", "-t", "ext4", "-F", "-d", str(tree), str(img), "8M"],
+    subprocess.run(["mke2fs", "-q", "-t", "ext4", "-F", "-d", str(tree), str(img), "16M"],
                    check=True, capture_output=True)
     ev = open_evidence(str(img))
     fs = WorkerFs(ev, Partition(0, 0, ev.info().size, "none", ""))
@@ -232,11 +236,15 @@ def test_preview_in_sandboxed_worker(tmp_path):
     m = fs.preview("/m.db", page=1)
     rows = [b for b in m.blocks if b.get("title", "").startswith("Table:")][0]["rows"]
     assert [r[2] for r in rows] == ["cześć\\u202e", "z WAL"]
+    q = fs.preview("/m.db", page=1, offset=1, query='SELECT body FROM "msg ""x""" ORDER BY id')
+    assert [b for b in q.blocks if b.get("title") == "Query result"][0]["rows"] == [["z WAL"]]
     import importlib.util
 
     if importlib.util.find_spec("pypff"):
         o = fs.preview("/o.pst")  # libpff (native) under Landlock + seccomp
         assert o.plugin == "pst" and any(b.get("title") == "Messages" for b in o.blocks)
+    c = fs.preview("/Catalog1.edb", query="SELECT count(*) FROM namespace")
+    assert c.plugin == "ese" and [b for b in c.blocks if b.get("title") == "Query result"][0]["rows"] == [[1373]]
     with pytest.raises(EvidenceError):
         fs.preview("/")
 

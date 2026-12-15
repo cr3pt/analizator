@@ -106,13 +106,13 @@ class InProcessFs:
     def read(self, path: str, offset: int, size: int) -> bytes:
         return bytes(self._fs.read(path, max(0, offset), max(0, min(size, MAX_READ_OP))))
 
-    def preview(self, path: str, plugin: str = "auto", page: int = 0) -> Any:
+    def preview(self, path: str, plugin: str = "auto", page: int = 0, offset: int = 0, query: str = "") -> Any:
         """Tests with fake filesystems only: same blocks and validation as the worker path."""
         from analizator.preview.run import run_preview
         from analizator.preview.validate import Collector
 
         col = Collector()
-        run_preview(self._fs, path, plugin, page, PREVIEW_MAX_BYTES, col.add)
+        run_preview(self._fs, path, plugin, page, PREVIEW_MAX_BYTES, col.add, offset, query)
         return col.result()
 
 
@@ -241,7 +241,7 @@ class WorkerFs:
             raise WorkerFailed("read: worker returned no data")
         return chunks[0]
 
-    def preview(self, path: str, plugin: str = "auto", page: int = 0) -> Any:
+    def preview(self, path: str, plugin: str = "auto", page: int = 0, offset: int = 0, query: str = "") -> Any:
         """Safe preview blocks (preview.validate.Preview); decoding only in the worker (T-044)."""
         from analizator.preview.validate import Collector, PreviewInvalid
 
@@ -254,8 +254,8 @@ class WorkerFs:
                 except PreviewInvalid as exc:
                     bad.append(str(exc))
 
-        self._run({"op": "preview", "path": path, "plugin": plugin, "page": page,
-                   "max_size": PREVIEW_MAX_BYTES}, on_artifact=part, limits=PREVIEW_LIMITS)
+        self._run({"op": "preview", "path": path, "plugin": plugin, "page": page, "offset": offset,
+                   "query": query, "max_size": PREVIEW_MAX_BYTES}, on_artifact=part, limits=PREVIEW_LIMITS)
         try:
             if bad:
                 raise PreviewInvalid(bad[0])

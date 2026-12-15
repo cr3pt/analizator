@@ -2,7 +2,11 @@
 """Turn one downloaded archive/file into the installed form of a source (staging directory)."""
 import json
 import re
+import shutil
+import time
+import zipfile
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -84,19 +88,49 @@ def parse_nsrl_sha(text: str, filename: str) -> str:
     return m.group(2).lower()
 
 
-def build_nsrl(src: Source, download: Path, staged: Path, expected_sha1: str, sha1: str) -> dict[str, Any]:
+def _nsrl_db_size(download: Path) -> int:
+    with zipfile.ZipFile(download) as zf:
+        return sum(i.file_size for i in zf.infolist() if i.filename.lower().endswith(".db"))
+
+
+def _every(step: int, report: Callable[[int], None]) -> Callable[[int], None]:
+    nxt = [step]
+
+    def tick(n: int) -> None:
+        if n >= nxt[0]:
+            nxt[0] = n + step
+            report(n)
+    return tick
+
+
+def build_nsrl(src: Source, download: Path, staged: Path, expected_sha1: str, sha1: str,
+               say: Callable[[str], None] = lambda m: None) -> dict[str, Any]:
+    """Check the published SHA-1, extract the .db (tens of GB), import into a HashDB: this takes
+    long, so it reports each stage and its progress (a silent import looked like a hang)."""
     from analizator.detect.hashlist import HashDB
 
     if sha1 != expected_sha1:
         raise ValueError(f"{src.name}: SHA-1 {sha1} differs from the published {expected_sha1}")
     tmp = download.parent / "nsrl-extract"
     tmp.mkdir(exist_ok=True)
-    dbs = extract(download, tmp, (".db",), max_total=1 << 40)
+    size, free = _nsrl_db_size(download), shutil.disk_usage(tmp).free
+    if free < size + (1 << 30):
+        raise ValueError(f"{src.name}: extracting needs {size >> 30} GiB free in {tmp}, only {free >> 30} GiB free")
+    say(f"{src.name}: download complete, SHA-1 matches NIST; extracting the database ({size >> 30} GiB)")
+    gib = 1 << 30
+    dbs = extract(download, tmp, (".db",), max_total=1 << 40,
+                  progress=_every(4 * gib, lambda n: say(f"{src.name}: extracted {n >> 30} / {size >> 30} GiB")))
     if len(dbs) != 1:
         raise ValueError(f"{src.name}: expected one .db in the archive, found {len(dbs)}")
+    say(f"{src.name}: importing hashes (MD5, SHA-1, SHA-256); this can take an hour or more")
+    t0 = time.monotonic()
+
+    def rows(n: int) -> None:
+        rate = n / max(time.monotonic() - t0, 1)
+        say(f"{src.name}: imported {n / 1e6:.0f} M files ({rate / 1e3:.0f}k/s); the database is still growing")
     hdb = HashDB(str(staged / NSRL_DB))
     try:
-        stats = hdb.import_nsrl_sqlite(src.name, str(dbs[0]), disposition="good")
+        stats = hdb.import_nsrl_sqlite(src.name, str(dbs[0]), disposition="good", progress=_every(1_000_000, rows))
     finally:
         hdb.close()
         dbs[0].unlink()

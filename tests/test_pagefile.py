@@ -1,5 +1,5 @@
 # FILE: tests/test_pagefile.py
-"""T-051 pagefile.sys analysis; T-050f previews of NTFS metadata files; scan of a real NTFS image via the worker."""
+"""T-053 pagefile.sys analysis; T-052f previews of NTFS metadata files; scan of a real NTFS image via the worker."""
 import gzip
 import json
 import random

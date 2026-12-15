@@ -76,6 +76,9 @@ def test_new_case_add_image_scan_without_terminal(qapp, fake, tmp_path):
         assert win.run_scan(["signatures"]) == 0
         rows = win.artifacts.model.rows
         assert rows and rows[0]["module"] == "detect.launchd"
+        assert win.tabs.currentWidget() is win.files  # the scan does not take the user away from browsing
+        assert win.scan_status.show_btn.isVisibleTo(win) and "artifacts" in win.scan_status.text.text()
+        win.scan_status.show_btn.click()
         assert win.tabs.currentWidget() is win.artifacts
         log = win.log.toPlainText()
         assert "$ analizator hash --case" in log and "--no-signatures" in log and "exit 0" in log

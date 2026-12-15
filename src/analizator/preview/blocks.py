@@ -68,3 +68,16 @@ def image(title: str, width: int, height: int, rgba: bytes) -> Block:
 def nav(page: int, pages: int, label: str = "page") -> Block:
     """Pagination for multi-part content (PDF pages, sheets, tables): 0-based page of pages."""
     return {"type": "nav", "page": page, "pages": pages, "label": label}
+
+
+def error(message: str) -> Block:
+    return {"type": "error", "message": message[:1000]}
+
+
+def cursor(offset: int, count: int, total: int, more: bool, query: str, table: str = "") -> Block:
+    """Row window of a database view (T-051a): rows offset..offset+count of total (-1 = unknown).
+
+    query echoes the analyst's SELECT (empty = the table page), table names the shown table.
+    """
+    return {"type": "cursor", "offset": offset, "count": count, "total": total, "more": more,
+            "query": query, "table": table[:MAX_CELL]}

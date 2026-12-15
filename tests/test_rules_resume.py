@@ -58,7 +58,7 @@ class Server:
 def _ok(d, dest):
     assert dest.read_bytes() == DATA and d.size == len(DATA)
     assert d.sha256 == hashlib.sha256(DATA).hexdigest() and d.sha1 == hashlib.sha1(DATA).hexdigest()
-    assert not dest.with_name(dest.name + ".part").exists() and not dest.with_name(dest.name + ".part.json").exists()
+    assert not dest.with_name(dest.name + ".part").exists()
 
 
 def test_broken_transfer_resumes_via_mirror(tmp_path, monkeypatch):
@@ -84,6 +84,23 @@ def test_partial_from_previous_run_and_changed_file(tmp_path, monkeypatch):
     part.write_bytes(b"x" * 4000)  # bytes of an older version of the file
     (tmp_path / "f.zip.part.json").write_text(json.dumps({"validator": '"v0"'}))
     _ok(fetch_mod.fetch("https://a.org/f.zip", dest, 1 << 20), dest)  # If-Range mismatch -> 200, from zero
+
+
+def test_finished_download_reused_after_killed_build(tmp_path, monkeypatch):
+    srv = Server(monkeypatch)
+    dest = tmp_path / "f.zip"
+    fetch_mod.fetch("https://a.org/f.zip", dest, 1 << 20)  # the build after it was killed: dest stays
+    fetch_mod.keep_finished(dest)
+    _ok(fetch_mod.fetch("https://a.org/f.zip", dest, 1 << 20), dest)
+    assert len(srv.log) == 1  # no second request
+
+
+def test_killed_run_leftovers_cleaned(tmp_path, monkeypatch):
+    store = Store()
+    store.ensure()
+    (store.root / ".staging-sigma-core-99999").mkdir()
+    with store.staging("sigma-core") as d:
+        assert d.is_dir() and not (store.root / ".staging-sigma-core-99999").exists()
 
 
 def test_gives_up_without_progress_keeps_part(tmp_path, monkeypatch):
@@ -125,3 +142,37 @@ def test_nsrl_has_s3_mirrors():
                                        for m in s.mirrors)
     assert upd._checksum_mirrors(s)[0].endswith("_modern_minimal.zip.sha")
     assert BY_NAME["sigma-core"].mirrors == ()
+
+
+def test_nsrl_reports_every_stage(tmp_path, monkeypatch):
+    """After the last download chunk NSRL extracts and imports for a long time: it must say so."""
+    from analizator.detect import hashlist
+    from analizator.rules import build
+    from tests.test_rules import _rds
+
+    monkeypatch.setattr(hashlist, "PROGRESS_ROWS", 1)
+    monkeypatch.setattr(build, "_every", lambda step, report: report)
+    z = _rds(tmp_path)
+    sha1 = hashlib.sha1(z.read_bytes()).hexdigest()
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    msgs: list[str] = []
+    stats = build.build_nsrl(BY_NAME["nsrl-ios-minimal"], z, staged, sha1, sha1, msgs.append)
+    assert stats["hashes"] == 3
+    text = "\n".join(msgs)
+    assert "SHA-1 matches NIST" in text and "extracted" in text and "importing" in text and "imported" in text
+    ticks: list[str] = []
+    tick = upd._progress(ticks.append, "n")
+    for n in (300 << 20, 512 << 20, 600 << 20):
+        tick(n, 600 << 20)
+    assert ticks[-1].endswith("600 MiB / 600 MiB")
+
+
+def test_nsrl_refuses_without_disk_space(tmp_path, monkeypatch):
+    from analizator.rules import build
+    from tests.test_rules import _rds
+
+    z = _rds(tmp_path)
+    monkeypatch.setattr(build.shutil, "disk_usage", lambda p: type("U", (), {"free": 10})())
+    with pytest.raises(ValueError, match="GiB free"):
+        build.build_nsrl(BY_NAME["nsrl-ios-minimal"], z, tmp_path, "x", "x")

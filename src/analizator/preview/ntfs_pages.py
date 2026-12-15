@@ -1,5 +1,5 @@
 # FILE: src/analizator/preview/ntfs_pages.py
-"""Paged previews of the big NTFS metadata files: $MFT, $UsnJrnl:$J, $LogFile (T-050f)."""
+"""Paged previews of the big NTFS metadata files: $MFT, $UsnJrnl:$J, $LogFile (T-052f)."""
 from collections.abc import Iterator
 from typing import Any
 

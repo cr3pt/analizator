@@ -21,6 +21,10 @@
   (no public Hyper-V sample with a known layout yet).
 - `ext4.raw.gz`: dfvfs `test_data/ext4.raw` (Apache-2.0); xattrs inside the inodes (ext2.vmdk keeps them in a block).
 
+- `ese/SRUDB.dat.gz`, `ese/WebCacheV01.dat.gz`, `ese/Catalog1.edb.gz`: log2timeline/plaso `test_data/` (Apache-2.0),
+  gzip-compressed. ESE databases from Windows test machines: SRUM (4 KiB pages), Internet Explorer/Edge WebCache
+  (32 KiB pages, long values) and File History Catalog1.edb. Expected numbers in tests come from libesedb 20260704.
+
 # Samples made for this project (macOS 27.2.1, build 26B131, December 2026; synthetic data only)
 
 Each holds `a.txt` ("test\n"), a copy of `/bin/ls` as `ls.bin` (252,512 bytes) and, in the sparse image,

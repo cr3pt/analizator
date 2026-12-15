@@ -1,5 +1,5 @@
 # FILE: src/analizator/artifacts/ntfs_usn.py
-"""USN change journal $Extend/$UsnJrnl:$J (T-050c): USN_RECORD_V2/V3 and detector `usnjrnl`.
+"""USN change journal $Extend/$UsnJrnl:$J (T-052c): USN_RECORD_V2/V3 and detector `usnjrnl`.
 
 The $J stream is sparse: its head is usually gigabytes of zeros, skipped per chunk. Records are
 8-byte aligned; V4 (range tracking) records carry no name and are only stepped over.

@@ -47,7 +47,7 @@ class FilesView(QSplitter):
             self.tabs.addTab(widget, tr(title))
         self.preview_view = PreviewView()  # safe preview (T-044): loaded only while its tab is shown
         self.tabs.addTab(self.preview_view, tr("Preview"))
-        self._previewed: tuple[str, str, int] | None = None
+        self._previewed: tuple[str, str, int, int, str] | None = None
         self.tree.setAlternatingRowColors(True)
         self.tree.setUniformRowHeights(True)
         for col, width in enumerate((300, 90, 170)):
@@ -59,6 +59,7 @@ class FilesView(QSplitter):
         self.tree.currentItemChanged.connect(self._select)
         self.tabs.currentChanged.connect(lambda _i: self._load_preview())
         self.preview_view.requested.connect(self._load_preview)
+        self.preview_view.browse.connect(self._load_preview)
 
     def show_root(self, session: Session) -> None:
         self.session = session
@@ -139,20 +140,20 @@ class FilesView(QSplitter):
             self.meta_view.setPlainText(printable(str(exc)))
         self._load_preview()
 
-    def _load_preview(self, plugin: str = "auto", page: int = 0) -> None:
+    def _load_preview(self, plugin: str = "auto", page: int = 0, offset: int = 0, query: str = "") -> None:
         """Decode the selected file in the sandboxed worker (one worker per request)."""
         item = self.tree.currentItem()
         if self.tabs.currentWidget() is not self.preview_view or item is None or self.session is None:
             return
         path = item.data(0, PATH_ROLE)
-        if path is None or item.data(0, KIND_ROLE) != "file" or self._previewed == (path, plugin, page):
+        if path is None or item.data(0, KIND_ROLE) != "file" or self._previewed == (path, plugin, page, offset, query):
             return
-        self._previewed = (path, plugin, page)
+        self._previewed = (path, plugin, page, offset, query)
         from PySide6.QtWidgets import QApplication
 
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            self.preview_view.show_preview(self.session.safe_preview(path, plugin, page))
+            self.preview_view.show_preview(self.session.safe_preview(path, plugin, page, offset, query))
             self.preview_view.select_plugin(plugin)
         except ERRORS as exc:
             self.preview_view.clear(printable(str(exc)))

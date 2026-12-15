@@ -26,6 +26,7 @@ SCHEMA: dict[str, frozenset[str]] = {
     "findings": frozenset({"type", "title", "items"}),
     "image": frozenset({"type", "title", "width", "height", "rgba"}),
     "nav": frozenset({"type", "page", "pages", "label"}),
+    "cursor": frozenset({"type", "offset", "count", "total", "more", "query", "table"}),
 }
 FINDING = frozenset({"severity", "kind", "detail", "location"})
 
@@ -90,6 +91,10 @@ def check_block(b: Any) -> dict[str, Any]:
     if t == "nav":
         pages = _int(b["pages"], 1, 1 << 20)
         return {"type": t, "page": _int(b["page"], 0, pages - 1), "pages": pages, "label": _str(b["label"], 32)}
+    if t == "cursor":
+        return {"type": t, "offset": _int(b["offset"], 0, 1 << 48), "count": _int(b["count"], 0, B.MAX_ROWS),
+                "total": _int(b["total"], -1, 1 << 48), "more": _bool(b["more"]),
+                "query": _str(b["query"], 8000, multiline=True), "table": _str(b["table"], B.MAX_CELL)}
     out: dict[str, Any] = {"type": t, "title": _str(b["title"], 200)}
     if t == "text":
         out |= {"text": _str(b["text"], B.MAX_TEXT, multiline=True), "encoding": _str(b["encoding"], 32),

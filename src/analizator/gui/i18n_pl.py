@@ -114,7 +114,9 @@ PL: dict[str, str] = {
     # safe preview (T-044)
     "Preview": "Podgląd", "Property": "Właściwość", "Value": "Wartość",
     "Finding": "Wykrycie", "Location": "Miejsce", "Previous": "Poprzednia",
-    "Next": "Następna", "View as:": "Pokaż jako:", "automatic": "automatycznie",
+    "Next": "Następna", "Run query": "Wykonaj zapytanie", "Show table": "Pokaż tabelę",
+    "Previous rows": "Poprzednie wiersze", "Next rows": "Następne wiersze", "SQL (read-only):": "SQL (tylko odczyt):",
+    "Query result": "Wynik zapytania", "Rows": "Wiersze", "View as:": "Pokaż jako:", "automatic": "automatycznie",
     "Select a file to preview it safely.": "Wybierz plik, aby bezpiecznie go podejrzeć.",
     "Decoded in the sandbox; shown as plain text, tables and raw pixels.":
         "Zdekodowane w piaskownicy; pokazane jako czysty tekst, tabele i surowe piksele.",
@@ -164,4 +166,9 @@ PL: dict[str, str] = {
     "UNPACK_CONFIRM": "{name} to archiwum {fmt}, a nie obraz dysku.\n\nRozpakować je do {folder}? "
                       "Nic nie zostanie nadpisane; obok archiwum powstanie manifest z hashami.",
     "ARCHIVE_DETECTED": "archiwum {fmt}: kliknij Rozpakuj..., aby rozpakować je obok archiwum",
+    "Show artifacts": "Pokaż artefakty", "artifacts": "artefaktów", "errors": "błędów", "done": "gotowe",
+    "cancelled": "anulowano", "failed": "błąd",
+    "A scan is already running. Wait for it or cancel it first.":
+        "Skanowanie już trwa. Poczekaj na koniec albo je anuluj.",
+    "A scan is still running. Stop it and quit?": "Skanowanie wciąż trwa. Przerwać je i zakończyć?",
 }

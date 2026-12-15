@@ -1,5 +1,5 @@
 # FILE: src/analizator/preview/ntfs.py
-"""Preview of NTFS metadata files and Recycle Bin $I files (T-050f). Runs in the worker only.
+"""Preview of NTFS metadata files and Recycle Bin $I files (T-052f). Runs in the worker only.
 
 The file is chosen by its NTFS name and confirmed by its content, so a user file that only
 borrows the name falls back to Hex. Large files ($MFT, $UsnJrnl:$J, $LogFile) are shown in pages.

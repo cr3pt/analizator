@@ -1,5 +1,5 @@
 # FILE: src/analizator/artifacts/windows_recyclebin.py
-"""Windows Recycle Bin (T-050e): $Recycle.Bin/<SID>/$I...... metadata files; detector `recyclebin`.
+"""Windows Recycle Bin (T-052e): $Recycle.Bin/<SID>/$I...... metadata files; detector `recyclebin`.
 
 $I v1 (Vista-8.1): version, size, deletion FILETIME, original path (fixed 260 UTF-16 chars).
 $I v2 (Windows 10+): version, size, deletion FILETIME, path length (chars), path.
