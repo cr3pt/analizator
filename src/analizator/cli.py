@@ -8,6 +8,7 @@ from analizator import (
     __version__,
     commands,
     commands_acquire,
+    commands_bitlocker,
     commands_case,
     commands_fs,
     commands_llm,
@@ -79,6 +80,11 @@ def build_parser() -> argparse.ArgumentParser:
     sn.add_argument("image")
     sn.add_argument("--json", action="store_true")
     sn.set_defaults(func=commands_fs.cmd_snapshots)
+
+    bl = sub.add_parser("bitlocker", parents=[fsp], help="BitLocker metadata and protector Identifiers (no key needed)")
+    bl.add_argument("image")
+    bl.add_argument("--json", action="store_true")
+    bl.set_defaults(func=commands_bitlocker.cmd_bitlocker)
 
     ls = sub.add_parser("ls", parents=[fsp], help="list files in a filesystem (pytsk3; APFS: libfsapfs-python)")
     ls.add_argument("image")

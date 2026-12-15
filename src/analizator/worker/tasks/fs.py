@@ -7,6 +7,7 @@ The parent exposes ONE partition window as evidence (offsets start at 0). Operat
 - digests: stream "file_digest" artifacts (MD5/SHA-1/SHA-256); the parent matches hash lists
 - search:  full-text / regex hits ("search_hit" artifacts, detect/search.py)
 - preview: safe preview blocks of one file (preview/run.py, T-044)
+- bitlocker: BitLocker metadata and protectors; any BitLocker partition is decrypted first (T-058)
 Params are validated strictly; anything unexpected is a hard error (exit 2).
 """
 import base64
@@ -16,13 +17,14 @@ from typing import Any, BinaryIO
 from analizator import __version__
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.worker.client import Channel, RemoteImage
+from analizator.worker.tasks.fs_bitlocker import SECRET_KINDS, valid_key_id
 from analizator.worker.tasks.fs_carve import run_carve
 from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_clamav
 
 __all__ = ["SIMPLE", "scan_artifacts"]
 
 OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
-                 "snapshots"})
+                 "snapshots", "bitlocker"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -35,7 +37,7 @@ META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page",
-         "query", "snapshot"}
+         "query", "snapshot", "key_id"}
 MAX_SNAP_NAME = 255
 
 
@@ -49,7 +51,7 @@ def validate(params: Any) -> dict[str, Any]:
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
          "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated", "secret_kind": None,
          "container": None, "window": None, "clamav": None, "plugin": "auto", "page": 0, "query": "", "snapshot": None,
-         **params}
+         "key_id": None, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -84,8 +86,8 @@ def validate(params: Any) -> dict[str, Any]:
     snap = p["snapshot"]
     if snap is not None and (type(snap) is not str or not 0 < len(snap) <= MAX_SNAP_NAME):
         raise TaskParamsError(f"snapshot must be a name of 1..{MAX_SNAP_NAME} characters")
-    if p["secret_kind"] not in (None, "password", "recovery"):
-        raise TaskParamsError("secret_kind must be password or recovery")
+    if p["secret_kind"] not in SECRET_KINDS or not valid_key_id(p["key_id"]):
+        raise TaskParamsError("secret_kind must be password, recovery or bek and key_id a GUID")
     if type(p["max_hits"]) is not int or not 0 < p["max_hits"] <= MAX_HITS:
         raise TaskParamsError(f"max_hits must be 1..{MAX_HITS}")
     dets = p["detectors"]
@@ -168,6 +170,7 @@ def list_snapshots(ch: Channel, image: Any, size: int) -> None:
 
 def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     from analizator.unlock import take_from_env
+    from analizator.worker.tasks import fs_bitlocker as bitlocker
 
     secret = take_from_env()  # first thing: out of os.environ before any evidence is parsed
     image: Any
@@ -177,6 +180,9 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         image = Window(open_container(ch, p["container"], secret), *p["window"])
     else:
         image = RemoteImage(ch, p["size"])
+    if p["op"] == "bitlocker":
+        return bitlocker.info(ch, image)
+    image = bitlocker.layer(ch, image, p, secret)
     if p["op"] == "carve" and p["scope"] == "all":
         return run_carve(ch, image, p, None)
     if p["op"] == "snapshots":
