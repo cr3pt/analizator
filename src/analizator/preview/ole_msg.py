@@ -31,6 +31,15 @@ def msg_blocks(ole: Any) -> list[Block]:
         raw = html if isinstance(html, bytes) else html.encode()
         body, found_links, _, _ = html_to_text(raw.decode("utf-8", errors="replace"))
         links = [list(x) for x in found_links]
+    if not isinstance(body, str) and isinstance(rtf := _prop(ole, [], "1009"), bytes):
+        from analizator.preview.plugin import PreviewError
+        from analizator.preview.rtf import to_text
+        from analizator.preview.rtf_lzfu import decompress
+
+        try:
+            body, links = to_text(decompress(rtf))
+        except PreviewError as exc:
+            body = f"<compressed RTF body unreadable: {exc}>"
     attachments: list[list[Any]] = []
     for entry in ole.listdir(streams=False, storages=True):
         if len(entry) == 1 and entry[0].startswith("__attach_version1.0_"):

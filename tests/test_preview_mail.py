@@ -2,7 +2,8 @@ import plistlib
 from email.message import EmailMessage
 
 from analizator.preview.html_text import html_to_text
-from analizator.preview.mail import probe, split_mbox
+from analizator.preview.mail import probe
+from analizator.preview.mbox import spans
 from tests.test_preview import preview
 
 HTML = ('<html><head><style>p{}</style><script>alert(1)</script></head><body><p>Zapłać <b>teraz</b></p>'
@@ -82,7 +83,7 @@ def test_mbox_list_pages_and_from_quoting():
 
     second = message("Drugi", "linia\n>From the start\n")
     data = b"From a@b Sat Dec 12 10:00:00 2026\n" + message() + b"\nFrom c@d Sat Dec 12 11:00:00 2026\n" + second
-    assert len(split_mbox(data)) == 2
+    assert len(spans(MemSource(data))) == 2
     p = preview(data, "Inbox.mbox")
     rows = by_title(p)["Messages"]["rows"]
     assert [r[3] for r in rows] == ["Faktura", "Drugi"]

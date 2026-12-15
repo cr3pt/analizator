@@ -41,6 +41,7 @@ from analizator.gui.dialogs import (
 )
 from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.i18n import tr
+from analizator.gui.mail_tab import MailTab
 from analizator.gui.model import Session, partition_label
 from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.tables import FilterTable
@@ -71,6 +72,7 @@ class MainWindow(QMainWindow):
         for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.log, "Log")):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
+        self.mail = MailTab(self)  # tab shown only when mail stores are found (T-055c)
         self.artifacts.opener = lambda row, key: self.open_row(self.artifacts, row, key)
         self.ct.timeline.opener = lambda row, key: self.open_row(self.ct.timeline, row, key)
         self.tabs.setDocumentMode(True)
@@ -237,6 +239,7 @@ class MainWindow(QMainWindow):
             self.artifacts.set_rows(self.case.artifacts(self.tz) if self.case else [])
         except ERRORS as exc:
             self._error(str(exc))
+        self.mail.refresh()
 
     def show_file(self, path: str) -> bool:
         """Selects path in the Files tab (with its safe preview); False when the opened volume lacks it."""
@@ -267,6 +270,7 @@ class MainWindow(QMainWindow):
             self.session.close()
             self.session = None
         self.files.clear()
+        self.mail.image_changed()
         self.parts.blockSignals(True)
         self.parts.clear()
         try:
@@ -329,6 +333,7 @@ class MainWindow(QMainWindow):
         if not self.session or self.parts.count() == 0:
             return False
         self.files.clear()
+        self.mail.view.reset()
         try:
             fs_type = self._open_partition()
             self.files.show_root(self.session)

@@ -4,6 +4,8 @@
 Evidence-derived text is always PLAIN text: QTreeWidgetItem and QPlainTextEdit.setPlainText do not
 interpret markup. All parsing happens in the sandboxed worker through gui/model.Session.
 """
+from typing import Any
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
@@ -25,6 +27,21 @@ KIND_ROLE = Qt.ItemDataRole.UserRole + 1
 ERRORS = (OSError, ValueError, RuntimeError)
 
 
+def mail_format(preview: Any, path: str) -> str | None:
+    """Store format of a previewed mail file, for the Mail tab; None for anything else."""
+    if preview.plugin == "pst":
+        props: dict[str, Any] = next((b for b in preview.blocks if b["type"] == "properties"), {"items": []})
+        kind = dict((str(k), v) for k, v in props["items"]).get("type", "pst")
+        return str(kind).lower() if str(kind).lower() in ("pst", "ost", "pab") else "pst"
+    if preview.plugin == "mail":
+        if any(b.get("title") == "Mailbox" for b in preview.blocks):
+            return "mbox"
+        return "emlx" if path.lower().endswith(".emlx") else "eml"
+    if preview.plugin == "ole" and path.lower().endswith(".msg"):
+        return "msg"
+    return None
+
+
 def viewer() -> QPlainTextEdit:
     view = QPlainTextEdit()
     view.setReadOnly(True)
@@ -35,6 +52,7 @@ def viewer() -> QPlainTextEdit:
 
 class FilesView(QSplitter):
     failed = Signal(str)  # error text for the main window
+    mail_found = Signal(str, str)  # (path, store format): a previewed file is a mailbox (T-055c)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -153,8 +171,11 @@ class FilesView(QSplitter):
 
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            self.preview_view.show_preview(self.session.safe_preview(path, plugin, page, offset, query))
+            result = self.session.safe_preview(path, plugin, page, offset, query)
+            self.preview_view.show_preview(result)
             self.preview_view.select_plugin(plugin)
+            if fmt := mail_format(result, path):
+                self.mail_found.emit(path, fmt)
         except ERRORS as exc:
             self.preview_view.clear(printable(str(exc)))
         finally:

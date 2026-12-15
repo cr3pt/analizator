@@ -173,4 +173,13 @@ PL: dict[str, str] = {
     "A scan is already running. Wait for it or cancel it first.":
         "Skanowanie już trwa. Poczekaj na koniec albo je anuluj.",
     "A scan is still running. Stop it and quit?": "Skanowanie wciąż trwa. Przerwać je i zakończyć?",
+    # Mail tab (T-055c)
+    "Mail": "Poczta", "Client": "Klient", "Messages": "Wiadomości", "State": "Stan", "#": "#", "Folder": "Folder",
+    "Date": "Data", "From": "Od", "Subject": "Temat", "Attachments": "Załączniki", "File": "Plik",
+    "Earlier messages": "Wcześniejsze wiadomości", "Later messages": "Dalsze wiadomości",
+    "Select a message.": "Wybierz wiadomość.", "opened in Files": "otwarte w Plikach",
+    "Select a mail store. Messages are decoded in the sandbox.":
+        "Wybierz skrzynkę pocztową. Wiadomości są dekodowane w piaskownicy.",
+    "Open the evidence and partition where the store was found.":
+        "Otwórz dowód i partycję, na której znaleziono tę skrzynkę.",
 }

@@ -130,6 +130,7 @@ class PreviewView(QWidget):
             item = self.body_layout.takeAt(0)
             widget = None if item is None else item.widget()
             if widget is not None:
+                widget.hide()  # deleteLater waits for the event loop; never draw stale blocks meanwhile
                 widget.deleteLater()
         self.status.setText(message or tr("Select a file to preview it safely."))
         self.plugin_box.clear()

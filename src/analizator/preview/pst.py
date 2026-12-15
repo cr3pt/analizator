@@ -14,7 +14,7 @@ from analizator.preview import blocks
 from analizator.preview.blocks import MAX_ROWS, Block
 from analizator.preview.html_text import html_to_text
 from analizator.preview.mail_msg import RISKY, header_findings
-from analizator.preview.plugin import Options, PreviewError, Source
+from analizator.preview.plugin import NOLIST, Options, PreviewError, Source
 
 NAME = "pst"
 MAX_FOLDERS = 20_000
@@ -87,6 +87,10 @@ def message_blocks(m: Any, title: str) -> list[Block]:
     if not body and _get(m, "html_body"):
         body, found_links, _, _ = html_to_text(_text(_get(m, "html_body")))
         links = [list(x) for x in found_links]
+    if not body and (rtf := _get(m, "rtf_body")):
+        from analizator.preview.rtf import to_text
+
+        body, links = to_text(rtf if isinstance(rtf, bytes) else _text(rtf).encode("latin-1", errors="replace"))
     found: list[dict[str, str]] = []
     headers = _text(_get(m, "transport_headers"))
     if headers:
@@ -133,12 +137,14 @@ def render(src: Source, opts: Options) -> Iterator[Block]:
             ("type", CONTENT.get(pff.content_type, pff.content_type)), ("encryption", ENCRYPTION.get(pff.encryption_type, pff.encryption_type)),
             ("size", src.size), ("folders", len(folders)), ("messages", len(messages)),
             ("orphan items (recoverable)", pff.number_of_orphan_items)])
-        yield blocks.table("Folders", ["Folder", "Messages"], folders)
-        rows = [[i + 1, f, _text(_get(m, "delivery_time") or _get(m, "client_submit_time")),
-                 _text(_get(m, "sender_name")), _text(_get(m, "subject")), _get(m, "number_of_attachments") or 0]
-                for i, (f, m) in enumerate(messages[:MAX_ROWS])]
-        yield blocks.table("Messages", ["#", "Folder", "Date", "From", "Subject", "Attachments"], rows,
-                           len(messages) > MAX_ROWS)
+        if opts.query != NOLIST:
+            yield blocks.table("Folders", ["Folder", "Messages"], folders)
+            first = min(opts.offset, max(0, len(messages) - 1))
+            rows = [[i + 1, f, _text(_get(m, "delivery_time") or _get(m, "client_submit_time")),
+                     _text(_get(m, "sender_name")), _text(_get(m, "subject")), _get(m, "number_of_attachments") or 0]
+                    for i, (f, m) in enumerate(messages[first:first + MAX_ROWS], first)]
+            yield blocks.table("Messages", ["#", "Folder", "Date", "From", "Subject", "Attachments"], rows,
+                               len(messages) > first + MAX_ROWS)
         if messages:
             index = min(opts.page, len(messages) - 1)
             yield blocks.nav(index, len(messages), "message")
