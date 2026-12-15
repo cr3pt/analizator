@@ -42,6 +42,8 @@ EN = {
                          "accepted; case data never leaves this machine.",
     "NSRL_WARNING": "NSRL means a download of several GB and an import that can take hours; it needs tens of GB "
                     "of free space. Continue?",
+    "KNOWN_HINT": "Hides, in Files and in the filesystem events of the Timeline, files that a scan with a hash "
+                  "database (e.g. NSRL) found only on known-good lists. Their artifacts stay visible.",
 }
 _current = "en"
 

@@ -112,6 +112,7 @@ class Session:
             raise
         self.fs: Any = None
         self.fs_type = ""
+        self.partition_index: int | None = None  # resolved index of the opened partition
 
     def open_partition(self, index: int | None, volume: int = 0, snapshot: str | None = None) -> str:
         """Parsing runs in the sandboxed worker (T-012f2); one short worker per request."""
@@ -124,6 +125,7 @@ class Session:
             fs = InProcessFs(commands_fs.FS_FACTORY(commands_fs._in_process(self.img), part))
         self.fs = fs
         self.fs_type = str(fs.fs_type)
+        self.partition_index = part.index
         return self.fs_type
 
     def snapshots(self, volume: int = 0) -> list[tuple[str, str]]:

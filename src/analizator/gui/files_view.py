@@ -40,6 +40,7 @@ class FilesView(QSplitter):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.session: Session | None = None
+        self.hidden: set[str] = set()  # known-good paths not shown (View > Hide known files)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels([tr(h) for h in TREE_HEADERS])
         self.dates = DateFilterBar(lambda: self.session.tz if self.session else None)
@@ -93,6 +94,15 @@ class FilesView(QSplitter):
         self.dates.set_reference(*session.reference())
         self._populate(None, "/")
 
+    def set_hidden(self, paths: set[str], repopulate: bool = True) -> None:
+        """Rebuilds the tree from the root when the hidden set changes (expanded folders collapse)."""
+        self.hidden = set(paths)
+        if repopulate and self.session is not None:
+            current = self.current_path()
+            self.show_root(self.session)
+            if current and current not in self.hidden:
+                self.reveal(current)
+
     def clear(self) -> None:
         self.session = None
         self.tree.clear()
@@ -131,6 +141,8 @@ class FilesView(QSplitter):
         assert self.session is not None
         rule, tz = self.dates.rule(), self.session.tz
         for row in self.session.children(path):
+            if row.path in self.hidden:
+                continue
             m, a, c, b = (("" if ns is None else to_iso(ns, tz)) for ns in row.times)
             item = QTreeWidgetItem([row.name, human_size(row.size), b, m, a, c, row.flags])
             item.setData(0, PATH_ROLE, row.path)
@@ -192,7 +204,7 @@ class FilesView(QSplitter):
             return
         finally:
             QApplication.restoreOverrideCursor()
-        self.found.set_rows(rows)
+        self.found.set_rows([r for r in rows if r.get("path") not in self.hidden])
         self.found.setVisible(True)
         if cut:
             self.failed.emit(tr("Only the first {} matches are listed: narrow the dates.").format(len(rows)))

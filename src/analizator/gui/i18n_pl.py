@@ -113,6 +113,10 @@ PL: dict[str, str] = {
                   "Reguły YARA kompiluje, a sygnatury ClamAV wczytuje worker w sandboxie.",
     "NSRL_WARNING": "NSRL to kilka do kilkunastu GB pobierania i import trwający nawet kilka godzin; "
                     "potrzeba kilkudziesięciu GB wolnego miejsca. Kontynuować?",
+    # known files (NSRL)
+    "Hide known files (NSRL)": "Ukryj znane pliki (NSRL)", "known files hidden": "ukryte znane pliki",
+    "KNOWN_HINT": "Ukrywa w Plikach i w zdarzeniach systemu plików na Osi czasu pliki, które skan z bazą hashy "
+                  "(np. NSRL) znalazł wyłącznie na listach znanych-dobrych. Ich artefakty zostają widoczne.",
     # column filters and cell window (T-040i)
     "(empty)": "(puste)", "Filter: {}": "Filtr: {}", "Search values": "Szukaj wartości",
     "(Select all)": "(Zaznacz wszystko)", "Clear filter": "Wyczyść filtr",

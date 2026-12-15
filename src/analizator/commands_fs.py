@@ -14,13 +14,13 @@ from analizator import __version__
 from analizator import timeline as tl
 from analizator.commands import EXIT_OK, _case
 from analizator.contracts.types import Artifact, FileEntry, Partition
-from analizator.detect.hashlist import MAX_SIZE, HashDB, match_digests
+from analizator.detect.hashlist import HashDB
 from analizator.detect.yara_scan import compile_rules
 from analizator.fsbackend import InProcessFs, WorkerFs
-from analizator.hashing import Digests
 from analizator.imageio import open_image
 from analizator.isolated import IsolatedImage, open_evidence
 from analizator.isolated import partition_table as scan_partitions
+from analizator.known import Scope, digests_from, hidden_paths, record_hashes  # noqa: F401 - digests_from re-exported
 from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, yara_rules
 from analizator.timeutil import to_iso
 from analizator.unlock import audit_details, key_id, secret
@@ -149,9 +149,14 @@ def cmd_ls(a: argparse.Namespace) -> int:
             flag = " " if e.allocated else "*"
             print(f"{e.kind[0]}{flag} {e.size:>12} {row['mtime'] or '-':<32} {e.inode:>10} {printable(e.path)}")
 
-    with opened(a) as (_, fs, _part):
-        errors = fs.walk(path, a.recursive, show)
+    if a.hide_known and not a.case:
+        raise ValueError("--hide-known needs --case (a case scanned with --hashdb)")
+    with opened(a) as (_, fs, part):
+        hidden = hidden_paths(a, part)
+        errors = fs.walk(path, a.recursive, lambda e: None if e.path in hidden else show(e))
     _warn(errors)
+    if hidden:
+        print(f"hiding {len(hidden)} known files (NSRL/known-good) of this filesystem", file=sys.stderr)
     return EXIT_OK
 
 
@@ -175,24 +180,6 @@ def cmd_snapshots(a: argparse.Namespace) -> int:
         for s in v["snapshots"]:
             print(f"  xid={s['xid']:<10} {s['create'] or '-':<32} {printable(str(s['name']))}")
     return EXIT_OK
-
-
-_HEX = {"md5": 32, "sha1": 40, "sha256": 64}
-
-
-def digests_from(art: Artifact) -> Digests | None:
-    """Digests from a worker's file_digest artifact; None if malformed (worker data is hostile)."""
-    d = art.data
-    size = d.get("size")
-    if art.kind != "file_digest" or not isinstance(size, int) or type(size) is bool or size < 0:
-        return None
-    hexes: list[str] = []
-    for name, n in _HEX.items():
-        v = d.get(name)
-        if not isinstance(v, str) or len(v) != n or v.strip("0123456789abcdef"):
-            return None
-        hexes.append(v)
-    return Digests(size, *hexes)
 
 
 def _sandbox(a: argparse.Namespace | None = None) -> str:
@@ -264,6 +251,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
     case = _case(a)
     assert case is not None
     hdb = HashDB(a.hashdb) if a.hashdb else None
+    known = 0
     errors: list[str] = []
     counts: Counter[str] = Counter()
     severity: Counter[str] = Counter()
@@ -298,21 +286,13 @@ def cmd_scan(a: argparse.Namespace) -> int:
                 errors += fs.scan(dets, lambda art: store(_BY_MODULE.get(art.module, art.module))(art),
                                   rules[0] if rules else None, clam[0] if clam else None)
             if hdb is not None:
-                db = hdb
-
-                def match(art: Artifact) -> None:
-                    d = digests_from(art)
-                    if d is None:
-                        errors.append(f"invalid digest record for {art.source_path}")
-                        return
-                    for hit in match_digests(db, art.source_path, art.timestamp_ns, d):
-                        store("hashes")(hit)
-
                 tick("hashes", force=True)
-                errors += fs.digests(MAX_SIZE, match)
+                scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), getattr(a, "snapshot", None))
+                known = record_hashes(case.db, scope, fs, hdb, store("hashes"), errors)
             fs_type = fs.fs_type
         case.audit.append(case.examiner, "scan_done", a.image,
-                          details={"artifacts": dict(counts), "errors": len(dict.fromkeys(errors))})
+                          details={"artifacts": dict(counts), "errors": len(dict.fromkeys(errors)),
+                                   **({"known_files": known} if hdb is not None else {})})
     except Exception as exc:
         case.audit.append(case.examiner, "scan_failed", a.image, details={"error": str(exc)[:300]})
         raise
@@ -321,13 +301,15 @@ def cmd_scan(a: argparse.Namespace) -> int:
             hdb.close()
         case.close()
     out = {"fs_type": fs_type, "artifacts": dict(counts), "by_severity": dict(severity),
-           "errors": len(dict.fromkeys(errors))}
+           "errors": len(dict.fromkeys(errors)), **({"known_files": known} if hdb is not None else {})}
     if a.json:
         print(json.dumps(out, indent=2))
     else:
         print(f"fs_type={fs_type} artifacts={sum(counts.values())} errors={out['errors']}")
         for name, n in sorted(counts.items()):
             print(f"  {name}: {n}")
+        if hdb is not None:
+            print(f"known files (NSRL/known-good, hidden by --hide-known): {known}")
         for sev, n in sorted(severity.items()):
             print(f"  severity {sev}: {n}")
     _warn(errors)
@@ -337,6 +319,8 @@ def cmd_scan(a: argparse.Namespace) -> int:
 def cmd_timeline(a: argparse.Namespace) -> int:
     case = None
     arts: list[Artifact] = []
+    if a.hide_known and not a.case:
+        raise ValueError("--hide-known needs --case (a case scanned with --hashdb)")
     if a.case:
         if not (Path(a.case) / "case.db").is_file():
             raise ValueError(f"no case database in {a.case}")
@@ -345,10 +329,11 @@ def cmd_timeline(a: argparse.Namespace) -> int:
         arts = [Artifact(r["module"], r["kind"], r["source_path"], r["timestamp_ns"], r["data"],
                          tuple(r["attack"])) for r in case.db.artifacts()]
     try:
-        with opened(a) as (_, fs, _part):
+        with opened(a) as (_, fs, part):
+            hidden = hidden_paths(a, part)
             entries: list[FileEntry] = []
-            errors = fs.walk("/", True, entries.append)
-            events = tl.build(entries, arts)
+            errors = fs.walk("/", True, lambda e: None if e.path in hidden else entries.append(e))
+            events = tl.build(entries, arts)  # artifacts of known files stay: NSRL also lists hacking tools
         writer = tl.to_csv if a.format == "csv" else tl.to_json
         if a.out:
             with open(a.out, "w" if a.force else "x", encoding="utf-8", newline="") as fp:
@@ -358,6 +343,7 @@ def cmd_timeline(a: argparse.Namespace) -> int:
         if case:
             case.audit.append(case.examiner, "timeline_export", a.image,
                               details={"format": a.format, "events": len(events), "out": a.out,
+                                       "known_hidden": len(hidden) if a.hide_known else None,
                                        "sandbox": _sandbox(a), **audit_details(a)})
     finally:
         if case:
