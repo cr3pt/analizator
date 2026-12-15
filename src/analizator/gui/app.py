@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
-from analizator.gui import actions, i18n, jobs, runner, theme
+from analizator.gui import actions, i18n, jobs, known_view, runner, theme
 from analizator.gui.background import BackgroundJob, ScanStatus, on_finish
 from analizator.gui.case_fields import ask_new_case
 from analizator.gui.case_panel import CasePanel, StartPage, label
@@ -65,6 +65,8 @@ class MainWindow(QMainWindow):
         self.session: Session | None = None
         self.image: str | None = None
         self.unlocks: dict[str, jobs.Unlock] = {}  # image -> password/key, in memory only
+        self.known: set[str] = set()  # known-good (NSRL) paths of the opened filesystem
+        self.hide_known = known_view.initial()
         self.files = FilesView()
         self.files.failed.connect(self._error)
         self.artifacts = FilterTable(ARTIFACT_COLUMNS)
@@ -180,6 +182,7 @@ class MainWindow(QMainWindow):
         self.panel.show_case(view.name, self.examiner)
         self.ct.timeline_file = None
         self.ct.refresh()
+        known_view.refresh(self)
         if self.evidence.count():
             self.evidence.setCurrentRow(self.evidence.count() - 1)
         self._update_actions()
@@ -347,6 +350,7 @@ class MainWindow(QMainWindow):
         self.mail.view.reset()
         try:
             fs_type = self._open_partition()
+            known_view.refresh(self, repopulate=False)
             self.files.show_root(self.session)
         except ERRORS as exc:
             self.status.setText(printable(f"{self.image}: {exc}"))
@@ -354,7 +358,8 @@ class MainWindow(QMainWindow):
             return False
         snap = self.snapshot.currentData()
         self.status.setText(f"{printable(self.session.img.info().path)} | {fs_type}"
-                            + (printable(f" | snapshot {snap}") if snap else ""))
+                            + (printable(f" | snapshot {snap}") if snap else "")
+                            + (f" | {tr('known files hidden')}: {len(self.files.hidden)}" if self.files.hidden else ""))
         return True
 
     def _open_partition(self) -> str:
@@ -436,6 +441,7 @@ class MainWindow(QMainWindow):
         same_case = self.case is not None and self.case.dir == self.scan_case
         if same_case:
             self.ct.refresh()
+            known_view.refresh(self)  # a scan with a hash database records known files
         self._update_actions()
         title = bg.job.title
         if code == 0:
