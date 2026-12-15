@@ -5,6 +5,7 @@ through printable() so hostile names cannot inject control sequences.
 """
 import json
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from analizator.isolated import partition_table as scan_partitions
 from analizator.timeutil import to_iso
 
 MAX_PREVIEW = 1 << 20
+MAX_FOUND = 200_000
 HEX_PAGE = 4096
 _SEVERITY_ORDER = {"high": 0, "medium": 1, "info": 2}
 
@@ -31,6 +33,11 @@ class Row:
     mtime: str
     flags: str
     inode: int
+    times: tuple[int | None, int | None, int | None, int | None] = (None, None, None, None)  # m, a, c, b ns
+
+    def ns(self) -> dict[str, int | None]:
+        """Raw times under the keys gui/datefilter.FILE_FIELDS uses."""
+        return dict(zip(("mtime_ns", "atime_ns", "ctime_ns", "btime_ns"), self.times, strict=True))
 
     @property
     def is_dir(self) -> bool:
@@ -49,7 +56,19 @@ def human_size(n: int) -> str:
 def row_from_entry(e: FileEntry, tz: str | None = None) -> Row:
     flags = [f for f, on in (("deleted", not e.allocated), ("symlink", e.kind == "symlink")) if on]
     mtime = "" if e.mtime_ns is None else to_iso(e.mtime_ns, tz)
-    return Row(printable(e.path.rsplit("/", 1)[-1]), e.path, e.kind, e.size, mtime, ", ".join(flags), e.inode)
+    return Row(printable(e.path.rsplit("/", 1)[-1]), e.path, e.kind, e.size, mtime, ", ".join(flags), e.inode,
+               (e.mtime_ns, e.atime_ns, e.ctime_ns, e.btime_ns))
+
+
+def file_record(e: FileEntry, tz: str | None = None) -> dict[str, Any]:
+    """A row of the date search result table (T-063b)."""
+    def t(ns: int | None) -> str:
+        return "" if ns is None else to_iso(ns, tz)
+
+    row = row_from_entry(e, tz)
+    return {"path": printable(e.path), "size": e.size, "created": t(e.btime_ns), "modified": t(e.mtime_ns),
+            "accessed": t(e.atime_ns), "changed": t(e.ctime_ns), "flags": row.flags, "kind": e.kind,
+            **row.ns()}
 
 
 def hexdump(data: bytes, base: int = 0, width: int = 16) -> str:
@@ -80,6 +99,7 @@ class Session:
         """unlock: ("password" | "recovery" | "bek", secret) for an encrypted DMG, APFS or BitLocker volume;
         kept in memory only. key_id: BitLocker protector Identifier to use."""
         self.key_id = key_id
+        self.image_path = image
         _check_tz(tz)
         self.tz = tz
         self.unlock = unlock
@@ -132,6 +152,25 @@ class Session:
         rows = [row_from_entry(e, self.tz) for e in entries]
         rows.sort(key=lambda r: (not r.is_dir, r.name.lower()))
         return rows
+
+    def find(self, keep: Callable[[dict[str, Any]], bool], limit: int = MAX_FOUND) -> tuple[list[dict[str, Any]], bool]:
+        """Every entry of the volume whose record passes keep (one recursive walk in the worker);
+        (rows, truncated)."""
+        found: list[dict[str, Any]] = []
+
+        def sink(e: FileEntry) -> None:
+            if len(found) <= limit and e.kind != "dir" and keep(rec := file_record(e, self.tz)):
+                found.append(rec)
+
+        self._need_fs().walk("/", True, sink)
+        return found[:limit], len(found) > limit
+
+    def reference(self) -> tuple[int | None, str]:
+        """Default reference time for relative date bounds: image acquisition (T-063a)."""
+        from analizator.gui.datefilter import image_reference
+
+        acquired = getattr(self.img, "acquired", None)
+        return image_reference(self.image_path, acquired() if callable(acquired) else "", self.tz)
 
     def preview(self, path: str, offset: int = 0, size: int = HEX_PAGE) -> bytes:
         return self._need_fs().read(path, max(0, offset), max(0, min(size, MAX_PREVIEW)))
