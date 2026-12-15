@@ -21,7 +21,8 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 
 __all__ = ["SIMPLE", "scan_artifacts"]
 
-OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview"})
+OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
+                 "snapshots"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -32,7 +33,8 @@ META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page",
-         "query"}
+         "query", "snapshot"}
+MAX_SNAP_NAME = 255
 
 
 class TaskParamsError(ValueError):
@@ -44,7 +46,8 @@ def validate(params: Any) -> dict[str, Any]:
         raise TaskParamsError(f"invalid params keys: {sorted(params) if isinstance(params, dict) else params!r}")
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
          "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated", "secret_kind": None,
-         "container": None, "window": None, "clamav": None, "plugin": "auto", "page": 0, "query": "", **params}
+         "container": None, "window": None, "clamav": None, "plugin": "auto", "page": 0, "query": "", "snapshot": None,
+         **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -76,6 +79,9 @@ def validate(params: Any) -> dict[str, Any]:
         if not check_params(p["plugin"], p["page"], p["offset"], p["query"]):
             raise TaskParamsError("preview: unknown plugin, bad page, offset or query")
     _validate_container(p)
+    snap = p["snapshot"]
+    if snap is not None and (type(snap) is not str or not 0 < len(snap) <= MAX_SNAP_NAME):
+        raise TaskParamsError(f"snapshot must be a name of 1..{MAX_SNAP_NAME} characters")
     if p["secret_kind"] not in (None, "password", "recovery"):
         raise TaskParamsError("secret_kind must be password or recovery")
     if type(p["max_hits"]) is not int or not 0 < p["max_hits"] <= MAX_HITS:
@@ -121,17 +127,41 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[
                        {"size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256})
 
 
-def open_fs(image: Any, size: int, volume: int, secret: str | None = None, kind: str | None = None) -> Any:
-    """APFS container -> libfsapfs (one volume); anything else -> pytsk3."""
+def open_fs(image: Any, size: int, volume: int, secret: str | None = None, kind: str | None = None,
+            snapshot: str | None = None) -> Any:
+    """APFS container -> libfsapfs (one volume) or own parser (snapshot); anything else -> pytsk3."""
     from analizator.fs.apfs import ApfsFileSystem, is_apfs
 
-    if size >= 4096 and is_apfs(image):
+    apfs = size >= 4096 and is_apfs(image)
+    if snapshot is not None:
+        if not apfs:
+            raise ValueError("--snapshot needs an APFS container")
+        from analizator.fs.apfs_snapfs import ApfsSnapshotFileSystem
+
+        return ApfsSnapshotFileSystem(image, 0, size, volume, snapshot)
+    if apfs:
         if kind == "recovery":
             return ApfsFileSystem(image, 0, size, volume, recovery_key=secret)
         return ApfsFileSystem(image, 0, size, volume, password=secret)
     from analizator.fs.tsk import TskFileSystem
 
     return TskFileSystem(image, Partition(0, 0, size, "none", ""))
+
+
+def list_snapshots(ch: Channel, image: Any, size: int) -> None:
+    """One apfs_volume artifact per volume, with its snapshots (T-010d1)."""
+    from analizator.fs.apfs import is_apfs
+    from analizator.fs.apfs_snap import ApfsContainer
+
+    if size < 4096 or not is_apfs(image):
+        raise ValueError("not an APFS container")
+    c = ApfsContainer(image, 0, size)
+    for v in c.volumes():
+        snaps = [{"name": s.name[:MAX_NAME], "xid": s.xid, "create_ns": s.create_ns, "change_ns": s.change_ns}
+                 for s in c.snapshots(v)]
+        ch.artifact(Artifact(META_MODULE, "apfs_volume", "/", None,
+                             {"index": v.index, "name": v.name[:MAX_NAME], "role": v.role,
+                              "encrypted": not v.fs_flags & 1, "snapshots": snaps}))
 
 
 def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
@@ -147,8 +177,10 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         image = RemoteImage(ch, p["size"])
     if p["op"] == "carve" and p["scope"] == "all":
         return run_carve(ch, image, p, None)
+    if p["op"] == "snapshots":
+        return list_snapshots(ch, image, p["size"])
     if fs_factory is None:
-        fs = open_fs(image, p["size"], p["volume"], secret, p["secret_kind"])
+        fs = open_fs(image, p["size"], p["volume"], secret, p["secret_kind"], p["snapshot"])
     else:
         fs = fs_factory(image, Partition(0, 0, p["size"], "none", ""))
     # first message after hello: metadata for the parent, never stored as evidence

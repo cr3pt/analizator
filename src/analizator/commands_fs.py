@@ -99,7 +99,10 @@ def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
         volume = getattr(a, "volume", 0) or 0
         if not safe:
             print("WARNING: --unsafe-no-sandbox: evidence parsers run WITHOUT OS isolation", file=sys.stderr)
-        fs = (WorkerFs(img, part, volume=volume, sandbox=safe, unlock=unlock) if USE_WORKER
+        snapshot = getattr(a, "snapshot", None)
+        if snapshot is not None and not USE_WORKER:
+            raise ValueError("--snapshot needs the worker")
+        fs = (WorkerFs(img, part, volume=volume, sandbox=safe, unlock=unlock, snapshot=snapshot) if USE_WORKER
               else InProcessFs(FS_FACTORY(_in_process(img), part)))
         yield img, fs, part
 
@@ -138,6 +141,28 @@ def cmd_ls(a: argparse.Namespace) -> int:
     with opened(a) as (_, fs, _part):
         errors = fs.walk(path, a.recursive, show)
     _warn(errors)
+    return EXIT_OK
+
+
+def cmd_snapshots(a: argparse.Namespace) -> int:
+    a.snapshot = None
+    with opened(a) as (_, fs, _part):
+        if not isinstance(fs, WorkerFs):
+            raise ValueError("snapshots needs the worker")
+        vols = fs.apfs_volumes()
+    for v in vols:
+        for s in v.get("snapshots", []):
+            for k in ("create", "change"):
+                ns = s.get(f"{k}_ns")
+                s[k] = to_iso(ns, a.tz) if type(ns) is int and ns > 0 else None
+    if a.json:
+        print(json.dumps({"volumes": vols}, ensure_ascii=False))
+        return EXIT_OK
+    for v in vols:
+        enc = " (encrypted)" if v.get("encrypted") else ""
+        print(f"volume {v['index']}: {printable(str(v['name']))}{enc}, {len(v['snapshots'])} snapshot(s)")
+        for s in v["snapshots"]:
+            print(f"  xid={s['xid']:<10} {s['create'] or '-':<32} {printable(str(s['name']))}")
     return EXIT_OK
 
 
@@ -240,6 +265,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, "offset": part.offset,
                                        "volume": getattr(a, "volume", 0),
+                                       "snapshot": getattr(a, "snapshot", None),
                                        "detectors": dets + (["hashes"] if hdb else []), "hashdb": a.hashdb,
                                        "tool_version": __version__, "sandbox": _sandbox(a), **audit_details(a),
                                        "parser_process": "worker" if USE_WORKER else "in-process",
