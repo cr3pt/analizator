@@ -59,6 +59,7 @@ class FilesView(QSplitter):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.session: Session | None = None
+        self.hidden: set[str] = set()  # known-good paths not shown (View > Hide known files)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels([tr(h) for h in ("Name", "Size", "Modified", "Flags")])
         self.hex_view, self.text_view, self.meta_view = viewer(), viewer(), viewer()
@@ -85,6 +86,15 @@ class FilesView(QSplitter):
         self.session = session
         self.tree.clear()
         self._populate(None, "/")
+
+    def set_hidden(self, paths: set[str], repopulate: bool = True) -> None:
+        """Rebuilds the tree from the root when the hidden set changes (expanded folders collapse)."""
+        self.hidden = set(paths)
+        if repopulate and self.session is not None:
+            current = self.current_path()
+            self.show_root(self.session)
+            if current and current not in self.hidden:
+                self.reveal(current)
 
     def clear(self) -> None:
         self.session = None
@@ -122,6 +132,8 @@ class FilesView(QSplitter):
     def _populate(self, parent: QTreeWidgetItem | None, path: str) -> None:
         assert self.session is not None
         for row in self.session.children(path):
+            if row.path in self.hidden:
+                continue
             item = QTreeWidgetItem([row.name, human_size(row.size), row.mtime, row.flags])
             item.setData(0, PATH_ROLE, row.path)
             item.setData(0, KIND_ROLE, row.kind)

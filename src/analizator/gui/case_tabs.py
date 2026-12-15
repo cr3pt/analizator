@@ -4,6 +4,7 @@
 Kept out of app.py; it uses the window's case, target(), run(), tabs and artifacts.
 """
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import available_timezones
@@ -49,6 +50,8 @@ class CaseTabs:
         build.clicked.connect(self.build_timeline)
         self.timeline.toolbar.addWidget(build)
         self.timeline_file: str | None = None
+        self.range_pred: Callable[[dict], bool] | None = None
+        self.hidden: set[str] = set()
         self.annotations = FilterTable(ANNOTATION_COLUMNS)
         tabs.insertTab(2, self.timeline, tr("Timeline"))
         tabs.insertTab(3, self.annotations, tr("Notes && tags"))
@@ -74,9 +77,22 @@ class CaseTabs:
         except ValueError as exc:
             message(self.win, str(exc))
             return
-        self.timeline.predicate = None if start is None and stop is None else (
-            lambda row: in_range(row, start, stop))
-        self.win.artifacts.predicate = self.timeline.predicate
+        self.range_pred = None if start is None and stop is None else (lambda row: in_range(row, start, stop))
+        self._apply_predicates()
+
+    def set_hidden(self, paths: set[str]) -> None:
+        """Timeline: leave out filesystem events of these (printable) paths; artifacts stay."""
+        self.hidden = paths
+        self._apply_predicates()
+
+    def _apply_predicates(self) -> None:
+        rng, hidden = self.range_pred, self.hidden
+
+        def keep(row: dict) -> bool:
+            return (rng is None or rng(row)) and not (row.get("source") == "fs" and row.get("path") in hidden)
+
+        self.timeline.predicate = keep if rng is not None or hidden else None
+        self.win.artifacts.predicate = rng
         self.timeline.apply()
         self.win.artifacts.apply()
 
