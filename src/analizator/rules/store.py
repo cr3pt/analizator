@@ -78,8 +78,9 @@ class Store:
     def staging(self, name: str) -> Iterator[Path]:
         """Build area for one source; removed on error, swapped in by commit()."""
         self.ensure()
+        for old in self.root.glob(f".staging-{name}-*"):  # left by a killed run (e.g. a long NSRL import)
+            shutil.rmtree(old, ignore_errors=True)
         d = self.root / f".staging-{name}-{os.getpid()}"
-        shutil.rmtree(d, ignore_errors=True)
         d.mkdir()
         try:
             yield d
