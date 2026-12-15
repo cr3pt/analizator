@@ -23,7 +23,7 @@ from analizator.isolated import IsolatedImage, open_evidence
 from analizator.isolated import partition_table as scan_partitions
 from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, yara_rules
 from analizator.timeutil import to_iso
-from analizator.unlock import audit_details, secret
+from analizator.unlock import audit_details, key_id, secret
 
 MAX_WARNINGS = 20
 PROGRESS_EVERY = 0.5  # seconds between "progress:" lines of scan --progress
@@ -95,6 +95,9 @@ def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
     _check_tz(a.tz)
     safe = not getattr(a, "unsafe_no_sandbox", False)
     unlock = secret(a)  # legal basis and secret checked before any evidence is touched
+    kid = key_id(a)
+    if kid and not unlock:
+        raise ValueError("--key-id needs an unlock option (--recovery-key-env, --password-env, ...)")
     dmg_password = unlock[1] if unlock and unlock[0] == "password" else None
     with open_evidence(a.image, sandbox=safe, secret=dmg_password) as img:
         part = select_partition(img, a.partition, sandbox=safe)
@@ -104,9 +107,14 @@ def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
         snapshot = getattr(a, "snapshot", None)
         if snapshot is not None and not USE_WORKER:
             raise ValueError("--snapshot needs the worker")
-        fs = (WorkerFs(img, part, volume=volume, sandbox=safe, unlock=unlock, snapshot=snapshot) if USE_WORKER
-              else InProcessFs(FS_FACTORY(_in_process(img), part)))
+        fs = (WorkerFs(img, part, volume=volume, sandbox=safe, unlock=unlock, snapshot=snapshot, key_id=kid)
+              if USE_WORKER else InProcessFs(FS_FACTORY(_in_process(img), part)))
         yield img, fs, part
+        bl = getattr(fs, "bitlocker", None)
+        if bl:
+            u = bl.get("unlocked_with") or {}
+            print(f"BitLocker: unlocked with {printable(str(u.get('type')))} Identifier "
+                  f"{{{printable(str(u.get('identifier')))}}}", file=sys.stderr)
 
 
 def printable(s: str) -> str:
