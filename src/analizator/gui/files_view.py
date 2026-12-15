@@ -55,6 +55,8 @@ def viewer() -> QPlainTextEdit:
 class FilesView(QSplitter):
     failed = Signal(str)  # error text for the main window
     mail_found = Signal(str, str)  # (path, store format): a previewed file is a mailbox (T-055c)
+    export_requested = Signal()  # context menu (T-064)
+    hashlist_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -75,11 +77,23 @@ class FilesView(QSplitter):
         self.addWidget(self.tree)
         self.addWidget(self.tabs)
         self.setSizes([620, 480])
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._context_menu)
         self.tree.itemExpanded.connect(self._expand)
         self.tree.currentItemChanged.connect(self._select)
         self.tabs.currentChanged.connect(lambda _i: self._load_preview())
         self.preview_view.requested.connect(self._load_preview)
         self.preview_view.browse.connect(self._load_preview)
+
+    def _context_menu(self, pos: Any) -> None:
+        if self.session is None:
+            return
+        from PySide6.QtWidgets import QMenu
+
+        menu = QMenu(self.tree)
+        menu.addAction(tr("Export..."), self.export_requested.emit)
+        menu.addAction(tr("Hash list..."), self.hashlist_requested.emit)
+        menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     def show_root(self, session: Session) -> None:
         self.session = session
@@ -93,6 +107,10 @@ class FilesView(QSplitter):
             view.clear()
         self.preview_view.clear()
         self._previewed = None
+
+    def current_kind(self) -> str | None:
+        item = self.tree.currentItem()
+        return None if item is None else item.data(0, KIND_ROLE)
 
     def current_path(self) -> str | None:
         item = self.tree.currentItem()

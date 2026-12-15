@@ -66,6 +66,8 @@ class MainWindow(QMainWindow):
         self.unlocks: dict[str, jobs.Unlock] = {}  # image -> password/key, in memory only
         self.files = FilesView()
         self.files.failed.connect(self._error)
+        self.files.export_requested.connect(self.export_files)
+        self.files.hashlist_requested.connect(self.hash_list)
         self.artifacts = FilterTable(ARTIFACT_COLUMNS)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
@@ -122,7 +124,7 @@ class MainWindow(QMainWindow):
     def _update_actions(self) -> None:
         for name in ("add", "tag", "note", "bookmark", "report", "verify", "assistant", "memory"):
             self.actions_by_name[name].setEnabled(self.case is not None)
-        for name in ("scan", "timeline", "correlate"):
+        for name in ("scan", "timeline", "correlate", "export", "hashlist"):
             self.actions_by_name[name].setEnabled(self.case is not None and self.session is not None)
         if self.scanning:
             self.actions_by_name["scan"].setEnabled(False)
@@ -406,6 +408,16 @@ class MainWindow(QMainWindow):
             self._error(str(exc))
             return 1
         return self.run_background(job, then)
+
+    def export_files(self) -> int:
+        from analizator.gui.export_flow import export_selected
+
+        return export_selected(self)
+
+    def hash_list(self, out: str | None = None) -> int:
+        from analizator.gui.export_flow import hash_list
+
+        return hash_list(self, out)
 
     def run_background(self, job: jobs.Job, then: Callable[[int], object] | None = None) -> int:
         """One case-writing job at a time in the background (scan, memory scan, correlate)."""

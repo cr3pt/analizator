@@ -153,6 +153,12 @@ RecoveryWriter(out_dir, max_size, max_total).feed(artifact) -> rekord | None; cl
 Worker op "recover" (path, max_size); InProcessFs/WorkerFs.recover(max_size, sink, path="/").
 CLI: `recover IMAGE --case C [--partition N] [--path /] [--max-size] [--max-total] [--json]`; audyt recover_start / recover_done (sha256 manifestu) / recover_failed.
 
+## Eksport plikow i lista hashy (T-064)
+`recover.export_messages(fs, entries, max_size, errors)` = ten sam strumien `recover_data`, plik przydzielony czytany `fs.read(path, off, n)`; `RecoveryWriter(out_dir, max_size, max_total, namer=seq_name, keep_empty=False)`, `Namer = Callable[[int, str], str]`; `export_names.KeepNames()` (files/<oczyszczona sciezka>), `clean_component(name)`.
+Worker op "export" (path, recursive, max_size): `export_entries(fs, path, recursive)` = jeden plik albo drzewo; op "digests" ma teraz `path`. InProcessFs/WorkerFs `.export(path, recursive, max_size, sink)`, `.digests(max_size, sink, path="/")`.
+CLI: `export IMAGE --case C [--path P] [-r] [--keep-names] [--max-size] [--max-total] [--json]` -> <case>/exported/<UTC>/; audyt export_start/done/failed. `hashlist IMAGE --out X.csv [--path P] [--max-size] [--case C]` (kolumny md5,sha1,sha256,size,mtime_utc,path; plik nowy 0444); audyt hashlist_*.
+GUI: gui/export_flow.py (`export_selected(win)`, `hash_list(win, out)`), jobs.export_job/hashlist_job, FilesView.current_kind(), sygnaly export_requested/hashlist_requested.
+
 ## Carving (src/analizator/carve.py, fs/tsk_alloc.py, worker/tasks/fs_carve.py; T-033b)
 carve.TYPES {jpeg, png, gif, pdf, zip} -> (regex naglowka, funkcja konca, max rozmiar); header_regex(types); carve_range(read, start, end, types) -> (typ, offset, dlugosc); carve_messages(...) -> strumien recover_data ze sciezka "carved/<typ>@<offset w partycji>".
 tsk_alloc.unallocated_ranges(TskFileSystem) -> [(start, end)] bajtow; merge(), complement().

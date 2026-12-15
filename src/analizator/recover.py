@@ -13,6 +13,7 @@ import binascii
 import hashlib
 import os
 from collections.abc import Callable, Iterable, Iterator
+from functools import partial
 from typing import Any
 
 from analizator.contracts.types import Artifact, FileEntry
@@ -44,7 +45,7 @@ def recover_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, error
             reason = "metadata reused" if size is None else f"larger than {max_size} bytes"
             yield _msg(seq, e, offset=0, b64="", last=True, error=reason)
             continue
-        yield from _file(seq, e, size, lambda off, n, ino=e.inode: fs.read_inode(ino, off, n))
+        yield from _file(seq, e, size, partial(fs.read_inode, e.inode))
 
 
 def export_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, errors: list[str]) -> Iterator[Artifact]:
@@ -60,7 +61,7 @@ def export_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, errors
         if e.size > max_size:
             yield _msg(seq, e, offset=0, b64="", last=True, error=f"larger than {max_size} bytes")
             continue
-        yield from _file(seq, e, e.size, lambda off, n, path=e.path: fs.read(path, off, n))
+        yield from _file(seq, e, e.size, partial(fs.read, e.path))
 
 
 def _file(seq: int, e: FileEntry, size: int, read: Callable[[int, int], bytes]) -> Iterator[Artifact]:

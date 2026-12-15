@@ -12,7 +12,6 @@ import hashlib
 import io
 import os
 import time
-from pathlib import Path
 from typing import Any
 
 from analizator import __version__

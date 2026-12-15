@@ -206,4 +206,12 @@ PL: dict[str, str] = {
     "executable": "plik wykonywalny", "registry hive": "hive rejestru", "linked disk": "powiązany dysk",
     "file on disk": "plik na dysku", "no file on disk": "brak pliku na dysku", "URL in history": "URL w historii",
     "not in disk history": "brak w historii na dysku",
+    # T-064 export and hash list
+    "Export files...": "Eksportuj pliki...", "Hash list...": "Lista hashy...", "Export...": "Eksportuj...",
+    "Export files": "Eksport plików", "Include subfolders": "Z podfolderami",
+    "Keep names (cleaned; default: numbered .bin files and a manifest)":
+        "Zachowaj nazwy (oczyszczone; domyślnie numerowane pliki .bin i manifest)",
+    "Files are written read-only into the case folder, exported/.":
+        "Pliki trafiają tylko do odczytu do folderu sprawy, exported/.",
+    "Open a case and an image first.": "Najpierw otwórz sprawę i obraz.", "Hash list (.csv)": "Lista hashy (.csv)",
 }

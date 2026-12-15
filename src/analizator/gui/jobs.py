@@ -163,6 +163,21 @@ def memory_correlate_job(case: str, dump: str, target: Target, examiner: str | N
     return Job(f"Correlate {Path(dump).name} with {Path(target.image).name}", args, env=target.env())
 
 
+def export_job(case: str, target: Target, path: str, recursive: bool, keep_names: bool,
+               examiner: str | None = None) -> Job:
+    """Allocated files out of the evidence into <case>/exported/ (T-064)."""
+    args = ["export", *_case(case, examiner), *target.args(), "--path", path]
+    args += ["-r"] if recursive else []
+    args += ["--keep-names"] if keep_names else []
+    return Job(f"Export {path}", tuple(args), env=target.env())
+
+
+def hashlist_job(case: str, target: Target, out: str, path: str = "/", examiner: str | None = None) -> Job:
+    """CSV of MD5/SHA-1/SHA-256 of allocated files (T-064b)."""
+    args = ("hashlist", *_case(case, examiner), *target.args(), "--path", path, "--out", out)
+    return Job(f"Hash list {path}", args, writes=out, env=target.env())
+
+
 def timeline_job(case: str, target: Target, out: str, examiner: str | None = None) -> Job:
     """JSON timeline; times stay as nanoseconds in ts_ns, so the GUI can show any time zone."""
     args = ("timeline", *_case(case, examiner), *target.args(), "--format", "json", "--out", out)
