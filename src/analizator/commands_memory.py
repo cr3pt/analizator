@@ -91,7 +91,7 @@ def cmd_memory_scan(a: argparse.Namespace) -> int:
     try:
         sha = _register(case, path)
         case.audit.append(case.examiner, "memory_scan_start", path, sha256=sha, details={
-            "patterns": specs, "banners": not a.no_banners, "max_hits": a.max_hits, "tool_version": __version__,
+            "patterns": specs, "banners": not a.no_banners, "carve": not a.no_carve, "max_hits": a.max_hits, "tool_version": __version__,
             "sandbox": _sandbox(a), **({"yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}}
                                        if rules else {})})
 
@@ -99,7 +99,8 @@ def cmd_memory_scan(a: argparse.Namespace) -> int:
             case.db.add_artifact(art)
             counts[art.kind] = counts.get(art.kind, 0) + 1
 
-        params = {"op": "scan", "patterns": specs or None, "banners": not a.no_banners, "max_hits": a.max_hits}
+        params = {"op": "scan", "patterns": specs or None, "banners": not a.no_banners, "max_hits": a.max_hits,
+                  "carve": not a.no_carve}
         info, errors = run_memory(path, params, sink, _progress(a), _sandboxed(a), rules[0] if rules else None)
         case.db.add_artifact(_dump_artifact(path, info))
         case.audit.append(case.examiner, "memory_scan_done", path, sha256=sha,
@@ -136,6 +137,8 @@ def add_parser(sub: Any, case: argparse.ArgumentParser) -> None:
     sc.add_argument("-i", "--ignore-case", action="store_true", help="ASCII case-insensitive")
     sc.add_argument("--yara", metavar="PATH|installed", help="YARA rules (file, folder or `installed`)")
     sc.add_argument("--no-banners", action="store_true", help="do not look for kernel version banners")
-    sc.add_argument("--max-hits", type=int, default=10_000)
+    sc.add_argument("--no-carve", action="store_true",
+                    help="skip URLs, e-mails, endpoints, command lines, shell history, PE/ELF/Mach-O and hive headers")
+    sc.add_argument("--max-hits", type=int, default=10_000, help="limit of text/regex and YARA hits")
     sc.add_argument("--progress", action="store_true", help="progress lines on stderr")
     sc.set_defaults(func=cmd_memory_scan)
