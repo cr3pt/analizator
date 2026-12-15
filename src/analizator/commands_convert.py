@@ -5,7 +5,8 @@
 Containers (E01, DMG, VMDK, VHD(X), qcow2, sparse*) are decoded only in the sandboxed worker,
 which streams the bytes; the parent hashes them (MD5/SHA-1/SHA-256) and writes the new image
 exclusively (0444), then re-reads it to verify, as `acquire` does. `--partition N` converts one
-partition; with an unlock option it is written decrypted (BitLocker), which needs --legal-basis.
+partition; with an unlock option it is written decrypted (BitLocker, LUKS, VeraCrypt), which needs
+--legal-basis.
 Without --partition an unlock option only opens an encrypted DMG.
 The source is never written.
 """

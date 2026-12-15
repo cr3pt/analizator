@@ -79,6 +79,7 @@ PL: dict[str, str] = {
         "Dowód jest zaszyfrowany (DMG, wolumen APFS z FileVault lub wolumin BitLocker)",
     "Recovery key (FileVault or BitLocker)": "Klucz odzyskiwania (FileVault lub BitLocker)",
     "BitLocker startup key file (.BEK)": "Plik klucza startowego BitLocker (.BEK)",
+    "VeraCrypt / TrueCrypt password": "Hasło VeraCrypt / TrueCrypt", "PIM (optional)": "PIM (opcjonalnie)",
     "BitLocker startup key file": "Plik klucza startowego BitLocker", "Choose...": "Wybierz...",
     "Any protector": "Dowolny protektor", "Key Identifier (BitLocker)": "Identyfikator klucza (BitLocker)",
     "BitLocker: the Identifier shown next to the recovery key (Microsoft account, manage-bde, printout)":

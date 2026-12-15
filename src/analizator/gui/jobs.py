@@ -29,19 +29,22 @@ class Job:
 class Unlock:
     """Password (encrypted DMG, APFS or BitLocker volume), FileVault/BitLocker recovery key or BitLocker
     startup key file (.BEK; secret = its path), with the legal basis for it. key_id: BitLocker protector
-    Identifier to try only that protector."""
-    kind: str  # "password" | "recovery" | "bek"
+    Identifier to try only that protector. kind "veracrypt": VeraCrypt/TrueCrypt password and optional PIM."""
+    kind: str  # "password" | "recovery" | "bek" | "veracrypt"
     secret: str = field(repr=False)
     legal_basis: str
     key_id: str | None = None
+    pim: int | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
-        if self.kind not in ("password", "recovery", "bek"):
+        if self.kind not in ("password", "recovery", "bek", "veracrypt"):
             raise ValueError(f"unknown unlock kind {self.kind!r}")
         if not self.secret:
             raise ValueError("empty password" if self.kind != "bek" else "choose the .BEK file")
         if not self.legal_basis.strip():
             raise ValueError("unlocking needs a legal basis (warrant, consent, ...)")
+        if self.pim is not None and (self.kind != "veracrypt" or not 0 < self.pim <= 2_000_000):
+            raise ValueError("PIM must be 1..2000000 (VeraCrypt only)")
         if self.key_id is not None:
             import uuid
 
@@ -53,6 +56,8 @@ class Unlock:
     def args(self) -> list[str]:
         if self.kind == "bek":
             out = ["--bek-file", self.secret]
+        elif self.kind == "veracrypt":
+            out = ["--veracrypt", "--password-env", SECRET_VAR, *(["--pim", str(self.pim)] if self.pim else [])]
         else:
             out = ["--password-env" if self.kind == "password" else "--recovery-key-env", SECRET_VAR]
         out += ["--key-id", self.key_id] if self.key_id else []
@@ -67,6 +72,8 @@ class Unlock:
             from analizator.unlock import bek_hex
 
             return "bek", bek_hex(self.secret)
+        if self.kind == "veracrypt":
+            return "veracrypt", f"{self.pim or ''}:{self.secret}"
         return self.kind, self.secret
 
 

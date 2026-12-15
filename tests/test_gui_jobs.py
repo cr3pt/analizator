@@ -207,3 +207,16 @@ def test_unlock_secret_stays_out_of_argv_and_repr():
         with pytest.raises(ValueError):
             jobs.Unlock(*bad)
     assert "KEY" not in repr(rk)
+
+
+def test_veracrypt_unlock_args_and_pair():
+    u = jobs.Unlock("veracrypt", "tajne:haslo", "nakaz", pim=7)
+    a = build_parser().parse_args(["ls", *jobs.Target("x.hc", unlock=u).args()])
+    assert (a.veracrypt, a.pim, a.password_env) == (True, 7, jobs.SECRET_VAR)
+    assert u.pair() == ("veracrypt", "7:tajne:haslo") and "tajne" not in repr(u) and "pim" not in repr(u)
+    assert jobs.Unlock("veracrypt", "p", "n").pair() == ("veracrypt", ":p")
+    for pim in (0, -1, 2_000_001):
+        with pytest.raises(ValueError):
+            jobs.Unlock("veracrypt", "p", "n", pim=pim)
+    with pytest.raises(ValueError):
+        jobs.Unlock("password", "p", "n", pim=5)

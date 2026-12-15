@@ -40,8 +40,10 @@ dmg = ["pyliblzfse>=0.4.1", "cryptography>=51.0.1"]
 # yet, so they compile (Xcode CLT / gcc; MSVC on Windows). Without it 7z goes through libarchive.
 7z = ["py7zr>=1.1.4"]
 expose = ["mfusepy>=3.2.0"]  # T-070: needs libfuse / macFUSE / WinFsp on the host
+# LUKS / VeraCrypt (T-071): argon2-cffi runs Argon2 single-threaded (the sandboxed worker cannot clone)
+crypto = ["cryptography>=51.0.1", "argon2-cffi>=25.1.0"]
 preview = []  # kept for old install commands; the decoders are core dependencies now
-all = ["analizator[fs,e01,apfs,yara,gui,dmg,preview,expose]"]
+all = ["analizator[fs,e01,apfs,yara,gui,dmg,preview,expose,crypto]"]
 
 [project.urls]
 Source = "https://github.com/cr3pt/analizator"

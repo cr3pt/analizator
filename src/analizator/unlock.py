@@ -1,6 +1,6 @@
 # FILE: src/analizator/unlock.py
-"""Unlocking encrypted APFS volumes (T-010c), DMGs (T-008b3) and BitLocker (T-058): only with a legal
-basis, never via argv.
+"""Unlocking encrypted APFS volumes (T-010c), DMGs (T-008b3), BitLocker (T-058), LUKS and VeraCrypt
+(T-071): only with a legal basis, never via argv.
 
 The secret comes from an environment variable named by the examiner or from a terminal prompt.
 It reaches the parser worker only through its environment (never argv, never a file); the worker
@@ -15,6 +15,7 @@ from typing import Any
 SECRET_ENV = "ANALIZATOR_WORKER_SECRET"
 KINDS = ("password", "recovery", "bek")
 MAX_BEK = 4096
+MAX_PIM = 2_000_000
 
 
 def add_arguments(p: argparse.ArgumentParser) -> None:
@@ -26,6 +27,9 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     g.add_argument("--bek-file", metavar="PATH", help="BitLocker: unlock with a startup key file (.BEK)")
     p.add_argument("--key-id", metavar="GUID",
                    help="BitLocker: use only the protector with this Identifier (see 'bitlocker')")
+    p.add_argument("--veracrypt", action="store_true",
+                   help="the volume is VeraCrypt/TrueCrypt (no signature to detect): unlock it with the password")
+    p.add_argument("--pim", metavar="N", type=int, help="VeraCrypt: Personal Iterations Multiplier (with --veracrypt)")
     p.add_argument("--legal-basis", metavar="TEXT",
                    help="required with an unlock option: authorisation (warrant, consent, ...) for the audit log")
 
@@ -44,11 +48,13 @@ def secret(a: argparse.Namespace) -> tuple[str, str] | None:
     """(kind, secret) or None. Raises ValueError without a legal basis or an empty secret."""
     method = _method(a)
     if method is None:
+        if getattr(a, "veracrypt", False) or getattr(a, "pim", None) is not None:
+            raise ValueError("--veracrypt/--pim need --password-env or --password-prompt")
         return None
     if not (getattr(a, "legal_basis", None) or "").strip():
         raise ValueError("unlocking an encrypted volume requires --legal-basis")
     if method == "password-prompt":
-        value = getpass.getpass("Password (APFS volume / DMG / BitLocker): ")
+        value = getpass.getpass("Password (APFS / DMG / BitLocker / LUKS / VeraCrypt): ")
     elif method == "bek-file":
         return "bek", bek_hex(a.bek_file)
     else:
@@ -56,7 +62,21 @@ def secret(a: argparse.Namespace) -> tuple[str, str] | None:
         value = os.environ.get(var, "")
     if not value:
         raise ValueError("empty secret")
+    if getattr(a, "veracrypt", False) or getattr(a, "pim", None) is not None:
+        return "veracrypt", _veracrypt(a, method, value)
     return ("recovery" if method == "recovery-key-env" else "password"), value
+
+
+def _veracrypt(a: argparse.Namespace, method: str, value: str) -> str:
+    """Worker secret "PIM:password" (fs/veracrypt.parse_secret)."""
+    pim = getattr(a, "pim", None)
+    if not getattr(a, "veracrypt", False) or method not in ("password-env", "password-prompt"):
+        raise ValueError("--pim needs --veracrypt, and --veracrypt a password (--password-env/--password-prompt)")
+    if pim is not None and not 0 < pim <= MAX_PIM:
+        raise ValueError(f"--pim must be 1..{MAX_PIM}")
+    if len(value.encode("utf-8")) > 128:
+        raise ValueError("VeraCrypt passwords are at most 128 bytes")
+    return f"{pim or ''}:{value}"
 
 
 def bek_hex(path: str) -> str:
@@ -91,7 +111,9 @@ def audit_details(a: argparse.Namespace) -> dict[str, Any]:
     method = _method(a)
     if not method:
         return {}
-    out = {"method": method, "legal_basis": a.legal_basis.strip()[:500]}
+    out: dict[str, Any] = {"method": method, "legal_basis": a.legal_basis.strip()[:500]}
+    if getattr(a, "veracrypt", False):
+        out["veracrypt"] = True  # the PIM is part of the secret: not logged
     kid = key_id(a)
     return {"unlock": {**out, "key_id": kid} if kid else out}
 

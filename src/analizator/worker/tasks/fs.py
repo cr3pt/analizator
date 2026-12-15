@@ -7,7 +7,8 @@ The parent exposes ONE partition window as evidence (offsets start at 0). Operat
 - digests: stream "file_digest" artifacts (MD5/SHA-1/SHA-256); the parent matches hash lists
 - search:  full-text / regex hits ("search_hit" artifacts, detect/search.py)
 - preview: safe preview blocks of one file (preview/run.py, T-044)
-- bitlocker: BitLocker metadata and protectors; any BitLocker partition is decrypted first (T-058)
+- bitlocker: BitLocker metadata and protectors; BitLocker, LUKS and (on request) VeraCrypt volumes
+  are decrypted first (T-058, T-071, fs_crypto.py)
 Params are validated strictly; anything unexpected is a hard error (exit 2).
 """
 import base64
@@ -17,8 +18,9 @@ from typing import Any, BinaryIO
 from analizator import __version__
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.worker.client import Channel, RemoteImage
-from analizator.worker.tasks.fs_bitlocker import SECRET_KINDS, valid_key_id
+from analizator.worker.tasks.fs_bitlocker import valid_key_id
 from analizator.worker.tasks.fs_carve import run_carve
+from analizator.worker.tasks.fs_crypto import SECRET_KINDS
 from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_clamav
 
 __all__ = ["SIMPLE", "scan_artifacts"]
@@ -87,7 +89,7 @@ def validate(params: Any) -> dict[str, Any]:
     if snap is not None and (type(snap) is not str or not 0 < len(snap) <= MAX_SNAP_NAME):
         raise TaskParamsError(f"snapshot must be a name of 1..{MAX_SNAP_NAME} characters")
     if p["secret_kind"] not in SECRET_KINDS or not valid_key_id(p["key_id"]):
-        raise TaskParamsError("secret_kind must be password, recovery or bek and key_id a GUID")
+        raise TaskParamsError("secret_kind must be password, recovery, bek or veracrypt and key_id a GUID")
     if type(p["max_hits"]) is not int or not 0 < p["max_hits"] <= MAX_HITS:
         raise TaskParamsError(f"max_hits must be 1..{MAX_HITS}")
     dets = p["detectors"]
@@ -186,16 +188,23 @@ def list_snapshots(ch: Channel, image: Any, size: int) -> None:
                               "encrypted": not v.fs_flags & 1, "snapshots": snaps}))
 
 
+def _size(view: Any, image: Any, p: dict[str, Any]) -> int:
+    """Window size, or the decrypted volume's size once an encryption layer replaced the image."""
+    return int(p["size"]) if view is image else int(view.info().size)
+
+
 def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     from analizator.unlock import take_from_env
     from analizator.worker.tasks import fs_bitlocker as bitlocker
+    from analizator.worker.tasks import fs_crypto as crypto
 
     secret = take_from_env()  # first thing: out of os.environ before any evidence is parsed
     image: Any
     if p["container"] is not None:
         from analizator.worker.container import Window, open_container
 
-        image = Window(open_container(ch, p["container"], secret), *p["window"])
+        dmg_secret = None if p["secret_kind"] == "veracrypt" else secret
+        image = Window(open_container(ch, p["container"], dmg_secret), *p["window"])
     else:
         image = RemoteImage(ch, p["size"])
     if p["op"] == "bitlocker":
@@ -203,15 +212,17 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     if p["op"] in ("dump", "serve"):  # decoded bytes of the window; decrypted only with a secret (T-065/T-070)
         from analizator.worker.tasks.fs_dump import run_dump, run_serve
 
-        src = bitlocker.layer(ch, image, p, secret) if secret else image
-        return (run_dump if p["op"] == "dump" else run_serve)(ch, src, p["size"])
-    image = bitlocker.layer(ch, image, p, secret)
+        src = crypto.layer(ch, image, p, secret) if secret else image
+        return (run_dump if p["op"] == "dump" else run_serve)(ch, src, _size(src, image, p))
+    plain = crypto.layer(ch, image, p, secret)
+    p, image = {**p, "size": _size(plain, image, p)}, plain
     if p["op"] == "carve" and p["scope"] == "all":
         return run_carve(ch, image, p, None)
     if p["op"] == "snapshots":
         return list_snapshots(ch, image, p["size"])
     if fs_factory is None:
-        fs = open_fs(image, p["size"], p["volume"], secret, p["secret_kind"], p["snapshot"])
+        fs_secret = None if p["secret_kind"] == "veracrypt" else secret
+        fs = open_fs(image, p["size"], p["volume"], fs_secret, p["secret_kind"], p["snapshot"])
     else:
         fs = fs_factory(image, Partition(0, 0, p["size"], "none", ""))
     # first message after hello: metadata for the parent, never stored as evidence

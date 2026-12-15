@@ -161,6 +161,11 @@ Worker op "dump" (fs task, okno partycji; z sekretem przez bitlocker.layer): art
 Worker op "serve" (fs_dump.run_serve): petla `ch.stat(CONTROL)` -> `offset << 20 | length` (length <= 512 KiB) albo None = koniec; odpowiedz image_chunk. `WorkerFs.serve(next_request, sink)`, `_ControlHandler(inner, CONTROL, next_request)`, `WorkerFs._run(..., wrap=)`.
 expose.py: `DirectSource(img, part)`, `Window(src, offset, size)`, `WorkerSource(worker_fs, size)` (.read(offset, size), .size, .bytes_served, .close()), `SourceError`. expose_fuse.py: `mount_options(platform)`, `build_ops(fuse, files, mtime)`, `run(files, mountpoint)`, `load_fuse()`. CLI `expose IMAGE MOUNTPOINT [--partition N] [unlock] [--case C]`.
 
+## LUKS i VeraCrypt (T-071)
+fs/luks.py: `detect(head4096) -> 1|2|None`, `unlock(img, password) -> Unlocked{version, cipher: Cipher(name, mode), key, offset, size, sector_size, iv_tweak, keyslot, iv_unit}`, `LuksVolume(img, u)` (ImageSource), `decrypt(cipher, key, data, first_sector, sector_size, iv_unit)`, `af_merge`, `pbkdf2`, `argon2(kind, secret, salt, t, mem_kib, lanes, n)` (argon2-cffi, threads=1), `LuksError`.
+fs/veracrypt.py: `parse_secret("PIM:haslo") -> (pim, haslo)`, `unlock(img, secret) -> Unlocked{header: Header, which normal|hidden|backup|hidden backup, kdf, key, offset, size}`, `info(u) -> dict`, `VeraCryptVolume(img, u)`, `VeraCryptError`.
+worker/tasks/fs_crypto.py: `layer(ch, img, p, secret)` (BitLocker -> LUKS -> VeraCrypt gdy secret_kind "veracrypt"), `SECRET_KINDS = (None, password, recovery, bek, veracrypt)`; meta worker.fs/luks_volume_unlocked, worker.fs/veracrypt_volume_unlocked; scan: fs.luks/luks_volume, fs.veracrypt/veracrypt_volume. unlock.py: `--veracrypt`, `--pim N` -> sekret ("veracrypt", "PIM:haslo"); audyt unlock.veracrypt=true (bez PIM). GUI: jobs.Unlock(kind "veracrypt", ..., pim=None).
+
 ## ISO 9660 i UDF (T-069)
 `fs.udf.is_udf(src, size)`, `UdfFileSystem(src, offset, length)` (fs_type "udf"; vol: block_size, maps, name); `fs.iso9660.is_iso9660(src, size)`, `Iso9660FileSystem(src, offset, length)` (fs_type "iso9660", rock_ridge, volume_name). Oba: walk/stat/read/xattrs jak FileSystem, bledy UdfError/IsoError (ValueError). worker/tasks/fs.open_fs: UDF -> ISO 9660 -> pytsk3.
 
