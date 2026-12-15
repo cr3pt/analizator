@@ -1,0 +1,88 @@
+# FILE: src/analizator/memory/run.py
+"""Parent side of memory dump analysis (T-059): serve the dump to the "memory" worker, check what
+comes back. The dump is only pread here (like a RAW image); every header is parsed in the worker."""
+import os
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Any
+
+from analizator.contracts.types import Artifact
+from analizator.imageio.raw import RawImage
+from analizator.memory.formats import KINDS
+from analizator.worker.evidence import image_handler
+from analizator.worker.limits import Limits
+
+TASK = "analizator.worker.tasks.memory"
+META_MODULE = "worker.memory"
+LIMITS = Limits(memory_bytes=1 << 30, cpu_seconds=7 * 86_400, wall_seconds=7 * 86_400.0, max_artifacts=2_000_000)
+ALLOWED = {("memory", "memory_hit"), ("memory", "kernel_banner"), ("memory.yara", "yara_match")}
+MAX_DEPTH, MAX_ITEMS, MAX_STR = 4, 64, 512
+
+
+class MemoryDumpError(RuntimeError):
+    pass
+
+
+def clean(v: Any, depth: int = 0) -> Any:
+    """JSON-like value from the worker, bounded in depth, length and size."""
+    if v is None or type(v) in (bool, int, float):
+        return v
+    if type(v) is str:
+        return v[:MAX_STR]
+    if depth >= MAX_DEPTH:
+        return None
+    if type(v) is list:
+        return [clean(x, depth + 1) for x in v[:MAX_ITEMS]]
+    if type(v) is dict:
+        return {str(k)[:64]: clean(x, depth + 1) for k, x in list(v.items())[:MAX_ITEMS]}
+    return None
+
+
+def _info(d: dict[str, Any]) -> dict[str, Any]:
+    out = clean(d)
+    if out.get("format") not in KINDS or any(type(out.get(k)) is not int or out[k] < 0
+                                             for k in ("file_size", "runs", "mapped_bytes", "max_address")):
+        raise MemoryDumpError("worker sent an invalid memory_info")
+    return out
+
+
+def run_memory(path: str, params: dict[str, Any], sink: Callable[[Artifact], None] | None = None,
+               progress: Callable[[int, int], None] | None = None, sandbox: bool = True,
+               yara_rules: bytes | None = None) -> tuple[dict[str, Any], list[str]]:
+    """(memory_info, worker errors). Hits go to sink with source_path = the dump's absolute path."""
+    from analizator.detect.yara_scan import RULES_FILE
+    from analizator.worker.supervisor import run_worker
+
+    path = os.path.abspath(path)
+    info: list[dict[str, Any]] = []
+
+    def on_artifact(a: Artifact) -> None:
+        if a.module == META_MODULE:
+            if a.kind == "memory_info" and not info:
+                info.append(_info(dict(a.data)))
+            elif a.kind == "scan_progress" and progress is not None:
+                done, total = a.data.get("done"), a.data.get("total")
+                if type(done) is int and type(total) is int:
+                    progress(done, total)
+            return
+        if (a.module, a.kind) not in ALLOWED or sink is None:
+            raise MemoryDumpError(f"worker sent an unexpected artifact {a.module}/{a.kind}")
+        sink(replace(a, source_path=path, data=clean(dict(a.data)), attack=()))
+
+    img = RawImage(path)
+    try:
+        size = img.info().size
+        if size <= 0:
+            raise MemoryDumpError(f"{path}: the dump is empty")
+        files = {RULES_FILE: yara_rules} if yara_rules is not None else None
+        res = run_worker(TASK, LIMITS, image_handler(img), params={**params, "size": size, "yara": files is not None},
+                         on_artifact=on_artifact, files=files, sandbox=sandbox)
+    finally:
+        img.close()
+    errors = list(res.errors)
+    if res.status == "failed" or (res.status == "ok" and not info):
+        raise MemoryDumpError("; ".join(errors[-3:]) or "the worker sent no memory_info")
+    if res.status != "ok":
+        last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]
+        raise MemoryDumpError(f"memory worker {res.status}: {'; '.join([*errors[-3:], *last])}"[:500])
+    return info[0], errors
