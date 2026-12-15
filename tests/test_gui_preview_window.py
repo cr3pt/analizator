@@ -1,4 +1,4 @@
-"""Paged hex/ASCII view and the separate preview window (T-060), offscreen."""
+"""Paged hex/ASCII view and the separate preview window (T-062), offscreen."""
 import os
 
 import pytest

@@ -1,5 +1,5 @@
 # FILE: src/analizator/gui/files_view.py
-"""Directory tree with hex / text / metadata / safe preview of one opened image (T-020c, T-040b, T-060).
+"""Directory tree with hex / text / metadata / safe preview of one opened image (T-020c, T-040b, T-062).
 
 Evidence-derived text is always PLAIN text (QTreeWidgetItem, setPlainText). All parsing happens in the
 sandboxed worker through gui/model.Session. A double click on a file asks for its own preview window.
@@ -30,7 +30,7 @@ class FilesView(QSplitter):
         self.hex_view, self.meta_view = self.tabs.hex_view, self.tabs.meta_view
         self.text_pane, self.text_view = self.tabs.text_pane, self.tabs.text_pane.text_view
         self.preview_view = self.tabs.preview_view
-        self.windows: list[PreviewWindow] = []  # open preview windows of this session (T-060)
+        self.windows: list[PreviewWindow] = []  # open preview windows of this session (T-062)
         self.tree.setAlternatingRowColors(True)
         self.tree.setUniformRowHeights(True)
         self.tree.setToolTip(tr("Double click a file to preview it in a new window"))

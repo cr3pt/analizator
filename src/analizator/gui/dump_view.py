@@ -1,5 +1,5 @@
 # FILE: src/analizator/gui/dump_view.py
-"""Paged hex / ASCII view of one evidence file (T-060a).
+"""Paged hex / ASCII view of one evidence file (T-062a).
 
 Shows `rows` lines of 16 bytes at a time: by default as many as fit the visible height, or a fixed
 number picked in the spin box. The scroll bar on the right walks the whole file; bytes come from the

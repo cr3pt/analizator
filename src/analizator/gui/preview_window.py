@@ -1,5 +1,5 @@
 # FILE: src/analizator/gui/preview_window.py
-"""Separate, resizable preview window of one evidence file (T-060): the Files tabs on their own.
+"""Separate, resizable preview window of one evidence file (T-062): the Files tabs on their own.
 
 Opened by a double click in the Files tree or on a Path cell; several can be open at once. The main
 window closes them when the image or partition they read from goes away (MainWindow.close_previews).

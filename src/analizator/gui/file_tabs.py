@@ -1,5 +1,5 @@
 # FILE: src/analizator/gui/file_tabs.py
-"""Hex / Text / Metadata / Preview tabs of one evidence file (T-020c, T-044, T-060).
+"""Hex / Text / Metadata / Preview tabs of one evidence file (T-020c, T-044, T-062).
 
 Used inside the Files tab and in the separate preview window (gui/preview_window.py). Evidence text is
 always plain text; all parsing happens in the sandboxed worker through gui/model.Session.
