@@ -191,4 +191,19 @@ PL: dict[str, str] = {
         "Wybierz skrzynkę pocztową. Wiadomości są dekodowane w piaskownicy.",
     "Open the evidence and partition where the store was found.":
         "Otwórz dowód i partycję, na której znaleziono tę skrzynkę.",
+    # Memory tab (T-059d)
+    "Memory": "Pamięć", "Memory dump": "Zrzut pamięci", "Memory dump...": "Zrzut pamięci...",
+    "Add memory dump...": "Dodaj zrzut pamięci...", "Correlate with disk image": "Powiąż z obrazem dysku",
+    "Correlate memory with disk": "Powiąż pamięć z dyskiem", "Dump to correlate:": "Zrzut do powiązania:",
+    "Add a memory dump first.": "Najpierw dodaj zrzut pamięci.",
+    "Open or create a case first.": "Najpierw otwórz albo utwórz sprawę.",
+    "CORRELATE_HINT": "Otwórz w Plikach obraz dysku i partycję tego samego systemu, a potem powiąż z nimi zrzut pamięci.",
+    "Memory dumps (*.raw *.mem *.vmem *.lime *.dmp *.elf *.core *.bin);;All files (*)":
+        "Zrzuty pamięci (*.raw *.mem *.vmem *.lime *.dmp *.elf *.core *.bin);;Wszystkie pliki (*)",
+    "Dump": "Zrzut", "Found": "Znalezione", "Address": "Adres",
+    "dump": "zrzut", "search hit": "trafienie", "kernel": "jądro", "YARA": "YARA", "URL": "URL", "e-mail": "e-mail",
+    "IP:port": "IP:port", "command line": "linia poleceń", "shell history": "historia powłoki",
+    "executable": "plik wykonywalny", "registry hive": "hive rejestru", "linked disk": "powiązany dysk",
+    "file on disk": "plik na dysku", "no file on disk": "brak pliku na dysku", "URL in history": "URL w historii",
+    "not in disk history": "brak w historii na dysku",
 }

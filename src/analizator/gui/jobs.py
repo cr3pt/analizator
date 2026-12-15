@@ -151,6 +151,18 @@ def scan_job(case: str, target: Target, disabled: list[str], examiner: str | Non
     return Job(f"Scan {Path(target.image).name}", tuple(args), env=target.env())
 
 
+def memory_scan_job(case: str, dump: str, examiner: str | None = None, yara: str | None = None) -> Job:
+    """Memory dump into the case (T-059): format, search, YARA and symbol-less artifacts, in the worker."""
+    args = ["memory", "scan", *_case(case, examiner), dump, "--progress"] + (["--yara", yara] if yara else [])
+    return Job(f"Memory scan {Path(dump).name}", tuple(args))
+
+
+def memory_correlate_job(case: str, dump: str, target: Target, examiner: str | None = None) -> Job:
+    """Memory dump + disk image of the same system (T-059f)."""
+    args = ("memory", "correlate", *_case(case, examiner), dump, *target.args())
+    return Job(f"Correlate {Path(dump).name} with {Path(target.image).name}", args, env=target.env())
+
+
 def timeline_job(case: str, target: Target, out: str, examiner: str | None = None) -> Job:
     """JSON timeline; times stay as nanoseconds in ts_ns, so the GUI can show any time zone."""
     args = ("timeline", *_case(case, examiner), *target.args(), "--format", "json", "--out", out)
