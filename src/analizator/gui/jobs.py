@@ -55,6 +55,7 @@ class Target:
     partition: int | None = None
     volume: int = 0
     unlock: Unlock | None = None
+    snapshot: str | None = None
 
     def args(self) -> list[str]:
         out = [self.image]
@@ -62,6 +63,8 @@ class Target:
             out += ["--partition", str(self.partition)]
         if self.volume:
             out += ["--volume", str(self.volume)]
+        if self.snapshot is not None:
+            out += ["--snapshot", self.snapshot]
         return out + (self.unlock.args() if self.unlock else [])
 
     def env(self) -> dict[str, str]:

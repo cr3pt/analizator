@@ -90,17 +90,32 @@ class Session:
         self.fs: Any = None
         self.fs_type = ""
 
-    def open_partition(self, index: int | None, volume: int = 0) -> str:
+    def open_partition(self, index: int | None, volume: int = 0, snapshot: str | None = None) -> str:
         """Parsing runs in the sandboxed worker (T-012f2); one short worker per request."""
         part = select_partition(self.img, index)
         if commands_fs.USE_WORKER:
-            fs: Any = WorkerFs(self.img, part, volume=volume, unlock=self.unlock)
+            fs: Any = WorkerFs(self.img, part, volume=volume, unlock=self.unlock, snapshot=snapshot)
             fs.walk("/", False, lambda e: None)  # opens the filesystem once to fail early
         else:
             fs = InProcessFs(commands_fs.FS_FACTORY(commands_fs._in_process(self.img), part))
         self.fs = fs
         self.fs_type = str(fs.fs_type)
         return self.fs_type
+
+    def snapshots(self, volume: int = 0) -> list[tuple[str, str]]:
+        """(label, name) of the APFS snapshots of volume in the opened partition (T-010d4)."""
+        fs = self._need_fs()
+        if self.fs_type != "apfs" or not isinstance(fs, WorkerFs):
+            return []
+        out = []
+        for v in fs.apfs_volumes():
+            if v.get("index") != volume:
+                continue
+            for s in v.get("snapshots", []):
+                ns = s.get("create_ns")
+                when = to_iso(ns, self.tz) if type(ns) is int and ns > 0 else "?"
+                out.append((f"{s.get('name')} ({when})", str(s.get("name"))))
+        return out
 
     def _need_fs(self) -> Any:
         if self.fs is None:
