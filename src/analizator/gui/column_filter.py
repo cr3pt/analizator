@@ -52,3 +52,22 @@ def search(values: Iterable[str], text: str) -> list[str]:
     """Values containing text, case-insensitive; empty text returns all of them."""
     needle = text.strip().lower()
     return [v for v in values if needle in v.lower()] if needle else list(values)
+
+
+def sort_rows(rows: Sequence[dict[str, Any]], key: str, descending: bool = False,
+              by: str | None = None) -> list[dict[str, Any]]:
+    """Rows ordered by column key (or the raw value under `by`, e.g. ts_ns for a time column);
+    numbers compare as numbers, text case-insensitively; missing values always go last."""
+    def value(row: dict[str, Any]) -> tuple[int, Any]:
+        v = row.get(by or key)
+        if v is None or v == "":
+            return (2, "")
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return (0, v)
+        return (1, str(v).lower())
+
+    present = [r for r in rows if value(r)[0] != 2]
+    kinds = {value(r)[0] for r in present}
+    keyf = value if len(kinds) <= 1 else (lambda r: (1, str(r.get(by or key)).lower()))
+    present.sort(key=keyf, reverse=descending)
+    return present + [r for r in rows if value(r)[0] == 2]

@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 
 from analizator.gui.casedata import matches
 from analizator.gui.cell_dialog import CellDialog
-from analizator.gui.column_filter import ColumnFilters
+from analizator.gui.column_filter import ColumnFilters, sort_rows
 from analizator.gui.filter_popup import FilterPopup
 from analizator.gui.i18n import tr
 
@@ -46,6 +46,7 @@ class RowsModel(QAbstractTableModel):
         self.columns = list(columns)  # (key, header)
         self.rows: list[dict[str, Any]] = []
         self.filters = ColumnFilters()
+        self.order: tuple[str, bool] | None = None  # (column key, descending); `sort` is Qt's
 
     def set_rows(self, rows: list[dict[str, Any]]) -> None:
         self.beginResetModel()
@@ -68,15 +69,17 @@ class RowsModel(QAbstractTableModel):
                    role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if orientation != Qt.Orientation.Horizontal:
             return None
-        on = self.filters.active(self.columns[section][0])
+        key = self.columns[section][0]
+        on = self.filters.active(key)
         if role == Qt.ItemDataRole.DisplayRole:
-            return tr(self.columns[section][1]) + (" \u25bc" if on else "")
+            arrow = "" if self.order is None or self.order[0] != key else (" \u2193" if self.order[1] else " \u2191")
+            return tr(self.columns[section][1]) + arrow + (" \u25bc" if on else "")
         if role == Qt.ItemDataRole.FontRole and on:
             font = QFont()
             font.setBold(True)
             return font
         if role == Qt.ItemDataRole.ToolTipRole:
-            return tr("Click to filter by values; double-click a cell to see all of it")
+            return tr("Click to sort or filter by values; double-click a cell to see all of it")
         return None
 
 
@@ -85,6 +88,7 @@ class FilterTable(QWidget):
         super().__init__(parent)
         self.all_rows: list[dict[str, Any]] = []
         self.predicate: Callable[[dict[str, Any]], bool] | None = None  # extra filter, e.g. time range
+        self.sort_by: dict[str, str] = {"time": "ts_ns"}  # column -> raw value it sorts by
         self.opener: Callable[[dict[str, Any], str], None] | None = None  # double click; None = text window
         self.model = RowsModel(columns)
         self.view = QTableView()
@@ -119,7 +123,7 @@ class FilterTable(QWidget):
         top.addWidget(self.clear_filters)
         top.addWidget(self.count)
         self.toolbar = top  # owners add their own controls (time zone, buttons)
-        lay = QVBoxLayout(self)
+        lay = self.box = QVBoxLayout(self)  # owners may insert rows above the table
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addLayout(top)
         lay.addWidget(self.view)
@@ -139,6 +143,9 @@ class FilterTable(QWidget):
 
     def apply(self) -> None:
         shown = self.model.filters.apply(self.base_rows())
+        if self.model.order is not None:
+            key, desc = self.model.order
+            shown = sort_rows(shown, key, desc, self.sort_by.get(key))
         self.model.set_rows(shown)
         self.clear_filters.setVisible(bool(self.model.filters))
         if len(shown) <= 5000:  # sizing reads every row
@@ -157,6 +164,11 @@ class FilterTable(QWidget):
         self.apply()
         self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.model.columnCount() - 1)
 
+    def sort_column(self, key: str, descending: bool = False) -> None:
+        self.model.order = (key, descending)
+        self.apply()
+        self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.model.columnCount() - 1)
+
     def clear_column_filters(self) -> None:
         self.model.filters.clear()
         self.apply()
@@ -172,7 +184,11 @@ class FilterTable(QWidget):
         head = self.view.horizontalHeader()
         popup.move(head.mapToGlobal(QPoint(head.sectionViewportPosition(column), head.height())))
         if popup.exec():
-            self.set_column_filter(self.model.columns[column][0], popup.selection())
+            key = self.model.columns[column][0]
+            if popup.sort is not None:
+                self.sort_column(key, popup.sort)
+            else:
+                self.set_column_filter(key, popup.selection())
 
     # -- double click ---------------------------------------------------------------------------
     def _double_clicked(self, index: QModelIndex) -> None:
