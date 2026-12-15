@@ -25,7 +25,8 @@ classifiers = [
 # They run only in the sandboxed worker; all have wheels for Linux x86_64, macOS arm64 and Windows (cp315).
 dependencies = ["tzdata>=2026.6; sys_platform == 'win32'", "Pillow>=13.0.0", "pillow-heif>=1.9.0",
                 "pypdfium2>=5.15.2", "olefile>=0.47", "xlrd>=2.0.2", "libpff-python>=20261030",
-                "pyzipper>=0.4.0"]  # T-048: AES (WinZip) encrypted ZIP archives, unpacked in the worker
+                "pyzipper>=0.4.0",  # T-048: AES (WinZip) encrypted ZIP archives, unpacked in the worker
+                "pyyaml>=6.0.4"]  # T-042e: Sigma rules (safe_load only)
 
 [project.optional-dependencies]
 dev = ["pytest>=9.2", "ruff>=0.17.7", "mypy>=2.4.1", "pyyaml>=6.0.4", "pypdf>=7.3.1", "lz4>=4.4.5"]
@@ -79,5 +80,5 @@ files = ["src", "tests", "scripts"]
 exclude = ["src/analizator/worker/win/", "tests/test_win_sandbox\\.py$"]
 
 [[tool.mypy.overrides]]
-module = ["pytsk3", "pyewf", "pyfsapfs", "yara_x", "PySide6.*", "liblzfse", "pillow_heif", "pypdfium2", "pypdfium2.*", "olefile", "xlrd", "pypff", "pyzipper"]
+module = ["pytsk3", "pyewf", "pyfsapfs", "yara_x", "PySide6.*", "liblzfse", "pillow_heif", "pypdfium2", "pypdfium2.*", "olefile", "xlrd", "pypff", "pyzipper", "yaml"]
 ignore_missing_imports = true

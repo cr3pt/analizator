@@ -15,6 +15,7 @@ from analizator import (
     commands_report,
     commands_rules,
     commands_search,
+    commands_sigma,
     commands_unpack,
     unlock,
 )
@@ -171,6 +172,16 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--out", required=True, metavar="FILE", help="output .yml file")
     sg.add_argument("--force", action="store_true", help="overwrite --out if it exists")
     sg.set_defaults(func=commands_report.cmd_sigma)
+
+    sm = sub.add_parser("sigma-match", parents=[case],
+                        help="apply Sigma rules to the case's artifacts (shell history, cron, auth logs, journal)")
+    sm.add_argument("--rules", default="installed", metavar="SRC",
+                    help="'installed[:sigma-core|sigma-all]' (`rules update`) or a directory of .yml rules")
+    sm.add_argument("--min-level", choices=("informational", "low", "medium", "high", "critical"),
+                    default="low", help="ignore rules below this level (default: low)")
+    sm.add_argument("--show-skipped", action="store_true", help="list rules skipped as unsupported (--json)")
+    sm.add_argument("--json", action="store_true")
+    sm.set_defaults(func=commands_sigma.cmd_sigma_match)
 
     av = sub.add_parser("audit-verify", help="verify the hash chain of an audit log")
     av.add_argument("file")

@@ -1,0 +1,224 @@
+# FILE: src/analizator/detect/sigma_rule.py
+"""Sigma rule engine, a strict subset (T-042e1): selections, modifiers, condition expressions.
+
+Supported: field maps (AND of fields, OR of values), lists of maps (OR), keyword lists (any string
+of the event), modifiers contains/startswith/endswith/all/re (i, m, s)/cased/exists/windash/lt/lte/
+gt/gte, wildcards * and ?, null; conditions with and/or/not, parentheses, `1 of`/`all of` a name
+pattern or `them`. Anything else (aggregations `| count`, `near`, base64/cidr/expand modifiers)
+makes the rule Unsupported with the reason: such a rule is reported as skipped, never half-applied.
+Matching is case-insensitive unless `cased` or `re` say otherwise (Sigma specification 2.0).
+"""
+import fnmatch
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+Event = dict[str, Any]
+Matcher = Callable[[Event], bool]
+_MODS = {"contains", "startswith", "endswith", "all", "re", "i", "m", "s", "cased", "exists", "windash",
+         "lt", "lte", "gt", "gte"}
+_TOKEN = re.compile(r"\s*(\(|\)|1\s+of\b|all\s+of\b|any\s+of\b|[\w*.-]+)", re.I)
+
+
+class Unsupported(ValueError):
+    pass
+
+
+@dataclass(slots=True)
+class Rule:
+    id: str
+    title: str
+    level: str
+    status: str
+    logsource: dict[str, str]
+    tags: list[str]
+    match: Matcher = field(repr=False)
+    path: str = ""
+
+    @property
+    def attack(self) -> tuple[str, ...]:
+        return tuple(t.split(".", 1)[1].upper() for t in self.tags
+                     if re.fullmatch(r"attack\.t\d{4}(\.\d{3})?", t, re.I))
+
+
+def _wild(v: str, cased: bool) -> re.Pattern[str]:
+    """Sigma wildcard string (* ? with \\ escapes) as an anchored regex."""
+    out, i = [], 0
+    while i < len(v):
+        c = v[i]
+        if c == "\\" and i + 1 < len(v) and v[i + 1] in "*?\\":
+            out.append(re.escape(v[i + 1]))
+            i += 2
+            continue
+        out.append(".*" if c == "*" else "." if c == "?" else re.escape(c))
+        i += 1
+    return re.compile("".join(out), re.S | (0 if cased else re.I))
+
+
+def _value_matcher(v: Any, mods: list[str]) -> Callable[[Any], bool]:
+    cased = "cased" in mods
+    if v is None:
+        return lambda x: x is None or x == ""
+    if any(m in mods for m in ("lt", "lte", "gt", "gte")):
+        op = next(m for m in mods if m in ("lt", "lte", "gt", "gte"))
+        num = float(v)
+        cmp = {"lt": num.__gt__, "lte": num.__ge__, "gt": num.__lt__, "gte": num.__le__}[op]
+        return lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and cmp(float(x))
+    s = str(v).lower() if isinstance(v, bool) else str(v)
+    if "re" in mods:
+        flags = (re.I if "i" in mods else 0) | (re.M if "m" in mods else 0) | (re.S if "s" in mods else 0)
+        rx = re.compile(s, flags)
+        return lambda x: x is not None and rx.search(str(x)) is not None
+    if "windash" in mods:
+        alts = {s, s.replace("-", "/", 1) if s.startswith("-") else s, s.replace("/", "-", 1) if s.startswith("/") else s}
+        subs = [_value_matcher(a, [m for m in mods if m != "windash"]) for a in alts]
+        return lambda x: any(f(x) for f in subs)
+    pat = s
+    if "contains" in mods:
+        pat = f"*{s}*"
+    elif "startswith" in mods:
+        pat = f"{s}*"
+    elif "endswith" in mods:
+        pat = f"*{s}"
+    rx = _wild(pat, cased)
+    return lambda x: x is not None and rx.fullmatch(str(x)) is not None
+
+
+def _field(spec: str, values: Any) -> Matcher:
+    name, *mods = spec.split("|")
+    bad = [m for m in mods if m not in _MODS]
+    if bad:
+        raise Unsupported(f"modifier {bad[0]}")
+    if "exists" in mods:
+        want = bool(values)
+        return lambda e: (name in e and e[name] not in (None, "")) == want
+    vals = values if isinstance(values, list) else [values]
+    if not vals:
+        raise Unsupported(f"empty value list for {name}")
+    fs = [_value_matcher(v, mods) for v in vals]
+    if "all" in mods:
+        return lambda e: all(_any_value(e.get(name), f) for f in fs)
+    return lambda e: any(_any_value(e.get(name), f) for f in fs)
+
+
+def _any_value(x: Any, f: Callable[[Any], bool]) -> bool:
+    return any(f(i) for i in x) if isinstance(x, list) else f(x)
+
+
+def _keywords(words: list[Any]) -> Matcher:
+    fs = [_value_matcher(w, ["contains"]) for w in words if not isinstance(w, (dict, list))]
+    if len(fs) != len(words):
+        raise Unsupported("mixed keyword list")
+    return lambda e: any(f(s) for s in _strings(e) for f in fs)
+
+
+def _strings(e: Event) -> list[str]:
+    return [v for v in e.values() if isinstance(v, str)]
+
+
+def selection(body: Any) -> Matcher:
+    if isinstance(body, dict):
+        parts = [_field(str(k), v) for k, v in body.items()]
+        return lambda e: all(p(e) for p in parts)
+    if isinstance(body, list) and body and all(isinstance(x, dict) for x in body):
+        alts = [selection(x) for x in body]
+        return lambda e: any(a(e) for a in alts)
+    if isinstance(body, list) and body:
+        return _keywords(body)
+    if isinstance(body, (str, int)):
+        return _keywords([body])
+    raise Unsupported("unknown selection shape")
+
+
+def _tokens(text: str) -> list[str]:
+    out, pos = [], 0
+    while pos < len(text):
+        if text[pos].isspace():
+            pos += 1
+            continue
+        m = _TOKEN.match(text, pos)
+        if m is None or m.end() == pos:
+            raise Unsupported(f"cannot parse condition {text!r}")
+        t = m.group(1)
+        low = re.sub(r"\s+", " ", t.lower())
+        out.append(low if low in ("and", "or", "not", "(", ")", "1 of", "all of", "any of") else t)
+        pos = m.end()
+    return out
+
+
+def condition(text: str, sels: dict[str, Matcher]) -> Matcher:
+    if "|" in text or re.search(r"\bnear\b", text, re.I):
+        raise Unsupported("aggregation or near condition")
+    toks = _tokens(text)
+    pos = 0
+
+    def group(names: str) -> list[Matcher]:
+        keys = list(sels) if names == "them" else [k for k in sels if fnmatch.fnmatchcase(k, names)]
+        if not keys:
+            raise Unsupported(f"no selection matches {names!r}")
+        return [sels[k] for k in keys]
+
+    def atom() -> Matcher:
+        nonlocal pos
+        if pos >= len(toks):
+            raise Unsupported("condition ends early")
+        t = toks[pos]
+        pos += 1
+        if t == "(":
+            m = expr()
+            if pos >= len(toks) or toks[pos] != ")":
+                raise Unsupported("unbalanced parentheses")
+            pos += 1
+            return m
+        if t == "not":
+            inner = atom()
+            return lambda e: not inner(e)
+        if t in ("1 of", "any of", "all of"):
+            if pos >= len(toks):
+                raise Unsupported("'of' without a name")
+            ms = group(toks[pos])
+            pos += 1
+            return (lambda e: all(m(e) for m in ms)) if t == "all of" else (lambda e: any(m(e) for m in ms))
+        if t not in sels:
+            raise Unsupported(f"unknown selection {t!r}")
+        return sels[t]
+
+    def conj() -> Matcher:
+        nonlocal pos
+        ms = [atom()]
+        while pos < len(toks) and toks[pos] == "and":
+            pos += 1
+            ms.append(atom())
+        return ms[0] if len(ms) == 1 else (lambda e: all(m(e) for m in ms))
+
+    def expr() -> Matcher:
+        nonlocal pos
+        ms = [conj()]
+        while pos < len(toks) and toks[pos] == "or":
+            pos += 1
+            ms.append(conj())
+        return ms[0] if len(ms) == 1 else (lambda e: any(m(e) for m in ms))
+
+    m = expr()
+    if pos != len(toks):
+        raise Unsupported(f"trailing tokens in condition {text!r}")
+    return m
+
+
+def compile_rule(doc: Any, path: str = "") -> Rule:
+    if not isinstance(doc, dict) or not isinstance(doc.get("detection"), dict):
+        raise Unsupported("not a Sigma detection rule")
+    det = dict(doc["detection"])
+    cond = det.pop("condition", None)
+    det.pop("timeframe", None)
+    if isinstance(cond, list):
+        cond = " or ".join(f"({c})" for c in cond)
+    if not isinstance(cond, str):
+        raise Unsupported("missing condition")
+    sels = {str(k): selection(v) for k, v in det.items()}
+    raw_ls = doc.get("logsource")
+    ls: dict[Any, Any] = raw_ls if isinstance(raw_ls, dict) else {}
+    return Rule(str(doc.get("id", "")), str(doc.get("title", ""))[:300], str(doc.get("level", "medium")),
+                str(doc.get("status", "")), {k: str(v).lower() for k, v in ls.items() if k in ("product", "category", "service")},
+                [str(t) for t in doc.get("tags", []) if isinstance(t, str)], condition(cond, sels), path)

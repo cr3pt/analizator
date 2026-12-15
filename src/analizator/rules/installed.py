@@ -48,6 +48,16 @@ def clamav_db(value: str, store: Store | None = None) -> tuple[str, str]:
     return str(store.path(name)), name
 
 
+def sigma_dir(value: str, store: Store | None = None) -> tuple[str, str]:
+    """(rules directory, source name) after checking every file against the manifest (T-042e)."""
+    store = store or Store()
+    name = _pick(value, "sigma", store)
+    problems = store.verify(name)
+    if problems:
+        raise ValueError("; ".join(problems[:3]) + "; run `analizator rules update " + name + "`")
+    return str(store.path(name)), name
+
+
 def hashdb_path(value: str, store: Store | None = None) -> tuple[str, str]:
     store = store or Store()
     name = _pick(value, "nsrl", store)
