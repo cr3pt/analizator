@@ -98,6 +98,8 @@ class MainWindow(QMainWindow):
         self.evidence.currentItemChanged.connect(self._evidence_changed)
         self.parts.currentIndexChanged.connect(self._partition_changed)
         self.volume.valueChanged.connect(self._partition_changed)
+        self.snapshot = self.panel.snapshot
+        self.snapshot.currentIndexChanged.connect(self._snapshot_changed)
         self.case_dock = QDockWidget(tr("Case"), self)
         self.case_dock.setObjectName("case")
         self.case_dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable)
@@ -309,11 +311,23 @@ class MainWindow(QMainWindow):
     def target(self) -> jobs.Target | None:
         if self.image is None or self.parts.count() == 0:
             return None
-        return jobs.Target(self.image, self.parts.currentData(), self.volume.value(), self.unlocks.get(self.image))
+        return jobs.Target(self.image, self.parts.currentData(), self.volume.value(), self.unlocks.get(self.image),
+                           self.snapshot.currentData())
 
     def _partition_changed(self, _index: int = 0) -> None:
+        self.panel.show_snapshots([])
+        if self._reopen() and self.session is not None and self.session.fs_type == "apfs":
+            try:
+                self.panel.show_snapshots(self.session.snapshots(self.volume.value()))
+            except ERRORS as exc:
+                self._log(printable(f"snapshots: {exc}"))
+
+    def _snapshot_changed(self, _index: int = 0) -> None:
+        self._reopen()
+
+    def _reopen(self) -> bool:
         if not self.session or self.parts.count() == 0:
-            return
+            return False
         self.files.clear()
         try:
             fs_type = self._open_partition()
@@ -321,14 +335,18 @@ class MainWindow(QMainWindow):
         except ERRORS as exc:
             self.status.setText(printable(f"{self.image}: {exc}"))
             self._error(str(exc))
-            return
-        self.status.setText(f"{printable(self.session.img.info().path)} | {fs_type}")
+            return False
+        snap = self.snapshot.currentData()
+        self.status.setText(f"{printable(self.session.img.info().path)} | {fs_type}"
+                            + (printable(f" | snapshot {snap}") if snap else ""))
+        return True
 
     def _open_partition(self) -> str:
         assert self.session is not None and self.image is not None
         while True:
             try:
-                return self.session.open_partition(self.parts.currentData(), self.volume.value())
+                return self.session.open_partition(self.parts.currentData(), self.volume.value(),
+                                                   self.snapshot.currentData())
             except ERRORS as exc:
                 if not is_locked_error(str(exc)) or not self._ask_unlock(self.image, printable(str(exc))):
                     raise

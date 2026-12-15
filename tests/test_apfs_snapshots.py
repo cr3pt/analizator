@@ -1,11 +1,9 @@
 # FILE: tests/test_apfs_snapshots.py
 """APFS snapshots through the own parser (T-010d) on a fixture cut from the synthetic macOS image."""
-import gzip
 import hashlib
 import json
 import struct
 import zlib
-from pathlib import Path
 
 import pytest
 
@@ -15,38 +13,9 @@ from analizator.fs.apfs_obj import ApfsFormatError, checksum_ok, fletcher64
 from analizator.fs.apfs_snap import ApfsContainer
 from analizator.fs.apfs_snapfs import ApfsSnapshotFileSystem
 from analizator.worker.tasks.fs import TaskParamsError, validate
+from tests.apfs_fixture import DELETED, SNAP, Blocks, write_raw
 
-FIX = Path(__file__).parent / "data" / "apfs" / "synthetic_snap.fix.gz"
-SNAP = "com.apple.TimeMachine.2026-11-22-120000.local"
-DELETED = ["/Users/jdoe/Documents/eksport.zip", "/Users/jdoe/Documents/umowa_poufna.pdf",
-           "/Users/jdoe/Pictures/IMG_0001.jpg", "/Users/jdoe/Pictures/IMG_0002.jpg",
-           "/Users/jdoe/Pictures/diagram.png"]
 SNAP_NS = 1795348800_006999999  # 2026-11-22 12:00:00 UTC (+ VM clock drift)
-
-
-class Blocks:
-    """ImageSource over the fixture: kept blocks, zeros elsewhere."""
-
-    def __init__(self) -> None:
-        raw = gzip.decompress(FIX.read_bytes())
-        assert raw[:8] == b"APFSFIX1"
-        self.bs, self.count, n = struct.unpack_from("<IQI", raw, 8)
-        self.blocks: dict[int, bytes] = {}
-        pos = 24
-        for _ in range(n):
-            i, = struct.unpack_from("<I", raw, pos)
-            self.blocks[i] = raw[pos + 4:pos + 4 + self.bs]
-            pos += 4 + self.bs
-        self.size = self.bs * self.count
-
-    def read_at(self, off: int, n: int) -> bytes:
-        out = bytearray()
-        while n > 0 and off < self.size:
-            i, skip = divmod(off, self.bs)
-            take = min(n, self.bs - skip, self.size - off)
-            out += self.blocks.get(i, bytes(self.bs))[skip:skip + take]
-            off, n = off + take, n - take
-        return bytes(out)
 
 
 @pytest.fixture(scope="module")
@@ -180,14 +149,8 @@ def test_worker_params_snapshot() -> None:
 
 
 @pytest.fixture(scope="module")
-def raw_image(src: Blocks, tmp_path_factory: pytest.TempPathFactory) -> str:
-    p = tmp_path_factory.mktemp("apfs") / "container.raw"
-    with open(p, "wb") as f:  # sparse file: only the kept blocks are written
-        f.truncate(src.size)
-        for i, b in src.blocks.items():
-            f.seek(i * src.bs)
-            f.write(b)
-    return str(p)
+def raw_image(tmp_path_factory: pytest.TempPathFactory) -> str:
+    return write_raw(tmp_path_factory.mktemp("apfs") / "container.raw")
 
 
 def test_cli_snapshots_and_ls_through_worker(raw_image: str, capsys: pytest.CaptureFixture[str]) -> None:

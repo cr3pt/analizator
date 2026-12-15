@@ -37,7 +37,8 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-010b adapter APFS | done | — (PR z HP T-010; patrz HISTORY.md) |
 | T-010c zaszyfrowane wolumeny APFS | done | 59b5a1b |
 | T-010d1/d2 snapshoty APFS (lista, odczyt plikow ze snapshotu) | done | wlasny parser (fs/apfs_obj, apfs_snap, apfs_tree, apfs_snapfs, apfs_decmpfs) |
-| T-010d3/d4 firmlinks, clones, sparse; snapshot w GUI | todo | — |
+| T-010d4 snapshot w GUI | done | panel sprawy |
+| T-010d3 firmlinks, clones, sparse | todo | — |
 | T-011 adapter pytsk3 | done | 5fe5600 |
 | T-011w walidacja NTFS, FAT/exFAT, HFS+ na prawdziwych obrazach | done | 51665a8; c551f72; exFAT z hdiutil 2026-12-12 |
 | T-011x xattr ext2/3/4 | done | 9008bd2 |
@@ -129,7 +130,7 @@ komitami/PR-ami bez jednego SHA (pelne mapowanie zadanie->commit: docs/HISTORY.m
 | T-010d1 | Lista snapshotow APFS: wlasny parser kontenera (Fletcher-64, checkpoint, omap, B-drzewa, superbloki wolumenow, snap_meta_tree); CLI `snapshots` przez workera | S | T-010b | Na obrazie syntetycznym: 1 snapshot com.apple.TimeMachine..., xid 143, czas 2026-11-22 12:00 UTC | DONE | 2026-12-15; fs/apfs_obj.py, apfs_snap.py; op `snapshots` workera fs |
 | T-010d2 | Odczyt systemu plikow ze snapshotu (`--snapshot NAZWA|XID` dla ls/scan/search/recover/...): drzewo fs, xattr, symlinki, date added, pliki rzadkie, decmpfs (zlib, LZVN, LZFSE, surowe) | M | T-010d1 | Snapshot obrazu syntetycznego zawiera 5 plikow usunietych pozniej, zgodne SHA-256; 166 niezmienionych plikow identycznych z libfsapfs | DONE | 2026-12-15; fs/apfs_tree.py, apfs_snapfs.py, apfs_decmpfs.py; fixture tests/data/apfs/synthetic_snap.fix.gz (scripts/apfs_fixture/build.py); wolumeny szyfrowane odrzucane; decmpfs bez probki z macOS (testy syntetyczne) |
 | T-010d3 | Firmlinks (usr/share/firmlinks, com.apple.fs.firmlink), klony (INODE_WAS_CLONED) i pliki rzadkie jako metadane | S | T-010d2 | Test na obrazie syntetycznym | TODO | |
-| T-010d4 | Wybor snapshotu w GUI (kreator / panel woluminu) | S | T-010d2 | Test offscreen | TODO | |
+| T-010d4 | Wybor snapshotu w GUI (panel woluminu) | S | T-010d2 | Test offscreen | DONE | 2026-12-15; lista "Snapshot APFS" w panelu sprawy (gui/case_panel.py), Session.snapshots, Target.snapshot -> --snapshot dla skanu/osi czasu; tests/test_gui_snapshot.py |
 | T-011 | Adapter pytsk3 (NTFS, ext4, FAT/exFAT, HFS+) | M | T-009 | Obrazy testowe | DONE | ext4 zwalidowany na prawdziwym pytsk3 (2026-12-07) |
 | T-011w | Walidacja NTFS, FAT/exFAT, HFS+ na prawdziwych obrazach | M | T-011 | pytest -m integration | DONE | 2026-12-07: FAT i NTFS z plikami (mtools, ntfscp), exFAT/HFS+ tylko puste; 2026-12-07: ADS NTFS (sciezka `plik:strumien`, skan workera widzi PE w ADS) i dlugie nazwy VFAT sprawdzone; 2026-12-08: wypelnione HFS+ (macOS 12), NTFS, FAT12 z dfvfs: te same pliki i SHA-256, xattr i resource fork HFS+ (nazwa ujednolicona do com.apple.ResourceFork); brakuje tylko wypelnionego exFAT; 2026-12-12: exFAT z plikami z hdiutil (macOS 27), w tym usuniety wpis |
 | T-011x | xattr ext2/3/4 (w inode i w bloku), ktorych pytsk3 nie udostepnia | S | T-011 | Wartosci zgodne z `debugfs ea_list` na ext4.raw i ext2.vmdk (dfvfs) | DONE | 2026-12-08; wartosci w osobnych inode (ea_inode) raportowane jako puste; XFS: pytsk3 nie rozpoznaje xfs.raw z dfvfs |

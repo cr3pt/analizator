@@ -62,10 +62,14 @@ class CasePanel(QWidget):
         self.volume = QSpinBox()
         self.volume.setRange(0, 99)
         self.volume.setToolTip(tr("APFS volume index inside the container"))
+        self.snapshot = QComboBox()
+        self.snapshot.setToolTip(tr("Read the APFS volume as it was in this snapshot"))
+        self.show_snapshots([])
         form = QFormLayout()
         form.setVerticalSpacing(8)
         form.addRow(label(tr("Partition"), wrap=False), self.parts)
         form.addRow(label(tr("APFS volume"), wrap=False), self.volume)
+        form.addRow(label(tr("APFS snapshot"), wrap=False), self.snapshot)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 12)
         lay.setSpacing(8)
@@ -78,6 +82,16 @@ class CasePanel(QWidget):
         lay.addWidget(label(tr("File system"), "heading"))
         lay.addLayout(form)
         self.show_case(None, "")
+
+    def show_snapshots(self, snaps: list[tuple[str, str]]) -> None:
+        """snaps: (label, name); the first entry is always the live volume."""
+        self.snapshot.blockSignals(True)
+        self.snapshot.clear()
+        self.snapshot.addItem(tr("Live volume (no snapshot)"), None)
+        for text, name in snaps:
+            self.snapshot.addItem(printable(text), name)
+        self.snapshot.setEnabled(bool(snaps))
+        self.snapshot.blockSignals(False)
 
     def show_case(self, name: str | None, examiner: str) -> None:
         self.case_name.setText(printable(name) if name else tr("No case open"))
