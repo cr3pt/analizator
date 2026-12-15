@@ -77,3 +77,10 @@ def memory_rows(case: CaseView, tz: str | None = None) -> list[dict[str, Any]]:
 def dumps(rows: list[dict[str, Any]]) -> list[str]:
     """Paths of the memory dumps scanned into the case, in order."""
     return list(dict.fromkeys(r["dump_path"] for r in rows if r["raw_kind"] == "memory_dump"))
+
+
+def dump_paths(case: CaseView) -> list[str]:
+    """Paths of the files scanned into the case as memory dumps (also those first added as disk images)."""
+    rows = case._query("SELECT DISTINCT source_path FROM artifacts WHERE module = 'memory' AND kind = 'memory_dump'",
+                       ())
+    return [str(r["source_path"]) for r in rows]

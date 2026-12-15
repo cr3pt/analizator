@@ -113,6 +113,14 @@ class EwfImage:
                 out[algo] = value.strip().lower()
         return out
 
+    def acquired(self) -> str:
+        """Header "acquiry_date" as libewf formats it (ctime style, the acquiring host's local time)."""
+        try:
+            value = self._h.get_header_value("acquiry_date")
+        except Exception:  # noqa: BLE001 - absent value
+            return ""
+        return value.strip()[:64] if isinstance(value, str) else ""
+
     def close(self) -> None:
         if self._h is not None:
             self._h.close()

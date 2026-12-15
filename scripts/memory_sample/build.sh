@@ -5,13 +5,15 @@
 # Also writes LiME and RAW copies made with readelf + dd logic (independent of analizator's parser).
 # Needs (Ubuntu/Debian): apt-get install qemu-system-x86 busybox-static cpio binutils python3
 # Usage: scripts/memory_sample/build.sh OUT_DIR   -> OUT_DIR/guest.{elf,lime,raw}
+# KVER picks the kernel; KDEB=path/to/linux-image-KVER_*.deb uses a downloaded package (e.g. an older one from
+# archive.ubuntu.com/ubuntu/pool/main/l/linux-signed/ that has a Volatility ISF: 6.8.0-149-generic, T-059e).
 set -eu
 OUT=${1:?usage: build.sh OUT_DIR}
 KVER=${KVER:-6.8.0-155-generic}
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd); W=$(mktemp -d)
 trap 'pkill -f "qemu-system-x86_64.*$W" 2>/dev/null || true; rm -rf "$W"' EXIT
 cd "$W"
-apt-get download -q "linux-image-$KVER" >/dev/null
+if [ -n "${KDEB:-}" ]; then cp "$KDEB" .; else apt-get download -q "linux-image-$KVER" >/dev/null; fi
 dpkg-deb -x linux-image-"$KVER"_*.deb k
 mkdir -p rd/bin rd/proc rd/sys rd/dev rd/tmp
 cp "$(command -v busybox)" rd/bin/busybox

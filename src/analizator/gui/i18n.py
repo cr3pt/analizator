@@ -14,6 +14,18 @@ EN = {
                       "with them.",
     "UNPACK_CONFIRM": "{name} is a {fmt} archive, not a disk image.\n\nUnpack it into {folder}? "
                       "Nothing is overwritten; a manifest with the hashes is written next to the archive.",
+    "MEMORY_DETECTED": "{name} is a memory dump ({fmt}), not a disk image. It goes to the Memory tab: "
+                       "memory scan runs in the background.",
+    "MEMORY_NO_CASE": "{name} is a memory dump ({fmt}), not a disk image. Memory dumps are analysed in a "
+                      "case: open or create one, then use Analysis > Memory dump... (Ctrl+M).",
+    "MEMORY_ASK": "{name} has no partition table or file system that analizator recognises.\n\n"
+                  "Is it a memory dump (RAM)? Analyse it in the Memory tab?",
+    "NO_FILESYSTEM": "No file system was recognised in {name}. analizator reads APFS, HFS+, NTFS, ext2/3/4, "
+                     "FAT and exFAT, with or without a partition table; choose another partition if the "
+                     "image has several. A memory dump (RAM) goes in with Analysis > Memory dump... "
+                     "(Ctrl+M).\n\nDetails: {detail}",
+    "WIZARD_MEMORY_HINT": "Optional: a RAM dump of the same system. It is scanned after the disk and "
+                          "linked with it (memory correlate).",
     "ARCHIVE_DETECTED": "{fmt} archive: press Unpack... to unpack it next to the archive",
     "START_HINT": "Open evidence... walks through every step: a new or existing case, the disk image or "
                   "device, encryption, partition and scan. You can also open a case you already have, "
@@ -23,6 +35,9 @@ EN = {
     "ABOUT": "analizator: read-only digital forensics (DFIR).\nEvidence is parsed in a sandboxed worker, "
              "never mounted or executed. Every change to a case is recorded in its audit log.",
     "STATUS_READONLY": "Read-only \u00b7 sandboxed",
+    "DATE_FILTER_HINT": "15.12.2026, 15.12.2026 14:30 or 2026-12-15: a date in the selected time zone. "
+                        "48h, 2d, 1d12h, 30min, 1w: that long before the reference time (+48h: after it). "
+                        "image: the reference time itself (by default the image acquisition).",
     "RULES_HINT": "YARA and Sigma rules, the MITRE ATT&CK catalogue, NSRL hash databases and ClamAV signatures "
                   "(fetched by the host's freshclam). Updating is the only "
                   "action that uses the network; analysis reads only the local copy, checked against its manifest "
@@ -39,6 +54,8 @@ EN = {
                          "accepted; case data never leaves this machine.",
     "NSRL_WARNING": "NSRL means a download of several GB and an import that can take hours; it needs tens of GB "
                     "of free space. Continue?",
+    "KNOWN_HINT": "Hides, in Files and in the filesystem events of the Timeline, files that a scan with a hash "
+                  "database (e.g. NSRL) found only on known-good lists. Their artifacts stay visible.",
 }
 _current = "en"
 

@@ -40,6 +40,13 @@ MIGRATIONS = [
         reply TEXT NOT NULL, reply_sha256 TEXT NOT NULL, answer_json TEXT NOT NULL,
         context_refs TEXT NOT NULL, selection TEXT NOT NULL, examiner TEXT NOT NULL);
     """,
+    # v3: files whose hash a known-good list (NSRL) holds, per evidence scope (analizator.known).
+    """
+    CREATE TABLE known_files (
+        image TEXT NOT NULL, partition INTEGER NOT NULL, volume INTEGER NOT NULL, snapshot TEXT NOT NULL,
+        path TEXT NOT NULL, sha256 TEXT NOT NULL, lists TEXT NOT NULL,
+        PRIMARY KEY (image, partition, volume, snapshot, path));
+    """,
 ]
 
 
@@ -175,6 +182,17 @@ class CaseDB:
 
     def llm_answers(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self._db.execute("SELECT * FROM llm_answers ORDER BY id")]
+
+    def clear_known(self, scope: tuple[str, int, int, str]) -> None:
+        with self._db:
+            self._db.execute("DELETE FROM known_files WHERE image = ? AND partition = ? AND volume = ?"
+                             " AND snapshot = ?", scope)
+
+    def add_known(self, scope: tuple[str, int, int, str], rows: list[tuple[str, str, list[str]]]) -> None:
+        """rows: (path, sha256, list names); one transaction per batch."""
+        with self._db:
+            self._db.executemany("INSERT OR REPLACE INTO known_files VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                 [(*scope, p, h, json.dumps(sorted(lists))) for p, h, lists in rows])
 
     def close(self) -> None:
         self._db.close()

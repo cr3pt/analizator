@@ -93,6 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("--path", default="/")
     ls.add_argument("-r", "--recursive", action="store_true")
     ls.add_argument("--json", action="store_true", help="one JSON object per line")
+    ls.add_argument("--case", metavar="DIR", help="case to read known files from (with --hide-known; read-only)")
+    ls.add_argument("--hide-known", action="store_true",
+                    help="hide files a `scan --hashdb` found only on known-good lists (NSRL)")
     ls.set_defaults(func=commands_fs.cmd_ls)
 
     sc = sub.add_parser("scan", parents=[case, fsp], help="run detectors, store artifacts in the case")
@@ -163,6 +166,8 @@ def build_parser() -> argparse.ArgumentParser:
     tm.add_argument("--format", choices=["csv", "json"], default="csv")
     tm.add_argument("--out", metavar="FILE", help="output file (default: stdout)")
     tm.add_argument("--force", action="store_true", help="overwrite --out if it exists")
+    tm.add_argument("--hide-known", action="store_true",
+                    help="leave out filesystem events of files a `scan --hashdb` found only on known-good lists (NSRL)")
     tm.set_defaults(func=commands_fs.cmd_timeline)
 
     se = sub.add_parser("search", parents=[case, fsp], help="full-text / regex search in file contents")

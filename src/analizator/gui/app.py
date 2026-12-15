@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
-from analizator.gui import actions, i18n, jobs, runner, theme
+from analizator.gui import actions, i18n, jobs, known_view, runner, theme
 from analizator.gui.background import BackgroundJob, ScanStatus, on_finish
 from analizator.gui.case_fields import ask_new_case
 from analizator.gui.case_panel import CasePanel, StartPage, label
@@ -42,6 +42,7 @@ from analizator.gui.dialogs import (
 from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.i18n import tr
 from analizator.gui.mail_tab import MailTab
+from analizator.gui.memory_model import dump_paths
 from analizator.gui.memory_tab import MemoryTab
 from analizator.gui.model import Session, partition_label
 from analizator.gui.scan_dialog import ScanDialog
@@ -64,6 +65,8 @@ class MainWindow(QMainWindow):
         self.session: Session | None = None
         self.image: str | None = None
         self.unlocks: dict[str, jobs.Unlock] = {}  # image -> password/key, in memory only
+        self.known: set[str] = set()  # known-good (NSRL) paths of the opened filesystem
+        self.hide_known = known_view.initial()
         self.files = FilesView()
         self.files.failed.connect(self._error)
         self.files.export_requested.connect(self.export_files)
@@ -169,8 +172,9 @@ class MainWindow(QMainWindow):
                         "commands that change the case will refuse to run. Rename it in Finder.")
         self.evidence.blockSignals(True)
         self.evidence.clear()
+        scanned = set(dump_paths(view))
         for ev in evidence:
-            if ev.format == "memory":
+            if ev.format == "memory" or ev.path in scanned:
                 continue  # memory dumps live in the Memory tab (T-059d), not in Files
             item = QListWidgetItem(printable(ev.label))
             item.setToolTip(printable(f"{ev.path}\nsize {ev.size}\nsha256 {ev.sha256}"))
@@ -180,6 +184,7 @@ class MainWindow(QMainWindow):
         self.panel.show_case(view.name, self.examiner)
         self.ct.timeline_file = None
         self.ct.refresh()
+        known_view.refresh(self)
         if self.evidence.count():
             self.evidence.setCurrentRow(self.evidence.count() - 1)
         self._update_actions()
@@ -213,6 +218,8 @@ class MainWindow(QMainWindow):
         if unpacked is None:
             return False
         path = unpacked
+        if (taken := self.memory.take_evidence(path)) is not None:
+            return taken  # a memory dump: memory scan in the background (T-059h)
         try:
             kind = sniff(path)
         except OSError:
@@ -256,9 +263,10 @@ class MainWindow(QMainWindow):
         return True
 
     def open_row(self, table: FilterTable, row: dict, key: str) -> None:
-        """Double click: the Path cell shows the file; any other cell (or a missing file) its full text."""
+        """Double click: the Path cell previews the file in a new window (a directory: selects it in Files);
+        any other cell (or a missing file) shows its full text."""
         path = str(row.get("path", ""))
-        if key == "path" and self.show_file(path):
+        if key == "path" and (self.files.open_window(path) or self.show_file(path)):
             return
         table.show_text(row, key, (lambda: self.show_file(path)) if path and self.session else None)
 
@@ -269,7 +277,7 @@ class MainWindow(QMainWindow):
 
     def browse_image(self) -> None:
         path = pick_open(self, tr("Browse image (read-only, nothing is recorded)"))
-        if path and (path := self._unpacked(path) or ""):
+        if path and (path := self._unpacked(path) or "") and self.memory.take_evidence(path) is None:
             self.load_image(path)
 
     def load_image(self, path: str) -> None:
@@ -286,9 +294,10 @@ class MainWindow(QMainWindow):
             self.parts.blockSignals(False)
             self.image = None
             self._update_actions()
-            self._error(str(exc))
+            self.memory.open_failed(path, str(exc))
             return
         self.image = path
+        self.ct.dates.set_reference(*self.session.reference())
         largest, best = -1, 0
         for i, p in enumerate(self.session.partitions):
             self.parts.addItem(partition_label(p), p.index)
@@ -343,14 +352,16 @@ class MainWindow(QMainWindow):
         self.mail.view.reset()
         try:
             fs_type = self._open_partition()
+            known_view.refresh(self, repopulate=False)
             self.files.show_root(self.session)
         except ERRORS as exc:
             self.status.setText(printable(f"{self.image}: {exc}"))
-            self._error(str(exc))
+            self.memory.open_failed(self.image or "", str(exc))
             return False
         snap = self.snapshot.currentData()
         self.status.setText(f"{printable(self.session.img.info().path)} | {fs_type}"
-                            + (printable(f" | snapshot {snap}") if snap else ""))
+                            + (printable(f" | snapshot {snap}") if snap else "")
+                            + (f" | {tr('known files hidden')}: {len(self.files.hidden)}" if self.files.hidden else ""))
         return True
 
     def _open_partition(self) -> str:
@@ -442,6 +453,7 @@ class MainWindow(QMainWindow):
         same_case = self.case is not None and self.case.dir == self.scan_case
         if same_case:
             self.ct.refresh()
+            known_view.refresh(self)  # a scan with a hash database records known files
         self._update_actions()
         title = bg.job.title
         if code == 0:
@@ -486,6 +498,7 @@ class MainWindow(QMainWindow):
                 return
             assert self.scan_job is not None
             self.scan_job.cancel()
+        self.files.close_windows()
         if self.session:
             self.session.close()
         super().closeEvent(event)

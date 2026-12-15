@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from analizator.gui.wizard_plan import Plan
+from analizator.gui.wizard_plan import MEMORY, Plan
 
 if TYPE_CHECKING:
     from analizator.gui.app import MainWindow
@@ -24,14 +24,31 @@ def execute(win: MainWindow, plan: Plan) -> bool:
         win.unlocks[plan.image] = plan.unlock
     if not (win.new_case(plan.case) if plan.new_case else win.open_case(plan.case)):
         return False
+    if plan.source == MEMORY:  # a memory dump alone: memory scan in the background (T-059h)
+        return win.memory.add_dump(plan.memory) == 0
     if not _evidence(win, plan):
         return False
     if not _select_partition(win, plan):
         return False
     if plan.scan:  # in the background; the timeline needs its artifacts, so it follows the scan
-        then = (lambda code: code == 0 and win.ct.build_timeline()) if plan.timeline else None
-        return win.run_scan(plan.disabled, plan.hashdb, plan.yara, then=then) == 0
-    return not plan.timeline or win.ct.build_timeline() == 0
+        return win.run_scan(plan.disabled, plan.hashdb, plan.yara, then=lambda code: _after_scan(win, plan, code)) == 0
+    if plan.timeline and win.ct.build_timeline() != 0:
+        return False
+    return _memory(win, plan) == 0
+
+
+def _after_scan(win: MainWindow, plan: Plan, code: int) -> None:
+    if code != 0 or (plan.timeline and win.ct.build_timeline() != 0):
+        return
+    _memory(win, plan)
+
+
+def _memory(win: MainWindow, plan: Plan) -> int:
+    """The memory dump given next to the disk image: scanned, then linked with the open partition (T-059f)."""
+    if not plan.memory:
+        return 0
+    dump = plan.memory
+    return win.memory.add_dump(dump, then=lambda code: code == 0 and win.memory.correlate(dump))
 
 
 def _evidence(win: MainWindow, plan: Plan) -> bool:

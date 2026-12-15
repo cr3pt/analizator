@@ -33,6 +33,7 @@ class _Probe:
     info: ImageInfo
     table: PartitionTable
     stored: dict[str, str]
+    acquired: str = ""
 
 
 def _int(v: Any, lo: int = 0, hi: int = MAX_SIZE) -> int:
@@ -86,7 +87,7 @@ def _parse_info(d: dict[str, Any], path: str, fmt: str) -> _Probe:
         raise IsolatedImageError("worker sent invalid stored hashes")
     return _Probe(ImageInfo(path, size, fmt, sector), PartitionTable(
         None if scheme is None else _text(scheme, 16), tuple(_partition(p, size) for p in parts),
-        tuple(_text(w, 500) for w in warns[:64])), dict(stored))
+        tuple(_text(w, 500) for w in warns[:64])), dict(stored), _text(d.get("acquired") or "", 64))
 
 
 class IsolatedImage:
@@ -119,6 +120,10 @@ class IsolatedImage:
     def stored_hashes(self) -> dict[str, str]:
         """Acquisition hashes stored in an E01 (read by the worker); empty for other containers."""
         return dict(self._probed().stored)
+
+    def acquired(self) -> str:
+        """E01 header acquisition date (text from the worker, not parsed here); "" when absent."""
+        return self._probed().acquired
 
     def digests(self) -> Digests:
         d = self._run("hash")

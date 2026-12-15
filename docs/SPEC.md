@@ -44,7 +44,7 @@ Nie rob izolacji "w Pythonie" (exec/eval, ograniczone builtins) - w procesie nie
 5. Fail-closed (T-012e3a, Marcin 2026-12-12: "na Windows konieczny jest sandbox przy otwieraniu czegokolwiek"): host bez sandboxa workera (Windows do T-012e3, kazdy system poza Linux/macOS) nie otwiera dowodu wcale. worker/gate.require_worker_sandbox() na wejsciu open_evidence (przed sniff), acquire, collect, run_worker i bootstrap; `--unsafe-no-sandbox` tego NIE omija. Polecenia bez dowodu (report, sigma, note/tag, audit-verify, hashdb) dzialaja. Od T-012e3d (2026-12-13) Windows ma sandbox (AppContainer bez capabilities + Job + child-process policy + mitigations, worker/win), wiec bramka go przepuszcza; worker weryfikuje token (verify.check_sandboxed), a `--unsafe-no-sandbox` jest na Windows odrzucany.
 6. Spike T-012a wykonany (ten dokument).
 ## §5 Baza case
-SQLite (opcjonalnie PostgreSQL).
+SQLite (opcjonalnie PostgreSQL). Schemat v3: known_files = pliki tylko z list known-good (NSRL) per obraz/partycja/wolumin/snapshot; widoki moga je ukryc (T-060), artefakty nigdy.
 ## §6 Kolejnosc MVP
 RAW/E01/DMG, GPT/APFS, drzewo plikow, hashe, audyt, os czasu macOS, detekcje, raport.
 ## §7 Asystent LLM (T-045, zaakceptowany przez Marcina 2026-12-13, tylko lokalnie)

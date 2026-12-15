@@ -113,13 +113,18 @@ PL: dict[str, str] = {
                   "Reguły YARA kompiluje, a sygnatury ClamAV wczytuje worker w sandboxie.",
     "NSRL_WARNING": "NSRL to kilka do kilkunastu GB pobierania i import trwający nawet kilka godzin; "
                     "potrzeba kilkudziesięciu GB wolnego miejsca. Kontynuować?",
+    # known files (NSRL)
+    "Hide known files (NSRL)": "Ukryj znane pliki (NSRL)", "known files hidden": "ukryte znane pliki",
+    "KNOWN_HINT": "Ukrywa w Plikach i w zdarzeniach systemu plików na Osi czasu pliki, które skan z bazą hashy "
+                  "(np. NSRL) znalazł wyłącznie na listach znanych-dobrych. Ich artefakty zostają widoczne.",
     # column filters and cell window (T-040i)
     "(empty)": "(puste)", "Filter: {}": "Filtr: {}", "Search values": "Szukaj wartości",
     "(Select all)": "(Zaznacz wszystko)", "Clear filter": "Wyczyść filtr",
     "{} more values: narrow with search": "Jeszcze {} wartości: zawęź wyszukiwaniem",
     "Clear column filters": "Wyczyść filtry kolumn",
-    "Click to filter by values; double-click a cell to see all of it":
-        "Kliknij, aby filtrować po wartościach; dwuklik w komórkę pokazuje całą jej treść",
+    "Click to sort or filter by values; double-click a cell to see all of it":
+        "Kliknij, aby sortować lub filtrować po wartościach; dwuklik w komórkę pokazuje całą jej treść",
+    "Sort ascending": "Sortuj rosnąco", "Sort descending": "Sortuj malejąco",
     "Whole row": "Cały wiersz", "Copy": "Kopiuj", "Show file": "Pokaż plik",
     "The file is not in the opened volume.": "Tego pliku nie ma w otwartym wolumenie.",
     # safe preview (T-044)
@@ -176,6 +181,21 @@ PL: dict[str, str] = {
     "Choose an archive (zip, gzip, xz, ...) to unpack.": "Wybierz archiwum (zip, gzip, xz, ...) do rozpakowania.",
     "UNPACK_CONFIRM": "{name} to archiwum {fmt}, a nie obraz dysku.\n\nRozpakować je do {folder}? "
                       "Nic nie zostanie nadpisane; obok archiwum powstanie manifest z hashami.",
+    "MEMORY_DETECTED": "{name} to zrzut pamięci ({fmt}), nie obraz dysku. Trafia do zakładki Pamięć: "
+                       "skan pamięci działa w tle.",
+    "MEMORY_NO_CASE": "{name} to zrzut pamięci ({fmt}), nie obraz dysku. Zrzuty pamięci analizuje się w "
+                      "sprawie: otwórz lub utwórz sprawę, potem Analiza > Zrzut pamięci... (Ctrl+M).",
+    "MEMORY_ASK": "W {name} nie ma tablicy partycji ani systemu plików, który analizator rozpoznaje.\n\n"
+                  "Czy to zrzut pamięci (RAM)? Przeanalizować go w zakładce Pamięć?",
+    "NO_FILESYSTEM": "Nie rozpoznano systemu plików w {name}. analizator czyta APFS, HFS+, NTFS, ext2/3/4, "
+                     "FAT i exFAT, z tablicą partycji lub bez; jeśli obraz ma kilka partycji, wybierz inną. "
+                     "Zrzut pamięci (RAM) dodaje się przez Analiza > Zrzut pamięci... (Ctrl+M).\n\n"
+                     "Szczegóły: {detail}",
+    "WIZARD_MEMORY_HINT": "Opcjonalnie: zrzut RAM tego samego systemu. Jest skanowany po dysku i "
+                          "powiązany z nim (memory correlate).",
+    "Memory dump (optional)": "Zrzut pamięci (opcjonalnie)",
+    "Memory dump (RAM)": "Zrzut pamięci (RAM)",
+    "Not a memory dump: the disk image field takes it.": "To nie zrzut pamięci: wpisz go w pole obrazu dysku.",
     "ARCHIVE_DETECTED": "archiwum {fmt}: kliknij Rozpakuj..., aby rozpakować je obok archiwum",
     "Show artifacts": "Pokaż artefakty", "artifacts": "artefaktów", "errors": "błędów", "done": "gotowe",
     "cancelled": "anulowano", "failed": "błąd",
@@ -214,4 +234,33 @@ PL: dict[str, str] = {
     "Files are written read-only into the case folder, exported/.":
         "Pliki trafiają tylko do odczytu do folderu sprawy, exported/.",
     "Open a case and an image first.": "Najpierw otwórz sprawę i obraz.", "Hash list (.csv)": "Lista hashy (.csv)",
+    # date filter (T-063)
+    "Date:": "Data:", "any date": "dowolna data", "created": "utworzenia", "modified": "modyfikacji",
+    "accessed": "dostępu", "changed (metadata)": "zmiany metadanych", "before": "przed", "after": "po",
+    "between": "pomiędzy", "and": "a", "15.12.2026 [14:30] or 48h": "15.12.2026 [14:30] lub 48h",
+    "DATE_FILTER_HINT": "15.12.2026, 15.12.2026 14:30 albo 2026-12-15: data w wybranej strefie czasowej. "
+                        "48h, 2d, 1d12h, 30min, 1w: tyle przed czasem odniesienia (+48h: po nim). "
+                        "obraz: sam czas odniesienia (domyślnie akwizycja obrazu).",
+    "Reference...": "Odniesienie...", "Time that relative bounds such as 48h count from":
+        "Czas, od którego liczą się granice względne, np. 48h",
+    "Apply": "Zastosuj", "Clear": "Wyczyść", "reference: none": "odniesienie: brak",
+    "reference: {} ({})": "odniesienie: {} ({})", "E01 acquisition": "akwizycja E01",
+    "image file created": "utworzenie pliku obrazu", "image file modified": "modyfikacja pliku obrazu",
+    "set by hand": "ustawione ręcznie", "Reference time": "Czas odniesienia",
+    "Image acquisition time (DD.MM.YYYY HH:MM[:SS]):": "Czas akwizycji obrazu (DD.MM.RRRR GG:MM[:SS]):",
+    "Pick a date": "Wybierz datę", "Find in whole volume": "Znajdź w całym wolumenie",
+    "List every file of the volume that matches the date filter":
+        "Wypisz wszystkie pliki wolumenu pasujące do filtra dat",
+    "Enter a date first.": "Najpierw wpisz datę.", "Open a partition first.": "Najpierw otwórz partycję.",
+    "Only the first {} matches are listed: narrow the dates.":
+        "Pokazano tylko pierwsze {} trafień: zawęź daty.",
+    "Created": "Utworzono", "Accessed": "Dostęp", "Changed": "Zmiana metadanych",
+    # paged hex / text and the preview window (T-062)
+    "Fit window": "Do okna", "Rows:": "Wiersze:", "Show as:": "Pokaż jako:", "ASCII (as in Hex)": "ASCII (jak w Hex)",
+    "Rows shown at once; 0 = as many as fit the window": "Liczba wierszy naraz; 0 = tyle, ile mieści okno",
+    "Go to offset": "Idź do offsetu",
+    "Byte offset: 0x1f0, 1f0h or 496; Enter jumps there": "Offset w bajtach: 0x1f0, 1f0h albo 496; Enter przechodzi",
+    "Double click a file to preview it in a new window": "Dwuklik na pliku otwiera podgląd w nowym oknie",
+    "[first {n} of {total} bytes; choose ASCII to page through the whole file]":
+        "[pierwsze {n} z {total} bajtów; wybierz ASCII, aby przewijać cały plik]",
 }

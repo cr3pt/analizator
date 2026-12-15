@@ -11,7 +11,7 @@ from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import QApplication, QStyle, QToolBar
 
-from analizator.gui import theme
+from analizator.gui import known_view, theme
 from analizator.gui.dialogs import message
 from analizator.gui.i18n import LANGUAGES, language, tr
 
@@ -124,6 +124,12 @@ def _view_menu(win: MainWindow) -> None:
         act.setChecked(code == language())
         act.triggered.connect(lambda _c=False, c=code: _set_language(win, c))
         lgroup.addAction(act)
+    menu.addSeparator()
+    hide = menu.addAction(tr("Hide known files (NSRL)"))
+    hide.setCheckable(True)
+    hide.setChecked(win.hide_known)
+    hide.setToolTip(tr("KNOWN_HINT"))
+    hide.toggled.connect(lambda on: known_view.set_enabled(win, on))
     menu.addSeparator()
     menu.addAction(win.case_dock.toggleViewAction())
 

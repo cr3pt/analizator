@@ -4,14 +4,16 @@
 Kept out of app.py; it uses the window's case, target(), run(), tabs and artifacts.
 """
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import available_timezones
 
-from PySide6.QtWidgets import QComboBox, QLineEdit, QPushButton, QTabWidget
+from PySide6.QtWidgets import QComboBox, QPushButton, QTabWidget
 
 from analizator.gui import jobs
-from analizator.gui.casedata import in_range, load_timeline, parse_bound
+from analizator.gui.casedata import load_timeline
+from analizator.gui.datefilter_bar import DateFilterBar
 from analizator.gui.dialogs import ask_text, message, pick_save
 from analizator.gui.files_view import ERRORS
 from analizator.gui.i18n import tr
@@ -32,23 +34,22 @@ class CaseTabs:
     def __init__(self, win: MainWindow, tabs: QTabWidget) -> None:
         self.win = win
         self.timeline = FilterTable(TIMELINE_COLUMNS)
-        self.date_from, self.date_to = QLineEdit(), QLineEdit()
-        for edit, hint in ((self.date_from, "from YYYY-MM-DD [HH:MM]"), (self.date_to, "to YYYY-MM-DD [HH:MM]")):
-            edit.setPlaceholderText(tr(hint))
-            edit.setClearButtonEnabled(True)
-            edit.editingFinished.connect(self._range_changed)
+        self.dates = DateFilterBar(lambda: self.win.tz)  # T-063c: also narrows the artifacts
+        self.dates.changed.connect(self._range_changed)
+        self.timeline.box.insertWidget(0, self.dates)
         self.tz_box = QComboBox()
         self.tz_box.setEditable(True)
         self.tz_box.addItems(COMMON_ZONES + sorted(available_timezones() - set(COMMON_ZONES)))
         self.tz_box.setCurrentText(self.win.tz or "UTC")
         self.tz_box.setToolTip(tr("Time zone for every displayed time"))
         self.tz_box.activated.connect(lambda _i: self.set_tz(self.tz_box.currentText()))
-        for i, widget in enumerate((self.date_from, self.date_to, self.tz_box)):
-            self.timeline.toolbar.insertWidget(1 + i, widget)
+        self.timeline.toolbar.insertWidget(1, self.tz_box)
         build = QPushButton(tr("Build timeline"))
         build.clicked.connect(self.build_timeline)
         self.timeline.toolbar.addWidget(build)
         self.timeline_file: str | None = None
+        self.range_pred: Callable[[dict], bool] | None = None
+        self.hidden: set[str] = set()
         self.annotations = FilterTable(ANNOTATION_COLUMNS)
         tabs.insertTab(2, self.timeline, tr("Timeline"))
         tabs.insertTab(3, self.annotations, tr("Notes && tags"))
@@ -64,19 +65,29 @@ class CaseTabs:
         self.tz_box.setCurrentText(tz)
         if self.win.session:
             self.win.session.tz = self.win.tz
+        self.dates.tz_changed()
+        self.win.files.dates.tz_changed()
         self.refresh()
         return True
 
     def _range_changed(self) -> None:
-        try:
-            start = parse_bound(self.date_from.text(), self.win.tz)
-            stop = parse_bound(self.date_to.text(), self.win.tz, end=True)
-        except ValueError as exc:
-            message(self.win, str(exc))
-            return
-        self.timeline.predicate = None if start is None and stop is None else (
-            lambda row: in_range(row, start, stop))
-        self.win.artifacts.predicate = self.timeline.predicate
+        rule = self.dates.rule()
+        self.range_pred = None if rule is None else rule.timeline
+        self.win.artifacts.predicate = None if rule is None else (lambda row: rule.hit(row.get("ts_ns")))
+        self._apply_predicates()
+
+    def set_hidden(self, paths: set[str]) -> None:
+        """Timeline: leave out filesystem events of these (printable) paths; artifacts stay."""
+        self.hidden = paths
+        self._apply_predicates()
+
+    def _apply_predicates(self) -> None:
+        rng, hidden = self.range_pred, self.hidden
+
+        def keep(row: dict) -> bool:
+            return (rng is None or rng(row)) and not (row.get("source") == "fs" and row.get("path") in hidden)
+
+        self.timeline.predicate = keep if rng is not None or hidden else None
         self.timeline.apply()
         self.win.artifacts.apply()
 
