@@ -307,7 +307,7 @@ class MainWindow(QMainWindow):
         while True:
             unlock = self.unlocks.get(path)
             try:
-                return Session(path, self.tz, unlock.pair() if unlock else None)
+                return Session(path, self.tz, unlock.pair() if unlock else None, key_id=unlock.key_id if unlock else None)
             except ERRORS as exc:
                 if not is_locked_error(str(exc)) or not self._ask_unlock(path, printable(str(exc))):
                     raise
@@ -356,6 +356,7 @@ class MainWindow(QMainWindow):
                 if not is_locked_error(str(exc)) or not self._ask_unlock(self.image, printable(str(exc))):
                     raise
                 self.session.unlock = self.unlocks[self.image].pair()
+                self.session.key_id = self.unlocks[self.image].key_id
 
     # -- jobs ---------------------------------------------------------------------------------
     def run(self, job: jobs.Job) -> int:

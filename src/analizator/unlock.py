@@ -50,7 +50,7 @@ def secret(a: argparse.Namespace) -> tuple[str, str] | None:
     if method == "password-prompt":
         value = getpass.getpass("Password (APFS volume / DMG / BitLocker): ")
     elif method == "bek-file":
-        return "bek", _bek_hex(a.bek_file)
+        return "bek", bek_hex(a.bek_file)
     else:
         var = a.password_env if method == "password-env" else a.recovery_key_env
         value = os.environ.get(var, "")
@@ -59,7 +59,7 @@ def secret(a: argparse.Namespace) -> tuple[str, str] | None:
     return ("recovery" if method == "recovery-key-env" else "password"), value
 
 
-def _bek_hex(path: str) -> str:
+def bek_hex(path: str) -> str:
     """The key file goes to the worker as hex; it is parsed there, like any other secret."""
     with open(path, "rb") as f:
         data = f.read(MAX_BEK + 1)
