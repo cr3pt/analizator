@@ -1,64 +1,36 @@
 # FILE: src/analizator/gui/files_view.py
-"""Directory tree with hex / text / metadata preview of one opened image (T-020c, T-040b).
+"""Directory tree with hex / text / metadata / safe preview of one opened image (T-020c, T-040b, T-062).
 
-Evidence-derived text is always PLAIN text: QTreeWidgetItem and QPlainTextEdit.setPlainText do not
-interpret markup. All parsing happens in the sandboxed worker through gui/model.Session.
+Evidence-derived text is always PLAIN text (QTreeWidgetItem, setPlainText). All parsing happens in the
+sandboxed worker through gui/model.Session. A double click on a file asks for its own preview window.
 """
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
-    QPlainTextEdit,
     QPushButton,
     QSplitter,
-    QTabWidget,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from analizator.commands_fs import printable
 from analizator.gui.datefilter_bar import DateFilterBar
+from analizator.gui.file_tabs import ERRORS, FileTabs, mail_format
 from analizator.gui.i18n import tr
-from analizator.gui.model import Session, as_text, format_meta, hexdump, human_size
-from analizator.gui.preview_view import PreviewView
+from analizator.gui.model import Session, human_size
+from analizator.gui.preview_window import PreviewWindow
 from analizator.gui.tables import FilterTable
 from analizator.timeutil import to_iso
 
+__all__ = ["ERRORS", "FilesView", "mail_format"]
 PATH_ROLE = Qt.ItemDataRole.UserRole
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1
 TIMES_ROLE = Qt.ItemDataRole.UserRole + 2
 TREE_HEADERS = ("Name", "Size", "Created", "Modified", "Accessed", "Changed", "Flags")
 FOUND_COLUMNS = [("path", "Path"), ("size", "Size"), ("created", "Created"), ("modified", "Modified"),
                  ("accessed", "Accessed"), ("changed", "Changed"), ("flags", "Flags")]
-ERRORS = (OSError, ValueError, RuntimeError)
-
-
-def mail_format(preview: Any, path: str) -> str | None:
-    """Store format of a previewed mail file, for the Mail tab; None for anything else."""
-    if preview.plugin == "pst":
-        props: dict[str, Any] = next((b for b in preview.blocks if b["type"] == "properties"), {"items": []})
-        kind = dict((str(k), v) for k, v in props["items"]).get("type", "pst")
-        return str(kind).lower() if str(kind).lower() in ("pst", "ost", "pab") else "pst"
-    if preview.plugin == "olm":
-        return "olm"
-    if preview.plugin == "mail":
-        if any(b.get("title") == "Mailbox" for b in preview.blocks):
-            return "mbox"
-        return "emlx" if path.lower().endswith(".emlx") else "eml"
-    if preview.plugin == "ole" and path.lower().endswith(".msg"):
-        return "msg"
-    return None
-
-
-def viewer() -> QPlainTextEdit:
-    view = QPlainTextEdit()
-    view.setReadOnly(True)
-    view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-    view.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
-    return view
 
 
 class FilesView(QSplitter):
@@ -91,15 +63,14 @@ class FilesView(QSplitter):
         box.setContentsMargins(0, 0, 0, 0)
         box.addWidget(self.dates)
         box.addWidget(left, 1)
-        self.hex_view, self.text_view, self.meta_view = viewer(), viewer(), viewer()
-        self.tabs = QTabWidget()
-        for widget, title in ((self.hex_view, "Hex"), (self.text_view, "Text"), (self.meta_view, "Metadata")):
-            self.tabs.addTab(widget, tr(title))
-        self.preview_view = PreviewView()  # safe preview (T-044): loaded only while its tab is shown
-        self.tabs.addTab(self.preview_view, tr("Preview"))
-        self._previewed: tuple[str, str, int, int, str] | None = None
+        self.tabs = FileTabs()
+        self.hex_view, self.meta_view = self.tabs.hex_view, self.tabs.meta_view
+        self.text_pane, self.text_view = self.tabs.text_pane, self.tabs.text_pane.text_view
+        self.preview_view = self.tabs.preview_view
+        self.windows: list[PreviewWindow] = []  # open preview windows of this session (T-062)
         self.tree.setAlternatingRowColors(True)
         self.tree.setUniformRowHeights(True)
+        self.tree.setToolTip(tr("Double click a file to preview it in a new window"))
         for col, width in enumerate((300, 90, 170, 170, 170, 170)):
             self.tree.setColumnWidth(col, width)
         self.addWidget(pane)
@@ -107,9 +78,12 @@ class FilesView(QSplitter):
         self.setSizes([620, 480])
         self.tree.itemExpanded.connect(self._expand)
         self.tree.currentItemChanged.connect(self._select)
-        self.tabs.currentChanged.connect(lambda _i: self._load_preview())
-        self.preview_view.requested.connect(self._load_preview)
-        self.preview_view.browse.connect(self._load_preview)
+        self.tree.itemDoubleClicked.connect(self._double_click)
+        self.tabs.mail_found.connect(self.mail_found)
+
+    @property
+    def _previewed(self) -> tuple[str, str, int, int, str] | None:
+        return self.tabs._previewed
 
     def show_root(self, session: Session) -> None:
         self.session = session
@@ -135,10 +109,8 @@ class FilesView(QSplitter):
         self.found.set_rows([])
         self.found.setVisible(False)
         self._listing = False
-        for view in (self.hex_view, self.text_view, self.meta_view):
-            view.clear()
-        self.preview_view.clear()
-        self._previewed = None
+        self.tabs.clear()
+        self.close_windows()
 
     def current_path(self) -> str | None:
         item = self.tree.currentItem()
@@ -248,42 +220,35 @@ class FilesView(QSplitter):
             self.failed.emit(str(exc))
 
     def _select(self, current: QTreeWidgetItem | None, _previous: QTreeWidgetItem | None = None) -> None:
-        for view in (self.hex_view, self.text_view, self.meta_view):
-            view.clear()
-        self.preview_view.clear()
-        self._previewed = None
+        self.tabs.clear()
         if current is None or self.session is None or current.data(0, PATH_ROLE) is None:
             return
-        path = current.data(0, PATH_ROLE)
-        try:
-            self.meta_view.setPlainText(format_meta(self.session.metadata(path)))
-            if current.data(0, KIND_ROLE) == "file":
-                data = self.session.preview(path)
-                self.hex_view.setPlainText(hexdump(data))
-                self.text_view.setPlainText(as_text(data) or "(binary data)")
-        except ERRORS as exc:
-            self.meta_view.setPlainText(printable(str(exc)))
-        self._load_preview()
+        self.tabs.show_file(self.session, current.data(0, PATH_ROLE), current.data(0, KIND_ROLE))
 
-    def _load_preview(self, plugin: str = "auto", page: int = 0, offset: int = 0, query: str = "") -> None:
-        """Decode the selected file in the sandboxed worker (one worker per request)."""
-        item = self.tree.currentItem()
-        if self.tabs.currentWidget() is not self.preview_view or item is None or self.session is None:
-            return
-        path = item.data(0, PATH_ROLE)
-        if path is None or item.data(0, KIND_ROLE) != "file" or self._previewed == (path, plugin, page, offset, query):
-            return
-        self._previewed = (path, plugin, page, offset, query)
-        from PySide6.QtWidgets import QApplication
+    # -- preview windows (T-062) ----------------------------------------------------------------
+    def _double_click(self, item: QTreeWidgetItem, _column: int) -> None:
+        if item.data(0, PATH_ROLE) is not None and item.data(0, KIND_ROLE) == "file":
+            self.open_window(item.data(0, PATH_ROLE))
 
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+    def open_window(self, path: str) -> PreviewWindow | None:
+        """Preview a file of the opened volume in a new window; None if it is absent or not a file."""
+        if self.session is None or not path:
+            return None
         try:
-            result = self.session.safe_preview(path, plugin, page, offset, query)
-            self.preview_view.show_preview(result)
-            self.preview_view.select_plugin(plugin)
-            if fmt := mail_format(result, path):
-                self.mail_found.emit(path, fmt)
-        except ERRORS as exc:
-            self.preview_view.clear(printable(str(exc)))
-        finally:
-            QApplication.restoreOverrideCursor()
+            if self.session.metadata(path).get("kind") != "file":
+                return None
+        except Exception:  # noqa: BLE001 - any backend error on stat means "not in this volume"
+            return None
+        win = PreviewWindow(self.session, path, self)
+        win.tabs.mail_found.connect(self.mail_found)
+        win.destroyed.connect(lambda _obj=None: self.windows.remove(win) if win in self.windows else None)
+        self.windows.append(win)
+        win.show()
+        win.raise_()
+        win.activateWindow()
+        return win
+
+    def close_windows(self) -> None:
+        for win in list(self.windows):
+            win.close()
+        self.windows.clear()
