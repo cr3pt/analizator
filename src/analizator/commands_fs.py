@@ -54,7 +54,8 @@ SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launch
                   ("unix.shell", "shellhistory"), ("unix.cron", "cron"),
                   ("macos.trash", "trash"), ("windows.mft", "mft"), ("windows.usnjrnl", "usnjrnl"),
                   ("windows.logfile", "logfile"), ("windows.recyclebin", "recyclebin"),
-                  ("windows.pagefile", "pagefile"), ("windows.ntfsindex", "ntfsindex"))
+                  ("windows.pagefile", "pagefile"), ("windows.ntfsindex", "ntfsindex"),
+                  ("browser.webstorage", "webstorage"))
 _BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "detect.clamav": "clamav", "macos.auth": "authlog",
               "linux.origin": "quarantine"}
 

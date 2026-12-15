@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body><script>
+async function go(){
+  for (let i=0;i<50;i++) localStorage.setItem('key'+i, 'wartość-'+i);
+  localStorage.setItem('token', 'secret-session-token-123');
+  localStorage.removeItem('key3'); localStorage.removeItem('token');
+  localStorage.setItem('latin', 'abc'); localStorage.setItem('run', String(Date.now()));
+  sessionStorage.setItem('sess', 'session value ż');
+  await new Promise((res,rej)=>{
+    const r=indexedDB.open('mailbox',3);
+    r.onupgradeneeded=e=>{const db=r.result; const s=db.createObjectStore('messages',{keyPath:'id'}); s.createIndex('by_from','from'); db.createObjectStore('drafts');};
+    r.onsuccess=()=>{const db=r.result; const tx=db.transaction(['messages','drafts'],'readwrite');
+      const s=tx.objectStore('messages');
+      for(let i=0;i<60;i++) s.put({id:i, from:'user'+i+'@example.com', subject:'Temat '+i, body:'x'.repeat(i==7?3000:50), when:new Date(1767323045000+i*1000)});
+      tx.objectStore('drafts').put('szkic wiadomości', 'd1');
+      tx.objectStore('messages').delete(5);
+      tx.oncomplete=()=>res(); tx.onerror=rej;};
+    r.onerror=rej;});
+  let big=''; for(let i=0;i<10;i++) big+=Math.random().toString(36).slice(2);
+  for (let i=0;i<4;i++) { try { localStorage.setItem('big'+i, 'A'.repeat(200000)+i); } catch(e) {} }
+  await new Promise((res,rej)=>{ const r=indexedDB.open('bulk',1);
+    r.onupgradeneeded=()=>r.result.createObjectStore('blobs');
+    r.onsuccess=()=>{const tx=r.result.transaction('blobs','readwrite'); for(let i=0;i<2;i++) tx.objectStore('blobs').put('blob-'+i, 'b'+i); tx.oncomplete=res; tx.onerror=rej;}; r.onerror=rej;});
+  document.title='done';
+}
+go();
+</script></body></html>

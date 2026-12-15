@@ -116,6 +116,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="skip pagefile.sys/swapfile.sys strings and PE headers (reads the whole file)")
     sc.add_argument("--no-ntfsindex", action="store_true",
                     help="skip NTFS view indexes ($ObjId, $Reparse, $Quota, $Secure:$SII/$SDH) and their slack")
+    sc.add_argument("--no-webstorage", action="store_true",
+                    help="skip Local/Session Storage and IndexedDB of Chromium browsers and Electron apps (LevelDB)")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x), or 'installed[:SOURCE]' "
                          "(compiled by `rules update`)")
     sc.add_argument("--clamav", metavar="DB", help="scan file contents with ClamAV (host's libclamav, in the "
