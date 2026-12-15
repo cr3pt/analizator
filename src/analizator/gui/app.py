@@ -288,6 +288,7 @@ class MainWindow(QMainWindow):
             self._error(str(exc))
             return
         self.image = path
+        self.ct.dates.set_reference(*self.session.reference())
         largest, best = -1, 0
         for i, p in enumerate(self.session.partitions):
             self.parts.addItem(partition_label(p), p.index)

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
     QDialogButtonBox,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -46,6 +47,7 @@ class FilterPopup(QDialog):
         self.found: list[str] = self.values
         self.found_checked: set[str] = set()
         self.cleared = False
+        self.sort: bool | None = None  # True = descending, False = ascending, None = no change
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Search values"))
         self.search.setClearButtonEnabled(True)
@@ -63,7 +65,13 @@ class FilterPopup(QDialog):
         buttons.addButton(clear, QDialogButtonBox.ButtonRole.ResetRole)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        sort_row = QHBoxLayout()
+        for label, desc in (("Sort ascending", False), ("Sort descending", True)):
+            button = QPushButton(tr(label))
+            button.clicked.connect(lambda _c=False, d=desc: self._sort(d))
+            sort_row.addWidget(button)
         lay = QVBoxLayout(self)
+        lay.addLayout(sort_row)
         for w in (self.search, self.all_box, self.list, self.more, buttons):
             lay.addWidget(w)
         self.resize(380, 460)
@@ -93,6 +101,10 @@ class FilterPopup(QDialog):
         else:
             self._current().discard(value)
         self._sync_all_box()
+
+    def _sort(self, descending: bool) -> None:
+        self.sort = descending
+        self.accept()
 
     def _clear(self) -> None:
         self.cleared = True
