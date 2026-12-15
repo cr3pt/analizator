@@ -43,6 +43,7 @@ SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
     "logfile": ("analizator.artifacts.ntfs_logfile", ("scan_logfile",)),
     "recyclebin": ("analizator.artifacts.windows_recyclebin", ("scan_recyclebin",)),
     "pagefile": ("analizator.artifacts.windows_pagefile", ("scan_pagefile",)),
+    "ntfsindex": ("analizator.artifacts.ntfs_indexes", ("scan_ntfsindex",)),
 }
 
 
