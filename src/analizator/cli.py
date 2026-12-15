@@ -144,6 +144,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--no-logins", action="store_true", help="skip wtmp/btmp/utmp login records and lastlog")
     sc.add_argument("--no-packages", action="store_true",
                     help="skip dpkg, apt history, yum/dnf and macOS install.log package events")
+    sc.add_argument("--no-minidump", action="store_true",
+                    help="skip process minidumps (MDMP: WER, procdump, LSASS dumps = T1003.001)")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x), or 'installed[:SOURCE]' "
                          "(compiled by `rules update`)")
     sc.add_argument("--clamav", metavar="DB", help="scan file contents with ClamAV (host's libclamav, in the "

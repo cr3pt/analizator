@@ -8,6 +8,7 @@ from analizator.memory.crashdump import crashdump_runs
 from analizator.memory.formats import HEAD, UNSUPPORTED, detect
 from analizator.memory.layer import DumpFormatError, PhysicalLayer, ReadFn, Run
 from analizator.memory.lime_elf import elf_runs, lime_runs
+from analizator.memory.minidump import parse as minidump_runs
 
 PAGE = 4096
 
@@ -70,10 +71,16 @@ def _open(read: ReadFn, size: int) -> Dump:
         runs, meta = crashdump_runs(read, size, 64 if kind == "crashdump64" else 32)
         if meta["dump_type"] == "kernel":
             warnings.append("kernel memory dump: user-mode pages are not in the file")
+    elif kind == "minidump":
+        runs, meta = minidump_runs(read, size)
+        if not runs:
+            warnings.append("the minidump holds no process memory (module and thread lists only)")
+        if meta["lsass"]:
+            warnings.append("LSASS process dump: holds credential material (T1003.001)")
     else:
         runs = [Run(0, 0, size)]
         if size % PAGE:
             warnings.append(f"raw dump size {size} is not a multiple of {PAGE}: maybe truncated or not a memory image")
-    if not runs:
+    if not runs and kind != "minidump":
         raise DumpFormatError(f"{kind}: no memory ranges in the dump")
     return Dump(kind, size, PhysicalLayer(read, runs, size), meta, warnings)

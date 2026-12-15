@@ -30,6 +30,8 @@ def _print_info(info: dict[str, Any]) -> None:
     print(f"format\t{info['format']}\nfile_size\t{info['file_size']}\nruns\t{info['runs']}\n"
           f"mapped_bytes\t{info['mapped_bytes']}\nmax_address\t{info['max_address']:#x}")
     for k, v in (info.get("meta") or {}).items():
+        if k == "module_list":
+            continue
         print(f"{k}\t{json.dumps(v, ensure_ascii=False) if isinstance(v, dict | list) else v}")
     for w in info.get("warnings") or []:
         print(f"warning: {w}", file=sys.stderr)
@@ -71,11 +73,15 @@ def _register(case: Any, path: str) -> str:
 
 
 def _dump_artifact(path: str, info: dict[str, Any]) -> Artifact:
-    """One artifact describing the dump; a crash dump's system time puts it on the timeline."""
-    t = (info.get("meta") or {}).get("system_time_ns")
+    """One artifact describing the dump; a crash dump's system time (minidump: dump time) puts it on the
+    timeline; an LSASS minidump is a high-severity finding."""
+    meta = info.get("meta") or {}
+    t = meta.get("system_time_ns") or meta.get("dump_time_ns")
+    lsass = meta.get("lsass") is True
     return Artifact("memory", "memory_dump", path, t if type(t) is int else None,
-                    {"severity": "info", **{k: info[k] for k in ("format", "file_size", "runs", "mapped_bytes",
-                                                                "max_address", "meta", "warnings")}})
+                    {"severity": "high" if lsass else "info", **{k: info[k] for k in ("format", "file_size", "runs", "mapped_bytes",
+                                                                "max_address", "meta", "warnings")}},
+                    ("T1003.001",) if lsass else ())
 
 
 def cmd_memory_scan(a: argparse.Namespace) -> int:
@@ -121,7 +127,7 @@ def cmd_memory_scan(a: argparse.Namespace) -> int:
 
 
 def add_parser(sub: Any, case: argparse.ArgumentParser, fsp: argparse.ArgumentParser) -> None:
-    mp = sub.add_parser("memory", help="memory dumps: RAW/.mem/.vmem, LiME, ELF core, Windows crash dumps")
+    mp = sub.add_parser("memory", help="memory dumps: RAW/.mem/.vmem, LiME, ELF core, Windows crash dumps, process minidumps")
     ms = mp.add_subparsers(dest="memory_command", required=True)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("dump")

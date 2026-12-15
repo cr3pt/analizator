@@ -22,6 +22,7 @@ TECHNIQUES: dict[str, tuple[str, tuple[str, ...]]] = {
     "T1059.001": ("Command and Scripting Interpreter: PowerShell", (_EX,)),
     "T1059.003": ("Command and Scripting Interpreter: Windows Command Shell", (_EX,)),
     "T1059.004": ("Command and Scripting Interpreter: Unix Shell", (_EX,)),
+    "T1003.001": ("OS Credential Dumping: LSASS Memory", ("credential-access",)),
     "T1105": ("Ingress Tool Transfer", ("command-and-control",)),
     "T1218": ("System Binary Proxy Execution", (_DE,)),
     "T1027": ("Obfuscated Files or Information", (_DE,)),
