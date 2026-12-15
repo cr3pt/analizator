@@ -5,7 +5,8 @@ Artifacts become Sigma events with a log source (product linux/macos, category, 
 - unix.shell shell_command, unix.cron cron_job -> category process_creation: CommandLine, User and
   Image guessed from the first word (`image_guessed`: no ParentImage, no real exec record);
 - auth_event (auth.log/secure, macOS system.log, journal) -> services auth, syslog and the program;
-- journal_entry -> services syslog, journald and the identifier.
+- journal_entry -> services syslog, journald and the identifier;
+- windows.evtx evtx_event -> product windows, service by channel, categories (detect/sigma_windows.py).
 A rule applies when every key of its logsource fits the event. Matches are new artifacts
 `detect.sigma/sigma_match` pointing at the artifact id; the case database is only appended to.
 """
@@ -31,7 +32,7 @@ _MAC_PATHS = ("/Users/", "/private/", "/var/root/", "/Library/", "/System/")
 class Event:
     artifact_id: int
     product: str
-    category: str | None
+    categories: set[str]
     services: set[str]
     fields: dict[str, Any]
     path: str
@@ -90,20 +91,26 @@ def to_event(a: dict[str, Any]) -> Event | None:
     if kind in ("shell_command", "cron_job") and isinstance(d.get("command"), str):
         cmd = d["command"]
         f = {"CommandLine": cmd, "Image": guess_image(cmd), "User": d.get("user")}
-        return Event(a["id"], prod, "process_creation", set(), f, a["source_path"], a["timestamp_ns"],
+        return Event(a["id"], prod, {"process_creation"}, set(), f, a["source_path"], a["timestamp_ns"],
                      {"image_guessed": True, "excerpt": cmd[:500]})
     if kind == "auth_event":
         prog = str(d.get("program") or "")
         line = str(d.get("line") or d.get("message") or "")
         f = {k: v for k, v in d.items() if isinstance(v, (str, int)) and k not in ("severity",)}
         f["message"] = line
-        return Event(a["id"], prod, None, {"auth", "syslog", prog.lower()}, f, a["source_path"], a["timestamp_ns"],
+        return Event(a["id"], prod, set(), {"auth", "syslog", prog.lower()}, f, a["source_path"], a["timestamp_ns"],
                      {"excerpt": line[:500]})
     if kind == "journal_entry" and mod.startswith("linux."):
         ident = str(d.get("identifier") or d.get("comm") or "")
         f = {k: v for k, v in d.items() if isinstance(v, (str, int)) and k != "severity"}
-        return Event(a["id"], "linux", None, {"syslog", "journald", ident.lower()}, f, a["source_path"],
+        return Event(a["id"], "linux", set(), {"syslog", "journald", ident.lower()}, f, a["source_path"],
                      a["timestamp_ns"], {"excerpt": str(d.get("message", ""))[:500]})
+    if kind == "evtx_event" and mod == "windows.evtx":
+        from analizator.detect.sigma_windows import to_fields
+
+        services, cats, f = to_fields(d)
+        return Event(a["id"], "windows", cats, services, f, a["source_path"], a["timestamp_ns"],
+                     {"excerpt": f"EventID {d.get('event_id')} {d.get('channel')} record {d.get('record_id')}"})
     return None
 
 
@@ -111,7 +118,7 @@ def applies(rule: Rule, ev: Event) -> bool:
     ls = rule.logsource
     if "product" in ls and ls["product"] != ev.product:
         return False
-    if "category" in ls and ls["category"] != ev.category:
+    if "category" in ls and ls["category"] not in ev.categories:
         return False
     return "service" not in ls or ls["service"] in ev.services
 

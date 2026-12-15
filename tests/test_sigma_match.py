@@ -74,7 +74,7 @@ ARTS = [
 
 def test_real_rules_against_artifacts():
     rs = sigma_match.load_rules(str(RULES))
-    assert len(rs.rules) == 6 and rs.skipped == {}
+    assert len(rs.rules) == 10 and rs.skipped == {}  # 4 windows rules (T-056) never fit these events
     hits = {(m.data["artifact_id"], m.data["title"]) for m in sigma_match.match(rs.rules, ARTS)}
     assert hits == {(1, "Linux Command History Tampering"), (2, "Python Reverse Shell Execution Via PTY And Socket Modules"),
                     (3, "Shell Execution via Find - Linux"), (5, "Privileged User Has Been Created")}

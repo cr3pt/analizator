@@ -1,0 +1,160 @@
+# FILE: src/analizator/artifacts/evtx_file.py
+"""Windows Event Log files (T-056a): chunks, records, records recovered from chunk slack.
+
+File header (4 KiB, "ElfFile\\0"), then 64 KiB chunks ("ElfChnk\\0", records from offset 512).
+Every 64 KiB block after the header is tried as a chunk, so chunks past the header's count
+(not yet flushed or left from an older file) are read too. Records between the chunk's free
+space offset and its end are old records that were not overwritten: reported as recovered.
+Each record becomes a flat event: System fields + EventData/UserData fields by name.
+"""
+import struct
+from collections.abc import Callable, Iterator
+from typing import Any
+
+from analizator.artifacts.evtx_binxml import (
+    BinXmlError,
+    FileTime,
+    Node,
+    Parser,
+    filetime,
+    instantiate,
+)
+
+FILE_MAGIC, CHUNK_MAGIC = b"ElfFile\x00", b"ElfChnk\x00"
+RECORD_MAGIC = b"\x2a\x2a\x00\x00"
+HEADER, CHUNK = 4096, 65536
+MAX_FIELDS = 200
+MAX_VALUE = 4096
+LEVELS = {1: "critical", 2: "error", 3: "warning", 4: "information", 5: "verbose"}
+
+Read = Callable[[int, int], bytes]
+
+
+def _text(n: Node) -> str:
+    return "".join(_str(c) for c in n.children if not isinstance(c, Node)).strip()
+
+
+def _str(v: Any) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, list):
+        return ", ".join(_str(x) for x in v)
+    return "" if v is None else str(v)
+
+
+def _fields(el: Node | None) -> dict[str, Any]:
+    """EventData Data[@Name] (unnamed: Data_N) or the leaf elements of UserData."""
+    out: dict[str, Any] = {}
+    if el is None:
+        return out
+    leaves: list[Node] = []
+    stack = list(reversed([c for c in el.children if isinstance(c, Node)]))
+    while stack and len(leaves) < MAX_FIELDS:
+        n = stack.pop()
+        kids = [c for c in n.children if isinstance(c, Node)]
+        if kids:
+            stack.extend(reversed(kids))
+        else:
+            leaves.append(n)
+    for i, n in enumerate(leaves):
+        name = _str(n.attrs.get("Name"))
+        if not name:  # unnamed <Data> (classic events): one list, so Sigma matches any item
+            items = out.setdefault(n.name, [])
+            if isinstance(items, list):
+                items.append(_text(n)[:MAX_VALUE])
+            continue
+        if name in out:
+            name = f"{name}_{i}"
+        out[name] = _text(n)[:MAX_VALUE]
+    return {k: (v[0] if isinstance(v, list) and len(v) == 1 else v) for k, v in out.items()}
+
+
+def to_event(root: Node) -> dict[str, Any] | None:
+    sys_el = next((c for c in root.children if isinstance(c, Node) and c.name == "System"), None)
+    if sys_el is None:
+        return None
+    s = {c.name: c for c in sys_el.children if isinstance(c, Node)}
+    eid, rid, lvl = _text(s["EventID"]) if "EventID" in s else "", _text(s["EventRecordID"]) if "EventRecordID" in s else "", \
+        _text(s["Level"]) if "Level" in s else ""
+    t = s["TimeCreated"].attrs.get("SystemTime") if "TimeCreated" in s else None
+    ev: dict[str, Any] = {
+        "event_id": int(eid) if eid.isdigit() else None,
+        "provider": _str(s["Provider"].attrs.get("Name")) if "Provider" in s else "",
+        "channel": _text(s["Channel"]) if "Channel" in s else "",
+        "computer": _text(s["Computer"]) if "Computer" in s else "",
+        "record_id": int(rid) if rid.isdigit() else None,
+        "level": LEVELS.get(int(lvl), "") if lvl.isdigit() else "",
+        "user_sid": _str(s["Security"].attrs.get("UserID")) if "Security" in s else "",
+        "time_ns": t.ns if isinstance(t, FileTime) else None,
+    }
+    if "Execution" in s:
+        ev["process_id"] = _str(s["Execution"].attrs.get("ProcessID"))
+    data = next((c for c in root.children if isinstance(c, Node) and c.name in ("EventData", "UserData")), None)
+    ev["fields"] = _fields(data)
+    return ev
+
+
+def _record(p: Parser, pos: int, limit: int) -> tuple[dict[str, Any] | None, int]:
+    """Event at chunk offset pos (record header) and the record size (0 = not a record)."""
+    c = p.c
+    if c[pos:pos + 4] != RECORD_MAGIC or pos + 24 > limit:
+        return None, 0
+    size, rid, written = struct.unpack_from("<IQQ", c, pos + 4)
+    if size < 28 or pos + size > limit or c[pos + size - 4:pos + size] != struct.pack("<I", size):
+        return None, 0
+    items, _ = p.fragment(pos + 24, pos + size - 4)
+    roots = [n for it in items for n in instantiate(it) if isinstance(n, Node)]
+    ev = to_event(roots[0]) if roots else None
+    if ev is not None:
+        if ev["record_id"] is None:
+            ev["record_id"] = rid
+        if ev["time_ns"] is None:
+            ft = filetime(written)
+            ev["time_ns"] = ft.ns if ft else None
+    return ev, size
+
+
+def chunk_events(chunk: bytes, errors: list[str], where: str) -> Iterator[dict[str, Any]]:
+    p = Parser(chunk)
+    free, = struct.unpack_from("<I", chunk, 48)
+    free = min(max(free, 512), CHUNK)
+    pos, bad = 512, 0
+    while pos + 24 <= free:
+        try:
+            ev, size = _record(p, pos, free)
+        except (BinXmlError, struct.error, IndexError, ValueError, RecursionError):
+            ev, size = None, struct.unpack_from("<I", chunk, pos + 4)[0] if chunk[pos:pos + 4] == RECORD_MAGIC else 0
+            bad += 1
+        if ev is not None:
+            ev["recovered"] = False
+            yield ev
+        if size < 28:
+            break
+        pos += (size + 7) & ~7 if size % 8 else size
+    yield from _slack(p, free, errors, where)
+    if bad:
+        errors.append(f"evtx: {where}: {bad} damaged record(s) in a chunk")
+
+
+def _slack(p: Parser, start: int, errors: list[str], where: str) -> Iterator[dict[str, Any]]:
+    pos = p.c.find(RECORD_MAGIC, start)
+    while 0 <= pos < CHUNK - 28:
+        try:
+            ev, size = _record(p, pos, CHUNK)
+        except (BinXmlError, struct.error, IndexError, ValueError, RecursionError):
+            ev, size = None, 0
+        if ev is not None:
+            ev["recovered"] = True
+            yield ev
+        pos = p.c.find(RECORD_MAGIC, pos + max(size, 4))
+
+
+def iter_file(read: Read, size: int, errors: list[str], where: str) -> Iterator[dict[str, Any]]:
+    if read(0, 8) != FILE_MAGIC:
+        errors.append(f"evtx: {where}: no ElfFile header")
+        return
+    for off in range(HEADER, size - 512 + 1, CHUNK):
+        chunk = read(off, CHUNK)
+        if chunk[:8] != CHUNK_MAGIC:
+            continue
+        yield from chunk_events(chunk.ljust(CHUNK, b"\0"), errors, f"{where} chunk @{off}")
