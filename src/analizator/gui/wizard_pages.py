@@ -32,7 +32,7 @@ from analizator.gui.case_fields import NewCaseFields
 from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import pick_dir, pick_open, pick_save
 from analizator.gui.i18n import tr
-from analizator.gui.jobs import Unlock
+from analizator.gui.unlock_fields import UnlockFields
 
 ERRORS = (OSError, ValueError, RuntimeError)
 
@@ -255,43 +255,38 @@ class SourcePage(Page):
 
 class UnlockPage(Page):
     def __init__(self) -> None:
-        super().__init__("Encryption", "A password or FileVault recovery key is used only with a legal basis "
-                                       "(warrant, consent, order). The audit log records the basis, never the secret.")
-        self.enabled = QCheckBox(tr("The evidence is encrypted (DMG password or FileVault APFS volume)"))
-        self.kind = QComboBox()
-        self.kind.addItem(tr("Password"), "password")
-        self.kind.addItem(tr("FileVault recovery key"), "recovery")
-        self.secret = QLineEdit()
-        self.secret.setEchoMode(QLineEdit.EchoMode.Password)
-        self.basis = QLineEdit()
-        self.basis.setPlaceholderText(tr("warrant / consent / order number"))
+        super().__init__("Encryption", "A password, FileVault or BitLocker recovery key or BitLocker startup key file "
+                                       "is used only with a legal basis (warrant, consent, order). The audit log "
+                                       "records the basis, never the secret.")
+        self.enabled = QCheckBox(tr("The evidence is encrypted (DMG, FileVault APFS or BitLocker volume)"))
         self.info = plain()
         form = QFormLayout()
         form.addRow(self.enabled)
         form.addRow(self.info)
-        form.addRow(tr("Secret"), self.kind)
-        form.addRow(tr("Password / key"), self.secret)
-        form.addRow(tr("Legal basis"), self.basis)
+        self.fields = UnlockFields(self, form)
+        self.kind, self.secret, self.basis = self.fields.kind, self.fields.secret, self.fields.basis
         self.enabled.toggled.connect(self._toggle)
         self.body.addLayout(form)
         self.finish_layout()
         self._toggle(False)
 
     def _toggle(self, on: bool) -> None:
-        for w in (self.kind, self.secret, self.basis):
+        for w in self.fields.widgets():
             w.setEnabled(on)
 
     def initializePage(self) -> None:  # noqa: N802 - Qt naming
         dmg = self.plan.kind == wp.ENCRYPTED
-        self.enabled.setChecked(dmg or self.plan.unlock is not None)
+        self.enabled.setChecked(dmg or self.plan.unlock is not None or bool(self.plan.locked))
         self.enabled.setEnabled(not dmg)
-        cast(QStandardItemModel, self.kind.model()).item(1).setEnabled(not dmg)  # a DMG takes its password only
+        model = cast(QStandardItemModel, self.kind.model())
+        for i in (1, 2):
+            model.item(i).setEnabled(not dmg)  # a DMG takes its password only
         if dmg:
             self.kind.setCurrentIndex(0)
+        self.fields.set_protectors(self.plan.locked)
         self.info.setText("This disk image is encrypted: its password is needed to read it." if dmg else
-                          "Leave this off unless the image or an APFS volume in it is encrypted; "
-                          "the next page says so when a volume is locked.")
+                          "Leave this off unless the image or a volume in it (APFS, BitLocker) is encrypted; "
+                          "the next page says so when a volume is locked and lists BitLocker Identifiers.")
 
     def check(self) -> None:
-        self.plan.unlock = (Unlock(self.kind.currentData(), self.secret.text(), self.basis.text())
-                            if self.enabled.isChecked() else None)
+        self.plan.unlock = self.fields.unlock() if self.enabled.isChecked() else None

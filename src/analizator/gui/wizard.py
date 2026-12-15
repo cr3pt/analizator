@@ -89,12 +89,13 @@ class PartitionPage(Page):
 
     def _session(self) -> _Closing:
         unlock = self.plan.unlock
-        return _Closing(Session(self.plan.image, None, unlock.pair() if unlock else None))
+        return _Closing(Session(self.plan.image, None, unlock.pair() if unlock else None,
+                                       unlock.key_id if unlock else None))
 
     @staticmethod
     def _hint(exc: BaseException) -> str:
         if is_locked_error(str(exc)):
-            return f"{exc}\nGo Back and enter the password or recovery key with its legal basis."
+            return f"{exc}\nGo Back and enter the password, recovery key or .BEK file with its legal basis."
         return str(exc)
 
     def check(self) -> None:
@@ -111,6 +112,7 @@ class PartitionPage(Page):
             with self._session() as s:
                 fs_type = s.open_partition(p.partition, p.volume)
         except ERRORS as exc:
+            self.plan.locked = str(exc) if is_locked_error(str(exc)) else ""
             raise ValueError(self._hint(exc)) from exc
         self.info.setText(f"File system: {fs_type}")
 
