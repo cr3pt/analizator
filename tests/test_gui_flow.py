@@ -161,13 +161,27 @@ def test_timeline_tz_range_annotations_report_verify(qapp, fake, tmp_path):
         assert any(r["time"].startswith("1970-01-01T01:00:03") for r in ct.timeline.model.rows)
         assert win.artifacts.model.rows[0]["time"].endswith("+01:00")
         assert not ct.set_tz("Mars/Olympus") and shown and win.tz == "Europe/Warsaw"
-        ct.date_from.setText("1970-01-02")
-        ct._range_changed()
+        ct.dates.set_values("any", "after", "01.01.1970")
+        assert ct.dates.apply()
         assert ct.timeline.model.rowCount() == 0 and win.artifacts.model.rowCount() == 0
-        ct.date_from.setText("")
-        ct.date_to.setText("1970-01-01")
-        ct._range_changed()
-        assert ct.timeline.model.rowCount() == len(ct.timeline.all_rows)
+        ct.dates.set_values("modified", "before", "02.01.1970")  # artifact events have no MACB letter
+        modified = [r for r in ct.timeline.all_rows if "M" in r["macb"]]
+        assert ct.dates.apply() and ct.timeline.model.rowCount() == len(modified) > 0
+        ct.dates.set_values("created", "before", "02.01.1970")
+        assert ct.dates.apply() and ct.timeline.model.rowCount() == 0  # FakeFs has no birth times
+        ct.dates.set_reference(10 * NS, "manual")
+        ct.dates.set_values("any", "between", "1min", "obraz")  # 1970-01-01 01:00:00..01:00:10 Warsaw
+        assert ct.dates.apply() and ct.timeline.model.rowCount() == len(ct.timeline.all_rows)
+        ct.dates.set_values("any", "after", "zła data")
+        assert not ct.dates.apply() and "bad date" in ct.dates.error
+        ct.dates.clear()
+        assert ct.timeline.model.rowCount() == len(ct.timeline.all_rows) and ct.dates.rule() is None
+        ct.timeline.sort_column("path", descending=True)
+        paths = [r["path"] for r in ct.timeline.model.rows]
+        assert paths == sorted(paths, key=str.lower, reverse=True)
+        ct.timeline.sort_column("time")
+        times = [r["ts_ns"] for r in ct.timeline.model.rows]
+        assert times == sorted(times)
         # tag the first artifact, note the evidence, bookmark a file
         win.tabs.setCurrentWidget(win.artifacts)
         win.artifacts.view.selectRow(0)
@@ -190,6 +204,34 @@ def test_timeline_tz_range_annotations_report_verify(qapp, fake, tmp_path):
         again = MainWindow(case=win.ct.win.case.dir.as_posix())
         assert again.ct.timeline_file == ct.timeline_file and again.ct.timeline.all_rows
         again.close()
+    finally:
+        win.close()
+
+
+def test_files_date_filter_hides_and_lists(qapp, fake, tmp_path):
+    img, shown = fake
+    win = MainWindow()
+    files = win.files
+    try:
+        win.load_image(img)
+        assert files.dates.ref_ns is not None and files.dates.ref_source in ("file created", "file modified")
+        assert files.tree.topLevelItemCount() == 2
+        files.dates.set_values("modified", "after", "01.01.1970 00:00:02")
+        assert files.dates.apply()
+        note = files.tree.topLevelItem(1)
+        assert note.text(0) == "note.txt" and not note.isHidden()
+        files.dates.set_values("modified", "before", "01.01.1970 00:00:03")
+        assert files.dates.apply() and note.isHidden() and not files.tree.topLevelItem(0).isHidden()
+        files.dates.set_values("modified", "between", "01.01.1970 00:00:03", "01.01.1970 00:00:03")
+        assert files.find_dates() == 2 and not files.found.isHidden()
+        assert {r["path"] for r in files.found.all_rows} == {"/note.txt", "/Library/LaunchAgents/evil.plist"}
+        files.found.sort_column("path")
+        files.found.open_cell(0, 0)
+        assert files.current_path() == "/Library/LaunchAgents/evil.plist"
+        files.dates.set_values("created", "between", "01.01.1970", "01.01.1970")
+        assert files.dates.apply() and files.found.all_rows == []  # the list follows the filter
+        files.dates.clear()
+        assert files.found.isHidden() and not note.isHidden()
     finally:
         win.close()
 

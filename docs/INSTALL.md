@@ -83,6 +83,18 @@ aktualizuje freshclam systemu, np. `/opt/homebrew/var/lib/clamav`), albo `scan -
 Skanowanie idzie w workerze w sandboxie (libclamav nie widzi nic poza baza, biblioteka i katalogiem przebiegu); pelna baza
 wymaga ok. 1,5 GB RAM. Bez ClamAV opcja konczy sie czytelnym bledem, reszta dziala.
 
+## Volatility 3 (opcjonalnie, T-059e)
+
+Analizator nie zawiera Volatility (licencja VSL 1.0). Zainstaluj go osobno, np. `pipx install volatility3`
+albo `uv pip install volatility3` do srodowiska analizatora. `analizator memory vol` znajduje go sam
+(`vol` na PATH, to samo srodowisko) albo przez `--vol-path DIR` / `ANALIZATOR_VOLATILITY_PATH`.
+Volatility dziala w sandboxie workera bez sieci, wiec symbole musza byc lokalnie: paczki ISF
+(windows.zip, mac.zip, linux.zip albo pliki *.json.xz w podkatalogach windows/, linux/, mac/) w
+`<katalog danych>/volatility-symbols` lub w `--symbols DIR`. Przyklad:
+
+    analizator memory vol mem.raw --os windows --symbols ~/vol-symbols --case ~/sprawa
+    analizator memory vol guest.elf --plugin linux.pslist --plugin linux.bash --json
+
 ## Windows: `.\install.ps1`
 ```
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -DryRun

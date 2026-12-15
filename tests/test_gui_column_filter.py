@@ -140,3 +140,16 @@ def test_double_click_path_opens_file_preview(qapp, tmp_path, monkeypatch):
         dialog.close()
     finally:
         win.close()
+
+
+def test_popup_sort_buttons_sort_the_table(qapp, monkeypatch):
+    table = _table()
+    popup = table.filter_popup(2)
+    popup._sort(True)
+    assert popup.result() and popup.sort is True and popup.selection() is None
+    monkeypatch.setattr(filter_popup.FilterPopup, "exec", lambda self: (self._sort(True), 1)[1])
+    table.column_filter_dialog(0)  # "kind", descending (stable)
+    assert [r["id"] for r in table.model.rows] == [3, 4, 1, 2]
+    assert table.model.headerData(0, filter_popup.Qt.Orientation.Horizontal).endswith("↓")
+    table.sort_column("path")
+    assert [r["id"] for r in table.model.rows] == [1, 2, 3, 4]  # missing path last

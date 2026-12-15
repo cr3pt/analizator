@@ -118,8 +118,9 @@ PL: dict[str, str] = {
     "(Select all)": "(Zaznacz wszystko)", "Clear filter": "Wyczyść filtr",
     "{} more values: narrow with search": "Jeszcze {} wartości: zawęź wyszukiwaniem",
     "Clear column filters": "Wyczyść filtry kolumn",
-    "Click to filter by values; double-click a cell to see all of it":
-        "Kliknij, aby filtrować po wartościach; dwuklik w komórkę pokazuje całą jej treść",
+    "Click to sort or filter by values; double-click a cell to see all of it":
+        "Kliknij, aby sortować lub filtrować po wartościach; dwuklik w komórkę pokazuje całą jej treść",
+    "Sort ascending": "Sortuj rosnąco", "Sort descending": "Sortuj malejąco",
     "Whole row": "Cały wiersz", "Copy": "Kopiuj", "Show file": "Pokaż plik",
     "The file is not in the opened volume.": "Tego pliku nie ma w otwartym wolumenie.",
     # safe preview (T-044)
@@ -221,4 +222,25 @@ PL: dict[str, str] = {
     "executable": "plik wykonywalny", "registry hive": "hive rejestru", "linked disk": "powiązany dysk",
     "file on disk": "plik na dysku", "no file on disk": "brak pliku na dysku", "URL in history": "URL w historii",
     "not in disk history": "brak w historii na dysku",
+    # date filter (T-063)
+    "Date:": "Data:", "any date": "dowolna data", "created": "utworzenia", "modified": "modyfikacji",
+    "accessed": "dostępu", "changed (metadata)": "zmiany metadanych", "before": "przed", "after": "po",
+    "between": "pomiędzy", "and": "a", "15.12.2026 [14:30] or 48h": "15.12.2026 [14:30] lub 48h",
+    "DATE_FILTER_HINT": "15.12.2026, 15.12.2026 14:30 albo 2026-12-15: data w wybranej strefie czasowej. "
+                        "48h, 2d, 1d12h, 30min, 1w: tyle przed czasem odniesienia (+48h: po nim). "
+                        "obraz: sam czas odniesienia (domyślnie akwizycja obrazu).",
+    "Reference...": "Odniesienie...", "Time that relative bounds such as 48h count from":
+        "Czas, od którego liczą się granice względne, np. 48h",
+    "Apply": "Zastosuj", "Clear": "Wyczyść", "reference: none": "odniesienie: brak",
+    "reference: {} ({})": "odniesienie: {} ({})", "E01 acquisition": "akwizycja E01",
+    "image file created": "utworzenie pliku obrazu", "image file modified": "modyfikacja pliku obrazu",
+    "set by hand": "ustawione ręcznie", "Reference time": "Czas odniesienia",
+    "Image acquisition time (DD.MM.YYYY HH:MM[:SS]):": "Czas akwizycji obrazu (DD.MM.RRRR GG:MM[:SS]):",
+    "Pick a date": "Wybierz datę", "Find in whole volume": "Znajdź w całym wolumenie",
+    "List every file of the volume that matches the date filter":
+        "Wypisz wszystkie pliki wolumenu pasujące do filtra dat",
+    "Enter a date first.": "Najpierw wpisz datę.", "Open a partition first.": "Najpierw otwórz partycję.",
+    "Only the first {} matches are listed: narrow the dates.":
+        "Pokazano tylko pierwsze {} trafień: zawęź daty.",
+    "Created": "Utworzono", "Accessed": "Dostęp", "Changed": "Zmiana metadanych",
 }

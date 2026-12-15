@@ -35,6 +35,9 @@ EN = {
     "ABOUT": "analizator: read-only digital forensics (DFIR).\nEvidence is parsed in a sandboxed worker, "
              "never mounted or executed. Every change to a case is recorded in its audit log.",
     "STATUS_READONLY": "Read-only \u00b7 sandboxed",
+    "DATE_FILTER_HINT": "15.12.2026, 15.12.2026 14:30 or 2026-12-15: a date in the selected time zone. "
+                        "48h, 2d, 1d12h, 30min, 1w: that long before the reference time (+48h: after it). "
+                        "image: the reference time itself (by default the image acquisition).",
     "RULES_HINT": "YARA and Sigma rules, the MITRE ATT&CK catalogue, NSRL hash databases and ClamAV signatures "
                   "(fetched by the host's freshclam). Updating is the only "
                   "action that uses the network; analysis reads only the local copy, checked against its manifest "

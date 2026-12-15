@@ -42,7 +42,8 @@ def run(ch: Channel, p: dict[str, Any], secret: str | None = None) -> None:
         ch.artifact(Artifact(META_MODULE, "image_info", "/", None, {
             "size": info.size, "sector_size": info.sector_size, "scheme": table.scheme,
             "warnings": list(table.warnings)[:64], "partitions": [asdict(x) for x in table.partitions][:1024],
-            "stored_hashes": dict(getattr(img, "stored_hashes", dict)())}))
+            "stored_hashes": dict(getattr(img, "stored_hashes", dict)()),
+            "acquired": str(getattr(img, "acquired", str)())}))
     else:
         from analizator.hashing import hash_image
 
