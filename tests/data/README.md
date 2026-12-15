@@ -59,3 +59,6 @@ incompressible noise); file system metadata is untouched.
 - `breakpad_minidump2.dmp`: Windows XP x86 process minidump from Google Breakpad's test data
   (https://github.com/google/breakpad, src/processor/testdata/minidump2.dmp, BSD-3-Clause); expected values
   from minidump2.stackwalk.out in the same folder; used by tests/test_memory_minidump.py (T-059g).
+- `mysql/mysql8.tar.gz`, `mysql/mariadb.tar.gz`: database directory `shop` written by MySQL 8.0.46 and MariaDB
+  10.11.14 (Ubuntu 24.04 packages) running scripts/mysql_fixture/fixture.sql, slow shutdown; rebuild with
+  scripts/mysql_fixture/build.sh; used by tests/test_preview_mysql.py (T-061).
