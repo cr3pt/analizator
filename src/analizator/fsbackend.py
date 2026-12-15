@@ -118,8 +118,10 @@ class InProcessFs:
 
 class WorkerFs:
     def __init__(self, img: Any, part: Partition, limits: Limits = FS_LIMITS, volume: int = 0,
-                 sandbox: bool = True, unlock: tuple[str, str] | None = None) -> None:
+                 sandbox: bool = True, unlock: tuple[str, str] | None = None,
+                 snapshot: str | None = None) -> None:
         self._img, self._part, self._limits, self._volume = img, part, limits, volume
+        self._snapshot = snapshot
         self._unlock = unlock
         self._sandbox = sandbox
         self.fs_type = "unknown"
@@ -152,7 +154,7 @@ class WorkerFs:
             params = {**params, "size": handler.size}
         res = run_worker(TASK, limits or self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
                          sandbox=self._sandbox, read_dirs=read_dirs, secret=self._unlock[1] if self._unlock else None,
-                         params={**params, "volume": self._volume,
+                         params={**params, "volume": self._volume, "snapshot": self._snapshot,
                                  "secret_kind": self._unlock[0] if self._unlock else None})
         errors = list(res.errors)
         if res.status == "failed":
@@ -161,6 +163,12 @@ class WorkerFs:
             last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]
             raise WorkerFailed(f"worker {res.status}: {'; '.join([*errors[-3:], *last])}"[:500])
         return errors
+
+    def apfs_volumes(self) -> list[dict[str, Any]]:
+        """APFS volumes of the container with their snapshots (T-010d1)."""
+        out: list[dict[str, Any]] = []
+        self._run({"op": "snapshots"}, on_artifact=lambda a: out.append(dict(a.data)), meta_kind="apfs_volume")
+        return out
 
     def walk(self, path: str, recursive: bool, sink: EntrySink) -> list[str]:
         return self._run({"op": "walk", "path": path, "recursive": recursive}, on_entry=sink)

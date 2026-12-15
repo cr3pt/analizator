@@ -38,6 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="partition index from 'partitions' (omit if the image has no partition table)")
     fsp.add_argument("--volume", type=int, default=0, metavar="N",
                      help="APFS volume index inside the container (default 0)")
+    fsp.add_argument("--snapshot", metavar="NAME|XID",
+                     help="APFS: read the volume as it was in this snapshot (see 'snapshots')")
     fsp.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
     fsp.add_argument("--unsafe-no-sandbox", action="store_true",
                      help="DANGEROUS: run evidence parsers without Landlock/seccomp (recorded in the audit log)")
@@ -72,6 +74,11 @@ def build_parser() -> argparse.ArgumentParser:
     pt.add_argument("--json", action="store_true")
     unlock.add_arguments(pt)
     pt.set_defaults(func=commands.cmd_partitions)
+
+    sn = sub.add_parser("snapshots", parents=[fsp], help="APFS volumes and their snapshots (own parser)")
+    sn.add_argument("image")
+    sn.add_argument("--json", action="store_true")
+    sn.set_defaults(func=commands_fs.cmd_snapshots)
 
     ls = sub.add_parser("ls", parents=[fsp], help="list files in a filesystem (pytsk3; APFS: libfsapfs-python)")
     ls.add_argument("image")

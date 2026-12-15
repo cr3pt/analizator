@@ -56,5 +56,5 @@ Budowa trwa ok. 25 s (VM pod TCG, bez KVM).
 ## Ograniczenia
 - Łagodne tło (benign_data.py, benign_files.py): ~240 wizyt, 51 wiadomości, 124 sesje aplikacji, 60 zdjęć, filmy, muzyka, poczta, podpisane aplikacje (podpis-atrapa).
 - Jeden wolumin (bez podziału System/Data); brak Unified Logs, Biome, Spotlight, Keychain i BTM.
-- Snapshot APFS widzi apfsck; libfsapfs 20201107 z apt nie czyta jego superbloku, analizator go nie listuje (T-010d).
+- Snapshot APFS widzi apfsck; libfsapfs 20201107 z apt nie czyta jego superbloku, analizator czyta go własnym parserem: `analizator snapshots OBRAZ --partition 2`, potem `ls|scan ... --snapshot 143` (T-010d).
 - Usuniętych plików APFS nie odzyska `recover` (brak wsparcia); znajdzie je `carve --all`.
