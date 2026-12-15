@@ -61,7 +61,7 @@ def row_from_entry(e: FileEntry, tz: str | None = None) -> Row:
 
 
 def file_record(e: FileEntry, tz: str | None = None) -> dict[str, Any]:
-    """A row of the date search result table (T-060b)."""
+    """A row of the date search result table (T-063b)."""
     def t(ns: int | None) -> str:
         return "" if ns is None else to_iso(ns, tz)
 
@@ -166,7 +166,7 @@ class Session:
         return found[:limit], len(found) > limit
 
     def reference(self) -> tuple[int | None, str]:
-        """Default reference time for relative date bounds: image acquisition (T-060a)."""
+        """Default reference time for relative date bounds: image acquisition (T-063a)."""
         from analizator.gui.datefilter import image_reference
 
         acquired = getattr(self.img, "acquired", None)

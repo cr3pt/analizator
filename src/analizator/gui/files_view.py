@@ -172,7 +172,7 @@ class FilesView(QSplitter):
             else:
                 parent.addChild(item)
 
-    # -- date filter (T-060b) -------------------------------------------------------------------
+    # -- date filter (T-063b) -------------------------------------------------------------------
     def apply_dates(self) -> None:
         """Hide loaded files outside the rule (folders stay, their content is filtered when opened)."""
         rule = self.dates.rule()

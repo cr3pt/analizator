@@ -1,5 +1,5 @@
 # FILE: src/analizator/gui/datefilter_bar.py
-"""Date filter bar shared by the Files tab and the timeline (T-060a); logic in gui/datefilter.py.
+"""Date filter bar shared by the Files tab and the timeline (T-063a); logic in gui/datefilter.py.
 
 Field (created / modified / ...), operator (before / after / between), one or two bounds typed or
 picked from a calendar, and the reference time that relative bounds ("48h") count back from.

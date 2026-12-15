@@ -207,7 +207,7 @@ PL: dict[str, str] = {
     "executable": "plik wykonywalny", "registry hive": "hive rejestru", "linked disk": "powiązany dysk",
     "file on disk": "plik na dysku", "no file on disk": "brak pliku na dysku", "URL in history": "URL w historii",
     "not in disk history": "brak w historii na dysku",
-    # date filter (T-060)
+    # date filter (T-063)
     "Date:": "Data:", "any date": "dowolna data", "created": "utworzenia", "modified": "modyfikacji",
     "accessed": "dostępu", "changed (metadata)": "zmiany metadanych", "before": "przed", "after": "po",
     "between": "pomiędzy", "and": "a", "15.12.2026 [14:30] or 48h": "15.12.2026 [14:30] lub 48h",

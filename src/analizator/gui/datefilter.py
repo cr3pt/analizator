@@ -1,5 +1,5 @@
 # FILE: src/analizator/gui/datefilter.py
-"""Qt-free date filter for the file browser and the timeline: before / after / between (T-060a).
+"""Qt-free date filter for the file browser and the timeline: before / after / between (T-063a).
 
 A bound is literal ("15.12.2026", "15.12.2026 14:30", "2026-12-15 14:30:05") in the examiner's time
 zone, or relative to a reference time, by default the acquisition of the disk image: "48h" and

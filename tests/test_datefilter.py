@@ -1,5 +1,5 @@
 # FILE: tests/test_datefilter.py
-"""Date filter (T-060a): literal and relative bounds, operators, fields, reference time, sorting."""
+"""Date filter (T-063a): literal and relative bounds, operators, fields, reference time, sorting."""
 import os
 
 import pytest

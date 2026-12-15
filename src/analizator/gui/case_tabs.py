@@ -33,7 +33,7 @@ class CaseTabs:
     def __init__(self, win: MainWindow, tabs: QTabWidget) -> None:
         self.win = win
         self.timeline = FilterTable(TIMELINE_COLUMNS)
-        self.dates = DateFilterBar(lambda: self.win.tz)  # T-060c: also narrows the artifacts
+        self.dates = DateFilterBar(lambda: self.win.tz)  # T-063c: also narrows the artifacts
         self.dates.changed.connect(self._range_changed)
         self.timeline.box.insertWidget(0, self.dates)
         self.tz_box = QComboBox()
