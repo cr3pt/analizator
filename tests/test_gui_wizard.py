@@ -1,6 +1,7 @@
 # FILE: tests/test_gui_wizard.py
 """T-040e: "Open evidence" wizard: field checks (Qt-free), page validation, plan run in the window."""
 import os
+import time
 
 import pytest
 
@@ -217,5 +218,73 @@ def test_wizard_acquires_a_device_then_scans(qapp, fake, tmp_path, monkeypatch):
         assert execute(win, plan), shown
         assert win.image == str(tmp_path / "copy.dd") and win.evidence.count() == 1
         assert "$ analizator acquire" in win.log.toPlainText() and win.artifacts.model.rows
+    finally:
+        win.close()
+
+
+def test_wizard_memory_dump_as_evidence_skips_disk_pages(qapp, fake, tmp_path):
+    from tests import memory_build as mb
+
+    _img, shown = fake
+    dump = tmp_path / "ram.lime"
+    dump.write_bytes(mb.lime([(0x1000, mb.page(b"\0", b"https://exfil.example.net/up"))]))
+    win = MainWindow()
+    try:
+        wiz = OpenWizard(win, "jan", None)
+        case, source, _unlock, _part, opts, summary = wiz.pages
+        wiz.restart()
+        set_case(case, str(tmp_path / "m"))
+        assert wiz.validateCurrentPage()
+        wiz.next()
+        source.image.setText(str(dump))
+        source._sniff()
+        assert source.detected.text() == "Memory dump (RAM): LiME"
+        assert wiz.validateCurrentPage() and wiz.plan.source == wp.MEMORY and wiz.plan.memory == str(dump)
+        wiz.next()
+        assert wiz.currentPage() is opts and not opts.scan.isEnabled() and not opts.timeline.isEnabled()
+        assert wiz.validateCurrentPage()
+        wiz.next()
+        assert "analizator memory scan" in summary.text.toPlainText()
+        assert execute(win, wiz.plan), shown
+        deadline = time.monotonic() + 60
+        while win.scanning and time.monotonic() < deadline:
+            qapp.processEvents()
+        assert win.tabs.indexOf(win.memory.view) > 0 and win.evidence.count() == 0
+        assert "$ analizator hash" not in win.log.toPlainText()
+    finally:
+        win.close()
+
+
+def test_wizard_disk_with_memory_dump_scans_then_links(qapp, fake, tmp_path):
+    from tests import memory_build as mb
+
+    img, shown = fake
+    dump = tmp_path / "ram.mem"
+    dump.write_bytes(mb.page(b"\0", b"https://exfil.example.net/up") * 4)
+    win = MainWindow()
+    try:
+        wiz = OpenWizard(win, "jan", None)
+        source = wiz.pages[1]
+        source.memory.setText(str(tmp_path / "disk-as-dump.raw"))
+        (tmp_path / "disk-as-dump.raw").write_bytes(bytes(510) + b"\x55\xaa")
+        wiz.restart()
+        set_case(wiz.pages[0], str(tmp_path / "d"))
+        assert wiz.validateCurrentPage()
+        wiz.next()
+        source.kinds.button(1).setChecked(True)
+        source.image.setText(img)
+        assert not wiz.validateCurrentPage() and "not a memory dump" in source.error.text()
+        source.memory.setText(str(dump))
+        assert wiz.validateCurrentPage() and wiz.plan.memory == str(dump) and wiz.plan.image == img
+        wiz.next()
+        assert wiz.validateCurrentPage()
+        wiz.next()
+        assert wiz.validateCurrentPage()
+        wiz.next()
+        assert wiz.validateCurrentPage()
+        assert execute(win, wiz.plan), shown
+        log = win.log.toPlainText()
+        assert log.index("$ analizator scan") < log.index("$ analizator memory scan") < \
+            log.index("$ analizator memory correlate")
     finally:
         win.close()

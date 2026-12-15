@@ -181,6 +181,21 @@ PL: dict[str, str] = {
     "Choose an archive (zip, gzip, xz, ...) to unpack.": "Wybierz archiwum (zip, gzip, xz, ...) do rozpakowania.",
     "UNPACK_CONFIRM": "{name} to archiwum {fmt}, a nie obraz dysku.\n\nRozpakować je do {folder}? "
                       "Nic nie zostanie nadpisane; obok archiwum powstanie manifest z hashami.",
+    "MEMORY_DETECTED": "{name} to zrzut pamięci ({fmt}), nie obraz dysku. Trafia do zakładki Pamięć: "
+                       "skan pamięci działa w tle.",
+    "MEMORY_NO_CASE": "{name} to zrzut pamięci ({fmt}), nie obraz dysku. Zrzuty pamięci analizuje się w "
+                      "sprawie: otwórz lub utwórz sprawę, potem Analiza > Zrzut pamięci... (Ctrl+M).",
+    "MEMORY_ASK": "W {name} nie ma tablicy partycji ani systemu plików, który analizator rozpoznaje.\n\n"
+                  "Czy to zrzut pamięci (RAM)? Przeanalizować go w zakładce Pamięć?",
+    "NO_FILESYSTEM": "Nie rozpoznano systemu plików w {name}. analizator czyta APFS, HFS+, NTFS, ext2/3/4, "
+                     "FAT i exFAT, z tablicą partycji lub bez; jeśli obraz ma kilka partycji, wybierz inną. "
+                     "Zrzut pamięci (RAM) dodaje się przez Analiza > Zrzut pamięci... (Ctrl+M).\n\n"
+                     "Szczegóły: {detail}",
+    "WIZARD_MEMORY_HINT": "Opcjonalnie: zrzut RAM tego samego systemu. Jest skanowany po dysku i "
+                          "powiązany z nim (memory correlate).",
+    "Memory dump (optional)": "Zrzut pamięci (opcjonalnie)",
+    "Memory dump (RAM)": "Zrzut pamięci (RAM)",
+    "Not a memory dump: the disk image field takes it.": "To nie zrzut pamięci: wpisz go w pole obrazu dysku.",
     "ARCHIVE_DETECTED": "archiwum {fmt}: kliknij Rozpakuj..., aby rozpakować je obok archiwum",
     "Show artifacts": "Pokaż artefakty", "artifacts": "artefaktów", "errors": "błędów", "done": "gotowe", "left": "pozostało",
     "cancelled": "anulowano", "failed": "błąd",
