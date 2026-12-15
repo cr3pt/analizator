@@ -49,3 +49,8 @@ incompressible noise); file system metadata is untouched.
 - `javalibpst/dist-list.pst.gz`, `javalibpst/example-2013.ost.gz`: gzip of unchanged `src/test/resources/` files from
   java-libpst (https://github.com/rjohnsondev/java-libpst, Apache License 2.0 per its pom.xml) for the PST/OST
   preview (T-044h).
+
+# NTFS with pagefile.sys (made here, December 2026; synthetic data only)
+- `ntfs_pf.raw.gz`: 8 MiB `mkntfs -F -f -L PFTEST -c 4096` with a 1 MiB synthetic `pagefile.sys` copied in by
+  `ntfscp` (zero and random pages, an encoded PowerShell command, a UTF-16LE URL/path/IPv4/e-mail page, a
+  page-aligned PE header, a Run key). Generator: tests/test_pagefile.py `synthetic_pagefile()`.

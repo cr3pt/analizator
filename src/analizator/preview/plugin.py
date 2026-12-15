@@ -21,6 +21,8 @@ REGISTRY: dict[str, str] = {
     "mail": "analizator.preview.mail",
     "ole": "analizator.preview.ole",
     "pst": "analizator.preview.pst",
+    "ntfs": "analizator.preview.ntfs",
+    "pagefile": "analizator.preview.pagefile",
     "text": "analizator.preview.text",
 }
 
