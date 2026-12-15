@@ -9,14 +9,12 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
     QInputDialog,
     QLabel,
-    QLineEdit,
     QMessageBox,
     QVBoxLayout,
     QWidget,
@@ -25,6 +23,7 @@ from PySide6.QtWidgets import (
 from analizator.commands_fs import printable
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import Unlock
+from analizator.gui.unlock_fields import UnlockFields
 from analizator.gui.wizard_plan import existing_ancestor
 
 _OPTS = QFileDialog.Option.DontUseNativeDialog
@@ -73,7 +72,8 @@ def message(parent: QWidget, text: str, warning: bool = True) -> None:
     box.exec()
 
 
-LOCKED_HINTS = ("a password is needed", "wrong password", "encrypted and locked")
+LOCKED_HINTS = ("a password is needed", "wrong password", "encrypted and locked", "BitLocker volume is locked",
+                "wrong recovery password", "wrong startup key", "no matching")
 
 
 def is_locked_error(text: str) -> bool:
@@ -81,7 +81,8 @@ def is_locked_error(text: str) -> bool:
 
 
 class UnlockDialog(QDialog):
-    """Password or recovery key plus the legal basis that the audit log records (never the secret)."""
+    """Password, recovery key or .BEK file plus the legal basis that the audit log records (never the
+    secret); a locked BitLocker volume's Identifiers are offered for the key (T-058f)."""
 
     def __init__(self, parent: QWidget | None, target: str, reason: str = "") -> None:
         super().__init__(parent)
@@ -89,15 +90,10 @@ class UnlockDialog(QDialog):
         info = QLabel(printable(f"{target}\n{reason}".strip()))
         info.setTextFormat(Qt.TextFormat.PlainText)
         info.setWordWrap(True)
-        self.secret = QLineEdit()
-        self.secret.setEchoMode(QLineEdit.EchoMode.Password)
-        self.recovery = QCheckBox(tr("FileVault recovery key (APFS volume)"))
-        self.basis = QLineEdit()
-        self.basis.setPlaceholderText(tr("warrant / consent / order number"))
         form = QFormLayout()
-        form.addRow(tr("Password / key"), self.secret)
-        form.addRow("", self.recovery)
-        form.addRow(tr("Legal basis"), self.basis)
+        self.fields = UnlockFields(self, form)
+        self.fields.set_protectors(reason)
+        self.secret, self.basis = self.fields.secret, self.fields.basis
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -108,7 +104,7 @@ class UnlockDialog(QDialog):
 
     def unlock(self) -> Unlock:
         """Raises ValueError for an empty secret or legal basis."""
-        return Unlock("recovery" if self.recovery.isChecked() else "password", self.secret.text(), self.basis.text())
+        return self.fields.unlock()
 
 
 def ask_unlock(parent: QWidget | None, target: str, reason: str = "") -> Unlock | None:
