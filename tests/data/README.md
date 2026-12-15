@@ -54,3 +54,5 @@ incompressible noise); file system metadata is untouched.
 - `ntfs_pf.raw.gz`: 8 MiB `mkntfs -F -f -L PFTEST -c 4096` with a 1 MiB synthetic `pagefile.sys` copied in by
   `ntfscp` (zero and random pages, an encoded PowerShell command, a UTF-16LE URL/path/IPv4/e-mail page, a
   page-aligned PE header, a Run key). Generator: tests/test_pagefile.py `synthetic_pagefile()`.
+- `evtx/security.evtx.gz`, `evtx/system.evtx.gz`: Windows Event Logs from python-evtx's test data
+  (https://github.com/williballenthin/python-evtx, tests/data, Apache-2.0); used by tests/test_evtx.py (T-056).

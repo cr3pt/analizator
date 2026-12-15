@@ -26,6 +26,7 @@ REGISTRY: dict[str, str] = {
     "ntfs": "analizator.preview.ntfs",
     "pagefile": "analizator.preview.pagefile",
     "leveldb": "analizator.preview.leveldb",
+    "evtx": "analizator.preview.evtx",
     "text": "analizator.preview.text",
 }
 
