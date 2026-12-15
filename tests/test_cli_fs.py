@@ -148,7 +148,7 @@ def test_scan_stores_artifacts_and_audit_links_evidence_hash(blank, factory, tmp
     path = os.path.join(case, "audit.jsonl")
     ev = [json.loads(x)["event"] for x in open(path)]
     assert [e["action"] for e in ev] == ["hash_start", "hash_done", "scan_start", "scan_done"]
-    assert ev[2]["sha256"] == ev[1]["sha256"] and ev[2]["details"]["detectors"] == ["signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm", "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages", "notes", "keychain", "spotlight", "authlog", "journal", "shellhistory", "cron", "trash", "mft", "usnjrnl", "logfile", "recyclebin", "pagefile", "ntfsindex", "webstorage", "hashes"]
+    assert ev[2]["sha256"] == ev[1]["sha256"] and ev[2]["details"]["detectors"] == ["signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm", "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages", "notes", "keychain", "spotlight", "authlog", "journal", "shellhistory", "cron", "trash", "mft", "usnjrnl", "logfile", "recyclebin", "pagefile", "ntfsindex", "webstorage", "mail", "hashes"]
     assert ev[3]["details"]["artifacts"]["hashes"] == 1 and verify(path).ok
 
 
@@ -164,7 +164,7 @@ def test_scan_requires_case_hashdb_and_detectors(blank, factory, tmp_path, capsy
                  "--no-btm", "--no-system", "--no-fsevents", "--no-knowledgec", "--no-biome",
                  "--no-unifiedlog", "--no-browsers", "--no-messages", "--no-notes", "--no-keychain", "--no-spotlight",
                  "--no-authlog", "--no-journal", "--no-shellhistory", "--no-cron", "--no-trash",
-                 "--no-mft", "--no-usnjrnl", "--no-logfile", "--no-recyclebin", "--no-pagefile", "--no-ntfsindex", "--no-webstorage"]) == 1
+                 "--no-mft", "--no-usnjrnl", "--no-logfile", "--no-recyclebin", "--no-pagefile", "--no-ntfsindex", "--no-webstorage", "--no-mail"]) == 1
     actions = [json.loads(x)["event"]["action"] for x in open(os.path.join(case, "audit.jsonl"))]
     assert actions == ["scan_failed"]
 

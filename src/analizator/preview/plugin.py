@@ -21,6 +21,7 @@ REGISTRY: dict[str, str] = {
     "mail": "analizator.preview.mail",
     "ole": "analizator.preview.ole",
     "pst": "analizator.preview.pst",
+    "rtf": "analizator.preview.rtf",
     "ntfs": "analizator.preview.ntfs",
     "pagefile": "analizator.preview.pagefile",
     "leveldb": "analizator.preview.leveldb",
@@ -44,7 +45,10 @@ class Options:
     page: int = 0
     max_bytes: int = 64 << 20  # bytes of the file a plugin may load
     offset: int = 0  # first row of a database view (T-051a)
-    query: str = ""  # analyst's read-only SELECT for database plugins; others ignore it
+    query: str = ""  # analyst's read-only SELECT for database plugins; mail: NOLIST; others ignore it
+
+
+NOLIST = "nolist"  # mail plugins (mbox, PST/OST): skip the message table, render only the message (T-055c)
 
 
 class PreviewError(ValueError):
