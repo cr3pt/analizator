@@ -151,3 +151,8 @@ def add_parser(sub: Any, case: argparse.ArgumentParser, fsp: argparse.ArgumentPa
     from analizator import commands_memory_link
 
     commands_memory_link.add_parser(ms, case, fsp)
+    from analizator.volbridge import (
+        commands as vol_commands,  # VSL 1.0 module, Volatility installed separately
+    )
+
+    vol_commands.add_parser(ms, case)
