@@ -139,7 +139,7 @@ def open_fs(image: Any, size: int, volume: int, secret: str | None = None, kind:
             raise ValueError("--snapshot needs an APFS container")
         from analizator.fs.apfs_snapfs import ApfsSnapshotFileSystem
 
-        return ApfsSnapshotFileSystem(image, 0, size, volume, snapshot)
+        return ApfsSnapshotFileSystem(image, 0, size, volume, snapshot, secret)
     if apfs:
         if kind == "recovery":
             return ApfsFileSystem(image, 0, size, volume, recovery_key=secret)
