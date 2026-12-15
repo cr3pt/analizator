@@ -163,6 +163,7 @@ class Plan:
     acq_format: str = "raw"
     e01_meta: dict[str, str] = field(default_factory=dict)
     unlock: jobs.Unlock | None = None
+    locked: str = ""  # last "volume is locked" message (BitLocker Identifiers for the unlock page)
     partition: int | None = None
     auto_partition: bool = True  # largest partition, chosen after the image is read
     volume: int = 0
@@ -201,7 +202,9 @@ class Plan:
         if self.source == "device":
             lines.append(f"Acquire: {self.device} -> {self.image} ({self.acq_format.upper()}, verified)")
         if self.unlock:
-            what = "recovery key" if self.unlock.kind == "recovery" else "password"
+            what = {"recovery": "recovery key", "bek": "BitLocker startup key file"}.get(self.unlock.kind, "password")
+            if self.unlock.key_id:
+                what += f" (Identifier {{{self.unlock.key_id}}})"
             lines.append(f"Unlock: {what}, legal basis: {self.unlock.legal_basis.strip()}")
         part = "largest partition (chosen after reading the image)" if self.auto_partition else (
             "whole image" if self.partition is None else f"partition {self.partition}")
