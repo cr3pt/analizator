@@ -107,6 +107,10 @@ CLI: analizator sigma --case DIR --out FILE [--force] (audyt sigma_export z sha2
 ## Akwizycja (src/analizator/acquire.py, T-013a)
 acquire(source, output, *, fmt="raw"|"e01", meta: EwfMeta|None, segment_size=1500 MiB, chunk=1 MiB, verify=True, progress=None) -> AcquireResult{source, output, size, sector_size, digests, format, files[], bad_sectors[<=10000], bad_sector_count, verified, source_mounted, started_ns, finished_ns}. copy(read(off, n), size, sector, out, res, chunk, progress) -> Digests (zle sektory zerowane). source_geometry(fd) -> (size, sector, is_dev). mounted(rdev) -> bool|None. output_on_source(rdev, output) -> bool.
 CLI: analizator acquire SRC --out FILE [--case] [--no-verify] [--json]; FILE.json (sidecar, 0444); audyt acquire_start / acquire_done | acquire_mismatch (exit 3) | acquire_failed; dowod dopisany do case.db.
+
+## Zrzut RAM (src/analizator/acquire_memory.py, T-072)
+unsupported_reason(platform) -> str|None (darwin/win32 = powod odmowy); system_ram(iomem_text) -> [(start, end_incl)]; kcore_loads(elf_head) -> [(phys, file_off, size)]; capture(output, kcore="/proc/kcore", iomem="/proc/iomem", ...) -> MemoryResult (LiME v1, O_EXCL, fsync, 0444, .incomplete przy bledzie; unreadable_pages; MD5/SHA-1/SHA-256); MemoryAcquireError(OSError).
+CLI: analizator acquire-memory --out FILE.lime [--case C] [--json]; FILE.lime.json; audyt memory_acquire_start/done/failed.
 EwfWriter(path *.E01, media_size, sector=512, meta=EwfMeta{case_number, evidence_number, description, examiner, notes, version, platform, acquired_s}, segment_size, physical=False, level=1): write(bytes), finish(md5, sha1, bad_sectors) -> lista segmentow. segment_name(base, n).
 collect(source_dir, output.tar, progress=None) -> LogicalResult{source, output, manifest, files, bytes, skipped[], errors[], tar_sha256, manifest_sha256, started_ns, finished_ns, atime_unprotected} (acquire_logical.py, T-013d). CLI: analizator collect DIR --out FILE.tar [--case]; audyt collect_start / collect_done / collect_failed.
 

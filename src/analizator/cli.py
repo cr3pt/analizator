@@ -70,6 +70,12 @@ def build_parser() -> argparse.ArgumentParser:
     aq.add_argument("--json", action="store_true")
     aq.set_defaults(func=commands_acquire.cmd_acquire)
 
+    am = sub.add_parser("acquire-memory", parents=[case],
+                        help="live RAM of this host to LiME (Linux /proc/kcore, root; not macOS/Windows)")
+    am.add_argument("--out", required=True, metavar="FILE.lime", help="new dump file (never overwritten)")
+    am.add_argument("--json", action="store_true")
+    am.set_defaults(func=commands_acquire.cmd_acquire_memory)
+
     co = sub.add_parser("collect", parents=[case], help="logical acquisition of a directory (PAX tar + manifest)")
     co.add_argument("source", help="directory on an unlocked, preferably read-only mounted volume")
     co.add_argument("--out", required=True, metavar="FILE.tar", help="new tar file (never overwritten)")
