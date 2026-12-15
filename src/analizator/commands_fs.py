@@ -55,9 +55,11 @@ SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launch
                   ("macos.trash", "trash"), ("windows.mft", "mft"), ("windows.usnjrnl", "usnjrnl"),
                   ("windows.logfile", "logfile"), ("windows.recyclebin", "recyclebin"),
                   ("windows.pagefile", "pagefile"), ("windows.ntfsindex", "ntfsindex"),
-                  ("browser.webstorage", "webstorage"), ("mail.store", "mail"), ("macos.apfs", "apfsmeta"), ("windows.evtx", "evtx"))
+                  ("browser.webstorage", "webstorage"), ("mail.store", "mail"), ("macos.apfs", "apfsmeta"), ("windows.evtx", "evtx"),
+                  ("linux.syslog", "syslog"), ("linux.logins", "logins"), ("linux.packages", "packages"))
 _BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "detect.clamav": "clamav", "macos.auth": "authlog",
-              "linux.origin": "quarantine"}
+              "linux.origin": "quarantine",
+              "macos.syslog": "syslog", "macos.packages": "packages"}
 
 
 def select_partition(img: Any, index: int | None, sandbox: bool = True) -> Partition:

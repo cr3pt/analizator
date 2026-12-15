@@ -16,6 +16,7 @@ _P, _PE, _DE, _EX = "persistence", "privilege-escalation", "defense-evasion", "e
 TECHNIQUES: dict[str, tuple[str, tuple[str, ...]]] = {
     "T1036.008": ("Masquerading: Masquerade File Type", (_DE,)),
     "T1037.002": ("Boot or Logon Initialization Scripts: Login Hook", (_P, _PE)),
+    "T1040": ("Network Sniffing", ("credential-access", "discovery")),
     "T1053.003": ("Scheduled Task/Job: Cron", (_EX, _P, _PE)),
     "T1053.005": ("Scheduled Task/Job: Scheduled Task", (_EX, _P, _PE)),
     "T1059.001": ("Command and Scripting Interpreter: PowerShell", (_EX,)),

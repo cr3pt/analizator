@@ -5,7 +5,7 @@ Artifacts become Sigma events with a log source (product linux/macos, category, 
 - unix.shell shell_command, unix.cron cron_job -> category process_creation: CommandLine, User and
   Image guessed from the first word (`image_guessed`: no ParentImage, no real exec record);
 - auth_event (auth.log/secure, macOS system.log, journal) -> services auth, syslog and the program;
-- journal_entry -> services syslog, journald and the identifier;
+- journal_entry -> services syslog, journald and the identifier; syslog_entry -> syslog and the program;
 - windows.evtx evtx_event -> product windows, service by channel, categories (detect/sigma_windows.py).
 A rule applies when every key of its logsource fits the event. Matches are new artifacts
 `detect.sigma/sigma_match` pointing at the artifact id; the case database is only appended to.
@@ -105,6 +105,11 @@ def to_event(a: dict[str, Any]) -> Event | None:
         f = {k: v for k, v in d.items() if isinstance(v, (str, int)) and k != "severity"}
         return Event(a["id"], "linux", set(), {"syslog", "journald", ident.lower()}, f, a["source_path"],
                      a["timestamp_ns"], {"excerpt": str(d.get("message", ""))[:500]})
+    if kind == "syslog_entry":  # T-057a: plain syslog files
+        prog = str(d.get("program") or "")
+        f = {k: v for k, v in d.items() if isinstance(v, (str, int)) and k != "severity"}
+        return Event(a["id"], prod, set(), {"syslog", prog.lower()}, f, a["source_path"], a["timestamp_ns"],
+                     {"excerpt": str(d.get("message", ""))[:500]})
     if kind == "evtx_event" and mod == "windows.evtx":
         from analizator.detect.sigma_windows import to_fields
 

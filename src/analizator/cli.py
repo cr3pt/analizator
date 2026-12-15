@@ -132,6 +132,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="skip APFS clones, sparse files and firmlinks (own parser over the volume's file-system tree)")
     sc.add_argument("--no-evtx", action="store_true",
                     help="skip Windows Event Logs (*.evtx: every record, also recovered ones; can be millions)")
+    sc.add_argument("--no-syslog", action="store_true",
+                    help="skip syslog/messages/kern.log/daemon.log/cron/mail and macOS system.log lines (every line)")
+    sc.add_argument("--no-logins", action="store_true", help="skip wtmp/btmp/utmp login records and lastlog")
+    sc.add_argument("--no-packages", action="store_true",
+                    help="skip dpkg, apt history, yum/dnf and macOS install.log package events")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x), or 'installed[:SOURCE]' "
                          "(compiled by `rules update`)")
     sc.add_argument("--clamav", metavar="DB", help="scan file contents with ClamAV (host's libclamav, in the "

@@ -279,3 +279,5 @@ windows_pagefile: analyze(read, size, start=0, length=None) -> PagefileStats(pag
 Podglad: plugin `ntfs` (nazwa NTFS + zgodna zawartosc; $MFT/$J/$LogFile stronami), plugin `pagefile` (okna 256 MiB).
 
 EVTX (T-056): evtx_file.iter_file(read(off, n), size, errors, where) -> Iterator[event{event_id, provider, channel, computer, record_id, level, user_sid, time_ns, process_id?, fields, recovered}]; evtx_binxml.Parser(chunk).fragment(pos, end), instantiate(item, values). Detektor `evtx` -> windows.evtx/evtx_event (data = event bez time_ns + severity). Podglad `evtx`. sigma_windows.to_fields(data) -> (services, categories, fields); sigma_match.Event.categories: set[str].
+
+/var/log (T-057): unix_syslog.scan_syslog -> linux.syslog|macos.syslog/syslog_entry {host, program, pid, message, event?}; unix_logins.scan_logins -> linux.logins/login_record {event, source wtmp|btmp|utmp, type, user, line, host, ip, remote, pid}, lastlog {uid, user, line, host}; parse_utmp(bytes); unix_packages.scan_packages -> linux.packages|macos.packages/package_event {source dpkg|apt|yum|dnf|install.log, action, package, version, command?, user?, packages?}.
