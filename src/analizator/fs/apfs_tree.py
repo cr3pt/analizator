@@ -86,7 +86,7 @@ def parse_inode(oid: int, v: bytes) -> Inode:
 class FsTree:
     """Records of one file-system tree, looked up by object id."""
 
-    def __init__(self, blk: Blocks, omap_paddr: int, root_oid: int, max_xid: int,
+    def __init__(self, blk: Blocks, omap_paddr: int, root_oid: int, max_xid: int | None,
                  hashed_names: bool) -> None:
         self.blk, self.hashed = blk, hashed_names
         self.omap = Omap(blk, omap_paddr, max_xid)

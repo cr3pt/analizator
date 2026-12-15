@@ -46,6 +46,7 @@ SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
     "ntfsindex": ("analizator.artifacts.ntfs_indexes", ("scan_ntfsindex",)),
     "webstorage": ("analizator.artifacts.chromium_webstorage", ("scan_webstorage",)),
     "mail": ("analizator.artifacts.mail_stores", ("scan_mail",)),
+    "apfsmeta": ("analizator.artifacts.macos_apfsmeta", ("scan_apfsmeta",)),
 }
 
 

@@ -98,6 +98,7 @@ class ApfsFileSystem:
         self._lib = lib or load_pyfsapfs()
         self.errors: list[str] = []
         self._file = SourceFile(src, offset, length)
+        self._window = (src, offset, length, volume)
         try:
             self._container = self._lib.container()
             self._container.open_file_object(self._file)
@@ -181,3 +182,15 @@ class ApfsFileSystem:
     def added_time_ns(self, path: str) -> int | None:
         """macOS 'date added' (SPEC: added time); not part of FileEntry yet."""
         return _ts(self._get(path), "added_time")
+
+    def meta_tree(self) -> Any:
+        """The live volume's fs tree through the own parser (fs/apfs_meta: clones, sparse, firmlinks)."""
+        from analizator.fs.apfs_snap import ApfsContainer
+        from analizator.fs.apfs_tree import FsTree
+
+        src, offset, length, volume = self._window
+        c = ApfsContainer(src, offset, length)
+        vol = c.volume(volume)
+        if not vol.fs_flags & 1:
+            raise ApfsOpenError(f"volume {volume} is encrypted: own metadata parsing needs an unencrypted volume")
+        return FsTree(c.blk, vol.omap_paddr, vol.root_tree_oid, None, vol.hashed_names)
