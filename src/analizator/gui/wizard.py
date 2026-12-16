@@ -170,15 +170,20 @@ class OptionsPage(Page):
         self.tz.setEditable(True)
         self.tz.addItems(COMMON_ZONES + sorted(available_timezones() - set(COMMON_ZONES)))
         self.tz.setCurrentText(tz or "UTC")
+        self.preview = QCheckBox(tr("PREVIEW_ONLY"))
+        self.preview.toggled.connect(self._controls)
+        self.notice = plain()
         self.scan = QCheckBox(tr("Scan with detectors (persistence, malware, artifacts)"))
         self.scan.setChecked(True)
         self.detectors = QPushButton(tr("Detectors, hash database, YARA, ClamAV..."))
         self.detectors.clicked.connect(self._choose)
-        self.scan.toggled.connect(self.detectors.setEnabled)
+        self.scan.toggled.connect(self._controls)
         self.chosen = plain(tr("All detectors."))
         self.timeline = QCheckBox(tr("Build the MACB timeline after the scan"))
         form = QFormLayout()
         form.addRow(tr("Time zone"), self.tz)
+        form.addRow(self.preview)
+        form.addRow(self.notice)
         form.addRow(self.scan)
         form.addRow(self.detectors, self.chosen)
         form.addRow(self.timeline)
@@ -186,14 +191,23 @@ class OptionsPage(Page):
         self.finish_layout()
 
     def initializePage(self) -> None:  # noqa: N802 - Qt naming
-        disk = self.plan.source != wp.MEMORY  # a dump alone: only `memory scan` runs (T-059h)
-        for w in (self.scan, self.detectors, self.timeline):
-            w.setEnabled(disk)
-        if disk:
-            self.detectors.setEnabled(self.scan.isChecked())
-        else:
-            self.scan.setChecked(True)
-            self.timeline.setChecked(False)
+        window = self.wizard().parentWidget()
+        allowed = self.plan.can_preview() and getattr(window, "case", None) is None
+        self.preview.setVisible(allowed)
+        self.preview.setChecked(allowed and self.plan.preview_only)
+        self.notice.setVisible(self.plan.source == "image")
+        self._controls()
+
+    def _controls(self) -> None:
+        preview = self.preview.isChecked()
+        disk = self.plan.source != wp.MEMORY and not preview
+        self.notice.setText(tr("PREVIEW_NOTICE" if preview else "PREVIEW_HASH"))
+        for widget in (self.scan, self.detectors, self.chosen, self.timeline):
+            widget.setVisible(not preview)
+        self.scan.setEnabled(disk)
+        self.detectors.setEnabled(disk and self.scan.isChecked())
+        self.chosen.setEnabled(self.detectors.isEnabled())
+        self.timeline.setEnabled(disk)
 
     def _choose(self) -> None:
         dlg = ScanDialog(self, self.plan.image)
@@ -214,8 +228,9 @@ class OptionsPage(Page):
     def check(self) -> None:
         p = self.plan
         p.tz = wp.check_tz(self.tz.currentText())
+        p.preview_only = p.can_preview() and self.preview.isChecked()
         p.scan, p.timeline = self.scan.isChecked(), self.timeline.isChecked()
-        if p.source == wp.MEMORY:
+        if p.source == wp.MEMORY or p.preview_only:
             p.scan, p.timeline = False, False
             return
         if p.scan:

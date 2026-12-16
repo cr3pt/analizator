@@ -2,6 +2,9 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "PREVIEW_ONLY": "Szybki podgląd poza sprawą (tylko odczyt)",
+    "PREVIEW_NOTICE": "Podgląd nie tworzy sprawy ani dziennika audytu. Pomija obliczanie sumy całego obrazu, skanowanie i indeksowanie.",
+    "PREVIEW_HASH": "Dodanie obrazu do sprawy wymaga odczytania całego dysku w celu obliczenia sumy kontrolnej, również przy wyłączonym skanowaniu.",
     "EWF_NEXT_HINT": "Ostatni otwarty segment E01 wskazuje na kolejny plik. Sprawdź listę plików w logu akwizycji.",
     "EWF_DONE_HINT": "Znaleziono znacznik końca E01 (done). Nie udało się odczytać danych. Sprawdź zakres akwizycji i integralność obrazu.",
     "EWF_READ_HINT": "Błąd odczytu obrazu. Sprawdź kompletność i integralność segmentów E01/Ex01. "
