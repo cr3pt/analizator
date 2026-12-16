@@ -66,15 +66,19 @@ _BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "detect.clamav": "c
 
 
 def select_partition(img: Any, index: int | None, sandbox: bool = True) -> Partition:
-    table = scan_partitions(img, sandbox)
-    if not table.partitions:
+    return resolve_partition(img, index, scan_partitions(img, sandbox).partitions)
+
+
+def resolve_partition(img: Any, index: int | None, partitions: tuple[Partition, ...]) -> Partition:
+    """Resolve a partition from a validated table obtained for the same open image."""
+    if not partitions:
         if index not in (None, 0):
             raise ValueError("image has no partition table; omit --partition")
         return Partition(0, 0, img.info().size, "none", "")
     if index is None:
-        avail = ", ".join(str(p.index) for p in table.partitions)
+        avail = ", ".join(str(p.index) for p in partitions)
         raise ValueError(f"--partition is required; available: {avail}")
-    for p in table.partitions:
+    for p in partitions:
         if p.index == index:
             return p
     raise ValueError(f"no partition {index}")

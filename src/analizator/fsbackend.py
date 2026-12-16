@@ -266,6 +266,10 @@ class WorkerFs:
         self._run({"op": "shadows"}, on_artifact=lambda a: out.append(dict(a.data)), meta_kind="vss_store")
         return out
 
+    def probe(self) -> None:
+        """Open the filesystem and probe the root in one sandboxed worker."""
+        self._run({"op": "probe"})
+
     def bitlocker_info(self) -> dict[str, Any]:
         """Metadata and protectors (Identifiers) of a BitLocker volume, without unlocking (T-058)."""
         out: list[dict[str, Any]] = []

@@ -12,7 +12,7 @@ from typing import Any
 
 from analizator import commands_fs
 from analizator.case_index import Volume
-from analizator.commands_fs import _check_tz, printable, select_partition
+from analizator.commands_fs import _check_tz, printable, resolve_partition
 from analizator.contracts.types import FileEntry, Partition
 from analizator.fsbackend import InProcessFs, WorkerFs
 from analizator.gui.i18n import tr
@@ -96,6 +96,8 @@ def format_meta(meta: dict[str, str]) -> str:
 
 
 class Session:
+    _root: tuple[list[FileEntry], dict[str, str]] | None = None
+
     def __init__(self, image: str, tz: str | None = None, unlock: tuple[str, str] | None = None,
                  key_id: str | None = None) -> None:
         """unlock: ("password" | "recovery" | "bek", secret) for an encrypted DMG, APFS or BitLocker volume;
@@ -122,7 +124,7 @@ class Session:
         """Read only the selected partition's public metadata without passing a volume key."""
         from uuid import UUID
 
-        part = select_partition(self.img, index)
+        part = resolve_partition(self.img, index, self.partitions)
         meta = WorkerFs(self.img, part).bitlocker_info()
         ids = []
         records = meta.get("protectors")
@@ -136,20 +138,30 @@ class Session:
             raise ValueError(tr("No BitLocker identifiers on this partition."))
         return "; ".join(ids)
 
-    def open_partition(self, index: int | None, volume: int = 0, snapshot: Any = None) -> str:
+    def open_partition(self, index: int | None, volume: int = 0, snapshot: Any = None,
+                       *, prefetch_root: bool = False) -> str:
         """Parsing runs in the sandboxed worker (T-012f2); one short worker per request.
         snapshot: APFS snapshot name or ("vss", N) for a Volume Shadow Copy (T-066)."""
+        self._root = None
+        self.folder_kinds = {}
         self.fs = None
         self.catalog = None
         self.partition_index = None
         self.fs_type = ""
-        part = select_partition(self.img, index)
+        part = resolve_partition(self.img, index, self.partitions)
         shadow = snapshot[1] if isinstance(snapshot, tuple) else None
         snap = None if shadow is not None else snapshot
         if commands_fs.USE_WORKER:
             fs: Any = WorkerFs(self.img, part, volume=volume, unlock=self.unlock, snapshot=snap,
                                    key_id=self.key_id, shadow=shadow)
-            fs.walk("/", False, lambda e: None)  # opens the filesystem once to fail early
+            if prefetch_root:
+                # The browser needs this listing immediately. Avoid a second worker,
+                # container initialization and volume unlock just to display it.
+                entries: list[FileEntry] = []
+                kinds = fs.browse("/", entries.append)
+                self._root = entries, kinds
+            else:
+                fs.probe()
         else:
             fs = InProcessFs(commands_fs.FS_FACTORY(commands_fs._in_process(self.img), part))
         self.catalog = None
@@ -192,8 +204,13 @@ class Session:
         return self.fs
 
     def children(self, path: str = "/") -> list[Row]:
-        entries: list[FileEntry] = []
-        self.folder_kinds = self.listing().browse(path, entries.append)
+        root, self._root = self._root, None
+        source = self.listing()
+        if path == "/" and source is self.fs and root is not None:
+            entries, self.folder_kinds = root
+        else:
+            entries = []
+            self.folder_kinds = source.browse(path, entries.append)
         rows = [row_from_entry(e, self.tz) for e in entries]
         rows.sort(key=lambda r: (not r.is_dir, r.name.lower()))
         return rows
@@ -248,6 +265,7 @@ class Session:
         return meta
 
     def close(self) -> None:
+        self._root = None
         self.img.close()
 
 
