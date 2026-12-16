@@ -295,7 +295,8 @@ def cmd_scan(a: argparse.Namespace) -> int:
                       getattr(a, "volume", 0), getattr(a, "snapshot", None), getattr(a, "shadow", None),
                       dets, fingerprint(a.hashdb) if hdb else None, rules[1] if rules else None,
                       [clam[1], fingerprint(clam[1]["dir"])] if clam else None, _sandbox(a), audit_details(a)]
-            job = stack.enter_context(checkpoint(case, "disk", inputs))
+            rescan = getattr(a, "rescan", False)
+            job = stack.enter_context(checkpoint(case, "disk", inputs, rescan=rescan))
             counts.update(job.state.get("counts", {}))
             severity.update(job.state.get("severity", {}))
             errors.extend(job.state.get("warnings", []))
@@ -305,6 +306,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                 raise ValueError("invalid disk checkpoint")
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, "offset": part.offset, "resumed": list(completed),
+                                       "rescan": rescan,
                                        "volume": getattr(a, "volume", 0),
                                        "snapshot": getattr(a, "snapshot", None),
                                        "shadow": getattr(a, "shadow", None),

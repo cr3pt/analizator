@@ -15,6 +15,7 @@ from analizator import commands_fs, commands_memory
 from analizator.commands import Case
 from analizator.contracts.types import Artifact, Partition
 from analizator.fsbackend import InProcessFs
+from analizator.gui import jobs
 from analizator.memory import scan
 from analizator.memory.layer import PhysicalLayer, Run
 from analizator.scan_resume import checkpoint, fingerprint
@@ -41,7 +42,23 @@ class ResumeTests(unittest.TestCase):
         finally:
             db.close()
 
+    def test_job_flags(self):
+        with patch.object(jobs, "detector_help", return_value={"one": "example"}):
+            for flag in (True, False):
+                disk = jobs.scan_job("c", jobs.Target("disk.dd", 2), [], rescan=flag)
+                ram = jobs.memory_scan_job("c", "dump.mem", rescan=flag)
+                for job in (disk, ram):
+                    self.assertEqual("--rescan" in job.args, flag)
+                    self.assertIn("--progress", job.args)
+
+    def test_disk_rescan(self):
+        self.args.rescan = True
+        self._disk(True)
+
     def test_disk(self):
+        self._disk(False)
+
+    def _disk(self, restart):
         calls = []
 
         def detector(name):
@@ -65,10 +82,20 @@ class ResumeTests(unittest.TestCase):
             with redirect_stdout(StringIO()) as out:
                 commands_fs.cmd_scan(self.args)
             self.assertEqual(json.loads(out.getvalue())["artifacts"], {"one": 1, "two": 1})
+            if restart:
+                self.assertEqual(calls, ["one", "two", "one", "two"])
+                self.assertEqual([k for k, _ in self.results()], ["one", "one", "two"])
+                return
             self.assertEqual(calls, ["one", "two", "two"])
             self.assertEqual([k for k, _ in self.results()], ["one", "two"])
 
+    def test_memory_rescan(self):
+        self._memory(True)
+
     def test_memory(self):
+        self._memory(False)
+
+    def _memory(self, restart):
         block = b"needle https://example.org/ Linux version 6.1.0 sample banner\0".ljust(4096, b"\0")
         data = block * 6
         self.image.write_bytes(data)
@@ -92,6 +119,7 @@ class ResumeTests(unittest.TestCase):
               patch.object(memory, "PROGRESS_EVERY", 4096)):
             with self.assertRaises(KeyboardInterrupt):
                 commands_memory.cmd_memory_scan(self.args)
+            self.args.rescan = restart
             with redirect_stdout(StringIO()) as out:
                 commands_memory.cmd_memory_scan(self.args)
             resumed = self.results()
@@ -100,6 +128,10 @@ class ResumeTests(unittest.TestCase):
             self.args.case = str(self.root / "fresh.noindex")
             with redirect_stdout(StringIO()):
                 commands_memory.cmd_memory_scan(self.args)
+            if restart:
+                self.assertEqual(offsets, [0, 0, 0])
+                self.assertEqual(resumed[-len(self.results()):], self.results())
+                return
             self.assertEqual(offsets, [0, 4096, 0])
             self.assertEqual(resumed, self.results())
 

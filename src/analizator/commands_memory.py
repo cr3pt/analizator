@@ -99,11 +99,12 @@ def cmd_memory_scan(a: argparse.Namespace) -> int:
                   "carve": not a.no_carve}
         sandbox = _sandboxed(a)
         inputs = [path, fingerprint(path), sha, params, rules[1] if rules else None, sandbox]
-        with checkpoint(case, "memory", inputs) as job:
+        rescan = getattr(a, "rescan", False)
+        with checkpoint(case, "memory", inputs, rescan=rescan) as job:
             counts.update(job.state.get("counts", {}))
             case.audit.append(case.examiner, "memory_scan_start", path, sha256=sha, details={
                 "patterns": specs, "banners": not a.no_banners, "carve": not a.no_carve, "max_hits": a.max_hits,
-                "tool_version": __version__, "resume_bytes": job.state.get("done", 0),
+                "tool_version": __version__, "rescan": rescan, "resume_bytes": job.state.get("done", 0),
                 "sandbox": _sandbox(a), **({"yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}}
                                            if rules else {})})
 
@@ -156,6 +157,7 @@ def add_parser(sub: Any, case: argparse.ArgumentParser, fsp: argparse.ArgumentPa
     sc.add_argument("--no-carve", action="store_true",
                     help="skip URLs, e-mails, endpoints, command lines, shell history, PE/ELF/Mach-O and hive headers")
     sc.add_argument("--max-hits", type=int, default=10_000, help="limit of text/regex and YARA hits")
+    sc.add_argument("--rescan", action="store_true", help="start over, keeping existing case artifacts")
     sc.add_argument("--progress", action="store_true", help="progress lines on stderr")
     sc.set_defaults(func=cmd_memory_scan)
     from analizator import commands_memory_link

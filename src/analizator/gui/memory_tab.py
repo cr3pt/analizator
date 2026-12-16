@@ -65,6 +65,28 @@ class MemoryTab:
         return self.win.run_background(jobs.memory_scan_job(str(self.win.case.dir), path, self.win.examiner),
                                        then)
 
+    def rescan(self) -> None:
+        case = self.win.case
+        if case is None or self.win.scanning:
+            return
+        # A cancelled first scan has an evidence entry but no memory_dump summary yet.
+        try:
+            paths = [ev.path for ev in case.evidence() if ev.format == "memory"]
+        except ERRORS as exc:
+            self.win._error(str(exc))
+            return
+        known = list(dict.fromkeys([*paths, *dumps(self.rows)]))
+        if not known:
+            path = pick_open(self.win, tr("Memory dump"), tr(DUMP_FILTER))
+        elif len(known) == 1:
+            path = known[0]
+        else:
+            path, ok = QInputDialog.getItem(self.win, tr("Rescan"), tr("Memory dump"), known, 0, False)
+            if not ok:
+                return
+        if path and ask_yes(self.win, tr("Rescan"), tr("RESCAN_CONFIRM").format(path=path)):
+            self.win.run_background(jobs.memory_scan_job(str(case.dir), path, self.win.examiner, rescan=True))
+
     def take_evidence(self, path: str) -> bool | None:
         """Evidence picked as a disk image that is a memory dump goes here (T-059h): None = not a dump,
         otherwise whether its memory scan started."""

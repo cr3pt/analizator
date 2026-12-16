@@ -34,6 +34,7 @@ from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import (
     ask_text,
     ask_unlock,
+    ask_yes,
     is_locked_error,
     message,
     pick_dir,
@@ -129,6 +130,9 @@ class MainWindow(QMainWindow):
             self.actions_by_name[name].setEnabled(self.case is not None)
         for name in ("scan", "timeline", "correlate", "export", "hashlist", "convert"):
             self.actions_by_name[name].setEnabled(self.case is not None and self.session is not None)
+        can_rescan = self.case is not None and not self.scanning
+        self.actions_by_name["rescan"].setEnabled(can_rescan)
+        self.actions_by_name["rescan_memory"].setEnabled(can_rescan)
         if self.scanning:
             self.actions_by_name["scan"].setEnabled(False)
         opened = self.case is not None or self.session is not None
@@ -391,21 +395,34 @@ class MainWindow(QMainWindow):
     def _log(self, text: str) -> None:
         self.log.appendPlainText(printable(text).replace("\\u000a", "\n"))
 
-    def scan(self) -> None:
+    def rescan(self) -> None:
+        if self.case is None or self.scanning:
+            return
+        if self.tabs.currentWidget() is self.memory.view or self.session is None:
+            self.memory.rescan()
+        else:
+            self.scan(rescan=True)
+
+    def scan(self, *, rescan: bool = False) -> None:
         target = self.target()
         if self.case is None or target is None:
             return
         dlg = ScanDialog(self, f"{target.image} partition {target.partition} volume {target.volume}")
+        if rescan:
+            dlg.setWindowTitle(tr("Rescan"))
         if not dlg.exec():
             return
-        self.run_scan(dlg.disabled(), dlg.hashdb_path(), dlg.yara_path(), dlg.clamav_db())
+        if rescan and not ask_yes(self, tr("Rescan"), tr("RESCAN_CONFIRM").format(path=target.image)):
+            return
+        self.run_scan(dlg.disabled(), dlg.hashdb_path(), dlg.yara_path(), dlg.clamav_db(), rescan=rescan)
 
     @property
     def scanning(self) -> bool:
         return getattr(self, "scan_job", None) is not None and self.scan_job.running  # type: ignore[union-attr]
 
     def run_scan(self, disabled: list[str], hashdb: str | None = None, yara: str | None = None,
-                 clamav: str | None = None, then: Callable[[int], object] | None = None) -> int:
+                 clamav: str | None = None, then: Callable[[int], object] | None = None,
+                 *, rescan: bool = False) -> int:
         """Starts the scan in the background (T-050): the disk stays browsable while it runs.
 
         Returns 0 once started (or the exit code when it ended at once); then(code) runs at its end.
@@ -416,7 +433,8 @@ class MainWindow(QMainWindow):
             self._error(tr("A scan is already running. Wait for it or cancel it first."))
             return 1
         try:
-            job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz, clamav)
+            job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz, clamav,
+                                rescan=rescan)
         except ValueError as exc:
             self._error(str(exc))
             return 1

@@ -10,6 +10,8 @@ import os
 LANGUAGES = {"en": "English", "pl": "Polski"}
 # longer English texts are kept here under a short key
 EN = {
+    "RESCAN_CONFIRM": "Scan {path} from the beginning? This resets saved progress for these settings. "
+                      "Previous results will remain in the case and may appear twice.",
     "CORRELATE_HINT": "Open the disk image and partition of the same system in Files, then link the memory dump "
                       "with them.",
     "UNPACK_CONFIRM": "{name} is a {fmt} archive, not a disk image.\n\nUnpack it into {folder}? "

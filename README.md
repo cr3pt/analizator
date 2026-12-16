@@ -70,6 +70,17 @@ Używaj niezmienionych obrazów. Program rozpoznaje pliki po ścieżce i metadan
 systemu plików. Zmiana źródła lub ustawień może rozpocząć osobny skan.
 Po zakończeniu program usuwa punkt wznowienia. Kolejne pełne skany dodają wyniki do sprawy.
 
+### Rescan
+
+Przycisk **Rescan** na górnym pasku uruchamia skan od początku po potwierdzeniu.
+Na karcie **Pamięć** lub gdy nie ma otwartego dysku, dotyczy zrzutu pamięci.
+W pozostałych przypadkach otwiera ustawienia skanu bieżącego dysku.
+Zrzut można też wybrać przez **Analiza → Skanuj zrzut pamięci od początku...**.
+
+W terminalu dodaj `--rescan` do `scan` lub `memory scan`. Program zeruje postęp
+tylko dla wybranego źródła i ustawień. Wcześniejsze wyniki pozostają w sprawie,
+więc wpisy mogą się powtarzać. Po przerwaniu nowego skanu wznów go bez tej flagi.
+
 ## Testy
 ```
 pytest -m "integration or not integration"

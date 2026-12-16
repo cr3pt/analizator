@@ -146,7 +146,7 @@ def acquire_job(case: str, source: str, out: str, fmt: str = "raw", examiner: st
 
 def scan_job(case: str, target: Target, disabled: list[str], examiner: str | None = None,
              hashdb: str | None = None, yara: str | None = None, tz: str | None = None,
-             clamav: str | None = None) -> Job:
+             clamav: str | None = None, *, rescan: bool = False) -> Job:
     known = set(detector_help())
     bad = [d for d in disabled if d not in known]
     if bad:
@@ -158,13 +158,20 @@ def scan_job(case: str, target: Target, disabled: list[str], examiner: str | Non
     args += ["--hashdb", hashdb] if hashdb else []
     args += ["--yara", yara] if yara else []
     args += ["--clamav", clamav] if clamav else []
-    return Job(f"Scan {Path(target.image).name}", tuple(args), env=target.env())
+    if rescan:
+        args.append("--rescan")
+    title = "Rescan" if rescan else "Scan"
+    return Job(f"{title} {Path(target.image).name}", tuple(args), env=target.env())
 
 
-def memory_scan_job(case: str, dump: str, examiner: str | None = None, yara: str | None = None) -> Job:
+def memory_scan_job(case: str, dump: str, examiner: str | None = None, yara: str | None = None,
+                    *, rescan: bool = False) -> Job:
     """Memory dump into the case (T-059): format, search, YARA and symbol-less artifacts, in the worker."""
     args = ["memory", "scan", *_case(case, examiner), dump, "--progress"] + (["--yara", yara] if yara else [])
-    return Job(f"Memory scan {Path(dump).name}", tuple(args))
+    if rescan:
+        args.append("--rescan")
+    title = "Memory rescan" if rescan else "Memory scan"
+    return Job(f"{title} {Path(dump).name}", tuple(args))
 
 
 def memory_correlate_job(case: str, dump: str, target: Target, examiner: str | None = None) -> Job:
