@@ -10,6 +10,12 @@ import os
 LANGUAGES = {"en": "English", "pl": "Polski"}
 # longer English texts are kept here under a short key
 EN = {
+    "OPEN_container": "Opening container",
+    "OPEN_volume": "Checking volume",
+    "OPEN_metadata": "Reading BitLocker metadata",
+    "OPEN_unlock": "Unlocking BitLocker",
+    "OPEN_filesystem": "Opening filesystem or snapshots",
+    "OPEN_root": "Reading root directory",
     "PREVIEW_ONLY": "Quick preview outside the case (read-only)",
     "PREVIEW_NOTICE": "No case, audit log, full image hash, scan or index will be created.",
     "PREVIEW_HASH": "Adding an image to a case reads the whole disk to compute its hash, even with scanning off.",

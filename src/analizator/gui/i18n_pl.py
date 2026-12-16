@@ -2,6 +2,18 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "Reads": "Odczyty",
+    "Cancelling…": "Anulowanie…",
+    "Image and partition table": "Obraz i tablica partycji",
+    "BitLocker identifiers": "Identyfikatory BitLocker",
+    "Opening partition": "Otwieranie partycji",
+    "Loading snapshots": "Wczytywanie migawek",
+    "OPEN_container": "Otwieranie kontenera",
+    "OPEN_volume": "Sprawdzanie woluminu",
+    "OPEN_metadata": "Odczyt metadanych BitLocker",
+    "OPEN_unlock": "Odblokowywanie BitLocker",
+    "OPEN_filesystem": "Otwieranie systemu plików lub migawek",
+    "OPEN_root": "Odczyt katalogu głównego",
     "PREVIEW_ONLY": "Szybki podgląd poza sprawą (tylko odczyt)",
     "PREVIEW_NOTICE": "Podgląd nie tworzy sprawy ani dziennika audytu. Pomija obliczanie sumy całego obrazu, skanowanie i indeksowanie.",
     "PREVIEW_HASH": "Dodanie obrazu do sprawy wymaga odczytania całego dysku w celu obliczenia sumy kontrolnej, również przy wyłączonym skanowaniu.",

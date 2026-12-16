@@ -5,6 +5,7 @@ traffic, including rereads, not the logical position in a compressed image.
 No paths, payloads, worker text, or unlock parameters are retained.
 """
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -16,6 +17,20 @@ class OpenProgress:
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._requests = self._bytes = 0
+        self._stages: list[tuple[str, float]] = []
+
+    def stage(self, name: object) -> None:
+        # Worker data is untrusted. Never display arbitrary names or grow without bound.
+        allowed = ("container", "volume", "metadata", "unlock", "filesystem", "root")
+        if type(name) is not str or name not in allowed:
+            return
+        with self._lock:
+            if len(self._stages) < 16:
+                self._stages.append((name, time.monotonic()))
+
+    def stages(self) -> list[tuple[str, float]]:
+        with self._lock:
+            return self._stages.copy()
 
     @contextmanager
     def track(self) -> Iterator[None]:

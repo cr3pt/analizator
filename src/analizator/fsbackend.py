@@ -205,10 +205,18 @@ class WorkerFs:
              on_progress: ProgressSink | None = None) -> list[str]:
         """meta_kind: worker.fs metadata artifact routed to on_artifact (others are dropped);
         scan_progress metadata goes to on_progress, which also asks the worker to send it."""
+        from analizator.worker.open_progress import current_progress
         from analizator.worker.supervisor import run_worker
+
+        opening = current_progress()
+        if opening is not None and params["op"] in ("probe", "browse", "bitlocker", "shadows", "snapshots"):
+            params = {**params, "progress": True}
 
         def arts(a: Artifact) -> None:
             if a.module == META_MODULE:
+                if opening is not None and a.kind == "open_stage":
+                    opening.stage(a.data.get("stage"))
+                    return
                 if a.kind == "fs_info":
                     self.fs_type = str(a.data.get("fs_type", "unknown"))[:32]
                 elif a.kind == "bitlocker_unlocked":

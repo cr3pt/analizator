@@ -53,12 +53,17 @@ def layer(ch: Channel, image: Any, p: dict[str, Any], secret: str | None) -> Any
 
     if detect(image) is None:
         return image
+    tracking = p.get("progress") and p["op"] in ("probe", "browse", "shadows", "snapshots")
+    if tracking:
+        ch.artifact(Artifact(META_MODULE, "open_stage", "/", None, {"stage": "metadata"}))
     meta = read(image)
     kind = p["secret_kind"] if secret else None
     if kind is None and not any(x.kind == "clear key" for x in meta.protectors):
         if p["op"] == "carve" and p["scope"] == "all":
             return image  # raw carving of the encrypted bytes, as asked
         raise BitLockerError(_locked_message(meta))
+    if tracking:
+        ch.artifact(Artifact(META_MODULE, "open_stage", "/", None, {"stage": "unlock"}))
     keys = unlock(meta, kind, secret, p["key_id"])
     data = {**meta.info(), "unlocked_with": {"identifier": keys.protector, "type": keys.protector_kind},
             "metadata_validation": keys.validation}

@@ -270,8 +270,13 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     from analizator.worker.tasks import fs_crypto as crypto
 
     secret = take_from_env()  # first thing: out of os.environ before any evidence is parsed
+    def stage(name: str) -> None:
+        if p["progress"] and p["op"] in ("probe", "browse", "bitlocker", "shadows", "snapshots"):
+            ch.artifact(Artifact(META_MODULE, "open_stage", "/", None, {"stage": name}))
+
     image: Any
     if p["container"] is not None:
+        stage("container")
         from analizator.worker.container import Window, open_container
 
         dmg_secret = None if p["secret_kind"] == "veracrypt" else secret
@@ -283,6 +288,7 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         else:
             image = RemoteImage(ch, p["size"])
     if p["op"] == "bitlocker":
+        stage("metadata")
         return bitlocker.info(ch, image)
     if p["op"] in ("dump", "serve"):  # decoded bytes of the window; decrypted only with a secret (T-065/T-070)
         from analizator.worker.tasks.fs_dump import run_dump, run_serve
@@ -294,7 +300,9 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
             size = src.size
         ch.artifact(Artifact(META_MODULE, "view_size", "/", None, {"size": size}))  # before any chunk
         return (run_dump if p["op"] == "dump" else run_serve)(ch, src, size)
+    stage("volume")
     plain = crypto.layer(ch, image, p, secret)
+    stage("filesystem")
     p, image = {**p, "size": _size(plain, image, p)}, plain
     if p["op"] == "shadows":
         return list_shadows(ch, image)
@@ -312,6 +320,7 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         fs = fs_factory(image, Partition(0, 0, p["size"], "none", ""))
     # first message after hello: metadata for the parent, never stored as evidence
     ch.artifact(Artifact(META_MODULE, "fs_info", "/", None, {"fs_type": str(fs.fs_type)}))
+    stage("root")
     errors: list[str] = []
     if p["op"] == "probe":
         # Verify the root is readable without serializing an entire listing.
