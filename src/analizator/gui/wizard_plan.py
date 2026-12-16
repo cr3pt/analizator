@@ -15,6 +15,7 @@ from pathlib import Path
 from analizator.commands_fs import _check_tz
 from analizator.gui import jobs
 from analizator.gui import memory_open as mo
+from analizator.gui.i18n import tr
 from analizator.imageio import check_not_archive, sniff
 
 SOURCES = ("case", "image", "device")  # evidence already in the case | image file | device to acquire
@@ -191,13 +192,18 @@ class Plan:
     timeline: bool = False
     memory: str = ""  # memory dump: the evidence itself (source MEMORY) or one more next to the disk image
 
+    preview_only: bool = False
+
+    def can_preview(self) -> bool:
+        return self.source == "image" and not self.memory and not self.auto_partition
+
     def acquire_job(self) -> jobs.Job | None:
         if self.source != "device":
             return None
         return jobs.acquire_job(self.case, self.device, self.image, self.acq_format, self.examiner, self.e01_meta)
 
     def add_job(self) -> jobs.Job | None:
-        if self.source != "image":
+        if self.preview_only or self.source != "image":
             return None
         return jobs.hash_job(self.case, self.image, self.examiner, self.unlock)
 
@@ -206,7 +212,7 @@ class Plan:
         return jobs.Target(self.image, part, self.volume, self.unlock)
 
     def scan_job(self, partition: int | None = None) -> jobs.Job | None:
-        if not self.scan:
+        if self.preview_only or not self.scan:
             return None
         return jobs.scan_job(self.case, self.target(partition), self.disabled, self.examiner,
                              self.hashdb, self.yara, self.tz, self.clamav)
@@ -216,6 +222,10 @@ class Plan:
 
     def summary(self) -> str:
         """What will happen, with the commands; the secret is never shown (it goes through the env)."""
+        if self.preview_only:
+            part = "whole image" if self.partition is None else f"partition {self.partition}"
+            return "\n".join([tr("PREVIEW_ONLY"), tr("PREVIEW_NOTICE"), "",
+                              self.image, f"{part}, APFS volume {self.volume}", f"Time zone: {self.tz or 'UTC'}"])
         if self.source == MEMORY:
             kind = mo.dump_kind(self.memory)
             job = self.memory_job()

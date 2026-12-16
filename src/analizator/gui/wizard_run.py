@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from analizator.gui.i18n import tr
 from analizator.gui.wizard_plan import MEMORY, Plan
 
 if TYPE_CHECKING:
@@ -27,10 +28,23 @@ def execute(win: MainWindow, plan: Plan) -> bool:
 
 
 def _execute(win: MainWindow, plan: Plan) -> bool:
+    if plan.preview_only and (not plan.can_preview() or win.case is not None):
+        win._error(tr("PREVIEW_ONLY"))
+        return False
     win.examiner = plan.examiner
     win.ct.set_tz(plan.tz or "UTC")
     if plan.unlock:
         win.unlocks[plan.image] = plan.unlock
+    if plan.preview_only:
+        # Same standalone reader as Browse image. Never attach unaudited data to a case.
+        if not plan.unlock:
+            win.unlocks.pop(plan.image, None)
+        win.load_image(plan.image)
+        if win.image != plan.image or not _select_partition(win, plan):
+            return False
+        win.tabs.setCurrentWidget(win.files)
+        win.status.setText(f"{tr('PREVIEW_ONLY')} · {win.status.text()}")
+        return True
     if not (win.new_case(plan.case) if plan.new_case else win.open_case(plan.case)):
         return False
     if plan.source == MEMORY:  # a memory dump alone: memory scan in the background (T-059h)
@@ -40,7 +54,13 @@ def _execute(win: MainWindow, plan: Plan) -> bool:
     if not _select_partition(win, plan):
         return False
     if plan.scan:  # in the background; the timeline needs its artifacts, so it follows the scan
-        return win.run_scan(plan.disabled, plan.hashdb, plan.yara, then=lambda code: _after_scan(win, plan, code)) == 0
+        case, session, target = win.case, win.session, win.target()
+
+        def complete(code: int) -> None:
+            if win.case is case and win.session is session and win.target() == target:
+                _after_scan(win, plan, code)
+
+        return win.run_scan(plan.disabled, plan.hashdb, plan.yara, plan.clamav, then=complete) == 0
     if plan.timeline and win.ct.build_timeline() != 0:
         return False
     return _memory(win, plan) == 0
@@ -57,7 +77,13 @@ def _memory(win: MainWindow, plan: Plan) -> int:
     if not plan.memory:
         return 0
     dump = plan.memory
-    return win.memory.add_dump(dump, then=lambda code: code == 0 and win.memory.correlate(dump))
+    case, session, target = win.case, win.session, win.target()
+
+    def complete(code: int) -> None:
+        if not code and win.case is case and win.session is session and win.target() == target:
+            win.memory.correlate(dump)
+
+    return win.memory.add_dump(dump, then=complete)
 
 
 def _evidence(win: MainWindow, plan: Plan) -> bool:
