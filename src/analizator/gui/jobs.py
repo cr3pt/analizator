@@ -144,6 +144,15 @@ def acquire_job(case: str, source: str, out: str, fmt: str = "raw", examiner: st
     return Job(f"Acquire {Path(source).name}", tuple(args), writes=out)
 
 
+def search_job(case: str, target: Target, text: str, examiner: str | None = None) -> Job:
+    args = ["search", *_case(case, examiner), *target.args(), "-i", "--text=" + text]
+    return Job("Search", tuple(args), env=target.env())
+
+
+def artifact_job(case: str, ident: int, out: str, examiner: str | None = None) -> Job:
+    return Job("Export JSON", ("export-artifact", *_case(case, examiner), str(ident), "--out", out), writes=out)
+
+
 def scan_job(case: str, target: Target, disabled: list[str], examiner: str | None = None,
              hashdb: str | None = None, yara: str | None = None, tz: str | None = None,
              clamav: str | None = None, *, rescan: bool = False) -> Job:

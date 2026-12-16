@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from analizator.gui.db_bar import DbBar
 from analizator.gui.i18n import tr
+from analizator.gui.inspect_tools import PreviewTable
 
 FINDING_COLUMNS = ("Severity", "Finding", "Detail", "Location")
 
@@ -43,8 +44,7 @@ def plain_label(text: str, bold: bool = False) -> QLabel:
 
 
 def table(columns: list[str], rows: list[list[Any]]) -> QTableWidget:
-    view = QTableWidget(len(rows), len(columns))
-    view.setHorizontalHeaderLabels(columns)
+    view = PreviewTable(len(rows), columns)
     view.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
     view.setAlternatingRowColors(True)
     for r, row in enumerate(rows):

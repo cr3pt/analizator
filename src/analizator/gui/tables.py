@@ -35,6 +35,7 @@ from analizator.gui.cell_dialog import CellDialog
 from analizator.gui.column_filter import ColumnFilters, sort_rows
 from analizator.gui.filter_popup import FilterPopup
 from analizator.gui.i18n import tr
+from analizator.gui.inspect_tools import enable_copy
 
 Index = QModelIndex | QPersistentModelIndex
 _ROOT = QModelIndex()
@@ -93,6 +94,7 @@ class FilterTable(QWidget):
         self.model = RowsModel(columns)
         self.view = QTableView()
         self.view.setModel(self.model)
+        enable_copy(self.view)
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -122,6 +124,9 @@ class FilterTable(QWidget):
         top.addWidget(self.filter, 1)
         top.addWidget(self.clear_filters)
         top.addWidget(self.count)
+        copy = QPushButton(tr("Copy cell"))
+        copy.clicked.connect(self.copy_cell)
+        top.addWidget(copy)
         self.toolbar = top  # owners add their own controls (time zone, buttons)
         lay = self.box = QVBoxLayout(self)  # owners may insert rows above the table
         lay.setContentsMargins(0, 0, 0, 0)
@@ -153,6 +158,13 @@ class FilterTable(QWidget):
             for c in range(self.model.columnCount()):
                 self.view.setColumnWidth(c, min(self.view.columnWidth(c), 420))
         self.count.setText(f"{len(shown)} / {len(self.all_rows)}")
+
+    def copy_cell(self) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        index = self.view.currentIndex()
+        if index.isValid():
+            QApplication.clipboard().setText(str(index.data() or ""))
 
     def selected(self) -> dict[str, Any] | None:
         rows = self.view.selectionModel().selectedRows()

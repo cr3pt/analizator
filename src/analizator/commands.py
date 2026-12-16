@@ -122,6 +122,24 @@ def cmd_partitions(a: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_export_artifact(a: argparse.Namespace) -> int:
+    case = _case(a)
+    if case is None:
+        raise ValueError("--case is required for export-artifact")
+    try:
+        row = case.db.artifact(a.id)
+        if row is None:
+            raise ValueError("artifact not found")
+        payload = json.dumps(row, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
+        with open(a.out, "xb") as stream:
+            stream.write(payload)
+        case.audit.append(case.examiner, "artifact_export", str(a.id),
+                          details={"path": str(Path(a.out).absolute()), "bytes": len(payload)})
+        return EXIT_OK
+    finally:
+        case.close()
+
+
 def cmd_audit_verify(a: argparse.Namespace) -> int:
     res = verify(a.file)
     if a.json:

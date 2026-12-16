@@ -137,3 +137,22 @@ def test_double_click_opens_window_and_reload_closes_them(win):
     assert win.files.open_window("/missing") is None and win.files.open_window("/d") is None
     win.files.clear()
     assert win.files.windows == [] and not pw.isVisible()
+
+
+def test_find_and_filter_preview(win):
+    from analizator.gui.preview_view import table
+
+    view = table(["key", "n"], [["alpha", 1], ["beta", 2]])
+    view.set_filter(0, "ALP")
+    assert not view.isRowHidden(0) and view.isRowHidden(1)
+    view.set_filter(1, "2")
+    assert view.isRowHidden(0)
+    view.set_filter(0, "")
+    assert not view.isRowHidden(1)
+    pw = win.files.open_window("/big.bin")
+    h = pw.tabs.header
+    h.mode.setCurrentIndex(2)
+    h.query.setText("fe ff 00")
+    h.find_next()
+    assert h.status.text() == "0xfe"
+    assert "/big.bin" in h.title.text()

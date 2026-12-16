@@ -52,6 +52,11 @@ def build_parser() -> argparse.ArgumentParser:
                      help="DANGEROUS: run evidence parsers without Landlock/seccomp (recorded in the audit log)")
     unlock.add_arguments(fsp)
 
+    artifact = sub.add_parser("export-artifact", parents=[case], help="save a case artifact as JSON")
+    artifact.add_argument("id", type=int)
+    artifact.add_argument("--out", required=True)
+    artifact.set_defaults(func=commands.cmd_export_artifact)
+
     h = sub.add_parser("hash", parents=[case], help="MD5/SHA-1/SHA-256 of an image (decoded media; read-only)")
     h.add_argument("image")
     h.add_argument("--expect", metavar="HEX", help="expected MD5, SHA-1 or SHA-256; exit 3 on mismatch")

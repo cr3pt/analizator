@@ -57,6 +57,16 @@ class InProcessFs:
     def _errors(self, extra: list[str]) -> list[str]:
         return [*extra, *getattr(self._fs, "errors", [])]
 
+    def browse(self, path: str, sink: EntrySink) -> dict[str, str]:
+        from analizator.worker.tasks.fs import children, folder_kind
+
+        kinds = {}
+        for entry in list(children(self._fs, path)):
+            sink(entry)
+            if entry.kind == "dir" and entry.allocated:
+                kinds[entry.path] = folder_kind(self._fs, entry.path)
+        return kinds
+
     def walk(self, path: str, recursive: bool, sink: EntrySink) -> list[str]:
         from analizator.worker.tasks.fs import children
 
@@ -114,7 +124,10 @@ class InProcessFs:
         raise RuntimeError("carving reads the raw partition and needs the worker backend")
 
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
+        from analizator.worker.tasks.fs import magic_type
+
         e = self._fs.stat(path)
+        self.magic = magic_type(self._fs, e)
         try:
             sizes = {k: len(v) for k, v in self._fs.xattrs(path).items()}
         except (OSError, ValueError, AttributeError):
@@ -241,6 +254,17 @@ class WorkerFs:
             raise EvidenceError("worker returned no BitLocker metadata")
         return out[0]
 
+    def browse(self, path: str, sink: EntrySink) -> dict[str, str]:
+        kinds: dict[str, str] = {}
+
+        def meta(a: Artifact) -> None:
+            kind = a.data.get("kind")
+            if isinstance(kind, str) and kind in ("Mixed", "Folders", "Files", "Empty"):
+                kinds[a.source_path] = kind
+
+        self._run({"op": "browse", "path": path}, on_entry=sink, on_artifact=meta, meta_kind="folder_kind")
+        return kinds
+
     def walk(self, path: str, recursive: bool, sink: EntrySink) -> list[str]:
         return self._run({"op": "walk", "path": path, "recursive": recursive}, on_entry=sink)
 
@@ -326,8 +350,10 @@ class WorkerFs:
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
         got: list[FileEntry] = []
         sizes: dict[str, int] = {}
+        self.magic = ""
 
         def meta(a: Artifact) -> None:
+            self.magic = str(a.data.get("magic") or "")[:128]
             raw = a.data.get("sizes")
             if isinstance(raw, dict):
                 sizes.update({str(k): v for k, v in raw.items() if type(v) is int and v >= 0})

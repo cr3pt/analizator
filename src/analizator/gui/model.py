@@ -111,6 +111,7 @@ class Session:
         except Exception:
             self.img.close()
             raise
+        self.folder_kinds: dict[str, str] = {}
         self.fs: Any = None
         self.fs_type = ""
         self.partition_index: int | None = None  # resolved index of the opened partition
@@ -161,7 +162,7 @@ class Session:
 
     def children(self, path: str = "/") -> list[Row]:
         entries: list[FileEntry] = []
-        self._need_fs().walk(path, False, entries.append)
+        self.folder_kinds = self._need_fs().browse(path, entries.append)
         rows = [row_from_entry(e, self.tz) for e in entries]
         rows.sort(key=lambda r: (not r.is_dir, r.name.lower()))
         return rows
@@ -201,6 +202,8 @@ class Session:
         meta = {"path": printable(e.path), "kind": e.kind, "size": str(e.size), "inode": str(e.inode),
                 "allocated": str(e.allocated), "modified": t(e.mtime_ns), "accessed": t(e.atime_ns),
                 "changed": t(e.ctime_ns), "created": t(e.btime_ns)}
+        if magic := getattr(self._need_fs(), "magic", ""):
+            meta["magic bytes"] = printable(magic)
         for name, size in xattrs.items():
             meta[f"xattr {printable(name)}"] = f"{size} bytes"
         return meta

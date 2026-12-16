@@ -2,6 +2,19 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "Search": "Szukaj", "Stop": "Zatrzymaj", "Context": "Kontekst", "Encoding": "Kodowanie",
+    "Search volume": "Szukaj na wolumenie", "Name or path": "Nazwa lub ścieżka",
+    "File contents": "Zawartość plików", "Find in preview": "Szukaj w podglądzie",
+    "Current view": "Bieżący widok", "Whole file (UTF-8)": "Cały plik (UTF-8)",
+    "Whole file (hex)": "Cały plik (hex)", "Copy cell": "Kopiuj komórkę", "Copy path": "Kopiuj ścieżkę",
+    "Column filter": "Filtr kolumny", "Contains": "Zawiera", "Export JSON": "Eksportuj JSON",
+    "Select an artifact first.": "Najpierw wybierz artefakt.", "Invalid hex": "Błędny zapis hex",
+    "No matches": "Brak wyników", "No more matches": "Brak kolejnych wyników",
+    "Mixed": "Pliki i podkatalogi", "Folders": "Podkatalogi", "Empty": "Pusty",
+    "Click a column to filter. Clear the text to reset.": "Kliknij nagłówek, aby filtrować. Usuń tekst, aby wyczyścić filtr.",
+    "Too many results. Narrow the search.": "Za dużo wyników. Zawęź wyszukiwanie.",
+    "Content search saves hits in the case. Files over 1 GiB are skipped.":
+        "Wyniki trafią do sprawy. Pliki powyżej 1 GiB zostaną pominięte.",
     # menus and toolbar
     "Rescan": "Rescan",
     "Rescan memory dump...": "Skanuj zrzut pamięci od początku...",
