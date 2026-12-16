@@ -4,6 +4,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
 from PySide6.QtWidgets import (
+    QDialog,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
@@ -15,12 +16,13 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.commands_fs import printable
-from analizator.contracts.types import FileEntry
+from analizator.contracts.types import Artifact, FileEntry
 from analizator.documents import CATEGORIES, analyze, categories, detections
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import Target
 from analizator.gui.model import MAX_FOUND, Session, file_record
 from analizator.gui.tables import FilterTable
+from analizator.timeutil import to_iso
 
 Row = dict[str, Any]
 
@@ -48,6 +50,26 @@ def inventory(fs: Any, tz: str | None, stop: Event) -> tuple[list[Row], list[str
     return rows, errors
 
 
+def history_rows(fs: Any, path: str, tz: str | None, stop: Event) -> tuple[list[Row], list[str]]:
+    rows: list[Row] = []
+
+    def add(art: Artifact) -> None:
+        if stop.is_set():
+            raise InterruptedError
+        data = art.data
+        urls = data.get("urls")
+        url = data.get("url") or (" → ".join(str(u) for u in urls if u) if isinstance(urls, list) else "")
+        rows.append({"time": to_iso(art.timestamp_ns, tz) if art.timestamp_ns is not None else "",
+                     "ts_ns": art.timestamp_ns, "url": printable(str(url)[:8192]),
+                     "title": printable(str(data.get("title") or data.get("target_path") or "")),
+                     "browser": printable(str(data.get("browser", ""))), "kind": printable(art.kind),
+                     "profile": printable(str(data.get("profile") or "")),
+                     "user": printable(str(data.get("user") or ""))})
+
+    errors = fs.history(path, add)
+    return rows, errors
+
+
 class Result(QObject):
     ready = Signal(object, object, str)
 
@@ -55,9 +77,10 @@ class Result(QObject):
 class Work(QRunnable):
     """Own session so browsing and changing the partition never race the image reader."""
 
-    def __init__(self, target: Target, tz: str | None, row: Row | None) -> None:
+    def __init__(self, target: Target, tz: str | None, row: Row | None, history: bool) -> None:
         super().__init__()
         self.target, self.tz, self.row = target, tz, row
+        self.history = history
         self.stop = Event()
         self.result = Result()
 
@@ -71,6 +94,8 @@ class Work(QRunnable):
                 session.open_partition(t.partition, t.volume, ("vss", t.shadow) if t.shadow is not None else t.snapshot)
                 if self.row is None:
                     result = inventory(session.fs, self.tz, self.stop)
+                elif self.history:
+                    result = history_rows(session.fs, self.row["raw"], self.tz, self.stop)
                 else:
                     result = analyze(session.fs, self.row["raw"], self.row["size"], self.stop.is_set)
             finally:
@@ -100,7 +125,10 @@ class Documents(QWidget):
         self.bar.setUsesScrollButtons(True)
         self.table = FilterTable([("name", "Name"), ("status", "Analysis"), ("size", "Size"),
                                   ("modified", "Modified"), ("path", "Path")])
-        self.table.opener = lambda row, key: self.preview(row)
+        self.table.opener = lambda row, key: self.open_row(row)
+        self.visits = QPushButton(tr("Visits and downloads"))
+        self.visits.clicked.connect(lambda: self.open_row(self.table.selected()))
+        self.table.toolbar.addWidget(self.visits)
         self.table.sort_by["modified"] = "mtime_ns"
         self.bar.currentChanged.connect(self.filter)
         self.info = label("")
@@ -212,15 +240,21 @@ class Documents(QWidget):
         if row := self.table.selected():
             self.start(row)
 
+    def open_row(self, row: Row | None) -> None:
+        if row and "Browser history" in row["groups"] and not row["raw"].lower().endswith("/index.dat"):
+            self.start(row, history=True)
+        else:
+            self.preview(row)
+
     def preview(self, row: Row | None) -> None:
         if row and not self.win.files.open_window(row["raw"]):
             self.win.show_file(row["raw"])
 
-    def start(self, row: Row | None) -> None:
+    def start(self, row: Row | None, history: bool = False) -> None:
         target = self.win.target()
         if not target or self.task:
             return
-        self.task = Work(target, self.win.tz, row)
+        self.task = Work(target, self.win.tz, row, history)
         self.task.result.ready.connect(self.done)
         self.info.setText(tr("Analyzing file…") if row else tr("Listing files…"))
         self.inspect.setEnabled(False)
@@ -231,13 +265,31 @@ class Documents(QWidget):
     def done(self, token: Event, result: Any, error: str) -> None:
         if self.task is None or token is not self.task.stop:
             return
-        row = self.task.row
+        row, history = self.task.row, self.task.history
         self.task = None
         self.stop()
         self.info.setText(error)
         if error:
             return
-        if row is None:
+        if history and row:
+            rows, errors = result
+            dialog = QDialog(self)
+            dialog.setWindowTitle(row["path"])
+            dialog.resize(1080, 620)
+            table = FilterTable([("time", "Time"), ("browser", "Browser"), ("user", "User"),
+                                 ("profile", "Profile"), ("kind", "Kind"), ("title", "Title / target"),
+                                 ("url", "URL")])
+            table.set_rows(rows)
+            table.sort_column("time", descending=True)
+            layout = QVBoxLayout(dialog)
+            if errors or not rows:
+                layout.addWidget(label(printable(str(errors[0])) if errors else tr("No matches")))
+            layout.addWidget(table)
+            table.view.setColumnWidth(0, 210)
+            table.view.setColumnWidth(5, 210)
+            dialog.exec()
+            dialog.deleteLater()
+        elif row is None:
             rows, errors = result
             self.loaded = True
             self.table.set_rows(rows)
@@ -280,6 +332,7 @@ class Documents(QWidget):
 
     def filter(self, index: int) -> None:
         key = self.bar.tabData(index) if index >= 0 else None
+        self.visits.setVisible(key == "Browser history")
         self.table.predicate = (lambda r: r["status"] == tr("Review")) if key == "Review" else (
             lambda r: key in r["groups"])
         self.table.apply()

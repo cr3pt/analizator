@@ -146,9 +146,30 @@ def cmd_memory_scan(a: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_memory_export(a: argparse.Namespace) -> int:
+    from analizator.memory.export import export_findings, export_match
+
+    case = _case(a)
+    if case is None:
+        raise ValueError("--case is required for memory export")
+    try:
+        if a.match is None:
+            export_findings(case, a.dump, a.out)
+        else:
+            export_match(case, a.match, a.dump, a.out)
+        return EXIT_OK
+    finally:
+        case.close()
+
+
 def add_parser(sub: Any, case: argparse.ArgumentParser, fsp: argparse.ArgumentParser) -> None:
     mp = sub.add_parser("memory", help="memory dumps: RAW/.mem/.vmem, LiME, ELF core, Windows crash dumps, process minidumps")
     ms = mp.add_subparsers(dest="memory_command", required=True)
+    export = ms.add_parser("export", parents=[case], help="all dump findings as JSON or one exact hit as bytes")
+    export.add_argument("dump")
+    export.add_argument("--out", required=True)
+    export.add_argument("--match", type=int, help="artifact ID of exact memory hit to export in binary")
+    export.set_defaults(func=cmd_memory_export)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("dump")
     common.add_argument("--unsafe-no-sandbox", action="store_true",

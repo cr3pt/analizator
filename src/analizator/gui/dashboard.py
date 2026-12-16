@@ -4,6 +4,7 @@ from collections import Counter
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QComboBox, QHBoxLayout, QLabel, QPushButton
 
+from analizator.gui.attack_help import tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.incident import LEVELS, Row, level, overview
 from analizator.gui.tables import FilterTable
@@ -39,6 +40,7 @@ class Dashboard(FilterTable):
             combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             combo.activated.connect(self.apply)
             selectors.addWidget(combo, 1)
+        self.technique.currentIndexChanged.connect(self._technique_tip)
         self.jump = QPushButton(tr("Show on timeline"))
         self.jump.setEnabled(False)
         self.jump.clicked.connect(self._jump)
@@ -46,6 +48,9 @@ class Dashboard(FilterTable):
         selectors.addWidget(self.jump)
         self.box.insertLayout(2, selectors)
         self.refresh([])
+
+    def _technique_tip(self, index: int) -> None:
+        self.technique.setToolTip(tooltip(str(self.technique.itemData(index) or "")))
 
     def _selection(self) -> None:
         row = self.selected()
@@ -76,6 +81,8 @@ class Dashboard(FilterTable):
         combo.addItem(tr(title), None)
         for key, n in counts.most_common():
             combo.addItem(f"{key} ({n})", key)
+            if title == "All ATT&CK techniques":
+                combo.setItemData(combo.count() - 1, tooltip(key), Qt.ItemDataRole.ToolTipRole)
         if previous is not None:
             combo.setCurrentIndex(max(0, combo.findData(previous)))
 

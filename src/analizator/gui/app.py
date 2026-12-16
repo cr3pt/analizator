@@ -541,8 +541,11 @@ class MainWindow(QMainWindow):
     def rules_dialog(self) -> None:
         """YARA/Sigma/ATT&CK/NSRL content (T-042f); needs no case and reads no evidence."""
         from analizator.gui.rules_dialog import RulesDialog
+        from analizator.rules.installed import attack_catalogue
 
         RulesDialog(self, run=self.run).exec()
+        attack_catalogue.cache_clear()
+        self.ct.dashboard.refresh(self.artifacts.all_rows)
 
     def assistant_dialog(self) -> None:
         """Local LLM over the open case (T-045e); reads only the case database, never evidence."""

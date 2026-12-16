@@ -54,6 +54,17 @@ class InProcessFs:
         self._fs = fs
         self.fs_type = str(fs.fs_type)
 
+    def history(self, path: str, sink: ArtifactSink) -> list[str]:
+        from analizator.artifacts.browsers import history
+
+        errors: list[str] = []
+        for i, record in enumerate(history(self._fs, self._fs.stat(path), errors)):
+            if i >= 50000:
+                errors.append("History truncated at the display limit")
+                break
+            sink(record)
+        return errors
+
     def _errors(self, extra: list[str]) -> list[str]:
         return [*extra, *getattr(self._fs, "errors", [])]
 
@@ -265,6 +276,9 @@ class WorkerFs:
 
         self._run({"op": "browse", "path": path}, on_entry=sink, on_artifact=meta, meta_kind="folder_kind")
         return kinds
+
+    def history(self, path: str, sink: ArtifactSink) -> list[str]:
+        return self._run({"op": "history", "path": path, "max_hits": 50000}, on_artifact=sink)
 
     def walk(self, path: str, recursive: bool, sink: EntrySink) -> list[str]:
         return self._run({"op": "walk", "path": path, "recursive": recursive}, on_entry=sink)

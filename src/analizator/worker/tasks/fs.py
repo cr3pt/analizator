@@ -25,7 +25,7 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 
 __all__ = ["SIMPLE", "scan_artifacts"]
 
-OPS = frozenset({"browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
+OPS = frozenset({"history", "browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
                  "snapshots", "bitlocker", "export", "dump", "serve",
                  "shadows"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
@@ -318,6 +318,17 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
             if entry.kind == "dir" and entry.allocated:
                 ch.artifact(Artifact(META_MODULE, "folder_kind", entry.path, None,
                                      {"kind": folder_kind(fs, entry.path)}))
+    elif p["op"] == "history":
+        from analizator.artifacts.browsers import history
+
+        entry = fs.stat(p["path"])
+        if entry.kind != "file" or not entry.allocated:
+            raise ValueError("history requires an allocated file")
+        for i, record in enumerate(history(fs, entry, errors)):
+            if i >= p["max_hits"]:
+                errors.append("History truncated at the display limit")
+                break
+            ch.artifact(record)
     elif p["op"] == "walk":
         entries = fs.walk(p["path"]) if p["recursive"] else children(fs, p["path"])
         for e in entries:

@@ -2,6 +2,16 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "Visits and downloads": "Wizyty i pobrania", "Browser": "Przeglądarka", "User": "Użytkownik",
+    "Profile": "Profil", "Title / target": "Tytuł / plik docelowy",
+    "Export memory": "Eksportuj znaleziska", "Full record (JSON)": "Pełny rekord (JSON)",
+    "All findings for dump (JSON)": "Wszystkie znaleziska ze zrzutu (JSON)",
+    "Exact search hit (BIN)": "Pełne dopasowanie wyszukiwania (BIN)",
+    "Select a search hit with an exact offset and length.": "Wybierz trafienie wyszukiwania z pozycją i długością.",
+    "Dump to export": "Wybierz zrzut do eksportu",
+    "Tactics": "Taktyki", "Platforms": "Platformy", "Unknown technique": "Nieznana technika",
+    "Deprecated technique": "Technika wycofana",
+    "Update attack-enterprise for the full description.": "Zaktualizuj katalog attack-enterprise, aby pobrać opis.",
     "Interesting files": "Ciekawe pliki", "Malicious files": "Złośliwe pliki",
     "Mail files": "POCZTA", "Browser history": "HISTORIA PRZEGLĄDAREK", "Databases": "BAZY DANYCH",
     "Static analysis": "Analiza statyczna", "Refresh": "Odśwież", "Review": "Do sprawdzenia",

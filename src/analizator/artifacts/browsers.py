@@ -1,12 +1,12 @@
 # FILE: src/analizator/artifacts/browsers.py
-"""Browser history and downloads (T-027): Safari, Chromium family, Firefox; macOS and Linux paths.
+"""Browser history and downloads (T-027): Safari, Chromium family, Firefox; macOS, Windows and Linux paths.
 
 - Safari: ~/Library/Safari/History.db (history_items + history_visits, Cocoa seconds) and
   Downloads.plist (DownloadHistory).
 - Chromium (Chrome, Chromium, Edge, Brave, Vivaldi, Opera): <profile>/History (urls + visits,
   downloads + downloads_url_chains; WebKit microseconds since 1601).
 - Firefox: <profile>/places.sqlite (moz_places + moz_historyvisits, Unix microseconds).
-Databases are opened from bytes in memory (sqlite_mem); the -wal sidecar is not applied.
+SQLite snapshots include committed WAL frames when available.
 """
 import plistlib
 import re
@@ -15,10 +15,10 @@ from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
-from analizator.artifacts.sqlite_mem import ArtifactDbError, columns, open_bytes, read_all, text
+from analizator.artifacts.sqlite_mem import MAX_DB, ArtifactDbError, columns, open_bytes, read_all, text
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
-from analizator.timeutil import from_cocoa, from_unix_us, from_webkit_us
+from analizator.timeutil import from_cocoa, from_filetime, from_unix_us, from_webkit_us
 
 MODULE = "browser"
 MAX_ROWS = 500_000
@@ -32,6 +32,12 @@ CHROMIUM = re.compile(_USER + r"/(?:Library/Application Support|\.config|snap/[^
                       r"/(?P<profile>[^/]+)/History$")
 FIREFOX = re.compile(_USER + r"/(?:Library/Application Support/Firefox|\.mozilla/firefox|snap/firefox/common/"
                      r"\.mozilla/firefox)/(?:Profiles/)?(?P<profile>[^/]+)/places\.sqlite$")
+WIN_CHROME = re.compile(_USER + r"/AppData/Local/(?P<browser>Google/Chrome|Microsoft/Edge|Chromium|"
+                        r"BraveSoftware/Brave-Browser|Vivaldi)/User Data/(?P<profile>[^/]+)/(?:Archived )?History$",
+                        re.I)
+WIN_FF = re.compile(_USER + r"/AppData/Roaming/Mozilla/Firefox/Profiles/(?P<profile>[^/]+)/places\.sqlite$", re.I)
+WIN_OPERA = re.compile(_USER + r"/AppData/Roaming/Opera Software/(?P<browser>Opera[^/]*)/"
+                       r"(?:(?P<profile>[^/]+)/)?History$", re.I)
 _DATE_MAX = 1 << 62
 
 
@@ -55,7 +61,9 @@ def _visit(path: str, user: str, browser: str, profile: str | None, ts: int | No
 def safari(con: sqlite3.Connection, path: str, user: str) -> Iterator[Artifact]:
     if not {"history_item", "visit_time"} <= columns(con, "history_visits"):
         raise ArtifactDbError("history_visits missing or unknown schema")
-    q = ("SELECT v.visit_time, v.title, i.url, i.visit_count FROM history_visits v "
+    title = "v.title" if "title" in columns(con, "history_visits") else "NULL"
+    count = "i.visit_count" if "visit_count" in columns(con, "history_items") else "NULL"
+    q = (f"SELECT v.visit_time, {title}, i.url, {count} FROM history_visits v "
          f"JOIN history_items i ON i.id = v.history_item ORDER BY v.visit_time LIMIT {MAX_ROWS}")
     for r in con.execute(q):
         yield _visit(path, user, "safari", None, _ts(from_cocoa, r[0]), r[2], r[1], {"visit_count": r[3]})
@@ -63,7 +71,11 @@ def safari(con: sqlite3.Connection, path: str, user: str) -> Iterator[Artifact]:
 
 def chromium(con: sqlite3.Connection, path: str, user: str, browser: str, profile: str) -> Iterator[Artifact]:
     if {"url", "visit_time"} <= columns(con, "visits"):
-        q = ("SELECT v.visit_time, u.url, u.title, v.transition, u.visit_count FROM visits v "
+        urls = columns(con, "urls")
+        title = "u.title" if "title" in urls else "NULL"
+        count = "u.visit_count" if "visit_count" in urls else "NULL"
+        transition = "v.transition" if "transition" in columns(con, "visits") else "NULL"
+        q = (f"SELECT v.visit_time, u.url, {title}, {transition}, {count} FROM visits v "
              f"JOIN urls u ON u.id = v.url ORDER BY v.visit_time LIMIT {MAX_ROWS}")
         for r in con.execute(q):
             yield _visit(path, user, browser, profile, _ts(from_webkit_us, r[0]), r[1], r[2],
@@ -97,7 +109,11 @@ def _chains(con: sqlite3.Connection) -> dict[int, list[str]]:
 def firefox(con: sqlite3.Connection, path: str, user: str, profile: str) -> Iterator[Artifact]:
     if not {"place_id", "visit_date"} <= columns(con, "moz_historyvisits"):
         raise ArtifactDbError("moz_historyvisits missing or unknown schema")
-    q = ("SELECT v.visit_date, p.url, p.title, v.visit_type, p.visit_count FROM moz_historyvisits v "
+    places = columns(con, "moz_places")
+    title = "p.title" if "title" in places else "NULL"
+    count = "p.visit_count" if "visit_count" in places else "NULL"
+    transition = "v.visit_type" if "visit_type" in columns(con, "moz_historyvisits") else "NULL"
+    q = (f"SELECT v.visit_date, p.url, {title}, {transition}, {count} FROM moz_historyvisits v "
          f"JOIN moz_places p ON p.id = v.place_id ORDER BY v.visit_date LIMIT {MAX_ROWS}")
     for r in con.execute(q):
         yield _visit(path, user, "firefox", profile, _ts(from_unix_us, r[0]), r[1], r[2],
@@ -129,7 +145,13 @@ def _dt(v: Any) -> int | None:
 
 
 def _db(entry: FileEntry) -> tuple[str, dict[str, str]] | None:
-    for kind, rx in (("safari", SAFARI_DB), ("chromium", CHROMIUM), ("firefox", FIREFOX)):
+    if m := re.fullmatch(_USER + r"/AppData/Local/Microsoft/Windows/WebCache/WebCacheV(?:01|24)\.dat",
+                         entry.path, re.I):
+        return "webcache", m.groupdict()
+    if m := re.fullmatch(_USER + r"/Library/Safari/History\.plist", entry.path, re.I):
+        return "safari", m.groupdict()
+    for kind, rx in (("safari", SAFARI_DB), ("chromium", CHROMIUM), ("firefox", FIREFOX),
+                     ("chromium", WIN_CHROME), ("chromium", WIN_OPERA), ("firefox", WIN_FF)):
         if m := rx.match(entry.path):
             return kind, m.groupdict()
     return None
@@ -153,19 +175,113 @@ def scan_browsers(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
                     raise ArtifactDbError(f"{e.size} bytes exceeds {MAX_PLIST}")
                 yield from safari_downloads(read_all(fs, e.path, e.size), e.path, m["user"])
                 continue
-            hit = _db(e)
-            if hit is None:
+            if _db(e) is None:
                 continue
-            kind, g = hit
-            con = open_bytes(read_all(fs, e.path, e.size))
-            try:
-                if kind == "safari":
-                    yield from safari(con, e.path, g["user"])
-                elif kind == "chromium":
-                    yield from chromium(con, e.path, g["user"], _browser_name(g["browser"]), g["profile"])
-                else:
-                    yield from firefox(con, e.path, g["user"], g["profile"])
-            finally:
-                con.close()
+            yield from history(fs, e, errors)
         except (OSError, ArtifactDbError, sqlite3.Error, plistlib.InvalidFileException, ValueError) as exc:
             errors.append(f"{e.path}: {exc}")
+
+
+def history(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[Artifact]:
+    """One selected history, even from a copied profile. Identify the schema in the worker."""
+    from analizator.preview.sqlite_wal import apply_wal
+
+    path = entry.path
+    hit = _db(entry)
+    meta = hit[1] if hit else {}
+    user = meta.get("user", "")
+    profile = meta.get("profile") or path.rpartition("/")[0].rpartition("/")[2]
+    if path.lower().endswith(("/webcachev01.dat", "/webcachev24.dat")):
+        yield from webcache(fs, entry, user, errors)
+        return
+    data = read_all(fs, path, entry.size)
+    if path.lower().endswith("/history.plist"):
+        root = plistlib.loads(data)
+        items = root.get("WebHistoryDates", []) if isinstance(root, dict) else []
+        if not isinstance(items, list):
+            raise ArtifactDbError("unknown history plist")
+        for item in items[:MAX_ROWS]:
+            if isinstance(item, dict) and item.get(""):
+                try:
+                    date = float(item.get("lastVisitedDate", 0))
+                except (TypeError, ValueError, OverflowError):
+                    date = 0
+                yield _visit(path, user, "safari", None, _ts(from_cocoa, date), item[""], item.get("title"), {})
+        return
+    if data[18:20] == b"\x02\x02" and data.startswith(b"SQLite format 3\x00"):
+        try:
+            wal = fs.stat(path + "-wal")
+        except (OSError, AttributeError):
+            wal = None
+        if wal and wal.kind == "file" and wal.allocated and wal.size:
+            try:
+                raw = read_all(fs, wal.path, wal.size, 64 << 20)
+                size = int.from_bytes(data[16:18], "big")
+                if int.from_bytes(raw[8:12], "big") != (65536 if size == 1 else size):
+                    raise ArtifactDbError("WAL page size mismatch")
+                result = apply_wal(data, raw, MAX_DB)
+                if result is None:
+                    raise ArtifactDbError("invalid or oversized WAL")
+                data = result.data
+                if result.ignored:
+                    errors.append(f"{path}: ignored {result.ignored} WAL frames")
+            except (OSError, ArtifactDbError) as exc:
+                errors.append(f"{path}: main database only ({exc})")
+        # deserialize() cannot open a WAL sidecar. Change the private snapshot only.
+        data = data[:18] + b"\x01\x01" + data[20:]
+    con = open_bytes(data)
+    try:
+        if columns(con, "moz_historyvisits"):
+            yield from firefox(con, path, user, profile)
+        elif columns(con, "history_visits"):
+            yield from safari(con, path, user)
+        elif columns(con, "visits") or columns(con, "downloads"):
+            yield from chromium(con, path, user, _browser_name(meta.get("browser", "chromium")), profile)
+        else:
+            raise ArtifactDbError("unrecognized browser history schema")
+    finally:
+        con.close()
+
+
+def webcache(fs: FileSystem, entry: FileEntry, user: str, errors: list[str]) -> Iterator[Artifact]:
+    """Only IE/legacy Edge History containers. Cached resources are not evidence of a visit."""
+    from analizator.preview.ese_db import EseError, catalog, rows
+    from analizator.preview.ese_pages import Pages, read_header
+
+    class Source:
+        size = entry.size
+
+        def read(self, offset: int, length: int) -> bytes:
+            return fs.read(entry.path, offset, length)
+
+    src = Source()
+    header = read_header(src)
+    if header.state != 3:
+        errors.append(f"{entry.path}: unclean ESE database, transaction logs not applied")
+    pages = Pages(src, header)
+    tables = {t.name.casefold(): t for t in catalog(pages)}
+    if "containers" not in tables:
+        raise ArtifactDbError("Missing WebCache Containers")
+
+    def records(key: str) -> Iterator[dict[str, Any]]:
+        table = tables[key]
+        names = [(col.name or "").casefold() for col in table.columns]
+        for values in rows(pages, table, MAX_ROWS):
+            yield dict(zip(names, values, strict=True))
+
+    for container in records("containers"):
+        if str(container.get("name", "")).rstrip("\0").casefold() != "history":
+            continue
+        key = f"container_{container.get('containerid')}"
+        if key not in tables:
+            continue
+        try:
+            for item in records(key):
+                url = text(item.get("url"), 4096)
+                if url:
+                    clean = re.sub(r"^Visited: [^@]*@(?=[a-z]+:)", "", url, flags=re.I)
+                    count = item.get("accesscount")
+                    yield _visit(entry.path, user, "WebCache", key, _ts(from_filetime, item.get("accessedtime")),
+                                 clean, None, {"visit_count": count if type(count) is int else None, "raw_url": url})
+        except EseError as exc:
+            errors.append(f"{entry.path}: {key}: {exc}")
