@@ -1,5 +1,6 @@
 """E01/Ex01 (EWF) image source on top of libewf's pyewf. Read-only (SPEC 4.1)."""
 import threading
+import zlib
 from contextlib import suppress
 from types import ModuleType, TracebackType
 from typing import Any
@@ -10,6 +11,23 @@ EWF1 = b"EVF\x09\x0d\x0a\xff\x00"
 EWF2 = b"EVF2\x0d\x0a\x81\x00"
 LOGICAL = (b"LVF\x09\x0d\x0a\xff\x00", b"LEF2\x0d\x0a\x81\x00")
 _HASH_IDS = {"md5": "MD5", "sha1": "SHA1"}
+
+
+class EwfReadError(RuntimeError):
+    """The requested range remains unreadable after retry."""
+
+
+def _terminal_section(blob: Any) -> str:
+    """Check only the last EWF1 descriptor. This does not verify the image."""
+    offset = blob.size - 76
+    if offset < 13:
+        return "unknown"
+    desc = blob.pread(76, offset)
+    if (len(desc) != 76 or int.from_bytes(desc[16:24], "little") != offset
+            or zlib.adler32(desc[:72]) != int.from_bytes(desc[72:], "little")):
+        return "unknown"
+    tag = desc[:16].rstrip(b"\0")
+    return tag.decode("ascii") if tag in (b"next", b"done") else "unknown"
 
 
 def load_pyewf() -> ModuleType:
@@ -118,7 +136,12 @@ class EwfImage:
                 with suppress(OSError):
                     fresh.close()
             count = len(self._names) or len(self._blobs)
-            raise RuntimeError(f"EWF read failed at offset {pos} ({pos:#x}), segments: {count}. "
+            detail = ""
+            if self._blobs and self._fmt == "e01":
+                with suppress(OSError, ValueError, AttributeError, RuntimeError):
+                    last = self._blobs[-1]
+                    detail = f" E01 end={_terminal_section(last)}, last file={last.size} B, media={self._size} B."
+            raise EwfReadError(f"EWF read failed at offset {pos} ({pos:#x}), segments: {count}.{detail} "
                                f"Verify E01/Ex01 segments and image integrity. This is an image I/O error. "
                                f"{exc}") from exc
         with suppress(OSError):

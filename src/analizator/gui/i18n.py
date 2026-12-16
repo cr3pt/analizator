@@ -10,6 +10,8 @@ import os
 LANGUAGES = {"en": "English", "pl": "Polski"}
 # longer English texts are kept here under a short key
 EN = {
+    "EWF_NEXT_HINT": "The last opened E01 segment indicates another file. Check the acquisition log for the segment list.",
+    "EWF_DONE_HINT": "Found the E01 end marker (done). Read failed. Check acquisition range and image integrity.",
     "EWF_READ_HINT": "Image read failed. Verify the complete E01/Ex01 set. This does not establish a wrong key.",
     "STATIC_HINT": "Double-click for preview. Static analysis checks a selected file up to 32 MiB. "
                    "Review indicators and tool errors. No matches do not establish safety.",
