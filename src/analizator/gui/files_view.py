@@ -162,7 +162,7 @@ class FilesView(QSplitter):
 
     # -- date filter (T-063b) -------------------------------------------------------------------
     def _date_visible(self, path: str, is_dir: bool, times: dict[str, Any]) -> bool:
-        """A file shows when it matches; a folder when it matches or holds a match (from the walk)."""
+        """A file shows when it matches; a folder only when a matching file is inside it (Marcin)."""
         rule = self.dates.rule()
         if rule is None:
             return True
@@ -191,7 +191,7 @@ class FilesView(QSplitter):
             self._listing = False
             self.found.setVisible(False)
         elif self._listing:
-            self.found.set_rows([r for r in rows if r["kind"] != "dir" and r["path"] not in self.hidden])
+            self.found.set_rows([r for r in rows if r["path"] not in self.hidden])
             self.found.setVisible(True)
 
     def _walk_matches(self, rule: Any) -> list[dict[str, Any]]:
@@ -200,7 +200,7 @@ class FilesView(QSplitter):
         assert self.session is not None
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            rows, cut = self.session.find(rule.files, dirs=True)
+            rows, cut = self.session.find(rule.files)
         except ERRORS as exc:
             self.failed.emit(str(exc))
             return []

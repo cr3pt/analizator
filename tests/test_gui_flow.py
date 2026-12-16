@@ -257,6 +257,10 @@ def test_date_filter_keeps_only_folders_with_matches(qapp, fake, monkeypatch):
         assert agents.child(0).text(0) == "evil.plist" and not agents.child(0).isHidden()
         files.dates.set_values("modified", "after", "01.01.1970 00:00:11")
         assert files.dates.apply() and library.isHidden() and note.isHidden()
+        # a folder whose own date matches but holds no matching file is hidden too
+        monkeypatch.setitem(MTIMES, "/Library", 20 * NS)
+        files.dates.set_values("modified", "after", "01.01.1970 00:00:11")
+        assert files.dates.apply() and library.isHidden()
         files.dates.clear()
         assert not library.isHidden() and not note.isHidden()
     finally:
