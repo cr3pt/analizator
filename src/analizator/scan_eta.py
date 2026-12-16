@@ -14,6 +14,7 @@ from typing import Any
 
 # bytes/s of a content step before it has run for MIN_SAMPLE seconds
 CONTENT_RATE = {"yara": 150e6, "clamav": 40e6, "hashes": 300e6}
+SPECIAL_RATES = {*CONTENT_RATE, "signatures"}
 MIN_SAMPLE = 2.0
 MAX_STEPS = 256
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
@@ -61,6 +62,8 @@ class ScanEta:
         self.start: float | None = None
         self.steps: list[str] = []
         self.files = self.bytes = self.counted = 0
+        self.indexed = False
+        self.skipped = 0  # signature entries already committed before resume
         self.count_rate = 0.0  # files/s of the counting walk
         self.cur, self.cur_files, self.cur_bytes, self.cur_start = -1, 0, 0, 0.0
         self.walk_files, self.walk_time = 0, 0.0  # finished walk steps
@@ -78,6 +81,7 @@ class ScanEta:
         elif d["phase"] == "plan":
             if not self.steps:
                 self.steps = d["steps"] + self.later
+            self.indexed = d.get("indexed") is True
             self.files, self.bytes = d["files"], d["bytes"]
             self.count_rate = d["files"] / max(d["seconds"], 1e-3)
         elif self.steps and base + d["step"] < len(self.steps):
@@ -85,7 +89,7 @@ class ScanEta:
 
     def _at(self, step: int, files: int, size: int, now: float) -> None:
         if step != self.cur:
-            if 0 <= self.cur and self.steps[self.cur] not in CONTENT_RATE:
+            if 0 <= self.cur and self.steps[self.cur] not in SPECIAL_RATES:
                 self.walk_files += self.cur_files
                 self.walk_time += now - self.cur_start
             self.cur, self.cur_start = step, now
@@ -93,10 +97,13 @@ class ScanEta:
 
     def _walk_rate(self, now: float) -> float:
         files, secs = self.walk_files, self.walk_time
-        if 0 <= self.cur < len(self.steps) and self.steps[self.cur] not in CONTENT_RATE:
+        if 0 <= self.cur < len(self.steps) and self.steps[self.cur] not in SPECIAL_RATES:
             files, secs = files + self.cur_files, secs + now - self.cur_start
         if secs >= MIN_SAMPLE and files > 0:
             return files / secs
+        # Initial traversal includes filesystem I/O. Cached passes only visit Python objects.
+        if self.indexed:
+            return 250_000.0
         return self.count_rate
 
     def _step_left(self, i: int, now: float, walk_rate: float) -> float:
@@ -104,6 +111,13 @@ class ScanEta:
         files, size = (self.cur_files, self.cur_bytes) if i == self.cur else (0, 0)
         files_left, bytes_left = max(self.files - files, 0), max(self.bytes - size, 0)
         walk = files_left / walk_rate if walk_rate > 0 else 0.0
+        if name == "signatures":
+            # Header I/O is not representative of the following metadata-only passes.
+            done = files - self.skipped
+            elapsed = now - self.cur_start
+            if i == self.cur and done > 0 and elapsed >= MIN_SAMPLE:
+                return files_left * elapsed / done
+            return max(0, self.files - max(files, self.skipped)) / self.count_rate if self.count_rate else 0.0
         if name not in CONTENT_RATE:
             return walk
         ran = now - self.cur_start

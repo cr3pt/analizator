@@ -40,7 +40,10 @@ def checkpoint(case: Any, kind: str, inputs: Any, *, rescan: bool = False) -> It
             job.publish()
             job.state = {}
         if job.state:
-            print(f"Resuming {kind} scan at {job.state['done']}", file=sys.stderr)
+            at = job.state["done"]
+            if kind == "disk" and job.state.get("cursor"):
+                at = f"signatures, entry {job.state['cursor'][0]}"
+            print(f"Resuming {kind} scan at {at}", file=sys.stderr)
         yield job
 
 

@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from analizator import commands_fs, commands_memory
 from analizator.commands import Case
-from analizator.contracts.types import Artifact, Partition
+from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.fsbackend import InProcessFs
 from analizator.gui import jobs
 from analizator.memory import scan
@@ -50,6 +50,30 @@ class ResumeTests(unittest.TestCase):
                 for job in (disk, ram):
                     self.assertEqual("--rescan" in job.args, flag)
                     self.assertIn("--progress", job.args)
+
+    def test_disk_signature_cursor(self):
+        reads = []
+
+        def read(path, offset, length):
+            reads.append(path)
+            if len(reads) == 3:
+                raise KeyboardInterrupt
+            return b"%PDF-1.6"
+
+        items = [FileEntry(f"/{i}.jpg", i, "file", 8) for i in range(4)]
+        fs = InProcessFs(SimpleNamespace(fs_type="mock", walk=lambda: iter(items), read=read))
+        part = Partition(0, 0, 16384, "none", "")
+        with (patch.object(commands_fs, "opened", return_value=nullcontext((None, fs, part))),
+              patch.object(commands_fs, "SCAN_DETECTORS", [("detect.signature", "signatures")]),
+              patch("analizator.worker.tasks.scan_index.SAVE_INTERVAL", 0)):
+            with self.assertRaises(KeyboardInterrupt):
+                commands_fs.cmd_scan(self.args)
+            self.assertEqual(len(self.results()), 2)
+            with redirect_stdout(StringIO()) as out:
+                commands_fs.cmd_scan(self.args)
+            self.assertEqual(json.loads(out.getvalue())["artifacts"], {"signatures": 4})
+            self.assertEqual(reads, ["/0.jpg", "/1.jpg", "/2.jpg", "/2.jpg", "/3.jpg"])
+            self.assertEqual(len(self.results()), 4)
 
     def test_disk_rescan(self):
         self.args.rescan = True

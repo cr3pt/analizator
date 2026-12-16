@@ -24,6 +24,10 @@ class ProgressLine:
         self._last = float("-inf")
         self._shown = False
 
+    def due(self) -> bool:
+        """Skip expensive ETA formatting between updates."""
+        return (self.lines or self.tty) and self.clock() - self._last >= EVERY
+
     def show(self, text: str, force: bool = False) -> None:
         if not (self.lines or self.tty):
             return

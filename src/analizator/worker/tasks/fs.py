@@ -40,7 +40,7 @@ META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page",
-         "query", "snapshot", "key_id", "shadow", "progress"}
+         "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -67,6 +67,14 @@ def validate(params: Any) -> dict[str, Any]:
         raise TaskParamsError("path must be absolute and recursive a bool")
     if type(p["progress"]) is not bool:
         raise TaskParamsError("progress must be a bool")
+    if "index_bytes" in p or "cursor" in p:
+        from analizator.worker.tasks.scan_index import MAX_INDEX, valid_cursor
+
+        budget = p.get("index_bytes", 0)
+        if p["op"] != "scan" or type(budget) is not int or not 0 <= budget <= MAX_INDEX:
+            raise TaskParamsError("invalid scan index budget")
+        if "cursor" in p and (not p["progress"] or not valid_cursor(p["cursor"])):
+            raise TaskParamsError("invalid signature checkpoint")
     if p["op"] == "search":
         from analizator.detect.search import validate as validate_patterns
 
@@ -267,7 +275,11 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         dmg_secret = None if p["secret_kind"] == "veracrypt" else secret
         image = Window(open_container(ch, p["container"], dmg_secret), *p["window"])
     else:
-        image = RemoteImage(ch, p["size"])
+        # Small random header reads otherwise fetch 256 KiB per miss. Keep the same 32 MiB LRU.
+        if p["op"] == "scan" and "signatures" in p["detectors"]:
+            image = RemoteImage(ch, p["size"], window=64 << 10, cache_windows=512)
+        else:
+            image = RemoteImage(ch, p["size"])
     if p["op"] == "bitlocker":
         return bitlocker.info(ch, image)
     if p["op"] in ("dump", "serve"):  # decoded bytes of the window; decrypted only with a secret (T-065/T-070)

@@ -102,8 +102,15 @@ def _matches(sig: Signature, h: bytes) -> bool:
     return sig.validate(h) if sig.validate else True
 
 
+# Preserve rule priority, including offset-based matches such as MP4.
+_BY_FIRST = tuple(tuple(s for s in SIGNATURES if s.magics[0][0] or s.magics[0][1][0] == b)
+                  for b in range(256))
+
+
 def identify(header: bytes) -> Signature | None:
-    for sig in SIGNATURES:
+    if not header:
+        return None
+    for sig in _BY_FIRST[header[0]]:
         if _matches(sig, header):
             return sig
     return None
@@ -115,7 +122,10 @@ def _extension(path: str) -> str:
 
 
 def check(path: str, header: bytes) -> Mismatch | None:
-    ext = _extension(path)
+    return _check(path, header, _extension(path))
+
+
+def _check(path: str, header: bytes, ext: str) -> Mismatch | None:
     if not ext or not header:
         return None
     sig = identify(header)
@@ -137,16 +147,17 @@ def check(path: str, header: bytes) -> Mismatch | None:
 def scan_signatures(
     fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None
 ) -> Iterator[Artifact]:
+    read_header = getattr(fs, "read_header", None)
     for e in entries:
-        if e.kind != "file" or e.size == 0 or not e.allocated:
+        if e.kind != "file" or e.size == 0 or not e.allocated or not (ext := _extension(e.path)):
             continue
         try:
-            header = fs.read(e.path, 0, HEADER_LEN)
+            header = read_header(e, HEADER_LEN) if read_header else fs.read(e.path, 0, HEADER_LEN)
         except OSError as exc:
             if errors is not None:
                 errors.append(f"{e.path}: {exc}")
             continue
-        m = check(e.path, header)
+        m = _check(e.path, header, ext)
         if m is None:
             continue
         yield Artifact(

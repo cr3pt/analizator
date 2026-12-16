@@ -182,6 +182,18 @@ class TskFileSystem:
             return bytes(f.read_random(offset, n))
         return bytes(f.read_random(offset, n, attr.info.type, attr.info.id))
 
+    def read_header(self, entry: FileEntry, size: int) -> bytes:
+        """Use the address from this walk. Named NTFS streams require attribute lookup."""
+        if (self.fs_type in ("ntfs", "ext2", "ext3", "ext4") and entry.inode > 0
+                and not (self.fs_type == "ntfs" and ":" in entry.path)):
+            try:
+                data = self.read_inode(entry.inode, 0, size)
+                if len(data) == min(size, entry.size):
+                    return data
+            except OSError:
+                pass
+        return self.read(entry.path, 0, size)
+
     def deleted_size(self, inode: int) -> int | None:
         """Size of a deleted file's content, or None if its metadata entry was reused (T-033)."""
         try:

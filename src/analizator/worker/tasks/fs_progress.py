@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 from analizator.contracts.types import FileEntry
+from analizator.worker.tasks.scan_index import ScanIndex
 
 EVERY = 0.5
 Emit = Callable[[dict[str, Any]], None]
@@ -44,8 +45,11 @@ class Tracker:
             size += content_bytes(e)
             if self._due():
                 self.emit({"phase": "count", "files": files})
-        self.emit({"phase": "plan", "steps": steps, "files": files, "bytes": size,
-                   "seconds": round(self.clock() - start, 3)})
+        report: dict[str, Any] = {"phase": "plan", "steps": steps, "files": files, "bytes": size,
+                  "seconds": round(self.clock() - start, 3)}
+        if isinstance(fs, ScanIndex):
+            report["indexed"] = fs.entries is not None
+        self.emit(report)
 
     def walk(self, entries: Iterable[FileEntry]) -> Iterator[FileEntry]:
         """Next step, reported now: some detectors never iterate the entries (they stat fixed paths).
