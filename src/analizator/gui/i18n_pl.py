@@ -15,6 +15,9 @@ PL: dict[str, str] = {
     "Too many results. Narrow the search.": "Za dużo wyników. Zawęź wyszukiwanie.",
     "Content search saves hits in the case. Files over 1 GiB are skipped.":
         "Wyniki trafią do sprawy. Pliki powyżej 1 GiB zostaną pominięte.",
+    "Logs": "Dzienniki", "Origin": "Pochodzenie", "Artifact": "Artefakt",
+    "Disk events": "Zdarzenia z dysku", "Case artifacts only": "Tylko artefakty sprawy",
+    "Undated artifacts excluded: {}": "Pominięte artefakty bez daty: {}",
     # menus and toolbar
     "Rescan": "Rescan",
     "Rescan memory dump...": "Skanuj zrzut pamięci od początku...",

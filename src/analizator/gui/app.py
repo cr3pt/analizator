@@ -194,6 +194,7 @@ class MainWindow(QMainWindow):
         self.evidence.blockSignals(False)
         self.panel.show_case(view.name, self.examiner)
         self.ct.timeline_file = None
+        self.ct.exports.clear()
         self.ct.refresh()
         known_view.refresh(self)
         if self.evidence.count():
@@ -262,6 +263,7 @@ class MainWindow(QMainWindow):
         try:
             self.artifacts.set_rows(self.case.artifacts(self.tz) if self.case else [])
         except ERRORS as exc:
+            self.artifacts.set_rows([])
             self._error(str(exc))
         self.mail.refresh()
         self.memory.refresh()

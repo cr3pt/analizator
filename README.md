@@ -125,3 +125,15 @@ na proces przypadało co najmniej 384 MiB, o ile pozwala na to budżet.
 Każdy wątek obsługuje własny proces analizujący w izolacji. Program zapisuje wyniki
 w kolejności bloków, zachowuje wspólny limit trafień i pozwala zmienić liczbę wątków
 przy wznowieniu. Liczba wątków i budżet trafiają do dziennika audytu.
+
+## Super Timeline
+
+Karta łączy datowane artefakty całej sprawy, w tym pamięć i dzienniki, ze zdarzeniami
+MACB z jednego wybranego eksportu dysku. Przy otwieraniu sprawy program wybiera
+ostatnio zmodyfikowany eksport. Możesz zmienić plik albo wybrać same artefakty.
+Przycisk budowania osi tworzy nowy eksport dla otwartego wolumenu.
+
+Kopie artefaktów w eksporcie są pomijane. Tabela pokazuje aktualne wpisy bazy po
+odświeżeniu sprawy. Osobny licznik wskazuje, ile artefaktów nie miało daty. Użyj
+kolumn pochodzenia, modułu, ważności i ATT&CK oraz filtra czasu. ID wskazuje rekord
+w sprawie, do którego można dodać notatkę lub tag.
