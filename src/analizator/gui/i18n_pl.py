@@ -2,6 +2,17 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "Interesting files": "Ciekawe pliki", "Malicious files": "Złośliwe pliki",
+    "Mail files": "POCZTA", "Browser history": "HISTORIA PRZEGLĄDAREK", "Databases": "BAZY DANYCH",
+    "Static analysis": "Analiza statyczna", "Refresh": "Odśwież", "Review": "Do sprawdzenia",
+    "Find in analysis (Enter)": "Znajdź w wyniku analizy (Enter)",
+    "See report": "Zobacz wynik", "Listing files…": "Wyszukiwanie plików…", "Stopped": "Zatrzymano",
+    "Analyzing file…": "Analizowanie pliku…", "File list truncated": "Osiągnięto limit wyświetlanych plików",
+    "Find on current volume": "Znajdź na bieżącym woluminie",
+    "STATIC_HINT": "Dwuklik otwiera podgląd. Analiza statyczna sprawdza zaznaczony plik do 32 MiB. "
+                   "Sprawdź sygnały i błędy narzędzi. Brak trafień nie potwierdza bezpieczeństwa.",
+    "DETECTION_HINT": "Wyniki ClamAV i trafienia na liście szkodliwych skrótów z całej sprawy. "
+                      "Sprawdź źródło. Ta sama ścieżka na bieżącym woluminie może wskazywać inny plik.",
     "Search": "Szukaj", "Stop": "Zatrzymaj", "Context": "Kontekst", "Encoding": "Kodowanie",
     "Search volume": "Szukaj na wolumenie", "Name or path": "Nazwa lub ścieżka",
     "File contents": "Zawartość plików", "Find in preview": "Szukaj w podglądzie",

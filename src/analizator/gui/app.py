@@ -43,6 +43,7 @@ from analizator.gui.dialogs import (
     pick_open,
     pick_save,
 )
+from analizator.gui.documents_view import Documents
 from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.i18n import tr
 from analizator.gui.mail_tab import MailTab
@@ -86,6 +87,7 @@ class MainWindow(QMainWindow):
         for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.log, "Log")):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
+        self.documents = Documents(self)
         self.mail = MailTab(self)  # tab shown only when mail stores are found (T-055c)
         self.memory = MemoryTab(self)  # tab shown only when the case has memory dumps (T-059d)
         self.artifacts.opener = lambda row, key: self.open_row(self.artifacts, row, key)
@@ -94,6 +96,7 @@ class MainWindow(QMainWindow):
         self._build_case_dock()
         self._build_central()
         self.actions_by_name = actions.build(self)
+        self.documents.refresh_detections()
         self._update_actions()
         self.status = label(tr("Ready"), wrap=False)
         self.statusBar().addWidget(self.status, 1)
@@ -133,6 +136,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.central)
 
     def _update_actions(self) -> None:
+        self.actions_by_name["interesting"].setEnabled(self.files.session is not None)
         for name in ("add", "tag", "note", "bookmark", "report", "verify", "assistant", "memory"):
             self.actions_by_name[name].setEnabled(self.case is not None)
         for name in ("scan", "timeline", "correlate", "export", "hashlist", "convert"):
@@ -177,6 +181,7 @@ class MainWindow(QMainWindow):
         except ERRORS as exc:
             self._error(str(exc))
             return False
+        self.documents.reset()
         self.case = view
         if sys.platform == "darwin" and not view.name.endswith(jobs.NOINDEX):
             self._error("This case directory does not end with .noindex: Spotlight may index it and "
@@ -267,6 +272,7 @@ class MainWindow(QMainWindow):
             self._error(str(exc))
         self.mail.refresh()
         self.memory.refresh()
+        self.documents.refresh_detections()
 
     def show_file(self, path: str) -> bool:
         """Selects path in the Files tab (with its safe preview); False when the opened volume lacks it."""
@@ -294,6 +300,7 @@ class MainWindow(QMainWindow):
             self.load_image(path)
 
     def load_image(self, path: str) -> None:
+        self.documents.reset()
         if self.session:
             self.session.close()
             self.session = None
@@ -363,12 +370,15 @@ class MainWindow(QMainWindow):
     def _reopen(self) -> bool:
         if not self.session or self.parts.count() == 0:
             return False
+        self.documents.reset()
+        self.actions_by_name["interesting"].setEnabled(False)
         self.files.clear()
         self.mail.view.reset()
         try:
             fs_type = self._open_partition()
             known_view.refresh(self, repopulate=False)
             self.files.show_root(self.session)
+            self.actions_by_name["interesting"].setEnabled(True)
         except ERRORS as exc:
             self.status.setText(printable(f"{self.image}: {exc}"))
             self.memory.open_failed(self.image or "", str(exc))
@@ -557,6 +567,7 @@ class MainWindow(QMainWindow):
                 return
             assert self.scan_job is not None
             self.scan_job.cancel()
+        self.documents.stop()
         self.files.close_windows()
         if self.session:
             self.session.close()
