@@ -3,7 +3,6 @@ import argparse
 import contextlib
 import json
 import sys
-import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -21,12 +20,13 @@ from analizator.imageio import open_image
 from analizator.isolated import IsolatedImage, open_evidence
 from analizator.isolated import partition_table as scan_partitions
 from analizator.known import Scope, digests_from, hidden_paths, record_hashes  # noqa: F401 - digests_from re-exported
+from analizator.progress_line import ProgressLine
 from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, yara_rules
+from analizator.scan_eta import ScanEta
 from analizator.timeutil import to_iso
 from analizator.unlock import audit_details, key_id, secret
 
 MAX_WARNINGS = 20
-PROGRESS_EVERY = 0.5  # seconds between "progress:" lines of scan --progress
 
 
 def default_fs_factory(img: Any, part: Partition) -> Any:
@@ -225,15 +225,12 @@ def _evidence_sha(case: Any, image: str) -> str | None:
     return None
 
 
-def _progress(a: argparse.Namespace, counts: Counter[str]) -> Callable[..., None]:
-    """With --progress: throttled "progress: <n> artifacts (<stage>)" lines on stderr for the GUI."""
-    last = [0.0]
+def _progress(line: ProgressLine, counts: Counter[str], eta: ScanEta) -> Callable[..., None]:
+    """Throttled "<n> artifacts (<step> i/n NN% ETA ~t)" progress (progress_line.py); <stage> before
+    the worker's first report."""
 
     def tick(stage: str, force: bool = False) -> None:
-        now = time.monotonic()
-        if getattr(a, "progress", False) and (force or now - last[0] >= PROGRESS_EVERY):
-            last[0] = now
-            print(f"progress: {sum(counts.values())} artifacts ({stage})", file=sys.stderr, flush=True)
+        line.show(f"{sum(counts.values())} artifacts ({eta.status() or stage})", force)
     return tick
 
 
@@ -283,6 +280,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
     errors: list[str] = []
     counts: Counter[str] = Counter()
     severity: Counter[str] = Counter()
+    line = ProgressLine(getattr(a, "progress", False))
     try:
         with opened(a) as (_, fs, part):
             dets = [n for _, n in SCAN_DETECTORS if not getattr(a, f"no_{n}", False)] + (["yara"] if rules else []) \
@@ -300,7 +298,14 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                        "yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}
                                        if rules else None, "clamav": clam[1] if clam else None})
 
-            tick = _progress(a, counts)
+            eta = ScanEta(["hashes"] if hdb is not None and dets else [])
+            tick = _progress(line, counts, eta)
+
+            def report(base: int) -> Callable[[dict[str, Any]], None]:
+                def on(d: dict[str, Any]) -> None:
+                    eta.feed(d, base)
+                    tick("detectors", force=d.get("phase") == "step" and d.get("files") == 0)  # new step
+                return on
 
             def store(name: str) -> Callable[[Artifact], None]:
                 def sink(art: Artifact) -> None:
@@ -313,11 +318,12 @@ def cmd_scan(a: argparse.Namespace) -> int:
             if dets:
                 tick("detectors", force=True)
                 errors += fs.scan(dets, lambda art: store(_BY_MODULE.get(art.module, art.module))(art),
-                                  rules[0] if rules else None, clam[0] if clam else None)
+                                  rules[0] if rules else None, clam[0] if clam else None, on_progress=report(0))
             if hdb is not None:
                 tick("hashes", force=True)
                 scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), scope_view(a))
-                known = record_hashes(case.db, scope, fs, hdb, store("hashes"), errors)
+                known = record_hashes(case.db, scope, fs, hdb, store("hashes"), errors,
+                                      report(max(len(eta.steps) - 1, 0)))
             fs_type = fs.fs_type
         case.audit.append(case.examiner, "scan_done", a.image,
                           details={"artifacts": dict(counts), "errors": len(dict.fromkeys(errors)),
@@ -326,6 +332,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
         case.audit.append(case.examiner, "scan_failed", a.image, details={"error": str(exc)[:300]})
         raise
     finally:
+        line.close()
         if hdb is not None:
             hdb.close()
         case.close()

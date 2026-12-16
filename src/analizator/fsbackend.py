@@ -26,6 +26,7 @@ CLAMAV_MEMORY = 6 << 30  # full official signature set: ~1.5 GB resident, more a
 
 EntrySink = Callable[[FileEntry], None]
 ArtifactSink = Callable[[Artifact], None]
+ProgressSink = Callable[[dict[str, Any]], None]  # fs_progress reports, checked by scan_eta.check
 
 
 MAX_READ_OP = 1 << 20
@@ -40,6 +41,12 @@ class WorkerFailed(RuntimeError):
 
 class EvidenceError(RuntimeError):
     """The worker ran normally and reported that it cannot use the evidence (e.g. no filesystem)."""
+
+
+def _tracker(on_progress: ProgressSink | None) -> Any:
+    from analizator.worker.tasks.fs_progress import Tracker
+
+    return Tracker(on_progress) if on_progress is not None else None
 
 
 class InProcessFs:
@@ -58,19 +65,21 @@ class InProcessFs:
         return self._errors([])
 
     def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None,
-             clamav: dict[str, Any] | None = None) -> list[str]:
+             clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None) -> list[str]:
         from analizator.worker.tasks.fs import scan_artifacts
 
         errors: list[str] = []
-        for a in scan_artifacts(self._fs, {"detectors": detectors, "clamav": clamav}, errors, yara_rules):
+        for a in scan_artifacts(self._fs, {"detectors": detectors, "clamav": clamav}, errors, yara_rules,
+                                _tracker(on_progress)):
             sink(a)
         return self._errors(errors)
 
-    def digests(self, max_size: int, sink: ArtifactSink, path: str = "/") -> list[str]:
+    def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
+                on_progress: ProgressSink | None = None) -> list[str]:
         from analizator.worker.tasks.fs import digest_artifacts
 
         errors: list[str] = []
-        for a in digest_artifacts(self._fs, {"max_size": max_size, "path": path}, errors):
+        for a in digest_artifacts(self._fs, {"max_size": max_size, "path": path}, errors, _tracker(on_progress)):
             sink(a)
         return self._errors(errors)
 
@@ -159,8 +168,10 @@ class WorkerFs:
     def _run(self, params: dict[str, Any], on_artifact: ArtifactSink | None = None,
              on_entry: EntrySink | None = None, meta_kind: str | None = None,
              files: dict[str, bytes] | None = None, limits: Limits | None = None,
-             read_dirs: tuple[str, ...] = (), wrap: Callable[[Any], Any] | None = None) -> list[str]:
-        """meta_kind: worker.fs metadata artifact routed to on_artifact (others are dropped)."""
+             read_dirs: tuple[str, ...] = (), wrap: Callable[[Any], Any] | None = None,
+             on_progress: ProgressSink | None = None) -> list[str]:
+        """meta_kind: worker.fs metadata artifact routed to on_artifact (others are dropped);
+        scan_progress metadata goes to on_progress, which also asks the worker to send it."""
         from analizator.worker.supervisor import run_worker
 
         def arts(a: Artifact) -> None:
@@ -176,6 +187,8 @@ class WorkerFs:
                     self.view_size = v
                     if self.on_view_size is not None:
                         self.on_view_size(v)
+                elif a.kind == "scan_progress" and on_progress is not None:
+                    on_progress(dict(a.data))
                 elif a.kind == meta_kind and on_artifact is not None:
                     on_artifact(a)
             elif on_artifact is not None and meta_kind is None:
@@ -193,6 +206,8 @@ class WorkerFs:
             params = {**params, "size": handler.size}
         if wrap is not None:
             handler = wrap(handler)
+        if on_progress is not None:
+            params = {**params, "progress": True}
         res = run_worker(TASK, limits or self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
                          sandbox=self._sandbox, read_dirs=read_dirs, secret=self._unlock[1] if self._unlock else None,
                          params={**params, "volume": self._volume, "snapshot": self._snapshot, "key_id": self._key_id,
@@ -230,7 +245,7 @@ class WorkerFs:
         return self._run({"op": "walk", "path": path, "recursive": recursive}, on_entry=sink)
 
     def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None,
-             clamav: dict[str, Any] | None = None) -> list[str]:
+             clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None) -> list[str]:
         """clamav: {lib, db[, max_size]} (T-046): both directories become sandbox read paths, and the
         worker gets room for the signature set (memory) and for ClamAV's unpacked temp files."""
         from analizator.detect.yara_scan import RULES_FILE
@@ -238,16 +253,18 @@ class WorkerFs:
         files = {RULES_FILE: yara_rules} if yara_rules is not None else None
         params: dict[str, Any] = {"op": "scan", "detectors": detectors}
         if clamav is None:
-            return self._run(params, on_artifact=sink, files=files)
+            return self._run(params, on_artifact=sink, files=files, on_progress=on_progress)
         from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs
 
         limits = replace(self._limits, memory_bytes=max(self._limits.memory_bytes, CLAMAV_MEMORY),
                          max_file_bytes=TEMP_BYTES)
         return self._run({**params, "clamav": clamav}, on_artifact=sink, files=files, limits=limits,
-                         read_dirs=read_dirs(clamav))
+                         read_dirs=read_dirs(clamav), on_progress=on_progress)
 
-    def digests(self, max_size: int, sink: ArtifactSink, path: str = "/") -> list[str]:
-        return self._run({"op": "digests", "max_size": max_size, "path": path}, on_artifact=sink)
+    def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
+                on_progress: ProgressSink | None = None) -> list[str]:
+        return self._run({"op": "digests", "max_size": max_size, "path": path}, on_artifact=sink,
+                         on_progress=on_progress)
 
     def search(self, patterns: list[dict[str, Any]], max_hits: int, max_size: int, sink: ArtifactSink,
                path: str = "/") -> list[str]:

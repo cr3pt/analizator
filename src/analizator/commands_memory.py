@@ -4,7 +4,7 @@ import argparse
 import json
 import os
 import sys
-import time
+from collections.abc import Callable
 from typing import Any
 
 from analizator import __version__
@@ -15,9 +15,9 @@ from analizator.contracts.types import Artifact, ImageInfo
 from analizator.hashing import hash_image
 from analizator.imageio.raw import RawImage
 from analizator.memory.run import run_memory
+from analizator.progress_line import ProgressLine
+from analizator.scan_eta import LinearEta
 from analizator.worker.gate import require_worker_sandbox
-
-PROGRESS_EVERY_S = 5.0
 
 
 def _sandboxed(a: argparse.Namespace) -> bool:
@@ -47,14 +47,12 @@ def cmd_memory_info(a: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _progress(a: argparse.Namespace) -> Any:
-    state = {"t": time.monotonic()}
+def _progress(line: ProgressLine) -> Callable[[int, int], None]:
+    eta = LinearEta()
 
     def show(done: int, total: int) -> None:
-        now = time.monotonic()
-        if a.progress and now - state["t"] >= PROGRESS_EVERY_S:
-            state["t"] = now
-            print(f"progress: {done / 2**30:.2f} of {total / 2**30:.2f} GiB", file=sys.stderr, flush=True)
+        tail = eta.status(done, total)
+        line.show(f"{done / 2**30:.2f} of {total / 2**30:.2f} GiB" + (f" {tail}" if tail else ""))
 
     return show
 
@@ -107,7 +105,11 @@ def cmd_memory_scan(a: argparse.Namespace) -> int:
 
         params = {"op": "scan", "patterns": specs or None, "banners": not a.no_banners, "max_hits": a.max_hits,
                   "carve": not a.no_carve}
-        info, errors = run_memory(path, params, sink, _progress(a), _sandboxed(a), rules[0] if rules else None)
+        line = ProgressLine(a.progress)
+        try:
+            info, errors = run_memory(path, params, sink, _progress(line), _sandboxed(a), rules[0] if rules else None)
+        finally:
+            line.close()
         case.db.add_artifact(_dump_artifact(path, info))
         case.audit.append(case.examiner, "memory_scan_done", path, sha256=sha,
                           details={"format": info["format"], "counts": counts, "errors": len(errors)})
