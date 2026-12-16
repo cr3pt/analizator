@@ -14,6 +14,7 @@ from analizator.commands_search import patterns
 from analizator.contracts.types import Artifact, ImageInfo
 from analizator.hashing import hash_image
 from analizator.imageio.raw import RawImage
+from analizator.memory.parallel import plan_scan, scan_parallel
 from analizator.memory.run import run_memory
 from analizator.progress_line import ProgressLine
 from analizator.scan_eta import LinearEta
@@ -94,6 +95,7 @@ def cmd_memory_scan(a: argparse.Namespace) -> int:
     assert case is not None
     counts: dict[str, int] = {}
     try:
+        plan = plan_scan(os.path.getsize(path))
         sha = _register(case, path)
         params = {"op": "scan", "patterns": specs or None, "banners": not a.no_banners, "max_hits": a.max_hits,
                   "carve": not a.no_carve}
@@ -104,6 +106,7 @@ def cmd_memory_scan(a: argparse.Namespace) -> int:
             counts.update(job.state.get("counts", {}))
             case.audit.append(case.examiner, "memory_scan_start", path, sha256=sha, details={
                 "patterns": specs, "banners": not a.no_banners, "carve": not a.no_carve, "max_hits": a.max_hits,
+                "threads": plan.threads, "worker_budget": plan.budget,
                 "tool_version": __version__, "rescan": rescan, "resume_bytes": job.state.get("done", 0),
                 "sandbox": _sandbox(a), **({"yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}}
                                            if rules else {})})
@@ -114,8 +117,14 @@ def cmd_memory_scan(a: argparse.Namespace) -> int:
 
             line = ProgressLine(a.progress)
             try:
-                info, errors = run_memory(path, params, sink, _progress(line), sandbox,
-                                          rules[0] if rules else None, job=job, counts=counts)
+                line.show(f"{plan.threads} × {plan.share(0) / 2**20:.0f} MiB RAM limit", force=True)
+                blob = rules[0] if rules else None
+                if plan.threads > 1:
+                    info, errors = scan_parallel(path, params, sink, _progress(line), sandbox, blob,
+                                                 job=job, counts=counts, plan=plan)
+                else:
+                    info, errors = run_memory(path, params, sink, _progress(line), sandbox, blob,
+                                              job=job, counts=counts, memory_bytes=plan.share(0))
             finally:
                 line.close()
             job.stage(_dump_artifact(path, info))

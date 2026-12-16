@@ -115,21 +115,13 @@ def scan_dump(dump: Dump, opts: Options, errors: list[str],
     tally.dropped = state.get("dropped", 0)
     for phys, buf, last in dump.layer.chunks(CHUNK, OVERLAP, done):
         fo = dump.layer.file_offset(phys) or 0
-        found: list[Iterator[Artifact]] = [_search(pats, phys, buf, last, fo)]
-        if opts.banners:
-            found.append(_banners(seen, phys, buf, last, fo))
-        if scanner is not None:
-            found.append(_yara(scanner, phys, buf, last, fo))
-        if opts.carve:
-            found.append(_carve(tally, phys, buf, last))
-        for it in found:
-            for art in it:
-                if art.kind in COUNTED:
-                    hits += 1
-                    if hits > opts.max_hits:
-                        errors.append(f"memory scan: limit of {opts.max_hits} hits reached")
-                        return
-                yield art
+        for art in scan_chunk(opts, pats, scanner, seen, tally, phys, buf, last, fo):
+            if art.kind in COUNTED:
+                hits += 1
+                if hits > opts.max_hits:
+                    errors.append(f"memory scan: limit of {opts.max_hits} hits reached")
+                    return
+            yield art
         done += len(buf) - (0 if last else OVERLAP)
         if save is not None:
             save(done, hits, seen, tally)
@@ -138,3 +130,14 @@ def scan_dump(dump: Dump, opts: Options, errors: list[str],
     yield from tally.artifacts()
     if tally.dropped:
         errors.append(f"memory scan: {tally.dropped} more unique URLs/e-mails/endpoints not kept")
+
+
+def scan_chunk(opts: Options, pats: list[Compiled], scanner: Any, seen: set[bytes], tally: Tally,
+               phys: int, buf: bytes, last: bool, fo: int) -> Iterator[Artifact]:
+    yield from _search(pats, phys, buf, last, fo)
+    if opts.banners:
+        yield from _banners(seen, phys, buf, last, fo)
+    if scanner is not None:
+        yield from _yara(scanner, phys, buf, last, fo)
+    if opts.carve:
+        yield from _carve(tally, phys, buf, last)

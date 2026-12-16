@@ -108,3 +108,20 @@ Walidacja na prawdziwych bibliotekach i obrazach: `docs/VALIDATION.md`.
   W terminalu użyj `analizator export-artifact 42 --case sprawa.noindex --out wynik.json`.
 
 Autor: Cr3pT[MM] 2026
+
+## Równoległy skan pamięci
+
+Dodanie zrzutu w GUI uruchamia skan w tle. Polecenie `memory scan` używa tego samego
+mechanizmu. Po aktualizacji odśwież zależności instalacji, w tym `psutil`.
+
+Przed skanem program odczytuje dostępną pamięć i przeznacza 80% na sumę limitów
+procesów analizujących. Dzieli budżet równo, z dokładnością do bajtu. Pamięć jest
+zajmowana w miarę potrzeb. GUI, koordynator i baza sprawy mają osobny narzut.
+Domyślnie działa o jeden wątek analizy mniej niż dostępnych procesorów logicznych,
+co najmniej jeden. Dla małych plików lub przy małej ilości RAM program nie uruchamia
+więcej procesów niż potrzeba na bloki po 16 MiB i ogranicza współbieżność tak, aby
+na proces przypadało co najmniej 384 MiB, o ile pozwala na to budżet.
+
+Każdy wątek obsługuje własny proces analizujący w izolacji. Program zapisuje wyniki
+w kolejności bloków, zachowuje wspólny limit trafień i pozwala zmienić liczbę wątków
+przy wznowieniu. Liczba wątków i budżet trafiają do dziennika audytu.

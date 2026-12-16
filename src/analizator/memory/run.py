@@ -55,7 +55,8 @@ def _info(d: dict[str, Any]) -> dict[str, Any]:
 def run_memory(path: str, params: dict[str, Any], sink: Callable[[Artifact], None] | None = None,
                progress: Callable[[int, int], None] | None = None, sandbox: bool = True,
                yara_rules: bytes | None = None, *, job: Checkpoint | None = None,
-               counts: dict[str, int] | None = None) -> tuple[dict[str, Any], list[str]]:
+               counts: dict[str, int] | None = None, events: Callable[[Artifact], None] | None = None,
+               memory_bytes: int = LIMITS.memory_bytes) -> tuple[dict[str, Any], list[str]]:
     """(memory_info, worker errors). Hits go to sink with source_path = the dump's absolute path."""
     from analizator.detect.yara_scan import RULES_FILE
     from analizator.worker.supervisor import run_worker
@@ -70,6 +71,12 @@ def run_memory(path: str, params: dict[str, Any], sink: Callable[[Artifact], Non
         if a.module == META_MODULE:
             if a.kind == "memory_info" and not info:
                 info.append(_info(dict(a.data)))
+                if events is not None:
+                    events(replace(a, data=info[0]))
+            elif events is not None:
+                if not info or a.kind not in ("batch", "chunk_end"):
+                    raise MemoryDumpError("invalid stripe message")
+                events(a)
             elif a.kind == "tally" and job is not None:
                 job.update_tally(a.data.get("rows"))
             elif a.kind == "scan_progress":
@@ -104,7 +111,9 @@ def run_memory(path: str, params: dict[str, Any], sink: Callable[[Artifact], Non
         if job is not None and job.state:
             params = {**params, "resume": True}
             files["resume.jsonl"] = json.dumps(job.state).encode() + b"\n" + job.memory_input()
-        res = run_worker(TASK, LIMITS, image_handler(img), params={**params, "size": size, "yara": yara_rules is not None},
+        limits = replace(LIMITS, memory_bytes=memory_bytes)
+        res = run_worker(TASK, limits, image_handler(img),
+                         params={**params, "size": size, "yara": yara_rules is not None},
                          on_artifact=on_artifact, files=files, sandbox=sandbox)
     finally:
         img.close()
