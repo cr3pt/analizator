@@ -6,6 +6,7 @@ The dialog closes by itself when the job succeeds; on failure it stays open with
 import contextlib
 import io
 import os
+import re
 import time
 
 from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer
@@ -106,6 +107,9 @@ class JobDialog(QDialog):
         self.output.append(line)
         if line.startswith("progress: "):
             self.label.setText(f"{self.job.title}: {line.removeprefix('progress: ')}")
+            if self.job.args[:1] == ("hash",) and (match := re.match(r"progress: (\d{1,3})[.](\d\d)%", line)):
+                self.bar.setRange(0, 10000)
+                self.bar.setValue(min(9999, int(match[1]) * 100 + int(match[2])))
         else:
             self.log.appendPlainText(line)
 
@@ -127,9 +131,10 @@ class JobDialog(QDialog):
     def _done(self, code: int) -> None:
         self.timer.stop()
         self.code = code
-        self.bar.setRange(0, 1)
-        self.bar.setValue(1)
         ok = code == 0
+        if ok or self.bar.maximum() == 0:
+            self.bar.setRange(0, 1)
+            self.bar.setValue(int(ok))
         state = "done" if ok else ("cancelled" if code == CANCELLED else f"failed (exit {code})")
         self.label.setText(f"{self.job.title}: {state}")
         self.buttons.setStandardButtons(QDialogButtonBox.StandardButton.Close)

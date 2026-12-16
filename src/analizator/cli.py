@@ -59,6 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     h = sub.add_parser("hash", parents=[case], help="MD5/SHA-1/SHA-256 of an image (decoded media; read-only)")
     h.add_argument("image")
+    h.add_argument("--progress", action="store_true", help="report decoded bytes hashed to stderr")
     h.add_argument("--expect", metavar="HEX", help="expected MD5, SHA-1 or SHA-256; exit 3 on mismatch")
     h.add_argument("--json", action="store_true")
     unlock.add_arguments(h)

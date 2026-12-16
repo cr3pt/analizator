@@ -124,7 +124,7 @@ def hash_job(case: str, image: str, examiner: str | None = None, unlock: Unlock 
     if unlock and unlock.kind != "password":
         unlock = None
     t = Target(image, unlock=unlock)
-    return Job(f"Add evidence {Path(image).name}", ("hash", *_case(case, examiner), *t.args()), env=t.env())
+    return Job(f"Add evidence {Path(image).name}", ("hash", *_case(case, examiner), "--progress", *t.args()), env=t.env())
 
 
 def unpack_job(archive: str, password: str | None = None) -> Job:

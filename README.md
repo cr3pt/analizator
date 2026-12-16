@@ -54,6 +54,25 @@ Kreator "Open evidence (wizard)" (otwiera sie sam, gdy GUI startuje bez obrazu i
 6. Podsumowanie z komendami CLI; Zakoncz uruchamia je po kolei i zatrzymuje sie na pierwszym bledzie.
 Kazdy krok sprawdza pola przed przejsciem dalej i pokazuje, co poprawic.
 
+## Szybki podgląd i rejestracja obrazu
+
+Jeśli chcesz najpierw obejrzeć pliki, uruchom kreator bez otwartej sprawy.
+Wybierz plik obrazu bez dodatkowego zrzutu RAM, wskaż partycję i na stronie
+**Analiza** zaznacz **Szybki podgląd poza sprawą (tylko odczyt)**.
+Kreator wymaga uzupełnienia pól sprawy, ale w tym trybie jej nie tworzy ani nie otwiera.
+Podgląd pomija dziennik audytu, liczenie sum całego obrazu, skan i indeksowanie.
+
+Aby zarejestrować dowód, pozostaw opcję podglądu wyłączoną.
+Program odczyta cały logiczny dysk, nawet gdy wyłączysz skanowanie.
+Pasek postępu pokazuje procent przetworzonych danych, rozmiar i średnią prędkość.
+W terminalu polecenie `analizator hash obraz.E01 --progress` wypisuje postęp na stderr.
+Porównanie z zapisanymi sumami następuje po zakończeniu odczytu.
+
+Podczas otwierania partycji można anulować operację. Czasy etapów trafiają do zakładki
+**Log** po zamknięciu kreatora. Licznik IPC obejmuje bajty przesłane do procesu
+odczytującego obraz, w tym ponowne odczyty. Dla E01 obejmuje dane skompresowane,
+więc jego wartość może się różnić od rozmiaru odczytanych danych logicznych.
+
 ## Wznawianie skanu dysku i pamięci
 
 Po przerwaniu uruchom ponownie ten sam skan w GUI lub powtórz polecenie

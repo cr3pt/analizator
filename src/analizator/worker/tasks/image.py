@@ -21,6 +21,8 @@ OPS = frozenset({"info", "hash"})
 def validate(params: Any) -> dict[str, Any]:
     raw = isinstance(params, dict) and params.get("container") == "raw"
     keys = {"op", "container", "size", "sector"} if raw else {"op", "container"}
+    if isinstance(params, dict) and params.get("op") == "hash" and params.get("progress") is True:
+        keys.add("progress")
     if not isinstance(params, dict) or set(params) != keys:
         raise ValueError(f"params must be {sorted(keys)}")
     if params["op"] not in OPS or not (raw or params["container"] in KINDS):
@@ -47,7 +49,10 @@ def run(ch: Channel, p: dict[str, Any], secret: str | None = None) -> None:
     else:
         from analizator.hashing import hash_image
 
-        d = hash_image(img)
+        def report(done: int) -> None:
+            ch.artifact(Artifact(META_MODULE, "hash_progress", "/", None, {"done": done}))
+
+        d = hash_image(img, progress=report if p.get("progress") else None)
         ch.artifact(Artifact(META_MODULE, "image_digests", "/", None, asdict(d)))
 
 
