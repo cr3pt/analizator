@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from analizator.contracts.types import Artifact
+from analizator.worker.tasks.scan_index import MAX_INDEX, ScanIndex, signature_entries
 
 
 def _worker_rules() -> bytes:
@@ -73,7 +74,14 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
 
     dets = p["detectors"]
     t = tracker or NoTracker()
-    t.plan(fs, scan_steps(dets))
+    steps = scan_steps(dets)
+    index = ScanIndex(fs, p.get("index_bytes", MAX_INDEX) if len(steps) > 1 or tracker else 0)
+    t.plan(index, steps)
+
+    def save(count: int, digest: str) -> None:
+        assert tracker is not None
+        tracker.emit({"phase": "signature_cursor", "cursor": [count, digest],
+                      "warnings": [str(e)[:512] for e in errors[:100]]})
 
     def complete(name: str) -> None:
         # A detector can emit results after exhausting its walk. Only its return is a boundary.
@@ -86,30 +94,33 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         if name in dets:
             mod = importlib.import_module(module)
             for fn in funcs:
-                yield from getattr(mod, fn)(fs, t.walk(fs.walk()), errors)
+                entries = t.walk(index.walk())
+                if name == "signatures" and tracker is not None:
+                    entries = signature_entries(entries, p.get("cursor"), save)
+                yield from getattr(mod, fn)(fs, entries, errors)
             complete(name)
     if "shellhistory" in dets or "cron" in dets:
         from analizator.artifacts.unix_shell import scan_shell
 
-        yield from scan_shell(fs, t.walk(fs.walk()), errors, "shellhistory" in dets, "cron" in dets)
+        yield from scan_shell(fs, t.walk(index.walk()), errors, "shellhistory" in dets, "cron" in dets)
         complete("shellhistory" if "shellhistory" in dets else "cron")
     if "trash" in dets:
         from analizator.artifacts.macos_trash import scan_trash
 
-        yield from scan_trash(fs, t.walk(fs.walk()), errors)
+        yield from scan_trash(fs, t.walk(index.walk()), errors)
         complete("trash")
     if "clamav" in dets:
         from analizator.detect.clamav_scan import scan_clamav
         from analizator.worker.bootstrap import TMP_ENV
 
         # in-process backend (tests only) has no per-run directory: the system temp dir then
-        yield from scan_clamav(fs, t.walk(fs.walk()), p["clamav"], errors,
+        yield from scan_clamav(fs, t.walk(index.walk()), p["clamav"], errors,
                                os.environ.get(TMP_ENV) or tempfile.gettempdir())
         complete("clamav")
     if "yara" in dets:
         from analizator.detect.yara_scan import scan_yara
 
-        yield from scan_yara(fs, t.walk(fs.walk()), rules if rules is not None else _worker_rules(), errors)
+        yield from scan_yara(fs, t.walk(index.walk()), rules if rules is not None else _worker_rules(), errors)
         complete("yara")
 
 

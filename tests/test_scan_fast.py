@@ -1,0 +1,69 @@
+"""Disk scan performance invariants and fail-closed resume checks."""
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from analizator.contracts.types import FileEntry
+from analizator.detect.signatures import SIGNATURES, _matches, identify, scan_signatures
+from analizator.fs.tsk import TskFileSystem
+from analizator.scan_eta import ScanEta
+from analizator.worker.tasks.fs_progress import Tracker
+from analizator.worker.tasks.fs_scan import scan_artifacts
+from analizator.worker.tasks.scan_index import ScanIndex, signature_entries
+
+
+class FastScanTests(unittest.TestCase):
+    def test_walk(self):
+        items = [FileEntry(f"/{i}.pdf", i, "file", 100) for i in range(10)]
+        for budget, expected in [(100_000, 1), (1024, 3)]:
+            fs = SimpleNamespace(walk=Mock(side_effect=lambda: iter(items)), read=Mock(return_value=b"%PDF-"))
+            modules = {"signatures": ("analizator.detect.signatures", ("scan_signatures",) * 2)}
+            with patch("analizator.worker.tasks.fs_scan.SIMPLE", modules):
+                params = {"detectors": ["signatures"], "index_bytes": budget}
+                self.assertEqual(list(scan_artifacts(fs, params, [], tracker=Tracker(lambda _: None))), [])
+            self.assertEqual(fs.walk.call_count, expected)
+            self.assertEqual(fs.read.call_count, 20)
+
+    def test_partial_walk(self):
+        items = [FileEntry(f"/{i}", i, "file", 100) for i in range(10)]
+        index = ScanIndex(SimpleNamespace(walk=lambda: iter(items)), 100_000)
+        self.assertEqual(next(index.walk()), items[0])
+        self.assertIsNone(index.entries)
+        self.assertEqual(list(index.walk()), items)
+        self.assertEqual(list(index.walk()), items)
+
+    def test_headers(self):
+        fs = SimpleNamespace(fs_type="ntfs", read_inode=Mock(return_value=b"data"), read=Mock(return_value=b"ads"))
+        fs.read_header = lambda e, size: TskFileSystem.read_header(fs, e, size)
+        entries = [FileEntry("/noext", 1, "file", 9), FileEntry("/test.jpg", 2, "file", 4),
+                   FileEntry("/test.jpg:other.pdf", 2, "file", 3)]
+        self.assertEqual(len(list(scan_signatures(fs, entries))), 2)
+        fs.read_inode.assert_called_once_with(2, 0, 64)
+        fs.read.assert_called_once_with("/test.jpg:other.pdf", 0, 64)
+        fs.read_inode.side_effect = OSError()
+        self.assertEqual(fs.read_header(entries[1], 64), b"ads")
+
+    def test_identical_priority(self):
+        for byte in range(256):
+            for tail in [b"", b"000ftyp", b"Z" + bytes(58) + b"\x80\0\0\0"]:
+                header = bytes([byte]) + tail
+                self.assertEqual(identify(header), next((s for s in SIGNATURES if _matches(s, header)), None))
+
+    def test_no_prefix_guess(self):
+        items = [FileEntry(f"/{i}", i, "file", 100) for i in range(3)]
+        marks = []
+        with patch("analizator.worker.tasks.scan_index.SAVE_INTERVAL", 0):
+            list(signature_entries(iter(items), None, lambda n, digest: marks.append([n, digest])))
+        for changed in [items[:1], items[::-1]]:
+            with self.assertRaises(ValueError):
+                list(signature_entries(iter(changed), marks[1], Mock()))
+        self.assertEqual(list(signature_entries(iter(items), marks[1], Mock())), items[2:])
+
+    def test_eta(self):
+        clock = Mock(return_value=0)
+        eta = ScanEta(clock=clock)
+        eta.feed(dict(phase="plan", steps=["signatures", "launchd"], files=1000, bytes=1000, seconds=1))
+        eta.feed(dict(phase="step", step=0, files=0, bytes=0))
+        clock.return_value = 100
+        eta.feed(dict(phase="step", step=0, files=500, bytes=0))
+        self.assertEqual(eta.remaining(), 101)

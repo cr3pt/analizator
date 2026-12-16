@@ -135,6 +135,7 @@ class ScanStatus(QWidget):
 
     def watch(self, job: BackgroundJob) -> None:
         self.job, self._progress, self._left = job, "", None
+        self.text.setToolTip("")
         job.progress.connect(self._on_progress)
         self.bar.setRange(0, 0)
         self.bar.show()
@@ -152,7 +153,9 @@ class ScanStatus(QWidget):
         self.text.setText(text)
 
     def _on_progress(self, text: str) -> None:
-        self._progress, pct, self._left = split_eta(text)
+        main, _, metrics = text.partition(" | ")
+        self.text.setToolTip(metrics)
+        self._progress, pct, self._left = split_eta(main)
         if pct is None:
             self.bar.setRange(0, 0)
         else:

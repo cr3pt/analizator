@@ -75,11 +75,12 @@ class InProcessFs:
         return self._errors([])
 
     def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None,
-             clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None) -> list[str]:
+             clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None,
+             cursor: list[Any] | None = None) -> list[str]:
         from analizator.worker.tasks.fs import scan_artifacts
 
         errors: list[str] = []
-        for a in scan_artifacts(self._fs, {"detectors": detectors, "clamav": clamav}, errors, yara_rules,
+        for a in scan_artifacts(self._fs, {"detectors": detectors, "clamav": clamav, "cursor": cursor}, errors, yara_rules,
                                 _tracker(on_progress)):
             sink(a)
         return self._errors(errors)
@@ -201,7 +202,7 @@ class WorkerFs:
                     if self.on_view_size is not None:
                         self.on_view_size(v)
                 elif a.kind == "scan_progress" and on_progress is not None:
-                    on_progress(dict(a.data))
+                    on_progress({**a.data, "served": getattr(handler, "bytes_served", 0)})
                 elif a.kind == meta_kind and on_artifact is not None:
                     on_artifact(a)
             elif on_artifact is not None and meta_kind is None:
@@ -269,13 +270,35 @@ class WorkerFs:
         return self._run({"op": "walk", "path": path, "recursive": recursive}, on_entry=sink)
 
     def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None,
-             clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None) -> list[str]:
+             clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None,
+             cursor: list[Any] | None = None) -> list[str]:
         """clamav: {lib, db[, max_size]} (T-046): both directories become sandbox read paths, and the
         worker gets room for the signature set (memory) and for ClamAV's unpacked temp files."""
         from analizator.detect.yara_scan import RULES_FILE
+        from analizator.worker.tasks.scan_index import MAX_INDEX
 
         files = {RULES_FILE: yara_rules} if yara_rules is not None else None
-        params: dict[str, Any] = {"op": "scan", "detectors": detectors}
+
+        budget = min(MAX_INDEX, self._limits.memory_bytes // 5)
+        try:
+            from pathlib import Path
+
+            import psutil
+
+            available = int(psutil.virtual_memory().available)
+            group = Path("/sys/fs/cgroup")
+            try:
+                cap = int((group / "memory.max").read_text())
+                used = int((group / "memory.current").read_text())
+                available = min(available, max(0, cap - used))
+            except (OSError, ValueError):
+                pass
+            budget = min(budget, available * 4 // 5)
+        except (ImportError, OSError):
+            budget = 0
+        params: dict[str, Any] = {"op": "scan", "detectors": detectors, "index_bytes": budget}
+        if cursor is not None:
+            params["cursor"] = cursor
         if clamav is None:
             return self._run(params, on_artifact=sink, files=files, on_progress=on_progress)
         from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs

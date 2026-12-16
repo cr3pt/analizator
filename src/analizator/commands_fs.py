@@ -23,6 +23,7 @@ from analizator.known import Scope, digests_from, hidden_paths, record_hashes  #
 from analizator.progress_line import ProgressLine
 from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, yara_rules
 from analizator.scan_eta import ScanEta
+from analizator.scan_metrics import ScanMetrics
 from analizator.scan_resume import checkpoint, fingerprint
 from analizator.timeutil import to_iso
 from analizator.unlock import audit_details, key_id, secret
@@ -226,12 +227,16 @@ def _evidence_sha(case: Any, image: str) -> str | None:
     return None
 
 
-def _progress(line: ProgressLine, counts: Counter[str], eta: ScanEta) -> Callable[..., None]:
+def _progress(line: ProgressLine, counts: Counter[str], eta: ScanEta,
+              metrics: ScanMetrics) -> Callable[..., None]:
     """Throttled "<n> artifacts (<step> i/n NN% ETA ~t)" progress (progress_line.py); <stage> before
     the worker's first report."""
 
     def tick(stage: str, force: bool = False) -> None:
-        line.show(f"{sum(counts.values())} artifacts ({eta.status() or stage})", force)
+        if not force and not line.due():
+            return
+        suffix = f" | {metrics.text}" if metrics.text else ""
+        line.show(f"{sum(counts.values())} artifacts ({eta.status() or stage}){suffix}", force)
     return tick
 
 
@@ -285,6 +290,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
     try:
         with opened(a) as (img, fs, part), contextlib.ExitStack() as stack:
             from analizator.worker.tasks.fs_scan import scan_steps
+            from analizator.worker.tasks.scan_index import valid_cursor
 
             dets = [n for _, n in SCAN_DETECTORS if not getattr(a, f"no_{n}", False)] + (["yara"] if rules else []) \
                 + (["clamav"] if clam else [])
@@ -306,7 +312,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                 raise ValueError("invalid disk checkpoint")
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, "offset": part.offset, "resumed": list(completed),
-                                       "rescan": rescan,
+                                       "rescan": rescan, "signature_cursor": job.state.get("cursor"),
                                        "volume": getattr(a, "volume", 0),
                                        "snapshot": getattr(a, "snapshot", None),
                                        "shadow": getattr(a, "shadow", None),
@@ -317,11 +323,29 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                        if rules else None, "clamav": clam[1] if clam else None})
 
             dets = [n for n in dets if n not in completed and not (n == "cron" and "shellhistory" in completed)]
+            cursor = job.state.get("cursor")
+            if cursor is not None and (not valid_cursor(cursor) or dets[:1] != ["signatures"]):
+                raise ValueError("invalid signature checkpoint")
+            last_saved = cursor[0] if cursor else 0
             eta = ScanEta(["hashes"] if hdb is not None and dets else [])
-            tick = _progress(line, counts, eta)
+            eta.skipped = last_saved
+            metrics = ScanMetrics()
+            tick = _progress(line, counts, eta, metrics)
 
             def report(base: int) -> Callable[[dict[str, Any]], None]:
                 def on(d: dict[str, Any]) -> None:
+                    nonlocal last_saved
+                    if d.get("phase") == "signature_cursor":
+                        mark, warnings = d.get("cursor"), d.get("warnings")
+                        if (base != 0 or completed or groups[:1] != ["signatures"]
+                                or not valid_cursor(mark) or not last_saved < mark[0] <= eta.files
+                                or type(warnings) is not list or len(warnings) > 100
+                                or any(type(w) is not str or len(w) > 512 for w in warnings)):
+                            raise ValueError("invalid signature checkpoint")
+                        last_saved = mark[0]
+                        job.publish({"done": completed, "cursor": mark, "counts": counts,
+                                     "severity": severity, "warnings": errors + warnings})
+                        return
                     if d.get("phase") == "complete":
                         warnings = d.get("warnings")
                         if (len(completed) >= len(groups) or d.get("name") != groups[len(completed)]
@@ -334,6 +358,8 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                          "warnings": errors + warnings})
                         return
                     eta.feed(d, base)
+                    if line.lines or line.tty:
+                        metrics.sample(d, eta)
                     tick("detectors", force=d.get("phase") == "step" and d.get("files") == 0)  # new step
                 return on
 
@@ -349,7 +375,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                 tick("detectors", force=True)
                 errors += fs.scan(dets, lambda art: store(_BY_MODULE.get(art.module, art.module))(art),
                                   rules[0] if rules else None, clam[0] if clam and "clamav" in dets else None,
-                                  on_progress=report(0))
+                                  on_progress=report(0), cursor=cursor)
                 if hdb is not None:
                     job.publish({"done": groups, "counts": counts, "severity": severity, "warnings": errors})
             if hdb is not None:

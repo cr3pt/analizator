@@ -62,9 +62,21 @@ Program automatycznie odczyta postęp z `case.db` i odnotuje wznowienie w dzienn
 
 - Pamięć — zapis po bloku, gdy od ostatniego zapisu minęło 30 s lub przetworzono
   co najmniej 256 MiB. Wstępne obliczanie skrótów zrzutu musi się zakończyć w jednym przebiegu.
-- Dysk — zapis po ukończeniu detektora. Program ponownie zlicza pliki i powtarza
-  przerwany detektor lub etap porównywania skrótów z bazą. Historia powłoki i cron
-  korzystają ze wspólnego przebiegu.
+- Dysk — zapis po ukończeniu detektora, a w trakcie etapu `signatures` dodatkowo
+  co około 15 s po obsłużeniu wpisu. Przy wznowieniu program porównuje skrót
+  metadanych i kolejności przetworzonych wpisów przed odczytem kolejnych nagłówków.
+  Pozostałe przerwane detektory i porównywanie skrótów startują od początku etapu.
+
+Podczas liczenia wpisów skaner buduje w RAM wspólny indeks metadanych.
+Szacowany budżet to najmniejsza z wartości 384 MiB, 20% limitu procesu roboczego
+i 80% dostępnej pamięci. Gdy indeks się nie mieści lub wystąpi błąd przejścia,
+detektory ponownie czytają drzewo katalogów. Pliki bez rozszerzenia pomija wyłącznie
+kontrola zgodności rozszerzenia z nagłówkiem.
+
+Najedź na tekst postępu skanu dysku, aby sprawdzić użycie CPU (100% na rdzeń),
+sumę RSS procesów, wpisy na sekundę i transfer obrazu pomiędzy procesami (IPC).
+Transfer IPC może różnić się od fizycznego transferu dysku. W terminalu użyj
+`scan --progress`. Czas sprawdzania sygnatur jest szacowany osobno.
 
 Używaj niezmienionych obrazów. Program rozpoznaje pliki po ścieżce i metadanych
 systemu plików. Zmiana źródła lub ustawień może rozpocząć osobny skan.
