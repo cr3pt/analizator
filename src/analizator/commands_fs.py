@@ -342,7 +342,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                     if d.get("phase") == "signature_cursor":
                         mark, warnings = d.get("cursor"), d.get("warnings")
                         if (base != 0 or completed or groups[:1] != ["signatures"]
-                                or not valid_cursor(mark) or not last_saved < mark[0] <= eta.files
+                                or mark is None or not valid_cursor(mark) or not last_saved < mark[0] <= eta.files
                                 or type(warnings) is not list or len(warnings) > 100
                                 or any(type(w) is not str or len(w) > 512 for w in warnings)):
                             raise ValueError("invalid signature checkpoint")
