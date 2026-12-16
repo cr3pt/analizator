@@ -2,7 +2,7 @@
 
 The worker never gets a path to the evidence: bytes arrive only through `on_read` (T-012d).
 Everything the worker sends is untrusted. Status values: ok, timeout, memory, artifacts,
-protocol, crashed, sandbox. The FIRST reason that kills the worker wins.
+protocol, crashed, sandbox, cancelled. The FIRST reason that kills the worker wins.
 """
 import json
 import os
@@ -39,6 +39,7 @@ from analizator.worker.bootstrap import NO_SANDBOX_ENV, READ_ENV, SANDBOX_EXIT, 
 from analizator.worker.client import MAX_ERRORS
 from analizator.worker.gate import refuse_unsandboxed_windows, require_worker_sandbox
 from analizator.worker.limits import Limits
+from analizator.worker.open_progress import OpenProgress, current_progress
 from analizator.worker.rss import rss_bytes
 
 ReadHandler = Callable[[ReadRequest], bytes]
@@ -102,9 +103,14 @@ class _Guard:
             pass
 
 
-def _watch_memory(guard: _Guard, limits: Limits, stop: threading.Event) -> None:
+def _watch_memory(guard: _Guard, limits: Limits, stop: threading.Event,
+                  progress: OpenProgress | None = None) -> None:
     while not stop.wait(limits.rss_poll_seconds):
         if guard.proc.poll() is not None:
+            return
+        # Also stop workers doing CPU work or blocked between IPC messages.
+        if progress is not None and progress.cancelled():
+            guard.kill("cancelled")
             return
         rss = rss_bytes(guard.proc.pid)
         if rss is not None and rss > limits.memory_bytes:
@@ -133,6 +139,7 @@ def _answer_stat(req: Stat, on_read: ReadHandler) -> StatResult | ErrorMsg:
 
 
 def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _Sinks):
+    progress = current_progress()
     arts: list[Artifact] = []
     n_arts = 0
     errors: list[str] = []
@@ -140,6 +147,9 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _
     done, detail = False, ""
     try:
         while (raw := read_frame(proc.stdout)) is not None:  # type: ignore[arg-type]
+            if progress is not None and progress.cancelled():
+                guard.kill("cancelled")
+                break
             msg = decode(raw, WORKER_TO_PARENT)
             if hello is None and not isinstance(msg, Hello):
                 raise ProtocolError("first message must be hello")
@@ -149,7 +159,10 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _
                         raise ProtocolError("duplicate hello")
                     hello = msg
                 case ReadRequest():
-                    write_frame(proc.stdin, encode(_answer(msg, sinks.on_read)))  # type: ignore[arg-type]
+                    answer = _answer(msg, sinks.on_read)
+                    if progress is not None:
+                        progress.record(len(answer.data) if isinstance(answer, ReadResult) else 0)
+                    write_frame(proc.stdin, encode(answer))  # type: ignore[arg-type]
                 case Stat():
                     write_frame(proc.stdin, encode(_answer_stat(msg, sinks.on_read)))  # type: ignore[arg-type]
                 case ArtifactMsg(artifact):
@@ -247,12 +260,15 @@ def _run(
            "analizator.worker.bootstrap", limits.to_json(), module]
     if params is not None:
         cmd.append(json.dumps(params, separators=(",", ":")))
+    progress = current_progress()
+    if progress is not None and progress.cancelled():
+        return WorkerResult("cancelled")
     start = time.monotonic()
     proc: Any = starter(cmd, env, tmpdir, limits)
     guard, stop = _Guard(proc), threading.Event()
     tail = _StderrTail(proc.stderr, limits.max_stderr)
     timer = threading.Timer(limits.wall_seconds, guard.kill, ("timeout",))
-    watcher = threading.Thread(target=_watch_memory, args=(guard, limits, stop), daemon=True)
+    watcher = threading.Thread(target=_watch_memory, args=(guard, limits, stop, progress), daemon=True)
     for t in (tail, watcher):
         t.start()
     timer.start()
@@ -282,7 +298,7 @@ def _run(
     rc = proc.returncode
     reason = guard.reason
     stderr_text = tail.buf.decode("utf-8", "replace")
-    if reason is not None and reason in ("timeout", "memory", "artifacts", "protocol"):
+    if reason is not None and reason in ("timeout", "memory", "artifacts", "protocol", "cancelled"):
         status = reason
     elif rc == SANDBOX_EXIT and "sandbox error" in stderr_text:
         status = "sandbox"
