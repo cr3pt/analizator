@@ -25,6 +25,7 @@ FS_LIMITS = Limits(memory_bytes=2 << 30, cpu_seconds=DAY, wall_seconds=float(DAY
 CLAMAV_MEMORY = 6 << 30  # full official signature set: ~1.5 GB resident, more address space
 
 EntrySink = Callable[[FileEntry], None]
+IndexSink = Callable[[FileEntry, str, str], None]
 ArtifactSink = Callable[[Artifact], None]
 ProgressSink = Callable[[dict[str, Any]], None]  # fs_progress reports, checked by scan_eta.check
 
@@ -64,6 +65,13 @@ class InProcessFs:
                 break
             sink(record)
         return errors
+
+    def index_files(self, sink: IndexSink) -> list[str]:
+        from analizator.worker.tasks.file_index import describe
+
+        for e in self._fs.walk():
+            sink(e, *describe(self._fs, e))
+        return self._errors([])
 
     def _errors(self, extra: list[str]) -> list[str]:
         return [*extra, *getattr(self._fs, "errors", [])]
@@ -276,6 +284,32 @@ class WorkerFs:
 
         self._run({"op": "browse", "path": path}, on_entry=sink, on_artifact=meta, meta_kind="folder_kind")
         return kinds
+
+    def index_files(self, sink: IndexSink) -> list[str]:
+        pending: FileEntry | None = None
+
+        def entry(e: FileEntry) -> None:
+            nonlocal pending
+            if pending is not None:
+                raise WorkerFailed("index: missing file metadata")
+            if len(e.path) <= 4096 and e.kind == "file" and e.allocated and e.size:
+                pending = e
+            else:
+                sink(e, "", "")
+
+        def metadata(a: Artifact) -> None:
+            nonlocal pending
+            magic, text = a.data.get("magic"), a.data.get("text")
+            if (pending is None or pending.path != a.source_path or not isinstance(magic, str)
+                    or len(magic) > 128 or not isinstance(text, str) or len(text) > 65536):
+                raise WorkerFailed("index: invalid file metadata")
+            sink(pending, magic, text)
+            pending = None
+
+        errors = self._run({"op": "index"}, on_entry=entry, on_artifact=metadata, meta_kind="index_text")
+        if pending is not None:
+            raise WorkerFailed("index: incomplete stream")
+        return errors
 
     def history(self, path: str, sink: ArtifactSink) -> list[str]:
         return self._run({"op": "history", "path": path, "max_hits": 50000}, on_artifact=sink)

@@ -1,10 +1,12 @@
 """Two linked tables: select a shared value to inspect the records and matching fields."""
+from pathlib import Path
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QPushButton, QSplitter
 
 from analizator.gui.i18n import tr
 from analizator.gui.incident import Row
-from analizator.gui.relations import correlate
+from analizator.gui.relations import cached_correlate
 from analizator.gui.tables import FilterTable
 
 
@@ -33,6 +35,7 @@ class Relations(QSplitter):
         self.groups.model.modelReset.connect(self._group)
         self.members.view.selectionModel().selectionChanged.connect(self._selection)
         self.members.model.modelReset.connect(self._selection)
+        self.directory: Path | None = None
         self.pending: list[Row] | None = None
 
     def refresh(self, rows: list[Row]) -> None:
@@ -44,7 +47,7 @@ class Relations(QSplitter):
 
     def populate(self) -> None:
         if self.pending is not None:
-            self.groups.set_rows(correlate(self.pending))
+            self.groups.set_rows(cached_correlate(self.pending, self.directory))
             self.pending = None
             if self.groups.model.rowCount():
                 self.groups.view.selectRow(0)

@@ -2,13 +2,16 @@
 import argparse
 import getpass
 import json
+import sqlite3
 import sys
+from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from analizator import __version__, unlock
 from analizator.audit import AuditLog, verify
+from analizator.case_index import Results, stamp
 from analizator.casedb import CaseDB
 from analizator.detect.hashlist import HashDB
 from analizator.isolated import media_digests, open_evidence, partition_table
@@ -64,7 +67,15 @@ def cmd_hash(a: argparse.Namespace) -> int:
                 case.audit.append(case.examiner, "hash_start", info.path,
                                   details={"size": info.size, "format": info.format,
                                            "tool_version": __version__, **unlock.audit_details(a)})
+            before = ""
+            if case:
+                with suppress(OSError):
+                    before = stamp(img, info.path)
             d = media_digests(img)
+            if case and before:
+                with suppress(OSError, sqlite3.Error, ValueError):
+                    if stamp(img, info.path) == before:
+                        Results(case.dir).put(d.sha256, "verified", before, True)
             stored: dict[str, str] = getattr(img, "stored_hashes", dict)()
         expect = a.expect.strip().lower() if a.expect else None
         algo = _ALGO_BY_LEN.get(len(expect)) if expect else None

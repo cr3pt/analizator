@@ -131,6 +131,7 @@ class CaseTabs:
     def refresh(self) -> None:
         self.win.refresh_artifacts()
         self.dashboard.refresh(self.win.artifacts.all_rows)
+        self.relations.directory = self.win.case.dir if self.win.case else None
         self.relations.refresh(self.win.artifacts.all_rows)
         self.timeline.set_rows([])
         self.coverage.clear()

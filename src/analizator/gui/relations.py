@@ -1,11 +1,16 @@
 """Case-local, explainable candidate groups. Never infer identity from timestamps or basenames."""
+import hashlib
 import json
 import re
+import sqlite3
 from collections.abc import Iterator
+from contextlib import suppress
+from pathlib import Path
 from typing import Any
 
+from analizator.case_index import Results
 from analizator.commands_fs import printable
-from analizator.gui.i18n import tr
+from analizator.gui.i18n import language, tr
 from analizator.gui.incident import LEVELS, Row, level
 from analizator.memory.correlate import image_key
 
@@ -114,3 +119,27 @@ def correlate(artifacts: list[Row]) -> list[Row]:
                        "matches": matches, "first": matches[0][0]["time"]})
     groups.sort(key=lambda g: (LEVELS.index(g["severity"]), -g["count"], g["reason"], g["value"]))
     return groups
+
+
+def cached_correlate(artifacts: list[Row], directory: Path | None) -> list[Row]:
+    """Reuse group membership, always presenting the live annotations and local times."""
+    if directory is None:
+        return correlate(artifacts)
+    h = hashlib.sha256(("v1/" + language()).encode())
+    for row in artifacts:
+        h.update(json.dumps([row.get(k) for k in ("id", "module", "kind", "detail", "path", "ts_ns",
+                                                   "severity")]).encode())
+    store = Results(directory)
+    with suppress(sqlite3.Error, OSError, TypeError, IndexError, ValueError, KeyError):
+        saved = store.get("case", "relations")
+        if saved and saved[0] == h.hexdigest():
+            by_id = {a["id"]: a for a in artifacts}
+            for group in saved[1]:
+                group["matches"] = [(by_id[i], field, source) for i, field, source in group["matches"]]
+                group["first"] = group["matches"][0][0]["time"]
+            return saved[1]
+    result = correlate(artifacts)
+    reduced = [dict(g, matches=[(a["id"], f, s) for a, f, s in g["matches"]]) for g in result]
+    with suppress(sqlite3.Error, OSError, ValueError):
+        store.put("case", "relations", "", [h.hexdigest(), reduced])
+    return result

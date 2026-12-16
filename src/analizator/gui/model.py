@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from analizator import commands_fs
+from analizator.case_index import Volume
 from analizator.commands_fs import _check_tz, printable, select_partition
 from analizator.contracts.types import FileEntry, Partition
 from analizator.fsbackend import InProcessFs, WorkerFs
@@ -112,6 +113,7 @@ class Session:
             self.img.close()
             raise
         self.folder_kinds: dict[str, str] = {}
+        self.catalog: Volume | None = None
         self.fs: Any = None
         self.fs_type = ""
         self.partition_index: int | None = None  # resolved index of the opened partition
@@ -128,6 +130,7 @@ class Session:
             fs.walk("/", False, lambda e: None)  # opens the filesystem once to fail early
         else:
             fs = InProcessFs(commands_fs.FS_FACTORY(commands_fs._in_process(self.img), part))
+        self.catalog = None
         self.fs = fs
         self.fs_type = str(fs.fs_type)
         self.partition_index = part.index
@@ -155,6 +158,12 @@ class Session:
     def _when(self, ns: Any) -> str:
         return to_iso(ns, self.tz) if type(ns) is int and ns > 0 else "?"
 
+    def listing(self) -> Any:
+        if self.catalog and self.catalog.ready():
+            self.catalog.check(self.img)
+            return self.catalog
+        return self._need_fs()
+
     def _need_fs(self) -> Any:
         if self.fs is None:
             raise ValueError("no partition opened")
@@ -162,10 +171,18 @@ class Session:
 
     def children(self, path: str = "/") -> list[Row]:
         entries: list[FileEntry] = []
-        self.folder_kinds = self._need_fs().browse(path, entries.append)
+        self.folder_kinds = self.listing().browse(path, entries.append)
         rows = [row_from_entry(e, self.tz) for e in entries]
         rows.sort(key=lambda r: (not r.is_dir, r.name.lower()))
         return rows
+
+    def find_path(self, text: str, limit: int = MAX_FOUND) -> tuple[list[dict[str, Any]], bool]:
+        source = self.listing()
+        if isinstance(source, Volume):
+            entries = source.names(text, limit + 1)
+            return [file_record(e, self.tz) for e in entries[:limit]], len(entries) > limit
+        needle = text.casefold()
+        return self.find(lambda row: needle in row["path"].casefold(), limit)
 
     def find(self, keep: Callable[[dict[str, Any]], bool], limit: int = MAX_FOUND) -> tuple[list[dict[str, Any]], bool]:
         """Every file of the volume whose record passes keep, from one recursive walk in the worker;
@@ -176,7 +193,7 @@ class Session:
             if len(found) <= limit and e.kind != "dir" and keep(rec := file_record(e, self.tz)):
                 found.append(rec)
 
-        self._need_fs().walk("/", True, sink)
+        self.listing().walk("/", True, sink)
         return found[:limit], len(found) > limit
 
     def reference(self) -> tuple[int | None, str]:

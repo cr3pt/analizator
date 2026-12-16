@@ -25,9 +25,10 @@ from PySide6.QtWidgets import (
     QTabWidget,
 )
 
+from analizator.case_index import Volume
 from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
-from analizator.gui import actions, i18n, jobs, known_view, runner, theme
+from analizator.gui import actions, i18n, jobs, known_view, runner, theme, view_state
 from analizator.gui.background import BackgroundJob, ScanStatus, on_finish
 from analizator.gui.case_fields import ask_new_case
 from analizator.gui.case_panel import CasePanel, StartPage, label
@@ -46,6 +47,7 @@ from analizator.gui.dialogs import (
 from analizator.gui.documents_view import Documents
 from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.i18n import tr
+from analizator.gui.index_view import IndexView
 from analizator.gui.mail_tab import MailTab
 from analizator.gui.memory_model import dump_paths
 from analizator.gui.memory_tab import MemoryTab
@@ -137,7 +139,7 @@ class MainWindow(QMainWindow):
 
     def _update_actions(self) -> None:
         self.actions_by_name["interesting"].setEnabled(self.files.session is not None)
-        for name in ("add", "tag", "note", "bookmark", "report", "verify", "assistant", "memory"):
+        for name in ("index", "add", "tag", "note", "bookmark", "report", "verify", "assistant", "memory"):
             self.actions_by_name[name].setEnabled(self.case is not None)
         for name in ("scan", "timeline", "correlate", "export", "hashlist", "convert"):
             self.actions_by_name[name].setEnabled(self.case is not None and self.session is not None)
@@ -181,8 +183,19 @@ class MainWindow(QMainWindow):
         except ERRORS as exc:
             self._error(str(exc))
             return False
+        view_state.save(self)
         self.documents.reset()
+        self.files.clear()
+        self.files.dates.clear()
+        if self.session:
+            self.session.close()
+        self.session = None
+        self.image = None
+        self.parts.clear()
+        self.mail.image_changed()
         self.case = view
+        state = view_state.read(self)
+        source = state.get("source")
         if sys.platform == "darwin" and not view.name.endswith(jobs.NOINDEX):
             self._error("This case directory does not end with .noindex: Spotlight may index it and "
                         "commands that change the case will refuse to run. Rename it in Finder.")
@@ -203,8 +216,26 @@ class MainWindow(QMainWindow):
         self.ct.refresh()
         known_view.refresh(self)
         if self.evidence.count():
-            self.evidence.setCurrentRow(self.evidence.count() - 1)
+            selected = self.evidence.count() - 1
+            if isinstance(source, list) and len(source) == 5 and not getattr(self, "_adding", False):
+                for i in range(self.evidence.count()):
+                    if self.evidence.item(i).data(EVIDENCE_ROLE) == source[0]:
+                        selected = i
+                        break
+            if Path(self.evidence.item(selected).data(EVIDENCE_ROLE)).exists():
+                self.evidence.setCurrentRow(selected)
+            else:
+                self.status.setText(tr("Image offline · open Case index"))
+            if self.session and isinstance(source, list) and len(source) == 5 and self.image == source[0]:
+                if type(source[2]) is int and 0 <= source[2] <= self.volume.maximum():
+                    self.volume.setValue(source[2])
+                if (pos := self.parts.findData(source[1])) >= 0:
+                    self.parts.setCurrentIndex(pos)
+                snap = ("vss", source[4]) if source[4] is not None else source[3]
+                if (pos := self.snapshot.findData(snap)) >= 0:
+                    self.snapshot.setCurrentIndex(pos)
         self._update_actions()
+        view_state.restore(self, state)
         return True
 
     def add_image_dialog(self) -> None:
@@ -247,7 +278,11 @@ class MainWindow(QMainWindow):
         job = jobs.hash_job(str(self.case.dir), path, self.examiner, self.unlocks.get(path))
         if self.run(job) != 0:
             return False
-        return self.open_case(str(self.case.dir))
+        self._adding = True
+        try:
+            return self.open_case(str(self.case.dir))
+        finally:
+            self._adding = False
 
     def open_wizard(self) -> bool:
         """Step-by-step case, evidence, unlock, partition, time zone and scan (gui/wizard.py)."""
@@ -376,8 +411,17 @@ class MainWindow(QMainWindow):
         self.mail.view.reset()
         try:
             fs_type = self._open_partition()
+            try:
+                self.session.catalog = Volume.current(self.case, self.session, self.target())
+            except ERRORS as exc:
+                self._log(f"Index: {exc}")
             known_view.refresh(self, repopulate=False)
             self.files.show_root(self.session)
+            if self.session.catalog:
+                try:
+                    self.documents.restore_hits(self.session.catalog)
+                except view_state.ERRORS as exc:
+                    self._log(f"Index: {exc}")
             self.actions_by_name["interesting"].setEnabled(True)
         except ERRORS as exc:
             self.status.setText(printable(f"{self.image}: {exc}"))
@@ -457,7 +501,23 @@ class MainWindow(QMainWindow):
         except ValueError as exc:
             self._error(str(exc))
             return 1
-        return self.run_background(job, then)
+        scan_case = self.case.dir
+
+        def complete(code: int) -> None:
+            vol = getattr(self.files.session, "catalog", None)
+            if (not code and vol and vol.directory == scan_case and self.target() == target
+                    and not vol.ready() and not self.documents.task):
+                self.documents.start(None)
+            if then:
+                then(code)
+
+        return self.run_background(job, complete)
+
+    def show_index(self) -> None:
+        if self.case:
+            dialog = IndexView(self)
+            dialog.exec()
+            dialog.deleteLater()
 
     def export_artifact(self) -> None:
         row = self.artifacts.selected()
@@ -474,6 +534,21 @@ class MainWindow(QMainWindow):
             self._error(tr("Open a case and an image first."))
             return
         case = self.case
+        vol = getattr(self.files.session, "catalog", None)
+        job = jobs.search_job(str(case.dir), target, text, self.examiner)
+        if vol and self.session:
+            try:
+                vol.check(self.session.img)
+                saved = vol.results.get(vol.key, "query", text)
+                if saved is not None:
+                    ids, warnings = saved
+                    by_id = {r["id"]: r for r in self.artifacts.all_rows if r["kind"] == "search_hit"}
+                    if all(i in by_id for i in ids):
+                        self.files.show_hits([by_id[i] for i in ids])
+                        self.status.setText(f"{tr('Saved search')} · {len(ids)} · {tr('errors')} {warnings}")
+                        return
+            except view_state.ERRORS as exc:
+                self._log(f"Index: {exc}")
         before = max((row["id"] for row in self.artifacts.all_rows), default=0)
 
         def finished(code: int) -> None:
@@ -482,7 +557,7 @@ class MainWindow(QMainWindow):
             rows = [r for r in self.artifacts.all_rows if r["id"] > before and r["kind"] == "search_hit"]
             self.files.show_hits(rows)
 
-        self.run_background(jobs.search_job(str(case.dir), target, text, self.examiner), finished)
+        self.run_background(job, finished)
 
     def export_files(self) -> int:
         from analizator.gui.export_flow import export_selected
@@ -570,6 +645,7 @@ class MainWindow(QMainWindow):
                 return
             assert self.scan_job is not None
             self.scan_job.cancel()
+        view_state.save(self)
         self.documents.stop()
         self.files.close_windows()
         if self.session:

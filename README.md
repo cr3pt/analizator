@@ -235,3 +235,31 @@ Najedź na identyfikator w tabeli lub w selektorze technik panelu incydentu.
 Wbudowane wskazówki po polsku działają bez internetu. Aby pobrać opisy i listy
 platform dla dodatkowych technik, zaktualizuj katalog attack-enterprise w oknie
 reguł. Wcześniej zbudowane katalogi mogą nie zawierać opisów.
+
+## Powrót do analizy
+
+Otwórz tę samą sprawę (.noindex). Artefakty i trafienia pełnego wyszukiwania są w pliku case.db.
+Po zamknięciu lub zmianie sprawy program zapamiętuje ostatnią kartę, źródło, filtry i sortowanie
+głównych tabel. Nie zapisuje w ustawieniach hasła do obrazu.
+
+- **Ciekawe pliki** budują indeks przy pierwszym otwarciu zarejestrowanego woluminu.
+  Indeksowanie uruchamia się też w tle po udanym skanie dysku w GUI, jeśli ten sam wolumin
+  jest nadal aktywny i nie trwa inna analiza dokumentów. Pierwsze przejście wymaga odczytu
+  nagłówków plików. W starszej sprawie może być potrzebne ponowne policzenie SHA-256.
+- **Indeks sprawy** działa również po odłączeniu obrazu. Wybierz zapisany wolumin i wpisz
+  frazę. SQLite FTS5 przeszukuje ścieżki i pierwsze 64 KiB wybranych plików tekstowych
+  (m.in. TXT, MD, LOG, CSV, JSON, XML, HTML). Bez FTS5 program szuka podciągu przez SQL.
+  Filtry kolumn dotyczą bieżącej strony 500 wpisów. Zaznacz plik, by zobaczyć metadane,
+  zapisany raport lub historię. Odczyt pozostałej treści i eksport oryginału wymagają obrazu.
+- **Pliki → Zawartość plików** wyszukuje w obrazie z limitami 1 GiB na plik i 10 000 trafień.
+  Identyczne zapytanie korzysta z zapisanych identyfikatorów, także dla zera trafień.
+  Stare trafienia bez powiązania z zapytaniem pozostają w Artefaktach. Ponowne uruchomienie
+  wyszukiwania z CLI czyta obraz. Ręczna analiza statyczna odświeża raport.
+- **Przebuduj indeks** sprawdza SHA-256 i tworzy nową bazę plików. Przerwanie nie zastępuje
+  poprzedniej bazy. **Rescan** dotyczy skanowania artefaktów. Przy zwykłym otwarciu program
+  sprawdza zapisany SHA-256, ścieżkę, metadane segmentów, partycję, wolumin i migawkę,
+  bez ponownego haszowania wszystkich danych.
+
+Pliki volume-*.sqlite i analysis.sqlite w katalogu sprawy zawierają dane pochodne, w tym
+fragmenty treści, raporty, korelacje i zapytania. Nie są szyfrowane przez program. Chroń
+i archiwizuj cały katalog jak materiał dowodowy, również gdy obraz źródłowy jest zaszyfrowany.
