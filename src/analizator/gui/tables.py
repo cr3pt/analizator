@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analizator.gui.attack_help import tooltip
 from analizator.gui.casedata import matches
 from analizator.gui.cell_dialog import CellDialog
 from analizator.gui.column_filter import ColumnFilters, sort_rows
@@ -63,6 +64,8 @@ class RowsModel(QAbstractTableModel):
     def data(self, index: Index, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole) and index.isValid():
             text = str(self.rows[index.row()].get(self.columns[index.column()][0], ""))
+            if role == Qt.ItemDataRole.ToolTipRole and self.columns[index.column()][0] == "attack":
+                return tooltip(text)
             return text if role == Qt.ItemDataRole.DisplayRole else text[:2000]
         return None
 

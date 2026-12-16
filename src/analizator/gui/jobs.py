@@ -149,6 +149,12 @@ def search_job(case: str, target: Target, text: str, examiner: str | None = None
     return Job("Search", tuple(args), env=target.env())
 
 
+def findings_job(case: str, dump: str, out: str, examiner: str, match: int | None = None) -> Job:
+    suffix = ["--match", str(match)] if match is not None else []
+    return Job("Export memory", ("memory", "export", *_case(case, examiner), "--out", out,
+                                 *suffix, "--", dump), writes=out)
+
+
 def artifact_job(case: str, ident: int, out: str, examiner: str | None = None) -> Job:
     return Job("Export JSON", ("export-artifact", *_case(case, examiner), str(ident), "--out", out), writes=out)
 

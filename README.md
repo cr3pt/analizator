@@ -206,3 +206,32 @@ szkodliwych skrótów w sprawie. Dwuklik pokazuje szczegóły. Przycisk wyszukan
 na bieżącym woluminie wymaga sprawdzenia źródła, bo ścieżki mogą się powtarzać.
 Ręczne analizy są tymczasowe. Zmiana woluminu usuwa je z widoku. Wyniki pełnych
 skanów zapisane w sprawie są wczytywane niezależnie od wybranej partycji.
+
+## Historia przeglądarek
+
+Wybierz **Ciekawe pliki → HISTORIA PRZEGLĄDAREK**. Dwuklik w bazę albo
+**Wizyty i pobrania** otwiera przeszukiwalną tabelę z maksymalnie 50 000
+rekordów wybranego pliku. **Podgląd** otwiera sam plik. Można to zrobić
+bez ponownego skanowania sprawy. Odczyt ręczny nie dopisuje zdarzeń do bazy sprawy.
+
+Obsługiwane są bazy SQLite Chromium, Firefoksa i Safari, starszy plik
+History.plist i kontenery History w WebCache Windows. Skan rozpoznaje też
+profile Windows. Dla baz SQLite do 256 MiB parser uwzględnia zatwierdzone
+ramki dostępnego pliku WAL do 64 MiB na kopii w pamięci. Dzienniki transakcyjne
+ESE nie są odtwarzane. Dla starszego index.dat dostępny jest podgląd pliku.
+
+## Eksport wyników pamięci
+
+Wybierz wiersz w zakładce **Pamięć** i kliknij **Eksportuj znaleziska**.
+Pełny rekord JSON zawiera zapisane pola artefaktu bez skrótu z tabeli.
+Eksport wszystkich znalezisk obejmuje jeden zrzut, niezależnie od filtrów,
+w tym powiązania, wyniki YARA i Volatility. Eksport BIN dotyczy dokładnych
+trafień wyszukiwania z pozycją i długością. Odczytuje zrzut w celu weryfikacji
+SHA-256 i może potrwać. Nie rekonstruuje całych plików z samych nagłówków.
+
+## Opisy ATT&CK
+
+Najedź na identyfikator w tabeli lub w selektorze technik panelu incydentu.
+Wbudowane wskazówki po polsku działają bez internetu. Aby pobrać opisy i listy
+platform dla dodatkowych technik, zaktualizuj katalog attack-enterprise w oknie
+reguł. Wcześniej zbudowane katalogi mogą nie zawierać opisów.

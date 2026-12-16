@@ -6,9 +6,9 @@ from typing import Any
 
 from analizator.gui.casedata import CaseView
 from analizator.gui.i18n import tr
+from analizator.memory.export import MODULES
 from analizator.timeutil import to_iso
 
-MODULES = ("memory", "memory.yara", "memory.correlate")
 COLUMNS = [("id", "ID"), ("dump", "Dump"), ("kind", "Kind"), ("what", "Found"), ("address", "Address"),
            ("severity", "Severity"), ("time", "Time"), ("attack", "ATT&CK")]
 KIND_NAMES = {

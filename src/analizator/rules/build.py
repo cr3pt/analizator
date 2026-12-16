@@ -57,6 +57,7 @@ def _techniques(objects: list[Any]) -> dict[str, dict[str, Any]]:
                    if isinstance(p, dict) and p.get("kill_chain_name") == "mitre-attack"
                    and isinstance(p.get("phase_name"), str)]
         out[tid] = {"name": o["name"][:200], "tactics": tactics[:16],
+                    "description": str(o.get("description") or "")[:12000],
                     "platforms": [str(x)[:32] for x in o.get("x_mitre_platforms", [])][:16],
                     "deprecated": bool(o.get("x_mitre_deprecated", False))}
     for tid, t in out.items():  # "Parent: Sub" like attack.mitre.org
