@@ -18,6 +18,13 @@ PL: dict[str, str] = {
     "Logs": "Dzienniki", "Origin": "Pochodzenie", "Artifact": "Artefakt",
     "Disk events": "Zdarzenia z dysku", "Case artifacts only": "Tylko artefakty sprawy",
     "Undated artifacts excluded: {}": "Pominięte artefakty bez daty: {}",
+    "Incident Dashboard": "Panel incydentu", "Show on timeline": "Pokaż na osi czasu",
+    "All modules": "Wszystkie moduły", "All ATT&CK techniques": "Wszystkie techniki ATT&CK",
+    "All case artifacts · {} modules · {} techniques · {} undated":
+        "Cała sprawa · moduły: {} · techniki: {} · bez daty: {}",
+    "Event hidden by timeline filters.": "Zdarzenie jest ukryte przez filtry osi czasu.",
+    "Critical": "Krytyczna", "High": "Wysoka", "Medium": "Średnia", "Low": "Niska",
+    "Info": "Informacja", "Other": "Inne",
     # menus and toolbar
     "Rescan": "Rescan",
     "Rescan memory dump...": "Skanuj zrzut pamięci od początku...",

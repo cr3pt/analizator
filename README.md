@@ -137,3 +137,12 @@ Kopie artefaktów w eksporcie są pomijane. Tabela pokazuje aktualne wpisy bazy 
 odświeżeniu sprawy. Osobny licznik wskazuje, ile artefaktów nie miało daty. Użyj
 kolumn pochodzenia, modułu, ważności i ATT&CK oraz filtra czasu. ID wskazuje rekord
 w sprawie, do którego można dodać notatkę lub tag.
+
+## Panel incydentu
+
+Liczniki obejmują całą sprawę, również artefakty bez daty. Kliknij poziom ważności,
+wybierz moduł lub technikę ATT&CK i zawęź tabelę tekstem. Domyślnie najpierw widać
+najwyższą wagę przypisaną przez detektory, a w jej obrębie najnowsze wpisy.
+Wybierz datowany wpis i kliknij **Pokaż na osi czasu**, aby przejść do jego ID.
+Filtry osi pozostają aktywne. Każdy zapisany artefakt jest liczony osobno,
+również po ponownym skanowaniu. Waga znaleziska sama nie potwierdza incydentu.
