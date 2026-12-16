@@ -118,9 +118,31 @@ class Session:
         self.fs_type = ""
         self.partition_index: int | None = None  # resolved index of the opened partition
 
+    def bitlocker_ids(self, index: int | None) -> str:
+        """Read only the selected partition's public metadata without passing a volume key."""
+        from uuid import UUID
+
+        part = select_partition(self.img, index)
+        meta = WorkerFs(self.img, part).bitlocker_info()
+        ids = []
+        records = meta.get("protectors")
+        if not isinstance(records, list):
+            raise ValueError(tr("No BitLocker identifiers on this partition."))
+        for record in records:
+            if isinstance(record, dict) and isinstance(record.get("identifier"), str):
+                guid = UUID(record["identifier"])
+                ids.append(f"{record.get('type')} Identifier {{{guid}}}")
+        if not ids:
+            raise ValueError(tr("No BitLocker identifiers on this partition."))
+        return "; ".join(ids)
+
     def open_partition(self, index: int | None, volume: int = 0, snapshot: Any = None) -> str:
         """Parsing runs in the sandboxed worker (T-012f2); one short worker per request.
         snapshot: APFS snapshot name or ("vss", N) for a Volume Shadow Copy (T-066)."""
+        self.fs = None
+        self.catalog = None
+        self.partition_index = None
+        self.fs_type = ""
         part = select_partition(self.img, index)
         shadow = snapshot[1] if isinstance(snapshot, tuple) else None
         snap = None if shadow is not None else snapshot

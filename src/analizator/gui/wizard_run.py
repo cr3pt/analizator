@@ -18,6 +18,15 @@ EVIDENCE_ROLE = 0x0100  # Qt.ItemDataRole.UserRole, as in gui/app.py
 
 
 def execute(win: MainWindow, plan: Plan) -> bool:
+    if not plan.auto_partition and plan.source != MEMORY:
+        win.planned_source = (plan.image, plan.partition, plan.volume)
+    try:
+        return _execute(win, plan)
+    finally:
+        win.planned_source = None
+
+
+def _execute(win: MainWindow, plan: Plan) -> bool:
     win.examiner = plan.examiner
     win.ct.set_tz(plan.tz or "UTC")
     if plan.unlock:
@@ -74,6 +83,9 @@ def _evidence(win: MainWindow, plan: Plan) -> bool:
 def _select_partition(win: MainWindow, plan: Plan) -> bool:
     if win.session is None:
         return False
+    if (win.planned_source and win.image == plan.image and win.parts.currentIndex() >= 0
+            and win.parts.currentData() == plan.partition and win.volume.value() == plan.volume):
+        return win.files.session is win.session
     win.volume.blockSignals(True)
     win.volume.setValue(plan.volume)
     win.volume.blockSignals(False)

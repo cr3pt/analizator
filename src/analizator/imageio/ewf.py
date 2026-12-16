@@ -1,5 +1,6 @@
 """E01/Ex01 (EWF) image source on top of libewf's pyewf. Read-only (SPEC 4.1)."""
 import threading
+from contextlib import suppress
 from types import ModuleType, TracebackType
 from typing import Any
 
@@ -58,24 +59,72 @@ class EwfImage:
         self._ewf = ewf or load_pyewf()
         self._fmt = fmt
         self._lock = threading.Lock()
-        if isinstance(path, str):
-            self._path = path
-            names = list(self._ewf.glob(path))
-            if not names:
-                raise FileNotFoundError(path)
-            self._h: Any = self._ewf.handle()
-            self._h.open(names, mode="r")
-        else:
-            self._h = self._ewf.handle()
-            self._path = "<ipc>"
-            self._files = [BlobFile(b) for b in path]
-            self._h.open_file_objects(self._files, mode="r")
+        self._path = path if isinstance(path, str) else "<ipc>"
+        self._names = list(self._ewf.glob(path)) if isinstance(path, str) else []
+        if isinstance(path, str) and not self._names:
+            raise FileNotFoundError(path)
+        self._blobs = [] if isinstance(path, str) else path
+        self._h: Any = self._open()
         try:
             self._size = int(self._h.get_media_size())
             self._sector = int(self._h.get_bytes_per_sector() or 512)
         except Exception:
             self.close()
             raise
+
+    def _open(self) -> Any:
+        handle = self._ewf.handle()
+        if self._names:
+            handle.open(self._names, mode="r")
+        else:
+            self._files = [BlobFile(b) for b in self._blobs]
+            handle.open_file_objects(self._files, mode="r")
+        return handle
+
+    @staticmethod
+    def _exact(handle: Any, offset: int, size: int) -> bytes:
+        handle.seek_offset(offset, 0)
+        parts: list[bytes] = []
+        while size:
+            data = handle.read_buffer(size)
+            if not data or len(data) > size:
+                raise OSError("incomplete EWF read")
+            parts.append(bytes(data))
+            size -= len(data)
+        return b"".join(parts)
+
+    def _retry(self, offset: int, size: int) -> bytes:
+        # A failed libewf read can leave both the file pool and the decoder cursor
+        # unusable. Reopen the same read-only sources, then read one aligned chunk
+        # at a time. Never manufacture bytes for an unreadable range.
+        pos = offset
+        fresh = None
+        try:
+            fresh = self._open()
+            if int(fresh.get_media_size()) != self._size:
+                raise OSError("EWF media size changed")
+            chunk = int(getattr(fresh, "get_chunk_size", lambda: 32768)() or 32768)
+            if not 512 <= chunk <= 1 << 20:
+                chunk = 32768
+            parts: list[bytes] = []
+            end = offset + size
+            while pos < end:
+                base = pos - pos % chunk
+                buf = self._exact(fresh, base, min(chunk, self._size - base))
+                parts.append(buf[pos - base:end - base])
+                pos = base + len(buf)
+        except (OSError, ValueError, RuntimeError) as exc:
+            if fresh is not None:
+                with suppress(OSError):
+                    fresh.close()
+            count = len(self._names) or len(self._blobs)
+            raise RuntimeError(f"EWF read failed at offset {pos} ({pos:#x}), segments: {count}. "
+                               f"Verify E01/Ex01 segments and image integrity. This is an image I/O error. "
+                               f"{exc}") from exc
+        with suppress(OSError):
+            self._h.close()
+        self._h = fresh
+        return b"".join(parts)
 
     def info(self) -> ImageInfo:
         return ImageInfo(self._path, self._size, self._fmt, self._sector)
@@ -86,17 +135,13 @@ class EwfImage:
         if self._h is None:
             raise ValueError("image is closed")
         size = min(size, max(0, self._size - offset))
-        parts: list[bytes] = []
-        with self._lock:  # pyewf has one file position per handle: seek + read must be atomic
-            if size:
-                self._h.seek_offset(offset, 0)
-            while size > 0:
-                buf = self._h.read_buffer(size)
-                if not buf:
-                    break
-                parts.append(bytes(buf))
-                size -= len(buf)
-        return b"".join(parts)
+        if not size:
+            return b""
+        with self._lock:
+            try:
+                return self._exact(self._h, offset, size)
+            except OSError:
+                return self._retry(offset, size)
 
     def stored_hashes(self) -> dict[str, str]:
         """Acquisition hashes stored in the image (best effort; empty if unavailable)."""
