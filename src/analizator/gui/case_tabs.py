@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import available_timezones
 
-from PySide6.QtWidgets import QComboBox, QPushButton, QTabWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QTabWidget
 
 from analizator.gui import jobs
 from analizator.gui.casedata import load_timeline
@@ -17,12 +17,14 @@ from analizator.gui.datefilter_bar import DateFilterBar
 from analizator.gui.dialogs import ask_text, message, pick_save
 from analizator.gui.files_view import ERRORS
 from analizator.gui.i18n import tr
+from analizator.gui.incident import super_timeline
 from analizator.gui.tables import FilterTable
 
 if TYPE_CHECKING:
     from analizator.gui.app import MainWindow
 
-TIMELINE_COLUMNS = [("time", "Time"), ("macb", "MACB"), ("source", "Source"), ("kind", "Kind"),
+TIMELINE_COLUMNS = [("time", "Time"), ("origin", "Origin"), ("severity", "Severity"), ("id", "ID"),
+                    ("macb", "MACB"), ("source", "Source"), ("kind", "Kind"), ("attack", "ATT&CK"),
                     ("path", "Path"), ("detail", "Detail")]
 ANNOTATION_COLUMNS = [("type", "Type"), ("target", "Target"), ("text", "Text"), ("author", "Author"),
                       ("time", "Time")]
@@ -48,10 +50,20 @@ class CaseTabs:
         build.clicked.connect(self.build_timeline)
         self.timeline.toolbar.addWidget(build)
         self.timeline_file: str | None = None
+        self.exports = QComboBox()
+        self.exports.setMinimumContentsLength(20)
+        self.exports.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.exports.activated.connect(self._select_export)
+        self.coverage = QLabel()
+        sources = QHBoxLayout()
+        sources.addWidget(QLabel(tr("Disk events")))
+        sources.addWidget(self.exports, 1)
+        sources.addWidget(self.coverage)
+        self.timeline.box.insertLayout(1, sources)
         self.range_pred: Callable[[dict], bool] | None = None
         self.hidden: set[str] = set()
         self.annotations = FilterTable(ANNOTATION_COLUMNS)
-        tabs.insertTab(2, self.timeline, tr("Timeline"))
+        tabs.insertTab(2, self.timeline, tr("Super Timeline"))
         tabs.insertTab(3, self.annotations, tr("Notes && tags"))
 
     # -- time zone and range ------------------------------------------------------------------
@@ -94,14 +106,50 @@ class CaseTabs:
     # -- refresh ------------------------------------------------------------------------------
     def refresh(self) -> None:
         self.win.refresh_artifacts()
+        self.timeline.set_rows([])
+        self.coverage.clear()
         try:
             self.annotations.set_rows(self.win.case.annotations(self.win.tz) if self.win.case else [])
-            if self.timeline_file is None and self.win.case is not None:
-                found = sorted((self.win.case.dir / EXPORTS).glob("timeline-*.json"))
-                self.timeline_file = str(found[-1]) if found else None
-            self.timeline.set_rows(load_timeline(self.timeline_file, self.win.tz) if self.timeline_file else [])
+            self._exports()
+            self._events()
         except (*ERRORS, UnicodeDecodeError) as exc:
             message(self.win, str(exc))
+
+    def _exports(self) -> None:
+        previous = self.exports.currentIndex() >= 0 and self.exports.currentData() is None
+        self.exports.clear()
+        self.exports.addItem(tr("Case artifacts only"), None)
+        case = self.win.case
+        if case is None:
+            self.timeline_file = None
+            return
+        files = [p for p in (case.dir / EXPORTS).glob("timeline-*.json") if p.is_file() and not p.is_symlink()]
+        files.sort(key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+        for path in files:
+            self.exports.addItem(path.name, str(path))
+        if self.timeline_file is None and files and not previous:
+            self.timeline_file = str(files[0])
+        index = self.exports.findData(self.timeline_file) if self.timeline_file else 0
+        self.exports.setCurrentIndex(max(0, index))
+        self.timeline_file = self.exports.currentData()
+
+    def _select_export(self, index: int) -> None:
+        self.timeline_file = self.exports.itemData(index)
+        self._events()
+
+    def _events(self) -> None:
+        disk = []
+        error = ""
+        if self.timeline_file:
+            try:
+                disk = load_timeline(self.timeline_file, self.win.tz)
+            except (*ERRORS, OverflowError, UnicodeDecodeError) as exc:
+                error = str(exc)
+        rows, missing = super_timeline(disk, self.win.artifacts.all_rows)
+        self.timeline.set_rows(rows)
+        self.coverage.setText(tr("Undated artifacts excluded: {}").format(missing))
+        if error:
+            message(self.win, error)
 
     def build_timeline(self) -> int:
         target = self.win.target()
@@ -122,8 +170,13 @@ class CaseTabs:
     # -- annotations --------------------------------------------------------------------------
     def current_target(self) -> tuple[str, str] | None:
         """What a note or tag applies to: the selected artifact, the selected file, or the evidence."""
-        if self.win.tabs.currentWidget() is self.win.artifacts and (row := self.win.artifacts.selected()):
-            return "artifact", str(row["id"])
+        current = self.win.tabs.currentWidget()
+        if current is self.timeline or current is self.win.artifacts:
+            row = self.timeline.selected() if current is self.timeline else self.win.artifacts.selected()
+            if row and row.get("id"):
+                return "artifact", str(row["id"])
+            if current is self.timeline:
+                return None
         ev = self.evidence_id()
         if ev is None:
             return None
