@@ -74,6 +74,69 @@ class RemoteBlob:
         self._cache.clear()
 
 
+class _EwfBlob(RemoteBlob):
+    """Use one 16 MiB LRU per open image, keyed by segment and physical offset.
+
+    Sparse descriptor probes pull 64 KiB. Consecutive chunk reads batch up to
+    256 KiB to amortize IPC framing. The worker caches only raw file bytes.
+    """
+
+    PAGE = 64 << 10
+    CAPACITY = (16 << 20) // PAGE
+
+    def __init__(self, ch: Channel, index: int, size: int,
+                 pages: OrderedDict[tuple[int, int], bytes]) -> None:
+        super().__init__(ch, index, size, cache_windows=0)
+        self._pages = pages
+        self._next = -1
+
+    def pread(self, n: int, offset: int) -> bytes:
+        if self.closed or n < 0 or offset < 0:
+            return super().pread(n, offset)
+        end = min(offset + n, self.size)
+        if offset >= end:
+            return b""
+        sequential = offset == self._next
+        self._next = -1
+        if end - offset >= self.WINDOW:
+            data = self._direct(end - offset, offset)
+            if len(data) != end - offset:
+                raise RemoteReadError("short EWF segment read")
+            self._next = end
+            return data
+        parts = []
+        for start in range(offset - offset % self.PAGE, end, self.PAGE):
+            key = (self._index, start)
+            if key not in self._pages:
+                limit = min(self.size, start + self.WINDOW)
+                if not sequential:
+                    limit = min(limit, ((end - 1) // self.PAGE + 1) * self.PAGE)
+                self._fill(start, limit)
+            self._pages.move_to_end(key)
+            parts.append(self._pages[key][max(0, offset - start):end - start])
+        self._next = end
+        return b"".join(parts)
+
+    def _fill(self, start: int, limit: int) -> None:
+        for pos in range(start + self.PAGE, limit, self.PAGE):
+            if (self._index, pos) in self._pages:
+                limit = pos
+                break
+        data = self._direct(limit - start, start)
+        if len(data) != limit - start:
+            raise RemoteReadError("short EWF segment read")
+        for i in range(0, len(data), self.PAGE):
+            self._pages[self._index, start + i] = data[i:i + self.PAGE]
+            if len(self._pages) > self.CAPACITY:
+                self._pages.popitem(last=False)
+
+    def close(self) -> None:
+        super().close()
+        for key in list(self._pages):
+            if key[0] == self._index:
+                del self._pages[key]
+
+
 class RemoteDir:
     """imageio.blob.BlobDir of a directory image, members numbered as in worker.evidence."""
 
@@ -107,8 +170,12 @@ def open_container(ch: Channel, kind: str, secret: str | None = None) -> Any:
         return imageio.SparseBundleImage(RemoteDir(ch))
     if kind in SEGMENT_KINDS:
         blobs: list[RemoteBlob] = []
+        pages: OrderedDict[tuple[int, int], bytes] = OrderedDict()
         while len(blobs) <= MAX_SEGMENTS and (size := ch.stat(len(blobs))) is not None:
-            blobs.append(RemoteBlob(ch, len(blobs), size))
+            if kind == "aff4":
+                blobs.append(RemoteBlob(ch, len(blobs), size))
+            else:
+                blobs.append(_EwfBlob(ch, len(blobs), size, pages))
         if not blobs or len(blobs) > MAX_SEGMENTS:
             raise RemoteReadError("EWF/AFF4 file set missing or too large")
         return imageio.Aff4Image(blobs) if kind == "aff4" else imageio.EwfImage(blobs, kind)
