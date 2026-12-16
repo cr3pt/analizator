@@ -25,7 +25,7 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 
 __all__ = ["SIMPLE", "scan_artifacts"]
 
-OPS = frozenset({"history", "browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
+OPS = frozenset({"index", "history", "browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
                  "snapshots", "bitlocker", "export", "dump", "serve",
                  "shadows"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
@@ -276,7 +276,7 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         image = Window(open_container(ch, p["container"], dmg_secret), *p["window"])
     else:
         # Small random header reads otherwise fetch 256 KiB per miss. Keep the same 32 MiB LRU.
-        if p["op"] == "scan" and "signatures" in p["detectors"]:
+        if p["op"] == "index" or (p["op"] == "scan" and "signatures" in p["detectors"]):
             image = RemoteImage(ch, p["size"], window=64 << 10, cache_windows=512)
         else:
             image = RemoteImage(ch, p["size"])
@@ -318,6 +318,14 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
             if entry.kind == "dir" and entry.allocated:
                 ch.artifact(Artifact(META_MODULE, "folder_kind", entry.path, None,
                                      {"kind": folder_kind(fs, entry.path)}))
+    elif p["op"] == "index":
+        from analizator.worker.tasks.file_index import describe
+
+        for e in fs.walk():
+            ch.entry(e)
+            if len(e.path) <= 4096 and e.kind == "file" and e.allocated and e.size:
+                magic, content = describe(fs, e)
+                ch.artifact(Artifact(META_MODULE, "index_text", e.path, None, {"magic": magic, "text": content}))
     elif p["op"] == "history":
         from analizator.artifacts.browsers import history
 

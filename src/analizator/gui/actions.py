@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 SP = QStyle.StandardPixmap
 SEP = None
-TOOLBAR = ("wizard", SEP, "open", "add", SEP, "scan", "rescan", "timeline", SEP, "report", "interesting", "malicious")
+TOOLBAR = ("wizard", SEP, "open", "add", SEP, "scan", "rescan", "timeline", SEP, "report", "interesting", "malicious", "index")
 THEME_NAMES = {"system": "System", "light": "Light", "dark": "Dark"}
 
 
@@ -42,6 +42,7 @@ def _specs(win: MainWindow) -> dict[str, list]:
                   ("quit", "Quit", SP.SP_BrowserStop, QKeySequence.StandardKey.Quit, win.close)],
         "&Analysis": [("scan", "Scan...", SP.SP_FileDialogContentsView, "Ctrl+R", win.scan),
                       ("interesting", "Interesting files", SP.SP_FileDialogDetailedView, None, win.documents.show_files),
+                      ("index", "Case index", SP.SP_DirOpenIcon, None, win.show_index),
                       ("malicious", "Malicious files", SP.SP_MessageBoxWarning, None,
                        lambda: win.tabs.setCurrentWidget(win.documents.bad)),
                       ("rescan", "Rescan", SP.SP_BrowserReload, None, win.rescan),

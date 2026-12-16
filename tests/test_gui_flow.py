@@ -410,3 +410,39 @@ def test_document_tabs(qapp, fake, monkeypatch):
         assert win.tabs.indexOf(view.bad) == -1
     finally:
         win.close()
+
+
+def test_saved_case_view_and_offline_index(qapp, fake, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from analizator.gui import model
+    from analizator.gui.index_view import IndexView
+
+    for module in (commands_fs, model):
+        monkeypatch.setattr(module, "scan_partitions", lambda *_: SimpleNamespace(partitions=[]))
+    img, shown = fake
+    win = MainWindow()
+    try:
+        assert win.new_case(str(tmp_path / "saved"))
+        assert win.add_image(img)
+        vol = win.session.catalog
+        vol.build(win.session, lambda: False)
+        vol.results.put(vol.key, "report", "/note.txt", ["saved report", True, ""])
+        win.artifacts.filter.setText("test filter")
+        win.tabs.setCurrentWidget(win.artifacts)
+    finally:
+        win.close()
+    os.remove(img)
+    other = MainWindow(case=str(tmp_path / "saved.noindex"))
+    try:
+        assert other.session is None
+        assert other.artifacts.filter.text() == "test filter"
+        assert other.tabs.currentWidget() is other.artifacts
+        dialog = IndexView(other)
+        dialog.search.setText("hello")
+        dialog.reset()
+        dialog.table.view.selectRow(0)
+        assert "saved report" in dialog.preview.toPlainText()
+        assert not shown
+    finally:
+        other.close()

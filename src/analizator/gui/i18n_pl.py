@@ -2,6 +2,15 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "Case index": "Indeks sprawy", "Reindex": "Przebuduj indeks",
+    "Reindex current volume": "Przebuduj indeks aktywnego woluminu",
+    "Path or text (first 64 KiB of text files)": "Ścieżka lub tekst (pierwsze 64 KiB wybranych plików tekstowych)",
+    "Saved index · filters on this page": "Zapisany indeks · filtry dotyczą bieżącej strony",
+    "No saved index. Open Interesting files to build one.": "Brak indeksu. Otwórz Ciekawe pliki, by go utworzyć.",
+    "Image offline · open Case index": "Obraz niedostępny · otwórz Indeks sprawy",
+    "Indexing · stop in Interesting files": "Indeksowanie · zatrzymaj w zakładce Ciekawe pliki",
+    "Index ready": "Indeks gotowy",
+    "Saved search": "Zapisane wyszukiwanie",
     "Visits and downloads": "Wizyty i pobrania", "Browser": "Przeglądarka", "User": "Użytkownik",
     "Profile": "Profil", "Title / target": "Tytuł / plik docelowy",
     "Export memory": "Eksportuj znaleziska", "Full record (JSON)": "Pełny rekord (JSON)",

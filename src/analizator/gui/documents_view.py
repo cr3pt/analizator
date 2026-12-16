@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analizator.case_index import Volume
 from analizator.commands_fs import printable
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.documents import CATEGORIES, analyze, categories, detections
@@ -77,29 +78,55 @@ class Result(QObject):
 class Work(QRunnable):
     """Own session so browsing and changing the partition never race the image reader."""
 
-    def __init__(self, target: Target, tz: str | None, row: Row | None, history: bool) -> None:
+    def __init__(self, target: Target, tz: str | None, row: Row | None, history: bool,
+                 volume: Volume | None = None, force: bool = False) -> None:
         super().__init__()
         self.target, self.tz, self.row = target, tz, row
+        self.volume, self.force = volume, force
         self.history = history
         self.stop = Event()
         self.result = Result()
 
+    def load(self) -> Any:
+        t, vol = self.target, self.volume
+        if self.row is None and vol and vol.ready() and not self.force:
+            return inventory(vol, self.tz, self.stop)
+        session = Session(t.image, self.tz, t.unlock.pair() if t.unlock else None,
+                          t.unlock.key_id if t.unlock else None)
+        try:
+            session.open_partition(t.partition, t.volume, ("vss", t.shadow) if t.shadow is not None else t.snapshot)
+            if self.row is None:
+                if vol:
+                    vol.build(session, self.stop.is_set, self.force)
+                return inventory(vol or session.fs, self.tz, self.stop)
+            path = self.row["raw"]
+            if vol:
+                vol.check(session.img)
+                if self.history and (cached := vol.results.get(vol.key, "history", path)):
+                    for item in cached[0]:
+                        if item["ts_ns"] is not None:
+                            item["time"] = to_iso(item["ts_ns"], self.tz)
+                    return cached
+            result = (history_rows(session.fs, path, self.tz, self.stop) if self.history else
+                      analyze(session.fs, path, self.row["size"], self.stop.is_set))
+            if vol and not self.stop.is_set():
+                vol.check(session.img)
+                if not self.history or not result[1]:
+                    vol.results.put(vol.key, "history" if self.history else "report", path, result)
+            return result
+        finally:
+            session.close()
+
     def run(self) -> None:
-        t = self.target
         error, result = "", None
         try:
-            session = Session(t.image, self.tz, t.unlock.pair() if t.unlock else None,
-                              t.unlock.key_id if t.unlock else None)
-            try:
-                session.open_partition(t.partition, t.volume, ("vss", t.shadow) if t.shadow is not None else t.snapshot)
-                if self.row is None:
-                    result = inventory(session.fs, self.tz, self.stop)
-                elif self.history:
-                    result = history_rows(session.fs, self.row["raw"], self.tz, self.stop)
-                else:
-                    result = analyze(session.fs, self.row["raw"], self.row["size"], self.stop.is_set)
-            finally:
-                session.close()
+            result = self.load()
+            if self.row is None and self.volume:
+                reports = self.volume.results.items(self.volume.key, "report")
+                for row in result[0]:
+                    if row["raw"] in reports:
+                        row["report"], review, row["hit"] = reports[row["raw"]]
+                        row["status"] = tr("Review") if review else tr("See report")
         except Exception as exc:  # noqa: BLE001 - a worker failure should not close the UI
             error = printable(str(exc)) or type(exc).__name__
         if not self.stop.is_set():
@@ -117,6 +144,7 @@ class Documents(QWidget):
     def __init__(self, win: Any) -> None:
         super().__init__()
         self.win = win
+        self.preferred: str | None = None
         self.task: Work | None = None
         self.loaded = False
         self.local_hits: dict[str, Row] = {}
@@ -142,7 +170,7 @@ class Documents(QWidget):
         preview = QPushButton(tr("Preview"))
         preview.clicked.connect(lambda: self.preview(self.table.selected()))
         self.reload = QPushButton(tr("Refresh"))
-        self.reload.clicked.connect(lambda: self.start(None))
+        self.reload.clicked.connect(lambda: self.start(None, force=True))
         self.cancel = QPushButton(tr("Stop"))
         self.cancel.clicked.connect(self.stop)
         for button in (preview, self.inspect, self.reload, self.cancel):
@@ -186,6 +214,13 @@ class Documents(QWidget):
         if row and not self.win.show_file(row.get("raw", row["path"])):
             self.win._error(tr("No matches"))
 
+    def restore_hits(self, volume: Volume) -> None:
+        for path, (report, _, hit) in volume.results.items(volume.key, "report").items():
+            if hit:
+                self.local_hits[path] = dict(id="-", module="ClamAV", kind=hit, raw=path,
+                                             path=printable(path), detail=report)
+        self.refresh_detections()
+
     def refresh_detections(self) -> None:
         rows = [*self.local_hits.values(), *detections(self.win.artifacts.all_rows)]
         self.bad.set_rows(rows)
@@ -210,6 +245,7 @@ class Documents(QWidget):
     def reset(self) -> None:
         self.stop()
         self.loaded = False
+        self.preferred = None
         self.local_hits.clear()
         self.refresh_detections()
         self.table.set_rows([])
@@ -226,6 +262,8 @@ class Documents(QWidget):
         if self.task:
             self.task.stop.set()
             self.info.setText(tr("Stopped"))
+            if self.task.row is None and self.task.volume:
+                self.win.status.setText(tr("Stopped"))
         self.task = None
         self.cancel.setEnabled(False)
         self.reload.setEnabled(True)
@@ -250,13 +288,17 @@ class Documents(QWidget):
         if row and not self.win.files.open_window(row["raw"]):
             self.win.show_file(row["raw"])
 
-    def start(self, row: Row | None, history: bool = False) -> None:
+    def start(self, row: Row | None, history: bool = False, force: bool = False) -> None:
         target = self.win.target()
         if not target or self.task:
             return
-        self.task = Work(target, self.win.tz, row, history)
+        vol = getattr(self.win.session, "catalog", None)
+        self.reload.setText(tr("Reindex") if vol else tr("Refresh"))
+        self.task = Work(target, self.win.tz, row, history, vol, force)
         self.task.result.ready.connect(self.done)
         self.info.setText(tr("Analyzing file…") if row else tr("Listing files…"))
+        if row is None and vol:
+            self.win.status.setText(tr("Indexing · stop in Interesting files"))
         self.inspect.setEnabled(False)
         self.reload.setEnabled(False)
         self.cancel.setEnabled(True)
@@ -266,6 +308,9 @@ class Documents(QWidget):
         if self.task is None or token is not self.task.stop:
             return
         row, history = self.task.row, self.task.history
+        if row is None and self.task.volume:
+            warning = result[1][0] if not error and result[1] else ""
+            self.win.status.setText(error or printable(str(warning)) or tr("Index ready"))
         self.task = None
         self.stop()
         self.info.setText(error)
@@ -292,15 +337,19 @@ class Documents(QWidget):
         elif row is None:
             rows, errors = result
             self.loaded = True
+            self.local_hits = {r["raw"]: dict(id="-", module="ClamAV", kind=r["hit"], raw=r["raw"],
+                                              path=r["path"], detail=r["report"]) for r in rows if r.get("hit")}
+            self.refresh_detections()
             self.table.set_rows(rows)
             self.rebuild()
             self.info.setText(printable(str(errors[0])) if errors else tr("STATIC_HINT") if rows else tr("No matches"))
         else:
             report, review, hit = result
+            self.local_hits.pop(row["raw"], None)
             if hit:
                 self.local_hits[row["raw"]] = dict(id="-", module="ClamAV", kind=hit, raw=row["raw"],
                                                    path=row["path"], detail=report)
-                self.refresh_detections()
+            self.refresh_detections()
             row["report"] = report
             row["status"] = tr("Review") if review else tr("See report")
             self.info.setText(tr("STATIC_HINT"))
@@ -312,6 +361,8 @@ class Documents(QWidget):
 
     def rebuild(self) -> None:
         active = self.bar.tabData(self.bar.currentIndex()) if self.bar.count() else None
+        if self.loaded and self.preferred:
+            active, self.preferred = self.preferred, None
         self.bar.blockSignals(True)
         while self.bar.count():
             self.bar.removeTab(0)

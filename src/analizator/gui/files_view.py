@@ -154,9 +154,8 @@ class FilesView(QSplitter):
         if self.mode.currentIndex():
             self.search_requested.emit(text)
             return
-        needle = text.casefold()
         try:
-            rows, cut = self.session.find(lambda row: needle in row["path"].casefold())
+            rows, cut = self.session.find_path(text)
         except ERRORS as exc:
             self.failed.emit(str(exc))
             return

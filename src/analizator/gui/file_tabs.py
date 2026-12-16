@@ -4,6 +4,7 @@
 Used inside the Files tab and in the separate preview window (gui/preview_window.py). Evidence text is
 always plain text; all parsing happens in the sandboxed worker through gui/model.Session.
 """
+import sqlite3
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
@@ -23,7 +24,7 @@ from analizator.gui.inspect_tools import FileHeader
 from analizator.gui.model import Session, as_text, format_meta
 from analizator.gui.preview_view import PreviewView
 
-ERRORS = (OSError, ValueError, RuntimeError)
+ERRORS = (OSError, ValueError, RuntimeError, sqlite3.Error)
 
 
 def mail_format(preview: Any, path: str) -> str | None:
