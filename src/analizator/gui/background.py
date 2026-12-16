@@ -5,6 +5,7 @@ The main window stays usable: Files, previews, Artifacts and Timeline can be bro
 child process works. Progress and a Cancel button sit in the status bar (ScanStatus); the output
 goes to the Log tab when the job ends.
 """
+import re
 import time
 from collections.abc import Callable
 
@@ -92,8 +93,24 @@ class BackgroundJob(QObject):
             self.finished.emit(code)
 
 
+_ETA = re.compile(r"(?P<pct>\d{1,2})% ETA (?P<left>[~<][^)]{1,24})")
+
+
+def split_eta(text: str) -> tuple[str, int | None, str | None]:
+    """CLI progress text -> (text without 'NN% ETA ~t', percent, time left); see scan_eta.py."""
+    m = _ETA.search(text)
+    if m is None:
+        return text, None, None
+    rest = (text[:m.start()].rstrip() + text[m.end():]).replace(" )", ")")
+    return rest, int(m["pct"]), m["left"]
+
+
+def elapsed(secs: int) -> str:
+    return f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}" if secs >= 3600 else f"{secs // 60}:{secs % 60:02d}"
+
+
 class ScanStatus(QWidget):
-    """Status bar part: what runs, its last progress line, elapsed time and Cancel."""
+    """Status bar part: what runs, its last progress line, elapsed time, time left and Cancel."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -111,13 +128,15 @@ class ScanStatus(QWidget):
             lay.addWidget(w)
         self.cancel.clicked.connect(lambda: self.job and self.job.cancel())
         self._progress = ""
+        self._left: str | None = None
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._render)
         self.hide()
 
     def watch(self, job: BackgroundJob) -> None:
-        self.job, self._progress = job, ""
+        self.job, self._progress, self._left = job, "", None
         job.progress.connect(self._on_progress)
+        self.bar.setRange(0, 0)
         self.bar.show()
         self.cancel.show()
         self.show_btn.hide()
@@ -133,7 +152,12 @@ class ScanStatus(QWidget):
         self.text.setText(text)
 
     def _on_progress(self, text: str) -> None:
-        self._progress = text
+        self._progress, pct, self._left = split_eta(text)
+        if pct is None:
+            self.bar.setRange(0, 0)
+        else:
+            self.bar.setRange(0, 100)
+            self.bar.setValue(pct)
         self._render()
 
     def _render(self) -> None:
@@ -141,7 +165,8 @@ class ScanStatus(QWidget):
             return
         secs = int(time.monotonic() - self.job.started)
         tail = f": {self._progress}" if self._progress else ""
-        self.text.setText(f"{self.job.job.title} ({secs} s){tail}")
+        left = f" \u00b7 {tr('left')} {self._left}" if self._left else ""
+        self.text.setText(f"{self.job.job.title} ({elapsed(secs)}){tail}{left}")
 
 
 def on_finish(job: BackgroundJob, then: Callable[[int], None]) -> None:

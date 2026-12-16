@@ -56,34 +56,48 @@ SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
+def scan_steps(dets: list[str]) -> list[str]:
+    """One name per walk of the scan, in scan order (a detector with two functions walks twice)."""
+    steps = [name for name, (_, funcs) in SIMPLE.items() if name in dets for _ in funcs]
+    if "shellhistory" in dets or "cron" in dets:
+        steps.append("shellhistory" if "shellhistory" in dets else "cron")
+    return steps + [d for d in ("trash", "clamav", "yara") if d in dets]
+
+
 def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
-                   rules: bytes | None = None) -> Iterator[Artifact]:
+                   rules: bytes | None = None, tracker: Any = None) -> Iterator[Artifact]:
+    """tracker (fs_progress.Tracker): counts the files first, then sees every step's walk."""
     import importlib
 
+    from analizator.worker.tasks.fs_progress import NoTracker
+
     dets = p["detectors"]
+    t = tracker or NoTracker()
+    t.plan(fs, scan_steps(dets))
     for name, (module, funcs) in SIMPLE.items():
         if name in dets:
             mod = importlib.import_module(module)
             for fn in funcs:
-                yield from getattr(mod, fn)(fs, fs.walk(), errors)
+                yield from getattr(mod, fn)(fs, t.walk(fs.walk()), errors)
     if "shellhistory" in dets or "cron" in dets:
         from analizator.artifacts.unix_shell import scan_shell
 
-        yield from scan_shell(fs, fs.walk(), errors, "shellhistory" in dets, "cron" in dets)
+        yield from scan_shell(fs, t.walk(fs.walk()), errors, "shellhistory" in dets, "cron" in dets)
     if "trash" in dets:
         from analizator.artifacts.macos_trash import scan_trash
 
-        yield from scan_trash(fs, fs.walk(), errors)
+        yield from scan_trash(fs, t.walk(fs.walk()), errors)
     if "clamav" in dets:
         from analizator.detect.clamav_scan import scan_clamav
         from analizator.worker.bootstrap import TMP_ENV
 
         # in-process backend (tests only) has no per-run directory: the system temp dir then
-        yield from scan_clamav(fs, fs.walk(), p["clamav"], errors, os.environ.get(TMP_ENV) or tempfile.gettempdir())
+        yield from scan_clamav(fs, t.walk(fs.walk()), p["clamav"], errors,
+                               os.environ.get(TMP_ENV) or tempfile.gettempdir())
     if "yara" in dets:
         from analizator.detect.yara_scan import scan_yara
 
-        yield from scan_yara(fs, fs.walk(), rules if rules is not None else _worker_rules(), errors)
+        yield from scan_yara(fs, t.walk(fs.walk()), rules if rules is not None else _worker_rules(), errors)
 
 
 def validate_clamav(cfg: Any, wanted: bool) -> dict[str, Any] | None:

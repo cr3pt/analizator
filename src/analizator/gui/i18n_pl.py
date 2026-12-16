@@ -197,7 +197,7 @@ PL: dict[str, str] = {
     "Memory dump (RAM)": "Zrzut pamięci (RAM)",
     "Not a memory dump: the disk image field takes it.": "To nie zrzut pamięci: wpisz go w pole obrazu dysku.",
     "ARCHIVE_DETECTED": "archiwum {fmt}: kliknij Rozpakuj..., aby rozpakować je obok archiwum",
-    "Show artifacts": "Pokaż artefakty", "artifacts": "artefaktów", "errors": "błędów", "done": "gotowe",
+    "Show artifacts": "Pokaż artefakty", "artifacts": "artefaktów", "errors": "błędów", "done": "gotowe", "left": "pozostało",
     "cancelled": "anulowano", "failed": "błąd",
     "A scan is already running. Wait for it or cancel it first.":
         "Skanowanie już trwa. Poczekaj na koniec albo je anuluj.",

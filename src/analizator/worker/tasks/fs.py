@@ -37,7 +37,7 @@ META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page",
-         "query", "snapshot", "key_id"}
+         "query", "snapshot", "key_id", "progress"}
 MAX_SNAP_NAME = 255
 
 
@@ -51,7 +51,7 @@ def validate(params: Any) -> dict[str, Any]:
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
          "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated", "secret_kind": None,
          "container": None, "window": None, "clamav": None, "plugin": "auto", "page": 0, "query": "", "snapshot": None,
-         "key_id": None, **params}
+         "key_id": None, "progress": False, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -61,6 +61,8 @@ def validate(params: Any) -> dict[str, Any]:
             raise TaskParamsError(f"{name} must be a non-negative integer")
     if type(p["path"]) is not str or not p["path"].startswith("/") or type(p["recursive"]) is not bool:
         raise TaskParamsError("path must be absolute and recursive a bool")
+    if type(p["progress"]) is not bool:
+        raise TaskParamsError("progress must be a bool")
     if p["op"] == "search":
         from analizator.detect.search import validate as validate_patterns
 
@@ -123,12 +125,21 @@ def children(fs: Any, path: str) -> Iterator[FileEntry]:
         yield e
 
 
-def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str]) -> Iterator[Artifact]:
+def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any = None) -> Iterator[Artifact]:
     from analizator.detect.hashlist import digest_files
+    from analizator.worker.tasks.fs_progress import NoTracker
 
-    for e, d in digest_files(fs, fs.walk(), errors, p["max_size"]):
+    t = tracker or NoTracker()
+    t.plan(fs, ["hashes"])
+    for e, d in digest_files(fs, t.walk(fs.walk()), errors, p["max_size"]):
         yield Artifact("detect.hashlist", "file_digest", e.path, e.mtime_ns,
                        {"size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256})
+
+
+def _tracker(ch: Channel) -> Any:
+    from analizator.worker.tasks.fs_progress import Tracker
+
+    return Tracker(lambda d: ch.artifact(Artifact(META_MODULE, "scan_progress", "/", None, d)))
 
 
 def open_fs(image: Any, size: int, volume: int, secret: str | None = None, kind: str | None = None,
@@ -226,7 +237,9 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         for a in recover_messages(fs, fs.walk(p["path"]), p["max_size"], errors):
             ch.artifact(a)
     else:
-        arts = scan_artifacts(fs, p, errors) if p["op"] == "scan" else digest_artifacts(fs, p, errors)
+        tracker = _tracker(ch) if p["progress"] else None
+        arts = scan_artifacts(fs, p, errors, tracker=tracker) if p["op"] == "scan" \
+            else digest_artifacts(fs, p, errors, tracker)
         for a in arts:
             ch.artifact(a)
     for msg in dict.fromkeys([*errors, *getattr(fs, "errors", [])]):
