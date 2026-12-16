@@ -152,6 +152,7 @@ class CaseDB:
         return [dict(r) for r in self._db.execute("SELECT * FROM bookmarks ORDER BY id")]
 
     def add_artifact(self, a: Artifact) -> int:
+        a = a.normalized_time()
         with self._db:
             cur = self._db.execute(
                 "INSERT INTO artifacts (module, kind, source_path, timestamp_ns, data, attack)"
