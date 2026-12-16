@@ -19,6 +19,7 @@ from analizator.gui.dialogs import ask_text, message, pick_save
 from analizator.gui.files_view import ERRORS
 from analizator.gui.i18n import tr
 from analizator.gui.incident import super_timeline
+from analizator.gui.relations_view import Relations
 from analizator.gui.tables import FilterTable
 
 if TYPE_CHECKING:
@@ -39,6 +40,9 @@ class CaseTabs:
         self.timeline = FilterTable(TIMELINE_COLUMNS)
         self.dashboard = Dashboard()
         self.dashboard.locate.connect(self.locate_event)
+        self.relations = Relations()
+        self.relations.locate.connect(self.locate_event)
+        self.relations.members.opener = lambda row, key: self.win.open_row(self.relations.members, row, key)
         self.dashboard.opener = lambda row, key: self.win.open_row(self.dashboard, row, key)
         self.dates = DateFilterBar(lambda: self.win.tz)  # T-063c: also narrows the artifacts
         self.dates.changed.connect(self._range_changed)
@@ -70,6 +74,12 @@ class CaseTabs:
         tabs.insertTab(2, self.timeline, tr("Super Timeline"))
         tabs.insertTab(3, self.annotations, tr("Notes && tags"))
         tabs.insertTab(4, self.dashboard, tr("Incident Dashboard"))
+        tabs.insertTab(5, self.relations, tr("Correlations"))
+        tabs.currentChanged.connect(self._tab_changed)
+
+    def _tab_changed(self, index: int) -> None:
+        if self.win.tabs.widget(index) is self.relations:
+            self.relations.populate()
 
     def locate_event(self, ident: int) -> None:
         for i, row in enumerate(self.timeline.model.rows):
@@ -121,6 +131,7 @@ class CaseTabs:
     def refresh(self) -> None:
         self.win.refresh_artifacts()
         self.dashboard.refresh(self.win.artifacts.all_rows)
+        self.relations.refresh(self.win.artifacts.all_rows)
         self.timeline.set_rows([])
         self.coverage.clear()
         try:
@@ -186,6 +197,9 @@ class CaseTabs:
     def current_target(self) -> tuple[str, str] | None:
         """What a note or tag applies to: the selected artifact, the selected file, or the evidence."""
         current = self.win.tabs.currentWidget()
+        if current is self.relations:
+            item = self.relations.members.selected()
+            return ("artifact", str(item["id"])) if item else None
         if current is self.dashboard:
             item = self.dashboard.selected()
             return ("artifact", str(item["id"])) if item else None

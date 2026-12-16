@@ -146,3 +146,16 @@ najwyższą wagę przypisaną przez detektory, a w jej obrębie najnowsze wpisy.
 Wybierz datowany wpis i kliknij **Pokaż na osi czasu**, aby przejść do jego ID.
 Filtry osi pozostają aktywne. Każdy zapisany artefakt jest liczony osobno,
 również po ponownym skanowaniu. Waga znaleziska sama nie potwierdza incydentu.
+
+## Korelacje
+
+Otwórz **Korelacje**, aby pogrupować artefakty całej sprawy według wspólnego
+SHA-256, identyfikatora binarnego, URL, ścieżki lub polecenia. GUID procesu
+porównywany jest w obrębie nazwy komputera, a PID między wtyczkami dla tej samej
+ścieżki zrzutu. Grupa wymaga różnych typów źródeł albo tego samego SHA-256
+pod różnymi ścieżkami. Powtórne skany mogą zwiększyć liczebność grupy.
+
+Wybierz grupę, sprawdź pola w dolnej tabeli i przejdź z datowanego wpisu na oś czasu.
+Wspólna wartość może wystąpić na wielu komputerach lub w różnych okresach.
+Zweryfikuj źródło i czas przed wyciągnięciem wniosków. Grupy są wyliczane
+lokalnie po otwarciu zakładki i nie zmieniają zapisanych artefaktów.

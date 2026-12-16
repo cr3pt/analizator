@@ -336,3 +336,36 @@ def test_child_gets_secret_only_through_environment(qapp):
 
     code, out = runner.run_job(None, Echo("echo", (), env={jobs.SECRET_VAR: "s3cret"}))
     assert code == 0 and out[0] == "s3cret []"
+
+
+def test_incident_tabs(qapp, tmp_path):
+    from analizator.commands import Case
+    from analizator.contracts.types import Artifact
+
+    case = Case(str(tmp_path / "incident.noindex"), "mm", False)
+    url = "https://example.org"
+    try:
+        case.db.add_artifact(Artifact("memory", "memory_url", "/ram", None, {"value": url}))
+        case.db.add_artifact(Artifact("browser", "browser_visit", "/db", 460, {"url": url}))
+    finally:
+        case.close()
+    win = MainWindow()
+    try:
+        assert win.open_case(str(case.dir))
+        ct = win.ct
+        assert len(ct.timeline.all_rows) == 1
+        assert len(ct.dashboard.all_rows) == 2
+        rel = ct.relations
+        win.tabs.setCurrentWidget(rel)
+        assert [r["id"] for r in rel.members.model.rows] == [2, 1]
+        rel.members.view.selectRow(1)
+        assert not rel.jump.isEnabled()
+        rel.members.view.selectRow(0)
+        assert ct.current_target() == ("artifact", "2")
+        rel.jump.click()
+        assert win.tabs.currentWidget() is ct.timeline and ct.timeline.selected()["id"] == 2
+        win.tabs.setCurrentWidget(rel)
+        rel.groups.set_column_filter("value", frozenset({"none"}))
+        assert not rel.members.model.rows
+    finally:
+        win.close()
