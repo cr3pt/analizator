@@ -2,6 +2,8 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "EWF_NEXT_HINT": "Ostatni otwarty segment E01 wskazuje na kolejny plik. Sprawdź listę plików w logu akwizycji.",
+    "EWF_DONE_HINT": "Znaleziono znacznik końca E01 (done). Nie udało się odczytać danych. Sprawdź zakres akwizycji i integralność obrazu.",
     "EWF_READ_HINT": "Błąd odczytu obrazu. Sprawdź kompletność i integralność segmentów E01/Ex01. "
                      "Ten błąd nie potwierdza odrzucenia klucza BitLocker.",
     "Read BitLocker IDs for selected partition": "Odczytaj identyfikatory BitLocker wybranej partycji",

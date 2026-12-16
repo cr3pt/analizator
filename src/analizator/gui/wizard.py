@@ -132,7 +132,12 @@ class PartitionPage(Page):
     @staticmethod
     def _hint(exc: BaseException) -> str:
         if "EWF read failed" in str(exc):
-            return tr("EWF_READ_HINT") + "\n" + str(exc)
+            message = str(exc)
+            if "E01 end=next," in message:
+                return tr("EWF_NEXT_HINT") + " " + message
+            if "E01 end=done," in message:
+                return tr("EWF_DONE_HINT") + " " + message
+            return tr("EWF_READ_HINT") + " " + message
         if is_locked_error(str(exc)):
             return f"{exc}\nGo Back and enter the password, recovery key or .BEK file with its legal basis."
         return str(exc)

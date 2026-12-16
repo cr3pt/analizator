@@ -182,10 +182,30 @@ def read(src: Any) -> Metadata:
     sector = struct.unpack_from("<H", head, 11)[0] or 512
     if sector not in (512, 4096):
         raise BitLockerError(f"unsupported sector size {sector}")
-    copies = [b for b in (_block(src, o) for o in offsets) if b is not None]
-    if not copies:
+    from analizator.imageio.ewf import EwfReadError
+
+    selected = None
+    failure: OSError | EwfReadError | None = None
+    for offset in offsets:
+        try:
+            copy = _block(src, offset)
+        except (OSError, EwfReadError) as exc:
+            if failure is None:
+                failure = exc
+            continue
+        if copy is None:
+            continue
+        if copy[2]:
+            selected = copy
+            break
+        if selected is None:
+            selected = copy
+    # Keep the existing To Go fallback only if all reads completed.
+    if failure is not None and (selected is None or not selected[2]):
+        raise failure
+    if selected is None:
         raise BitLockerError("no readable FVE metadata block")
-    block, valid, crc_ok = next((c for c in copies if c[2]), copies[0])
+    block, valid, crc_ok = selected
     m = _parse(block, valid, togo, sector, gtype == GUID_EOW)
     m.crc_ok = crc_ok
     return m
