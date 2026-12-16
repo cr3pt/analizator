@@ -1,0 +1,47 @@
+"""Per-open parent-side counters for a background thread, independent of Qt.
+
+Counts read requests and bytes returned by the evidence handler. This is IPC
+traffic, including rereads, not the logical position in a compressed image.
+No paths, payloads, worker text, or unlock parameters are retained.
+"""
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+_local = threading.local()
+
+
+class OpenProgress:
+    def __init__(self) -> None:
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._requests = self._bytes = 0
+
+    @contextmanager
+    def track(self) -> Iterator[None]:
+        """Scope tracking to synchronous supervisor calls made by this thread."""
+        previous = current_progress()
+        _local.progress = self
+        try:
+            yield
+        finally:
+            _local.progress = previous
+
+    def cancel(self) -> None:
+        self._stop.set()
+
+    def cancelled(self) -> bool:
+        return self._stop.is_set()
+
+    def record(self, length: int) -> None:
+        with self._lock:
+            self._requests += 1
+            self._bytes += length
+
+    def snapshot(self) -> tuple[int, int]:
+        with self._lock:
+            return self._requests, self._bytes
+
+
+def current_progress() -> OpenProgress | None:
+    return getattr(_local, "progress", None)
