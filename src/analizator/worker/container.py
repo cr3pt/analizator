@@ -110,8 +110,8 @@ def open_container(ch: Channel, kind: str, secret: str | None = None) -> Any:
         while len(blobs) <= MAX_SEGMENTS and (size := ch.stat(len(blobs))) is not None:
             blobs.append(RemoteBlob(ch, len(blobs), size))
         if not blobs or len(blobs) > MAX_SEGMENTS:
-            raise RemoteReadError("EWF segment set missing or too large")
-        return imageio.EwfImage(blobs, kind)
+            raise RemoteReadError("EWF/AFF4 file set missing or too large")
+        return imageio.Aff4Image(blobs) if kind == "aff4" else imageio.EwfImage(blobs, kind)
     if kind not in SINGLE_FILE_KINDS:
         raise ValueError(f"unknown container kind {kind!r}")
     size = ch.stat(0)

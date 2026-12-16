@@ -14,6 +14,7 @@ from analizator import commands_fs
 from analizator.commands_fs import _check_tz, printable, select_partition
 from analizator.contracts.types import FileEntry, Partition
 from analizator.fsbackend import InProcessFs, WorkerFs
+from analizator.gui.i18n import tr
 from analizator.isolated import open_evidence
 from analizator.isolated import partition_table as scan_partitions
 from analizator.timeutil import to_iso
@@ -114,12 +115,15 @@ class Session:
         self.fs_type = ""
         self.partition_index: int | None = None  # resolved index of the opened partition
 
-    def open_partition(self, index: int | None, volume: int = 0, snapshot: str | None = None) -> str:
-        """Parsing runs in the sandboxed worker (T-012f2); one short worker per request."""
+    def open_partition(self, index: int | None, volume: int = 0, snapshot: Any = None) -> str:
+        """Parsing runs in the sandboxed worker (T-012f2); one short worker per request.
+        snapshot: APFS snapshot name or ("vss", N) for a Volume Shadow Copy (T-066)."""
         part = select_partition(self.img, index)
+        shadow = snapshot[1] if isinstance(snapshot, tuple) else None
+        snap = None if shadow is not None else snapshot
         if commands_fs.USE_WORKER:
-            fs: Any = WorkerFs(self.img, part, volume=volume, unlock=self.unlock, snapshot=snapshot,
-                                   key_id=self.key_id)
+            fs: Any = WorkerFs(self.img, part, volume=volume, unlock=self.unlock, snapshot=snap,
+                                   key_id=self.key_id, shadow=shadow)
             fs.walk("/", False, lambda e: None)  # opens the filesystem once to fail early
         else:
             fs = InProcessFs(commands_fs.FS_FACTORY(commands_fs._in_process(self.img), part))
@@ -128,9 +132,13 @@ class Session:
         self.partition_index = part.index
         return self.fs_type
 
-    def snapshots(self, volume: int = 0) -> list[tuple[str, str]]:
-        """(label, name) of the APFS snapshots of volume in the opened partition (T-010d4)."""
+    def snapshots(self, volume: int = 0) -> list[tuple[str, Any]]:
+        """(label, name) of the APFS snapshots of volume in the opened partition (T-010d4), or
+        (label, ("vss", N)) of the Volume Shadow Copies of an NTFS partition (T-066)."""
         fs = self._need_fs()
+        if self.fs_type == "ntfs" and isinstance(fs, WorkerFs):
+            return [(f"{tr('Shadow copy')} {s.get('index')} ({self._when(s.get('creation_ns'))})",
+                     ("vss", int(s["index"]))) for s in fs.vss_stores() if type(s.get("index")) is int]
         if self.fs_type != "apfs" or not isinstance(fs, WorkerFs):
             return []
         out = []
@@ -142,6 +150,9 @@ class Session:
                 when = to_iso(ns, self.tz) if type(ns) is int and ns > 0 else "?"
                 out.append((f"{s.get('name')} ({when})", str(s.get("name"))))
         return out
+
+    def _when(self, ns: Any) -> str:
+        return to_iso(ns, self.tz) if type(ns) is int and ns > 0 else "?"
 
     def _need_fs(self) -> Any:
         if self.fs is None:

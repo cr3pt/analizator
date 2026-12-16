@@ -95,6 +95,13 @@ Volatility dziala w sandboxie workera bez sieci, wiec symbole musza byc lokalnie
     analizator memory vol mem.raw --os windows --symbols ~/vol-symbols --case ~/sprawa
     analizator memory vol guest.elf --plugin linux.pslist --plugin linux.bash --json
 
+## Wirtualny obraz tylko do odczytu: `expose` (opcjonalnie, T-070)
+`analizator expose OBRAZ PUSTY_KATALOG` pokazuje zdekodowany obraz (i partycje) jako pliki tylko do odczytu
+dla innych narzedzi. Wymaga biblioteki FUSE hosta (pakiet `mfusepy` instaluje sie z `analizator[all]`):
+- Linux: `sudo apt install fuse3` (albo `dnf install fuse3`); odmontowanie: Ctrl+C albo `fusermount3 -u KATALOG`.
+- macOS: macFUSE (https://macfuse.github.io, wymaga zgody na rozszerzenie systemowe); montowanie z `nobrowse`, wiec Finder i Spotlight go nie widza; odmontowanie: Ctrl+C albo `umount KATALOG`.
+- Windows: WinFsp (https://winfsp.dev) z komponentem FUSE; niesprawdzone.
+
 ## Windows: `.\install.ps1`
 ```
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -DryRun

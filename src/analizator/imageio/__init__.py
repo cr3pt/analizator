@@ -2,6 +2,7 @@
 import os
 import stat
 
+from analizator.imageio.aff4 import Aff4Image, is_aff4
 from analizator.imageio.archive import HEAD_BYTES, NotADiskImage, archive_format, not_a_disk_image
 from analizator.imageio.dmg import KOLY, DmgImage
 from analizator.imageio.ewf import EWF1, EWF2, LOGICAL, EwfImage
@@ -13,12 +14,12 @@ from analizator.imageio.vhd import VhdImage, is_vhd
 from analizator.imageio.vhdx import VhdxImage, is_vhdx
 from analizator.imageio.vmdk import VmdkImage, is_vmdk
 
-__all__ = ["DmgImage", "EwfImage", "NotADiskImage", "archive_format", "check_not_archive", "Qcow2Image", "RawImage", "SparseBundleImage", "SparseImage", "VhdImage", "VhdxImage", "VmdkImage", "open_image", "sniff"]
+__all__ = ["Aff4Image", "DmgImage", "EwfImage", "NotADiskImage", "archive_format", "check_not_archive", "Qcow2Image", "RawImage", "SparseBundleImage", "SparseImage", "VhdImage", "VhdxImage", "VmdkImage", "open_image", "sniff"]
 ENCRYPTED_DMG = (b"encrcdsa", b"cdsaencr", b"AEA1")
 
 
 def sniff(path: str) -> str:
-    """Return 'e01', 'ex01', 'logical', 'dmg', 'encrypted-dmg', 'sparsebundle', 'sparseimage', 'vhd', 'vmdk',
+    """Return 'e01', 'ex01', 'logical', 'aff4', 'dmg', 'encrypted-dmg', 'sparsebundle', 'sparseimage', 'vhd', 'vmdk',
     'vmdk-descriptor', 'qcow2', 'vhdx', 'archive' (gzip, zip, tar...: see check_not_archive) or 'raw'.
 
     Devices and other non-regular files are raw."""
@@ -30,10 +31,13 @@ def sniff(path: str) -> str:
     with open(path, "rb") as fh:
         first = fh.read(HEAD_BYTES)
         head = first[:8]
-        tail = b""
+        tail = zip_tail = b""
         if st.st_size >= 512:
             fh.seek(st.st_size - 512)
             tail = fh.read(8)
+        if first[:4] == b"PK\x03\x04":
+            fh.seek(max(0, st.st_size - (64 << 10)))
+            zip_tail = fh.read(64 << 10)
     if head.startswith(ENCRYPTED_DMG):
         return "encrypted-dmg"
     if tail[:4] == KOLY:
@@ -56,6 +60,8 @@ def sniff(path: str) -> str:
         return "ex01"
     if head in LOGICAL:
         return "logical"
+    if is_aff4(first, zip_tail):
+        return "aff4"
     return "archive" if archive_format(first) else "raw"
 
 
@@ -96,4 +102,9 @@ def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage 
         raise ValueError("logical evidence files (L01/Lx01) are not disk images")
     if kind in ("e01", "ex01"):
         return EwfImage(path, kind)
+    if kind == "aff4":
+        from analizator.imageio.aff4 import segment_names
+        from analizator.imageio.blob import FileBlob
+
+        return Aff4Image([FileBlob(n) for n in segment_names(path)])  # type: ignore[return-value]
     return RawImage(path)

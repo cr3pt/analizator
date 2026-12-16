@@ -74,11 +74,12 @@ class InProcessFs:
             sink(a)
         return self._errors(errors)
 
-    def digests(self, max_size: int, sink: ArtifactSink, on_progress: ProgressSink | None = None) -> list[str]:
+    def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
+                on_progress: ProgressSink | None = None) -> list[str]:
         from analizator.worker.tasks.fs import digest_artifacts
 
         errors: list[str] = []
-        for a in digest_artifacts(self._fs, {"max_size": max_size}, errors, _tracker(on_progress)):
+        for a in digest_artifacts(self._fs, {"max_size": max_size, "path": path}, errors, _tracker(on_progress)):
             sink(a)
         return self._errors(errors)
 
@@ -97,6 +98,15 @@ class InProcessFs:
 
         errors: list[str] = []
         for a in recover_messages(self._fs, self._fs.walk(path), max_size, errors):
+            sink(a)
+        return self._errors(errors)
+
+    def export(self, path: str, recursive: bool, max_size: int, sink: ArtifactSink) -> list[str]:
+        from analizator.recover import export_messages
+        from analizator.worker.tasks.fs import export_entries
+
+        errors: list[str] = []
+        for a in export_messages(self._fs, export_entries(self._fs, path, recursive), max_size, errors):
             sink(a)
         return self._errors(errors)
 
@@ -124,13 +134,33 @@ class InProcessFs:
         return col.result()
 
 
+class _ControlHandler:
+    """Evidence read handler plus the serve-mode control channel (Stat on the CONTROL index)."""
+
+    def __init__(self, inner: Any, control: int, next_request: Callable[[], int | None]) -> None:
+        self._inner, self._control, self._next = inner, control, next_request
+
+    def __call__(self, req: Any) -> bytes:
+        return bytes(self._inner(req))
+
+    def stat(self, file: int) -> int | None:
+        if file == self._control:
+            return self._next()
+        inner = getattr(self._inner, "stat", None)
+        if inner is None:
+            raise OSError("stat not supported")
+        return inner(file)  # type: ignore[no-any-return]
+
+
 class WorkerFs:
     def __init__(self, img: Any, part: Partition, limits: Limits = FS_LIMITS, volume: int = 0,
                  sandbox: bool = True, unlock: tuple[str, str] | None = None,
-                 snapshot: str | None = None, key_id: str | None = None) -> None:
+                 snapshot: str | None = None, key_id: str | None = None, shadow: int | None = None) -> None:
         self._img, self._part, self._limits, self._volume = img, part, limits, volume
-        self._snapshot, self._key_id = snapshot, key_id
+        self._snapshot, self._key_id, self._shadow = snapshot, key_id, shadow
         self.bitlocker: dict[str, Any] | None = None  # set when the worker unlocked a BitLocker volume
+        self.view_size: int | None = None  # dump/serve: size of the decrypted / shadow-copy view
+        self.on_view_size: Callable[[int], None] | None = None
         self._unlock = unlock
         self._sandbox = sandbox
         self.fs_type = "unknown"
@@ -138,7 +168,8 @@ class WorkerFs:
     def _run(self, params: dict[str, Any], on_artifact: ArtifactSink | None = None,
              on_entry: EntrySink | None = None, meta_kind: str | None = None,
              files: dict[str, bytes] | None = None, limits: Limits | None = None,
-             read_dirs: tuple[str, ...] = (), on_progress: ProgressSink | None = None) -> list[str]:
+             read_dirs: tuple[str, ...] = (), wrap: Callable[[Any], Any] | None = None,
+             on_progress: ProgressSink | None = None) -> list[str]:
         """meta_kind: worker.fs metadata artifact routed to on_artifact (others are dropped);
         scan_progress metadata goes to on_progress, which also asks the worker to send it."""
         from analizator.worker.supervisor import run_worker
@@ -149,6 +180,13 @@ class WorkerFs:
                     self.fs_type = str(a.data.get("fs_type", "unknown"))[:32]
                 elif a.kind == "bitlocker_unlocked":
                     self.bitlocker = dict(a.data)
+                elif a.kind == "view_size":
+                    v = a.data.get("size")
+                    if type(v) is not int or not 0 < v <= self._part.length or self.view_size is not None:
+                        raise WorkerFailed("worker sent a bad view size")
+                    self.view_size = v
+                    if self.on_view_size is not None:
+                        self.on_view_size(v)
                 elif a.kind == "scan_progress" and on_progress is not None:
                     on_progress(dict(a.data))
                 elif a.kind == meta_kind and on_artifact is not None:
@@ -166,11 +204,14 @@ class WorkerFs:
         else:
             handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
             params = {**params, "size": handler.size}
+        if wrap is not None:
+            handler = wrap(handler)
         if on_progress is not None:
             params = {**params, "progress": True}
         res = run_worker(TASK, limits or self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
                          sandbox=self._sandbox, read_dirs=read_dirs, secret=self._unlock[1] if self._unlock else None,
                          params={**params, "volume": self._volume, "snapshot": self._snapshot, "key_id": self._key_id,
+                                 "shadow": self._shadow,
                                  "secret_kind": self._unlock[0] if self._unlock else None})
         errors = list(res.errors)
         if res.status == "failed":
@@ -184,6 +225,12 @@ class WorkerFs:
         """APFS volumes of the container with their snapshots (T-010d1)."""
         out: list[dict[str, Any]] = []
         self._run({"op": "snapshots"}, on_artifact=lambda a: out.append(dict(a.data)), meta_kind="apfs_volume")
+        return out
+
+    def vss_stores(self) -> list[dict[str, Any]]:
+        """Volume Shadow Copies of the (NTFS) partition, oldest first (T-066)."""
+        out: list[dict[str, Any]] = []
+        self._run({"op": "shadows"}, on_artifact=lambda a: out.append(dict(a.data)), meta_kind="vss_store")
         return out
 
     def bitlocker_info(self) -> dict[str, Any]:
@@ -214,8 +261,10 @@ class WorkerFs:
         return self._run({**params, "clamav": clamav}, on_artifact=sink, files=files, limits=limits,
                          read_dirs=read_dirs(clamav), on_progress=on_progress)
 
-    def digests(self, max_size: int, sink: ArtifactSink, on_progress: ProgressSink | None = None) -> list[str]:
-        return self._run({"op": "digests", "max_size": max_size}, on_artifact=sink, on_progress=on_progress)
+    def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
+                on_progress: ProgressSink | None = None) -> list[str]:
+        return self._run({"op": "digests", "max_size": max_size, "path": path}, on_artifact=sink,
+                         on_progress=on_progress)
 
     def search(self, patterns: list[dict[str, Any]], max_hits: int, max_size: int, sink: ArtifactSink,
                path: str = "/") -> list[str]:
@@ -227,10 +276,52 @@ class WorkerFs:
 
         return self._run({"op": "recover", "max_size": max_size, "path": path}, on_artifact=sink, meta_kind=KIND)
 
+    def export(self, path: str, recursive: bool, max_size: int, sink: ArtifactSink) -> list[str]:
+        from analizator.recover import KIND
+
+        return self._run({"op": "export", "path": path, "recursive": recursive, "max_size": max_size},
+                         on_artifact=sink, meta_kind=KIND)
+
     def carve(self, types: list[str], scope: str, sink: ArtifactSink) -> list[str]:
         from analizator.recover import KIND
 
         return self._run({"op": "carve", "types": types, "scope": scope}, on_artifact=sink, meta_kind=KIND)
+
+    def dump(self, sink: Callable[[int, bytes], None]) -> list[str]:
+        """Decoded bytes of the partition in order (T-065); decrypted when the backend has a secret, as
+        in a shadow copy with `shadow`. The worker is untrusted: it announces the view size (at most the
+        partition) first; offsets must be contiguous and chunks bounded. Size: self.view_size."""
+        from analizator.worker.tasks.fs_dump import CHUNK, KIND
+
+        state = {"next": 0}
+
+        def chunk(a: Artifact) -> None:
+            raw, off = a.data.get("b64"), a.data.get("offset")
+            if not isinstance(raw, str) or off != state["next"]:
+                raise WorkerFailed("dump: chunk out of order")
+            try:
+                data = base64.b64decode(raw.encode("ascii"), validate=True)
+            except (binascii.Error, UnicodeEncodeError) as exc:
+                raise WorkerFailed("dump: bad base64") from exc
+            if self.view_size is None or not data or len(data) > CHUNK or off + len(data) > self.view_size:
+                raise WorkerFailed("dump: bad chunk size")
+            sink(off, data)
+            state["next"] = off + len(data)
+
+        errors = self._run({"op": "dump"}, on_artifact=chunk, meta_kind=KIND)
+        if state["next"] != self.view_size:
+            raise WorkerFailed(f"dump: worker sent {state['next']} of {self.view_size} bytes")
+        return errors
+
+    def serve(self, next_request: Callable[[], int | None], sink: ArtifactSink) -> list[str]:
+        """T-070: long-lived worker answering reads; next_request() blocks and returns the encoded
+        request (fs_dump.run_serve) or None to stop. Chunks go to sink unvalidated: the caller checks."""
+        from analizator.worker.tasks.fs_dump import CONTROL, KIND
+
+        def wrap(inner: Any) -> Any:
+            return _ControlHandler(inner, CONTROL, next_request)
+
+        return self._run({"op": "serve"}, on_artifact=sink, meta_kind=KIND, wrap=wrap)
 
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
         got: list[FileEntry] = []

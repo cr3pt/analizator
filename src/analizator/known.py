@@ -100,7 +100,7 @@ def record_hashes(case_db: CaseDB, scope: Scope, fs: Any, db: HashDB, sink: Call
             if hit.kind != GOOD_KIND:
                 sink(hit)
 
-    errors += fs.digests(MAX_SIZE, match, on_progress)
+    errors += fs.digests(MAX_SIZE, match, on_progress=on_progress)
     case_db.add_known(scope.key(), batch)
     return total
 
@@ -111,4 +111,6 @@ def hidden_paths(a: Any, part: Any) -> set[str]:
         return set()
     if not a.case:
         raise ValueError("--hide-known needs --case (a case scanned with --hashdb)")
-    return read_known(a.case, Scope.of(a.image, part.index, getattr(a, "volume", 0), getattr(a, "snapshot", None)))
+    shadow = getattr(a, "shadow", None)
+    view = f"vss:{shadow}" if shadow is not None else getattr(a, "snapshot", None)
+    return read_known(a.case, Scope.of(a.image, part.index, getattr(a, "volume", 0), view))

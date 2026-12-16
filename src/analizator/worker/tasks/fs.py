@@ -7,7 +7,8 @@ The parent exposes ONE partition window as evidence (offsets start at 0). Operat
 - digests: stream "file_digest" artifacts (MD5/SHA-1/SHA-256); the parent matches hash lists
 - search:  full-text / regex hits ("search_hit" artifacts, detect/search.py)
 - preview: safe preview blocks of one file (preview/run.py, T-044)
-- bitlocker: BitLocker metadata and protectors; any BitLocker partition is decrypted first (T-058)
+- bitlocker: BitLocker metadata and protectors; BitLocker, LUKS and (on request) VeraCrypt volumes
+  are decrypted first (T-058, T-071, fs_crypto.py)
 Params are validated strictly; anything unexpected is a hard error (exit 2).
 """
 import base64
@@ -17,14 +18,16 @@ from typing import Any, BinaryIO
 from analizator import __version__
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.worker.client import Channel, RemoteImage
-from analizator.worker.tasks.fs_bitlocker import SECRET_KINDS, valid_key_id
+from analizator.worker.tasks.fs_bitlocker import valid_key_id
 from analizator.worker.tasks.fs_carve import run_carve
+from analizator.worker.tasks.fs_crypto import SECRET_KINDS
 from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_clamav
 
 __all__ = ["SIMPLE", "scan_artifacts"]
 
 OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
-                 "snapshots", "bitlocker"})
+                 "snapshots", "bitlocker", "export", "dump", "serve",
+                 "shadows"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -37,8 +40,9 @@ META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page",
-         "query", "snapshot", "key_id", "progress"}
+         "query", "snapshot", "key_id", "shadow", "progress"}
 MAX_SNAP_NAME = 255
+MAX_SHADOW = 512
 
 
 class TaskParamsError(ValueError):
@@ -51,7 +55,7 @@ def validate(params: Any) -> dict[str, Any]:
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
          "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated", "secret_kind": None,
          "container": None, "window": None, "clamav": None, "plugin": "auto", "page": 0, "query": "", "snapshot": None,
-         "key_id": None, "progress": False, **params}
+         "key_id": None, "shadow": None, "progress": False, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -88,8 +92,11 @@ def validate(params: Any) -> dict[str, Any]:
     snap = p["snapshot"]
     if snap is not None and (type(snap) is not str or not 0 < len(snap) <= MAX_SNAP_NAME):
         raise TaskParamsError(f"snapshot must be a name of 1..{MAX_SNAP_NAME} characters")
+    sh = p["shadow"]
+    if sh is not None and (type(sh) is not int or not 0 < sh <= MAX_SHADOW or snap is not None):
+        raise TaskParamsError(f"shadow must be 1..{MAX_SHADOW} (and not with snapshot)")
     if p["secret_kind"] not in SECRET_KINDS or not valid_key_id(p["key_id"]):
-        raise TaskParamsError("secret_kind must be password, recovery or bek and key_id a GUID")
+        raise TaskParamsError("secret_kind must be password, recovery, bek or veracrypt and key_id a GUID")
     if type(p["max_hits"]) is not int or not 0 < p["max_hits"] <= MAX_HITS:
         raise TaskParamsError(f"max_hits must be 1..{MAX_HITS}")
     dets = p["detectors"]
@@ -125,13 +132,22 @@ def children(fs: Any, path: str) -> Iterator[FileEntry]:
         yield e
 
 
+def export_entries(fs: Any, path: str, recursive: bool) -> Iterator[FileEntry]:
+    """One file, or the files under a directory (all levels, or direct children only)."""
+    top = fs.stat(path)
+    if top.kind != "dir":
+        yield top
+        return
+    yield from fs.walk(path) if recursive else children(fs, path)
+
+
 def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any = None) -> Iterator[Artifact]:
     from analizator.detect.hashlist import digest_files
     from analizator.worker.tasks.fs_progress import NoTracker
 
     t = tracker or NoTracker()
     t.plan(fs, ["hashes"])
-    for e, d in digest_files(fs, t.walk(fs.walk()), errors, p["max_size"]):
+    for e, d in digest_files(fs, t.walk(fs.walk(p["path"])), errors, p["max_size"]):
         yield Artifact("detect.hashlist", "file_digest", e.path, e.mtime_ns,
                        {"size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256})
 
@@ -144,7 +160,8 @@ def _tracker(ch: Channel) -> Any:
 
 def open_fs(image: Any, size: int, volume: int, secret: str | None = None, kind: str | None = None,
             snapshot: str | None = None) -> Any:
-    """APFS container -> libfsapfs (one volume) or own parser (snapshot); anything else -> pytsk3."""
+    """APFS container -> libfsapfs (one volume) or own parser (snapshot); UDF and ISO 9660 ->
+    own parsers (T-069); anything else -> pytsk3."""
     from analizator.fs.apfs import ApfsFileSystem, is_apfs
 
     apfs = size >= 4096 and is_apfs(image)
@@ -158,9 +175,26 @@ def open_fs(image: Any, size: int, volume: int, secret: str | None = None, kind:
         if kind == "recovery":
             return ApfsFileSystem(image, 0, size, volume, recovery_key=secret)
         return ApfsFileSystem(image, 0, size, volume, password=secret)
+    from analizator.fs.udf import UdfFileSystem, is_udf
+
+    if is_udf(image, size):  # before pytsk3: UDF bridge discs also carry ISO 9660, UDF has the full names
+        return UdfFileSystem(image, 0, size)
+    from analizator.fs.iso9660 import Iso9660FileSystem, is_iso9660
+
+    if is_iso9660(image, size):
+        return Iso9660FileSystem(image, 0, size)
     from analizator.fs.tsk import TskFileSystem
 
     return TskFileSystem(image, Partition(0, 0, size, "none", ""))
+
+
+def list_shadows(ch: Channel, image: Any) -> None:
+    """One vss_store artifact per Volume Shadow Copy, oldest first (T-066)."""
+    from analizator.fs.vss import Volume
+
+    for s in Volume(image).stores:
+        ch.artifact(Artifact(META_MODULE, "vss_store", "/", s.creation_ns or None,
+                             {k: (v[:MAX_NAME] if isinstance(v, str) else v) for k, v in s.info.items()}))
 
 
 def list_snapshots(ch: Channel, image: Any, size: int) -> None:
@@ -179,27 +213,58 @@ def list_snapshots(ch: Channel, image: Any, size: int) -> None:
                               "encrypted": not v.fs_flags & 1, "snapshots": snaps}))
 
 
+def _size(view: Any, image: Any, p: dict[str, Any]) -> int:
+    """Window size, or the decrypted volume's size once an encryption layer replaced the image."""
+    return int(p["size"]) if view is image else int(view.info().size)
+
+
+def _shadow(image: Any, index: int) -> Any:
+    from analizator.fs.vss import Volume
+    from analizator.fs.vss_read import ShadowVolume
+
+    return ShadowVolume(Volume(image), index)
+
+
 def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     from analizator.unlock import take_from_env
     from analizator.worker.tasks import fs_bitlocker as bitlocker
+    from analizator.worker.tasks import fs_crypto as crypto
 
     secret = take_from_env()  # first thing: out of os.environ before any evidence is parsed
     image: Any
     if p["container"] is not None:
         from analizator.worker.container import Window, open_container
 
-        image = Window(open_container(ch, p["container"], secret), *p["window"])
+        dmg_secret = None if p["secret_kind"] == "veracrypt" else secret
+        image = Window(open_container(ch, p["container"], dmg_secret), *p["window"])
     else:
         image = RemoteImage(ch, p["size"])
     if p["op"] == "bitlocker":
         return bitlocker.info(ch, image)
-    image = bitlocker.layer(ch, image, p, secret)
+    if p["op"] in ("dump", "serve"):  # decoded bytes of the window; decrypted only with a secret (T-065/T-070)
+        from analizator.worker.tasks.fs_dump import run_dump, run_serve
+
+        src = crypto.layer(ch, image, p, secret) if secret else image
+        size = _size(src, image, p)
+        if p["shadow"] is not None:
+            src = _shadow(src, p["shadow"])
+            size = src.size
+        ch.artifact(Artifact(META_MODULE, "view_size", "/", None, {"size": size}))  # before any chunk
+        return (run_dump if p["op"] == "dump" else run_serve)(ch, src, size)
+    plain = crypto.layer(ch, image, p, secret)
+    p, image = {**p, "size": _size(plain, image, p)}, plain
+    if p["op"] == "shadows":
+        return list_shadows(ch, image)
+    if p["shadow"] is not None:  # T-066: the volume as it was in this shadow copy
+        shadow = _shadow(image, p["shadow"])
+        p, image = {**p, "size": shadow.size}, shadow
     if p["op"] == "carve" and p["scope"] == "all":
         return run_carve(ch, image, p, None)
     if p["op"] == "snapshots":
         return list_snapshots(ch, image, p["size"])
     if fs_factory is None:
-        fs = open_fs(image, p["size"], p["volume"], secret, p["secret_kind"], p["snapshot"])
+        fs_secret = None if p["secret_kind"] == "veracrypt" else secret
+        fs = open_fs(image, p["size"], p["volume"], fs_secret, p["secret_kind"], p["snapshot"])
     else:
         fs = fs_factory(image, Partition(0, 0, p["size"], "none", ""))
     # first message after hello: metadata for the parent, never stored as evidence
@@ -235,6 +300,11 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         from analizator.recover import recover_messages
 
         for a in recover_messages(fs, fs.walk(p["path"]), p["max_size"], errors):
+            ch.artifact(a)
+    elif p["op"] == "export":
+        from analizator.recover import export_messages
+
+        for a in export_messages(fs, export_entries(fs, p["path"], p["recursive"]), p["max_size"], errors):
             ch.artifact(a)
     else:
         tracker = _tracker(ch) if p["progress"] else None

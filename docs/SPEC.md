@@ -24,7 +24,7 @@ Moduly lacza sie przez interfejsy (docs/INTERFACES.md). Pluginy = IngestModule.
 Narzedzia dev: pytest 9.2, ruff 0.17.7 (jawna lista regul w pyproject), mypy 2.4.1 (konfiguracja w pyproject).
 ## §4 Bezpieczenstwo (krytyczne)
 4.1 Dowod tylko jako strumien bajtow, O_RDONLY.
-4.2 Brak auto-montowania; recznie: ro,nobrowse,noowners,noexec,nosuid.
+4.2 Brak auto-montowania; recznie: ro,nobrowse,noowners,noexec,nosuid. Wyjatek T-070 (Marcin 2026-12-15, "tylko do odczytu"): `expose` udostepnia przez FUSE same PLIKI zdekodowanego obrazu/partycji (ro,nosuid,nodev,noexec; macOS + nobrowse,noappledouble,noapplexattr), dekodowanie w workerze; systemu plikow z dowodu nadal nie montujemy.
 4.3 Katalogi robocze/case poza indeksem Spotlight. KOREKTA (T-020a): plik .metadata_never_index dziala tylko w katalogu glownym woluminu, nie w folderze (od Mojave ignorowany). Dla folderu: nazwa konczaca sie .noindex (dziala nadal wg zrodel); dla woluminu roboczego: .metadata_never_index w korzeniu + mdutil -i off. CLI na macOS wymaga nazwy *.noindex dla --case (obejscie: --allow-indexing).
 4.4 Brak dlopen/LoadLibrary/open/Quick Look na plikach z dowodu.
 4.5 Parsery w osobnych procesach, limity zasobow, bez sieci, komunikacja IPC/JSON.

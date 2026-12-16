@@ -28,12 +28,18 @@ class UnlockFields:
         self.kind.addItem(tr("Password"), "password")
         self.kind.addItem(tr("Recovery key (FileVault or BitLocker)"), "recovery")
         self.kind.addItem(tr("BitLocker startup key file (.BEK)"), "bek")
+        self.kind.addItem(tr("VeraCrypt / TrueCrypt password"), "veracrypt")
         self.secret = QLineEdit()
         self.browse = QPushButton(tr("Choose..."))
         self.browse.clicked.connect(self._pick)
         row = QHBoxLayout()
         row.addWidget(self.secret)
         row.addWidget(self.browse)
+        self.pim = QLineEdit()
+        self.pim.setPlaceholderText(tr("PIM (optional)"))
+        self.pim.setMaximumWidth(120)
+        self.pim.setEchoMode(QLineEdit.EchoMode.Password)
+        row.addWidget(self.pim)
         self.key_id = QComboBox()
         self.key_id.setEditable(True)
         self.key_id.addItem(tr("Any protector"), ANY)
@@ -50,7 +56,7 @@ class UnlockFields:
         self._kind_changed()
 
     def widgets(self) -> tuple[QWidget, ...]:
-        return self.kind, self.secret, self.browse, self.key_id, self.basis
+        return self.kind, self.secret, self.browse, self.pim, self.key_id, self.basis
 
     def set_protectors(self, text: str) -> None:
         """Offers the Identifiers listed in a "BitLocker volume is locked" message."""
@@ -70,6 +76,7 @@ class UnlockFields:
         self.secret.setEchoMode(QLineEdit.EchoMode.Normal if bek else QLineEdit.EchoMode.Password)
         self.secret.setPlaceholderText(tr("path of the .BEK file") if bek else "")
         self.browse.setVisible(bek)
+        self.pim.setVisible(self.kind.currentData() == "veracrypt")
 
     def _id_changed(self, _i: int = 0) -> None:
         kind = KIND_OF.get(self._types.get(self.key_id.currentData() or ANY, ""))
@@ -95,4 +102,8 @@ class UnlockFields:
 
     def unlock(self) -> Unlock:
         """Raises ValueError for an empty secret, a missing legal basis or a malformed Identifier."""
-        return Unlock(self.kind.currentData(), self.secret.text(), self.basis.text(), self.chosen_id())
+        pim = self.pim.text().strip() if self.kind.currentData() == "veracrypt" else ""
+        if pim and not pim.isdigit():
+            raise ValueError("PIM must be a number")
+        return Unlock(self.kind.currentData(), self.secret.text(), self.basis.text(), self.chosen_id(),
+                      int(pim) if pim else None)

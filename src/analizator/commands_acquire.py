@@ -99,3 +99,37 @@ def cmd_collect(a: argparse.Namespace) -> int:
               "on the source may have changed (manifest keeps the original). Mount the source read-only "
               "(macOS: mount -u -r, or a snapshot) before collecting.", file=sys.stderr)
     return EXIT_OK
+
+
+def cmd_acquire_memory(a: argparse.Namespace) -> int:
+    """Live RAM of THIS host (T-072): Linux /proc/kcore -> LiME; refused elsewhere with the reason."""
+    from analizator.acquire_memory import capture
+
+    case = _case(a)
+    try:
+        if case:
+            case.audit.append(case.examiner, "memory_acquire_start", "/proc/kcore",
+                              details={"output": a.out, "tool_version": __version__, "host": platform.node()})
+        try:
+            res = capture(a.out)
+        except Exception as exc:
+            if case:
+                case.audit.append(case.examiner, "memory_acquire_failed", "/proc/kcore",
+                                  details={"error": str(exc)[:500]})
+            raise
+        info = {**asdict(res), "format": "lime", "tool_version": __version__, "host": platform.node(),
+                "host_os": f"{platform.system()} {platform.release()}"}
+        _sidecar(a.out + ".json", info)
+        if case:
+            case.audit.append(case.examiner, "memory_acquire_done", a.out, sha256=res.sha256,
+                              details={"md5": res.md5, "sha1": res.sha1, "size": res.size,
+                                       "ranges": len(res.ranges), "unreadable_pages": res.unreadable_pages})
+    finally:
+        if case:
+            case.close()
+    if a.json:
+        _dump(info)
+    else:
+        print(f"{a.out}: {res.size} bytes, {len(res.ranges)} RAM range(s), unreadable pages {res.unreadable_pages}"
+              f"\nMD5 {res.md5}\nSHA1 {res.sha1}\nSHA256 {res.sha256}")
+    return EXIT_OK

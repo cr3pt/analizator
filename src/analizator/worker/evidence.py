@@ -79,7 +79,7 @@ def file_handler(fs: FileSystem, path: str, *, max_read: int = MAX_READ) -> Evid
 # --- File sets (T-037b): the worker decodes the container, the parent only serves file bytes ----
 SINGLE_FILE_KINDS = frozenset({"dmg", "encrypted-dmg", "vmdk", "qcow2", "vhd", "vhdx", "sparseimage"})
 DIR_KINDS = frozenset({"sparsebundle"})
-SEGMENT_KINDS = frozenset({"e01", "ex01"})  # file i = segment i (pyewf.glob order)
+SEGMENT_KINDS = frozenset({"e01", "ex01", "aff4"})  # file i = segment i (pyewf.glob order; AFF4: striped set)
 MAX_SEGMENTS = 20_000
 _DIR_FIXED = ("Info.plist", "token")  # sparsebundle: file 0, 1; file 2 + n = bands/<n in hex>
 
@@ -104,7 +104,11 @@ class FileSetHandler:
         self._dir = FileDir(path) if kind in DIR_KINDS else None
         self._file = None if self._dir or kind in SEGMENT_KINDS else FileBlob(path)
         self._segments: list[Any] = []
-        if kind in SEGMENT_KINDS:
+        if kind == "aff4":
+            from analizator.imageio.aff4 import segment_names
+
+            self._segments = [FileBlob(n) for n in segment_names(path)]
+        elif kind in SEGMENT_KINDS:
             from analizator.imageio.ewf import load_pyewf
 
             names = list(load_pyewf().glob(path))  # segment NAMES from the path; no content parsed

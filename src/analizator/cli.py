@@ -10,6 +10,9 @@ from analizator import (
     commands_acquire,
     commands_bitlocker,
     commands_case,
+    commands_convert,
+    commands_export,
+    commands_expose,
     commands_fs,
     commands_llm,
     commands_memory,
@@ -42,6 +45,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="APFS volume index inside the container (default 0)")
     fsp.add_argument("--snapshot", metavar="NAME|XID",
                      help="APFS: read the volume as it was in this snapshot (see 'snapshots')")
+    fsp.add_argument("--shadow", type=int, metavar="N",
+                     help="NTFS: read the volume as it was in Volume Shadow Copy N (see 'shadows')")
     fsp.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
     fsp.add_argument("--unsafe-no-sandbox", action="store_true",
                      help="DANGEROUS: run evidence parsers without Landlock/seccomp (recorded in the audit log)")
@@ -65,6 +70,12 @@ def build_parser() -> argparse.ArgumentParser:
     aq.add_argument("--json", action="store_true")
     aq.set_defaults(func=commands_acquire.cmd_acquire)
 
+    am = sub.add_parser("acquire-memory", parents=[case],
+                        help="live RAM of this host to LiME (Linux /proc/kcore, root; not macOS/Windows)")
+    am.add_argument("--out", required=True, metavar="FILE.lime", help="new dump file (never overwritten)")
+    am.add_argument("--json", action="store_true")
+    am.set_defaults(func=commands_acquire.cmd_acquire_memory)
+
     co = sub.add_parser("collect", parents=[case], help="logical acquisition of a directory (PAX tar + manifest)")
     co.add_argument("source", help="directory on an unlocked, preferably read-only mounted volume")
     co.add_argument("--out", required=True, metavar="FILE.tar", help="new tar file (never overwritten)")
@@ -81,6 +92,11 @@ def build_parser() -> argparse.ArgumentParser:
     sn.add_argument("image")
     sn.add_argument("--json", action="store_true")
     sn.set_defaults(func=commands_fs.cmd_snapshots)
+
+    vs = sub.add_parser("shadows", parents=[fsp], help="Volume Shadow Copies of an NTFS volume (own parser)")
+    vs.add_argument("image")
+    vs.add_argument("--json", action="store_true")
+    vs.set_defaults(func=commands_fs.cmd_shadows)
 
     bl = sub.add_parser("bitlocker", parents=[fsp], help="BitLocker metadata and protector Identifiers (no key needed)")
     bl.add_argument("image")
@@ -180,6 +196,9 @@ def build_parser() -> argparse.ArgumentParser:
     se.add_argument("--json", action="store_true")
     se.set_defaults(func=commands_search.cmd_search)
     commands_recover.add_parser(sub, [case, fsp])
+    commands_export.add_parser(sub, [case, fsp])
+    commands_convert.add_parser(sub, [case, fsp])
+    commands_expose.add_parser(sub, [case, fsp])
     commands_unpack.add_parser(sub, [case])
     commands_memory.add_parser(sub, case, fsp)
 

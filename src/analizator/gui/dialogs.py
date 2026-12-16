@@ -81,7 +81,8 @@ def ask_yes(parent: QWidget, title: str, text: str) -> bool:
 
 
 LOCKED_HINTS = ("a password is needed", "wrong password", "encrypted and locked", "BitLocker volume is locked",
-                "wrong recovery password", "wrong startup key", "no matching")
+                "wrong recovery password", "wrong startup key", "no matching", "LUKS volume is locked",
+                "VeraCrypt volume is locked")
 
 
 def is_locked_error(text: str) -> bool:

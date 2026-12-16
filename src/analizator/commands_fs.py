@@ -105,10 +105,13 @@ def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
         volume = getattr(a, "volume", 0) or 0
         if not safe:
             print("WARNING: --unsafe-no-sandbox: evidence parsers run WITHOUT OS isolation", file=sys.stderr)
-        snapshot = getattr(a, "snapshot", None)
-        if snapshot is not None and not USE_WORKER:
-            raise ValueError("--snapshot needs the worker")
-        fs = (WorkerFs(img, part, volume=volume, sandbox=safe, unlock=unlock, snapshot=snapshot, key_id=kid)
+        snapshot, shadow = getattr(a, "snapshot", None), getattr(a, "shadow", None)
+        if (snapshot is not None or shadow is not None) and not USE_WORKER:
+            raise ValueError("--snapshot/--shadow need the worker")
+        if snapshot is not None and shadow is not None:
+            raise ValueError("--snapshot (APFS) and --shadow (VSS) exclude each other")
+        fs = (WorkerFs(img, part, volume=volume, sandbox=safe, unlock=unlock, snapshot=snapshot, key_id=kid,
+                       shadow=shadow)
               if USE_WORKER else InProcessFs(FS_FACTORY(_in_process(img), part)))
         yield img, fs, part
         bl = getattr(fs, "bitlocker", None)
@@ -157,6 +160,31 @@ def cmd_ls(a: argparse.Namespace) -> int:
     _warn(errors)
     if hidden:
         print(f"hiding {len(hidden)} known files (NSRL/known-good) of this filesystem", file=sys.stderr)
+    return EXIT_OK
+
+
+def scope_view(a: argparse.Namespace) -> str | None:
+    """APFS snapshot name or "vss:N" for a shadow copy: part of the known-files scope."""
+    shadow = getattr(a, "shadow", None)
+    return f"vss:{shadow}" if shadow is not None else getattr(a, "snapshot", None)
+
+
+def cmd_shadows(a: argparse.Namespace) -> int:
+    """Volume Shadow Copies of an NTFS partition (T-066)."""
+    a.snapshot = a.shadow = None
+    with opened(a) as (_, fs, _part):
+        if not isinstance(fs, WorkerFs):
+            raise ValueError("shadows needs the worker")
+        stores = fs.vss_stores()
+    for s in stores:
+        ns = s.get("creation_ns")
+        s["created"] = to_iso(ns, a.tz) if type(ns) is int and ns > 0 else None
+    if a.json:
+        print(json.dumps({"shadows": stores}, ensure_ascii=False))
+        return EXIT_OK
+    print(f"{len(stores)} shadow cop{'y' if len(stores) == 1 else 'ies'} (use --shadow N)")
+    for s in stores:
+        print(f"  {s['index']:>3}  {s['created'] or '-':<32} {s['shadow_copy_id']}  {printable(str(s['machine']))}")
     return EXIT_OK
 
 
@@ -263,6 +291,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                               details={"partition": part.index, "offset": part.offset,
                                        "volume": getattr(a, "volume", 0),
                                        "snapshot": getattr(a, "snapshot", None),
+                                       "shadow": getattr(a, "shadow", None),
                                        "detectors": dets + (["hashes"] if hdb else []), "hashdb": a.hashdb,
                                        "tool_version": __version__, "sandbox": _sandbox(a), **audit_details(a),
                                        "parser_process": "worker" if USE_WORKER else "in-process",
@@ -292,7 +321,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                   rules[0] if rules else None, clam[0] if clam else None, on_progress=report(0))
             if hdb is not None:
                 tick("hashes", force=True)
-                scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), getattr(a, "snapshot", None))
+                scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), scope_view(a))
                 known = record_hashes(case.db, scope, fs, hdb, store("hashes"), errors,
                                       report(max(len(eta.steps) - 1, 0)))
             fs_type = fs.fs_type

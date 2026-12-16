@@ -15,7 +15,10 @@ PL: dict[str, str] = {
         "Język zmieni się po ponownym uruchomieniu programu analizator.",
     # main window
     "Case": "Sprawa", "Evidence": "Dowody", "File system": "System plików", "Partition": "Partycja",
-    "APFS snapshot": "Snapshot APFS", "Live volume (no snapshot)": "Bieżący wolumin (bez snapshotu)",
+    "APFS snapshot": "Snapshot APFS", "Snapshot / shadow copy": "Snapshot / kopia w tle",
+    "Read the volume as it was in this APFS snapshot or Volume Shadow Copy":
+        "Czytaj wolumin w stanie z tego snapshotu APFS albo kopii w tle (VSS)",
+    "Shadow copy": "Kopia w tle", "Live volume (no snapshot)": "Bieżący wolumin (bez snapshotu)",
     "Read the APFS volume as it was in this snapshot": "Czytaj wolumin APFS w stanie z tego snapshotu",
     "APFS volume": "Wolumen APFS", "APFS volume index inside the container": "Numer wolumenu APFS w kontenerze",
     "No case open": "Brak otwartej sprawy",
@@ -79,6 +82,7 @@ PL: dict[str, str] = {
         "Dowód jest zaszyfrowany (DMG, wolumen APFS z FileVault lub wolumin BitLocker)",
     "Recovery key (FileVault or BitLocker)": "Klucz odzyskiwania (FileVault lub BitLocker)",
     "BitLocker startup key file (.BEK)": "Plik klucza startowego BitLocker (.BEK)",
+    "VeraCrypt / TrueCrypt password": "Hasło VeraCrypt / TrueCrypt", "PIM (optional)": "PIM (opcjonalnie)",
     "BitLocker startup key file": "Plik klucza startowego BitLocker", "Choose...": "Wybierz...",
     "Any protector": "Dowolny protektor", "Key Identifier (BitLocker)": "Identyfikator klucza (BitLocker)",
     "BitLocker: the Identifier shown next to the recovery key (Microsoft account, manage-bde, printout)":
@@ -226,6 +230,17 @@ PL: dict[str, str] = {
     "executable": "plik wykonywalny", "registry hive": "hive rejestru", "linked disk": "powiązany dysk",
     "file on disk": "plik na dysku", "no file on disk": "brak pliku na dysku", "URL in history": "URL w historii",
     "not in disk history": "brak w historii na dysku",
+    # T-064 export and hash list
+    "Export files...": "Eksportuj pliki...", "Hash list...": "Lista hashy...", "Export...": "Eksportuj...",
+    "Export files": "Eksport plików", "Include subfolders": "Z podfolderami",
+    "Keep names (cleaned; default: numbered .bin files and a manifest)":
+        "Zachowaj nazwy (oczyszczone; domyślnie numerowane pliki .bin i manifest)",
+    "Files are written read-only into the case folder, exported/.":
+        "Pliki trafiają tylko do odczytu do folderu sprawy, exported/.",
+    "Open a case and an image first.": "Najpierw otwórz sprawę i obraz.", "Hash list (.csv)": "Lista hashy (.csv)",
+    "Convert image...": "Konwertuj obraz...", "Convert image": "Konwersja obrazu", "Whole image": "Cały obraz",
+    "Selected partition (decrypted if unlocked)": "Wybrana partycja (odszyfrowana, jeśli odblokowana)",
+    "What to write:": "Co zapisać:", "New image (.dd or .E01)": "Nowy obraz (.dd lub .E01)",
     # date filter (T-063)
     "Date:": "Data:", "any date": "dowolna data", "created": "utworzenia", "modified": "modyfikacji",
     "accessed": "dostępu", "changed (metadata)": "zmiany metadanych", "before": "przed", "after": "po",

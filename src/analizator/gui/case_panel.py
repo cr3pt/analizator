@@ -4,6 +4,7 @@
 Labels are PLAIN text; evidence names only ever reach setText of a PlainText label or a list item.
 """
 from collections.abc import Callable
+from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -63,13 +64,13 @@ class CasePanel(QWidget):
         self.volume.setRange(0, 99)
         self.volume.setToolTip(tr("APFS volume index inside the container"))
         self.snapshot = QComboBox()
-        self.snapshot.setToolTip(tr("Read the APFS volume as it was in this snapshot"))
+        self.snapshot.setToolTip(tr("Read the volume as it was in this APFS snapshot or Volume Shadow Copy"))
         self.show_snapshots([])
         form = QFormLayout()
         form.setVerticalSpacing(8)
         form.addRow(label(tr("Partition"), wrap=False), self.parts)
         form.addRow(label(tr("APFS volume"), wrap=False), self.volume)
-        form.addRow(label(tr("APFS snapshot"), wrap=False), self.snapshot)
+        form.addRow(label(tr("Snapshot / shadow copy"), wrap=False), self.snapshot)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 12)
         lay.setSpacing(8)
@@ -83,8 +84,8 @@ class CasePanel(QWidget):
         lay.addLayout(form)
         self.show_case(None, "")
 
-    def show_snapshots(self, snaps: list[tuple[str, str]]) -> None:
-        """snaps: (label, name); the first entry is always the live volume."""
+    def show_snapshots(self, snaps: list[tuple[str, Any]]) -> None:
+        """snaps: (label, APFS snapshot name or ("vss", N)); the first entry is always the live volume."""
         self.snapshot.blockSignals(True)
         self.snapshot.clear()
         self.snapshot.addItem(tr("Live volume (no snapshot)"), None)
