@@ -19,6 +19,12 @@ PL: dict[str, str] = {
     "Disk events": "Zdarzenia z dysku", "Case artifacts only": "Tylko artefakty sprawy",
     "Undated artifacts excluded: {}": "Pominięte artefakty bez daty: {}",
     "Incident Dashboard": "Panel incydentu", "Show on timeline": "Pokaż na osi czasu",
+    "Correlations": "Korelacje", "Match by": "Kryterium", "Scope": "Zakres",
+    "Source types": "Typy źródeł", "Highest severity": "Najwyższa waga",
+    "First dated event": "Pierwsze zdarzenie z datą", "Matching field": "Pole zgodności",
+    "Binary ID": "Identyfikator binarny", "File path": "Ścieżka pliku", "Command": "Polecenie",
+    "PID in dump": "PID w zrzucie", "Process GUID": "GUID procesu",
+    "CORRELATION_NOTE": "Wspólna wartość to trop. Sprawdź komputer, czas i źródła w obrębie sprawy.",
     "All modules": "Wszystkie moduły", "All ATT&CK techniques": "Wszystkie techniki ATT&CK",
     "All case artifacts · {} modules · {} techniques · {} undated":
         "Cała sprawa · moduły: {} · techniki: {} · bez daty: {}",

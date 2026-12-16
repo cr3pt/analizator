@@ -1,7 +1,9 @@
 """Case-wide incident views. No Qt or external images needed."""
+import json
 import unittest
 
 from analizator.gui.incident import overview, super_timeline
+from analizator.gui.relations import correlate
 
 
 def artifact(i, module="memory", ts=123, severity="info", detail="{}", kind="event", path="/a"):
@@ -37,3 +39,42 @@ class IncidentTests(unittest.TestCase):
         self.assertEqual((stats.first, stats.last), ("-1", "77"))
         self.assertEqual([r["id"] for r in stats.findings], [4, 1, 3, 2, 5])
         self.assertFalse(overview([]).first)
+
+    def test_url_groups(self):
+        url = "https://example.org/a"
+        rows = [artifact(i, kind="memory_url", ts=None, detail=json.dumps({"value": url})) for i in range(50)]
+        self.assertFalse(correlate(rows))
+        rows.append(artifact(50, "browser", kind="browser_download", severity="high",
+                             detail=json.dumps({"urls": [url, url]})))
+        group, = correlate(rows)
+        self.assertEqual((group["count"], group["sources"], group["severity"]), (51, 2, "high"))
+        self.assertEqual(group["matches"][0][1], "urls")
+
+    def test_process_scope(self):
+        def vol(i, path, plugin):
+            return artifact(i, kind="vol_row", path=path, detail=json.dumps({"plugin": plugin, "row": {"PID": 42}}))
+        a, b = vol(1, "/one", "pslist"), vol(2, "/two", "psscan")
+        self.assertFalse(correlate([a, b]))
+        group, = correlate([a, b, vol(3, "/one", "psscan")])
+        self.assertEqual((group["scope"], group["count"]), ("/one", 2))
+
+        def event(i, host, field):
+            data = {"computer": host, "event_id": i, "fields": {field: "{01234567-aaaa-bbbb-cccc-0123456789ab}"}}
+            return artifact(i, "windows.evtx", detail=json.dumps(data))
+        a = event(1, "PC", "ProcessGuid")
+        self.assertFalse(correlate([a, event(2, "other", "ParentProcessGuid")]))
+        group, = correlate([a, event(2, "pc", "ParentProcessGuid")])
+        self.assertEqual(group["scope"], "pc")
+
+    def test_identifiers(self):
+        data = json.dumps({"type": "elf", "build_id": "aa11"})
+        rows = [artifact(1, kind="memory_image", detail=data),
+                artifact(2, "disk", kind="binary_id", path="C:/App/Test", detail=data),
+                artifact(3, "windows.evtx", detail=json.dumps({"fields": {"Image": r"c:\app\test", "CommandLine": "xyz"}})),
+                artifact(4, kind="memory_shell_history", detail='{"command":"xyz"}'),
+                artifact(5, detail="invalid"), artifact(6, detail="null")]
+        self.assertEqual({g["value"] for g in correlate(rows)}, {"aa11", r"c:\app\test", "xyz"})
+        for digest, expected in [("A"*64, 1), ("0"*64, 0), ("bad", 0)]:
+            data = json.dumps({"sha256": digest})
+            self.assertEqual(len(correlate([artifact(1, path="/a", detail=data),
+                                            artifact(2, path="/b", detail=data.lower())])), expected)

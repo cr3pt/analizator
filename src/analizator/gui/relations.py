@@ -1,0 +1,116 @@
+"""Case-local, explainable candidate groups. Never infer identity from timestamps or basenames."""
+import json
+import re
+from collections.abc import Iterator
+from typing import Any
+
+from analizator.commands_fs import printable
+from analizator.gui.i18n import tr
+from analizator.gui.incident import LEVELS, Row, level
+from analizator.memory.correlate import image_key
+
+Key = tuple[str, str, str]  # reason, scope, value
+Match = tuple[Row, str, str]  # original row, field, source type
+_SHA = re.compile(r"[0-9a-fA-F]{64}")
+_GUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) and value.isprintable() and value.strip() else ""
+
+
+def _path(value: Any) -> str:
+    path = _text(value)
+    if _DRIVE.match(path):
+        return path.replace("/", "\\").casefold()
+    return path if path.startswith("/") and path != "/" else ""
+
+
+def _keys(art: Row, data: Row) -> Iterator[tuple[Key, str]]:
+    kind, module = art["kind"], art["module"]
+    fields = data.get("fields") if module == "windows.evtx" else None
+    fields = fields if isinstance(fields, dict) else {}
+    row = data.get("row") if kind == "vol_row" else None
+    row = row if isinstance(row, dict) else {}
+    digest = _text(data.get("sha256"))
+    if _SHA.fullmatch(digest) and digest != "0" * 64:
+        yield ("SHA-256", "", digest.lower()), "sha256"
+    if kind in ("memory_image", "binary_id") and (binary := image_key(data)):
+        if _text(binary[1]):
+            yield ("Binary ID", *binary), {"elf": "build_id", "macho": "uuid", "pe": "key"}[binary[0]]
+    if kind == "memory_backed_image" and data.get("type") in ("elf", "macho", "pe"):
+        yield ("Binary ID", data["type"], _text(data.get("id"))), "id"
+
+    if kind == "memory_url":
+        yield ("URL", "", _text(data.get("value"))), "value"
+    if kind == "browser_visit":
+        yield ("URL", "", _text(data.get("url"))), "url"
+    if kind == "browser_download":
+        urls = data.get("urls")
+        if isinstance(urls, list):
+            for url in urls:
+                yield ("URL", "", _text(url)), "urls"
+        yield ("File path", "", _path(data.get("target_path"))), "target_path"
+    if kind in ("shell_command", "memory_shell_history", "cron_job"):
+        yield ("Command", "", _text(data.get("command"))), "command"
+    if module == "linux.journal":
+        yield ("Command", "", _text(data.get("cmdline"))), "cmdline"
+        yield ("File path", "", _path(data.get("exe"))), "exe"
+    if module.startswith("detect.") or module in ("search", "hashlist") or kind == "binary_id":
+        yield ("File path", "", _path(art["path"])), "source_path"
+    if kind == "memory_backed_image" and isinstance(data.get("paths"), list):
+        for path in data["paths"]:
+            yield ("File path", "", _path(path)), "paths"
+    if fields:
+        for name in ("Image", "NewProcessName", "TargetFilename"):
+            yield ("File path", "", _path(fields.get(name))), "fields." + name
+        yield ("Command", "", _text(fields.get("CommandLine"))), "fields.CommandLine"
+        host = _text(data.get("computer")).casefold()
+        for name in ("ProcessGuid", "ParentProcessGuid"):
+            guid = _text(fields.get(name)).lower().strip("{}")
+            if host and _GUID.fullmatch(guid) and guid.replace("-", "").strip("0"):
+                yield ("Process GUID", host, guid), "fields." + name
+    if row:
+        pid = row.get("PID")
+        if type(pid) in (str, int) and re.fullmatch(r"[1-9][0-9]{0,9}", str(pid)) and art["path"]:
+            yield ("PID in dump", art["path"], str(pid)), "row.PID"
+        for name in ("Path", "ImagePathName"):
+            yield ("File path", "", _path(row.get(name))), "row." + name
+
+
+def correlate(artifacts: list[Row]) -> list[Row]:
+    """One inverted index, not a Cartesian product. Repeated scans alone do not form a link."""
+    index: dict[Key, list[Match]] = {}
+    for art in artifacts:
+        try:
+            data = json.loads(art["detail"])
+        except (ValueError, TypeError, RecursionError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        source = art["module"] + "/" + art["kind"]
+        if art["kind"] == "vol_row":
+            source += "/" + _text(data.get("plugin"))
+        if art["module"] == "windows.evtx":
+            source += "/" + str(data.get("event_id", ""))
+        used = set()
+        for key, field in _keys(art, data):
+            if key[2] and key not in used:
+                used.add(key)
+                index.setdefault(key, []).append((art, field, source))
+
+    groups: list[Row] = []
+    for (reason, scope, value), matches in index.items():
+        if len(matches) < 2:
+            continue
+        sources = {source for _, _, source in matches}
+        if len(sources) < 2 and not (reason == "SHA-256" and len({a["path"] for a, _, _ in matches}) > 1):
+            continue
+        matches.sort(key=lambda m: (m[0]["ts_ns"] is None, m[0]["ts_ns"] or 0, m[0]["id"]))
+        top = min(LEVELS.index(level(a)) for a, _, _ in matches)
+        groups.append({"reason": tr(reason), "value": printable(value), "scope": printable(scope),
+                       "count": len(matches), "severity": LEVELS[top], "sources": len(sources),
+                       "matches": matches, "first": matches[0][0]["time"]})
+    groups.sort(key=lambda g: (LEVELS.index(g["severity"]), -g["count"], g["reason"], g["value"]))
+    return groups
