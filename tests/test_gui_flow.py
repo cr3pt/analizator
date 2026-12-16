@@ -369,3 +369,44 @@ def test_incident_tabs(qapp, tmp_path):
         assert not rel.members.model.rows
     finally:
         win.close()
+
+
+def test_document_tabs(qapp, fake, monkeypatch):
+    from time import monotonic
+    from types import SimpleNamespace
+
+    from analizator.gui import documents_view, model
+
+    for module in (commands_fs, model):
+        monkeypatch.setattr(module, "scan_partitions", lambda *_: SimpleNamespace(partitions=[]))
+
+    img, _ = fake
+    monkeypatch.setitem(TREE, "/note.PDF.exe", ("file", b"fixture"))
+    monkeypatch.setattr(documents_view, "analyze", lambda *_: ("static report", True, "Test.Signature"))
+    win = MainWindow()
+    view = win.documents
+
+    def wait_ready():
+        end = monotonic() + 10
+        while view.task and monotonic() < end:
+            qapp.processEvents()
+        assert view.task is None
+
+    try:
+        win.load_image(img)
+        assert not win.actions_by_name["malicious"].isVisible()
+        win.actions_by_name["interesting"].trigger()
+        wait_ready()
+        assert [view.bar.tabData(i) for i in range(view.bar.count())] == ["TXT (MD)", "DoubleExt"]
+        view.bar.setCurrentIndex(1)
+        view.table.view.selectRow(0)
+        view.inspect.click()
+        wait_ready()
+        assert view.report.toPlainText() == "static report"
+        assert view.bar.tabData(2) == "Review"
+        assert win.actions_by_name["malicious"].isVisible()
+        assert win.tabs.indexOf(view.bad) == win.tabs.indexOf(view) + 1
+        view.reset()
+        assert win.tabs.indexOf(view.bad) == -1
+    finally:
+        win.close()

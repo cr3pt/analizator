@@ -171,3 +171,38 @@ Wybierz grupę, sprawdź pola w dolnej tabeli i przejdź z datowanego wpisu na o
 Wspólna wartość może wystąpić na wielu komputerach lub w różnych okresach.
 Zweryfikuj źródło i czas przed wyciągnięciem wniosków. Grupy są wyliczane
 lokalnie po otwarciu zakładki i nie zmieniają zapisanych artefaktów.
+
+## Ciekawe pliki i Złośliwe pliki
+
+Otwórz wolumin i wybierz **Ciekawe pliki** obok raportu. W tle powstaje lista
+przydzielonych plików z bieżącej partycji, woluminu lub migawki. Obejmuje do
+200 000 dopasowań. Zakładki z licznikami pojawiają się tylko dla znalezionych
+kategorii. Filtry korzystają z nazw i rozszerzeń. Na przykład plik
+`places.sqlite` może pojawić się w historii przeglądarek i bazach danych.
+DoubleExt obejmuje też legalne nazwy wieloczłonowe.
+
+Dwuklik otwiera podgląd. Zaznacz plik do 32 MiB i wybierz **Analiza statyczna**,
+żeby policzyć SHA-256 i sprawdzić zawartość. Skrypty dokumentu i makra nie są
+uruchamiane. Wynik można przeszukiwać klawiszem Enter i kopiować. Odczyt
+obiektów PDF obejmuje m.in. skrypty JavaScript i nazwy załączników. W dokumentach
+Office sprawdzane są m.in. powiązania zewnętrzne, VBA i osadzone obiekty.
+Sprawdź komunikaty o błędach, limitach i brakujących narzędziach.
+
+- `python -m pip install '.[gui,documents]'` instaluje dodatki pypdf i oletools
+  (olevba, oleid, mraptor, rtfobj). Opcja `.[all]` również je zawiera.
+- Ustaw `ANALIZATOR_DOCUMENT_TOOLS` na bezwzględną ścieżkę zaufanego katalogu
+  ze skryptami `pdfid.py`, `pdf-parser.py` i `oledump.py`. Używaj zweryfikowanych
+  kopii narzędzi. Nie wskazuj katalogu z badanymi plikami.
+- Lista załączników przez `pdfdetach -list` wymaga Popplera. Na Linuksie
+  program korzysta z bubblewrap i prlimit w /usr/bin, a na macOS z sandbox-exec
+  i Popplera z Homebrew. Przy braku izolacji narzędzie jest pomijane z komunikatem.
+  Na Windows pozostaje analiza obiektów PDF przez pypdf.
+- Opcjonalny ClamAV korzysta z lokalnej biblioteki i bazy systemowej lub
+  zainstalowanej w Analizatorze. Nie wysyła plików do sieci.
+
+**Do sprawdzenia** grupuje sygnały wymagające oceny. **Złośliwe pliki**
+pojawiają się przy trafieniach ClamAV o wysokiej wadze albo zgodności z listą
+szkodliwych skrótów w sprawie. Dwuklik pokazuje szczegóły. Przycisk wyszukania
+na bieżącym woluminie wymaga sprawdzenia źródła, bo ścieżki mogą się powtarzać.
+Ręczne analizy są tymczasowe. Zmiana woluminu usuwa je z widoku. Wyniki pełnych
+skanów zapisane w sprawie są wczytywane niezależnie od wybranej partycji.
