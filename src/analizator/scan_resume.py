@@ -67,7 +67,12 @@ class Checkpoint:
         rows = self.db.execute("SELECT kind,value,n,phys FROM scan_tally WHERE job=? ORDER BY rowid", (self.key,))
         return b"".join(json.dumps([k, v, n, int(p)]).encode() + b"\n" for k, v, n, p in rows)
 
-    def update_tally(self, rows: Any) -> None:
+    def totals(self) -> dict[tuple[str, str], tuple[int, str]]:
+        rows = self.db.execute("SELECT kind,value,n,phys FROM scan_tally WHERE job=? ORDER BY rowid", (self.key,))
+        return {(k, v): (n, p) for k, v, n, p in rows}
+
+    @staticmethod
+    def checked_rows(rows: Any) -> Iterator[tuple[tuple[str, str], int, str]]:
         if type(rows) is not list or len(rows) > 128:
             raise ValueError("invalid memory tally")
         for row in rows:
@@ -78,7 +83,11 @@ class Checkpoint:
                     or not v.isascii() or type(n) is not int or not 0 < n < 2**63
                     or type(p) is not int or not 0 <= p < 2**64):
                 raise ValueError("invalid memory tally value")
-            self.changes[k, v] = n, str(p)
+            yield (k, v), n, str(p)
+
+    def update_tally(self, rows: Any) -> None:
+        for key, n, phys in self.checked_rows(rows):
+            self.changes[key] = n, phys
             if len(self.changes) > 100_000:
                 raise ValueError("too many memory tally changes")
 
