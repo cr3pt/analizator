@@ -288,3 +288,47 @@ def test_wizard_disk_with_memory_dump_scans_then_links(qapp, fake, tmp_path):
             log.index("$ analizator memory correlate")
     finally:
         win.close()
+
+
+def test_bitlocker_partition_round_trip(qapp, monkeypatch):
+    from analizator.contracts.types import Partition
+    from analizator.gui import wizard
+
+    guid = "abcdef01-2222-3333-4444-123456789abc"
+
+    class Demo:
+        partitions = (Partition(7, 0, 500, "none", ""), Partition(9, 500, 450, "none", ""))
+
+        def __init__(self, *args):
+            pass
+
+        def close(self):
+            pass
+
+        def bitlocker_ids(self, index):
+            assert index == 9
+            return f"recovery password Identifier {{{guid}}}"
+
+    monkeypatch.setattr(wizard, "Session", Demo)
+    wiz = OpenWizard(None, "demo", None)
+    wiz.setStartId(wiz.pageIds()[2])
+    wiz.show()
+    try:
+        unlock, part = wiz.pages[2:4]
+        wiz.next()
+        part.parts.setCurrentRow(1)
+        part.ids.click()
+        assert wiz.currentPage() is unlock and unlock.enabled.isChecked()
+        assert unlock.fields.chosen_id() == guid
+        unlock.fields.key_id.setEditText("ABCDEF01")
+        unlock.secret.setText("test")
+        unlock.basis.setText("test")
+        wiz.next()
+        assert part.parts.currentRow() == 1 and wiz.plan.unlock.key_id == guid
+        unlock.fields.set_protectors(f"recovery password Identifier {{{guid}}}; "
+                                     "recovery password Identifier {abcdef01-1234-5678-abcd-000000000000}")
+        unlock.fields.key_id.setEditText("abcdef01")
+        with pytest.raises(ValueError):
+            unlock.fields.chosen_id()
+    finally:
+        wiz.close()

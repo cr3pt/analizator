@@ -71,6 +71,7 @@ class MainWindow(QMainWindow):
         self.case: CaseView | None = None
         self.session: Session | None = None
         self.image: str | None = None
+        self.planned_source: tuple[str, int | None, int] | None = None
         self.unlocks: dict[str, jobs.Unlock] = {}  # image -> password/key, in memory only
         self.known: set[str] = set()  # known-good (NSRL) paths of the opened filesystem
         self.hide_known = known_view.initial()
@@ -195,7 +196,7 @@ class MainWindow(QMainWindow):
         self.mail.image_changed()
         self.case = view
         state = view_state.read(self)
-        source = state.get("source")
+        source = [*self.planned_source, None, None] if self.planned_source else state.get("source")
         if sys.platform == "darwin" and not view.name.endswith(jobs.NOINDEX):
             self._error("This case directory does not end with .noindex: Spotlight may index it and "
                         "commands that change the case will refuse to run. Rename it in Finder.")
@@ -361,10 +362,16 @@ class MainWindow(QMainWindow):
                 largest, best = p.length, i
         if not self.session.partitions:
             self.parts.addItem(tr("whole image"), None)
-        self.parts.setCurrentIndex(best)  # the largest partition is usually the one with the data
+        if self.planned_source and path == self.planned_source[0]:
+            best = self.parts.findData(self.planned_source[1])
+            self.volume.blockSignals(True)
+            self.volume.setValue(self.planned_source[2])
+            self.volume.blockSignals(False)
+        self.parts.setCurrentIndex(best)
         self.parts.blockSignals(False)
         self._update_actions()
-        self._partition_changed()
+        if best >= 0:
+            self._partition_changed()
 
     def _ask_unlock(self, path: str, reason: str) -> bool:
         unlock = ask_unlock(self, path, reason)

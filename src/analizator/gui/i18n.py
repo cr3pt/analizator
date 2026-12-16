@@ -10,6 +10,7 @@ import os
 LANGUAGES = {"en": "English", "pl": "Polski"}
 # longer English texts are kept here under a short key
 EN = {
+    "EWF_READ_HINT": "Image read failed. Verify the complete E01/Ex01 set. This does not establish a wrong key.",
     "STATIC_HINT": "Double-click for preview. Static analysis checks a selected file up to 32 MiB. "
                    "Review indicators and tool errors. No matches do not establish safety.",
     "DETECTION_HINT": "Case-wide ClamAV and known-bad hash matches. Verify the source. "

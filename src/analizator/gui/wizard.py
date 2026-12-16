@@ -54,6 +54,9 @@ class PartitionPage(Page):
         form.addRow(self.info)
         form.addRow(tr("Partition"), self.parts)
         form.addRow(tr("APFS volume"), self.volume)
+        self.ids = QPushButton(tr("Read BitLocker IDs for selected partition"))
+        self.ids.clicked.connect(self.read_ids)
+        form.addRow(self.ids)
         self.body.addLayout(form)
         self.finish_layout()
 
@@ -61,6 +64,7 @@ class PartitionPage(Page):
         self.parts.clear()
         self.error.clear()
         self.volume.setValue(self.plan.volume)
+        self.ids.setEnabled(self.plan.source != "device")
         if self.plan.source == "device":
             self.info.setText("The partitions are read from the new image after acquisition; "
                               "the largest one is opened.")
@@ -74,10 +78,12 @@ class PartitionPage(Page):
             self.info.setText("")
             self.error.setText(printable(self._hint(exc)))
             return
-        self.info.setText(f"{len(parts)} partition(s); the largest is selected." if parts else
+        self.info.setText(f"{len(parts)} partition(s)" if parts else
                           "No partition table: the whole image is one file system.")
         best = max(range(len(parts)), key=lambda i: parts[i].length, default=0)
-        for p in parts:
+        for i, p in enumerate(parts):
+            if not self.plan.auto_partition and p.index == self.plan.partition:
+                best = i
             item = QListWidgetItem(partition_label(p))
             item.setData(ROLE, p.index)
             self.parts.addItem(item)
@@ -87,6 +93,37 @@ class PartitionPage(Page):
             self.parts.addItem(item)
         self.parts.setCurrentRow(best)
 
+    def read_ids(self) -> None:
+        item = self.parts.currentItem()
+        if item is None:
+            return
+        plan = self.plan
+        plan.partition, plan.auto_partition, plan.volume = item.data(ROLE), False, self.volume.value()
+        plan.locked = ""
+        try:
+            with self._session() as session:
+                plan.locked = session.bitlocker_ids(plan.partition)
+        except ERRORS as exc:
+            self.error.setText(printable(self._hint(exc)))
+            return
+        self.wizard().back()
+
+    def cleanupPage(self) -> None:  # noqa: N802 - Qt naming
+        # Back does not call initializePage on an already visited wizard page.
+        item = self.parts.currentItem()
+        if item and self.plan.source != "device":
+            if self.plan.partition != item.data(ROLE):
+                self.plan.locked = ""
+            self.plan.partition, self.plan.auto_partition = item.data(ROLE), False
+            self.plan.volume = self.volume.value()
+        if self.plan.locked:
+            for page_id in self.wizard().pageIds():
+                page = self.wizard().page(page_id)
+                if isinstance(page, UnlockPage):
+                    page.show_ids()
+                    break
+        super().cleanupPage()
+
     def _session(self) -> _Closing:
         unlock = self.plan.unlock
         return _Closing(Session(self.plan.image, None, unlock.pair() if unlock else None,
@@ -94,6 +131,8 @@ class PartitionPage(Page):
 
     @staticmethod
     def _hint(exc: BaseException) -> str:
+        if "EWF read failed" in str(exc):
+            return tr("EWF_READ_HINT") + "\n" + str(exc)
         if is_locked_error(str(exc)):
             return f"{exc}\nGo Back and enter the password, recovery key or .BEK file with its legal basis."
         return str(exc)
@@ -114,6 +153,7 @@ class PartitionPage(Page):
         except ERRORS as exc:
             self.plan.locked = str(exc) if is_locked_error(str(exc)) else ""
             raise ValueError(self._hint(exc)) from exc
+        self.plan.locked = ""
         self.info.setText(f"File system: {fs_type}")
 
 

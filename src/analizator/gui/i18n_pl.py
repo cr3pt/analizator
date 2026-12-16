@@ -2,6 +2,11 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "EWF_READ_HINT": "Błąd odczytu obrazu. Sprawdź kompletność i integralność segmentów E01/Ex01. "
+                     "Ten błąd nie potwierdza odrzucenia klucza BitLocker.",
+    "Read BitLocker IDs for selected partition": "Odczytaj identyfikatory BitLocker wybranej partycji",
+    "No BitLocker identifiers on this partition.": "Nie znaleziono identyfikatorów BitLocker na tej partycji.",
+    "Read partition IDs or enter the full unique BitLocker GUID.": "Odczytaj identyfikatory partycji lub podaj pełny GUID klucza BitLocker.",
     "Case index": "Indeks sprawy", "Reindex": "Przebuduj indeks",
     "Reindex current volume": "Przebuduj indeks aktywnego woluminu",
     "Path or text (first 64 KiB of text files)": "Ścieżka lub tekst (pierwsze 64 KiB wybranych plików tekstowych)",

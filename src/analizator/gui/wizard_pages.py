@@ -258,6 +258,7 @@ class SourcePage(Page):
 
     def check(self) -> None:
         p = self.plan
+        previous = p.image
         p.source = wp.SOURCES[self.kinds.checkedId()]
         p.device, p.kind, p.memory = "", "", ""
         if p.source == "case":
@@ -281,6 +282,8 @@ class SourcePage(Page):
             p.device = self.device.text().strip()
             p.e01_meta = {k: e.text().strip() for k, e in self.meta.items()} if p.acq_format == "e01" else {}
             self.out.setText(p.image)
+        if p.image != previous:
+            p.partition, p.auto_partition, p.unlock, p.locked = None, True, None, ""
         if self.memory.text().strip():
             p.memory = wp.check_memory(self.memory.text())
             self.memory.setText(p.memory)
@@ -316,10 +319,20 @@ class UnlockPage(Page):
             model.item(i).setEnabled(not dmg)  # a DMG takes its password only
         if dmg:
             self.kind.setCurrentIndex(0)
+        if not self.plan.unlock:
+            self.secret.clear()
+            self.fields.key_id.setCurrentIndex(0)
+            self.fields.key_id.setEditText(self.fields.key_id.itemText(0))
         self.fields.set_protectors(self.plan.locked)
         self.info.setText("This disk image is encrypted: its password is needed to read it." if dmg else
                           "Leave this off unless the image or a volume in it (APFS, BitLocker) is encrypted; "
                           "the next page says so when a volume is locked and lists BitLocker Identifiers.")
+
+    def show_ids(self) -> None:
+        self.enabled.setChecked(True)
+        self.fields.set_protectors(self.plan.locked)
+        self.info.setText(printable(f"{tr('Partition')} {self.plan.partition or 0} · {self.plan.locked}"))
+        self.error.clear()
 
     def check(self) -> None:
         self.plan.unlock = self.fields.unlock() if self.enabled.isChecked() else None

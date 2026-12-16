@@ -61,17 +61,26 @@ class UnlockFields:
     def set_protectors(self, text: str) -> None:
         """Offers the Identifiers listed in a "BitLocker volume is locked" message."""
         found = protectors(text)
+        previous = self.key_id.currentData()
+        self._types.clear()
+        self.key_id.clear()
+        self.key_id.addItem(tr("Any protector"), ANY)
         for t, g in found:
             self._types[g] = t
             if self.key_id.findData(g) < 0:
                 self.key_id.addItem(f"{{{g}}}  {tr(t)}", g)
         rec = [g for t, g in found if t == "recovery password"]
-        if rec:
+        if previous and previous in self._types:
+            self.key_id.setCurrentIndex(self.key_id.findData(previous))
+        elif rec:
             self.kind.setCurrentIndex(self.kind.findData("recovery"))
             if len(rec) == 1:
                 self.key_id.setCurrentIndex(self.key_id.findData(rec[0]))
 
     def _kind_changed(self, _i: int = 0) -> None:
+        selected = self._types.get(self.key_id.currentData() or ANY)
+        if selected and KIND_OF.get(selected) != self.kind.currentData():
+            self.key_id.setCurrentIndex(0)
         bek = self.kind.currentData() == "bek"
         self.secret.setEchoMode(QLineEdit.EchoMode.Normal if bek else QLineEdit.EchoMode.Password)
         self.secret.setPlaceholderText(tr("path of the .BEK file") if bek else "")
@@ -95,9 +104,15 @@ class UnlockFields:
         text = self.key_id.currentText().strip()
         if data and text == self.key_id.itemText(self.key_id.currentIndex()):
             return str(data)
+        if re.fullmatch(r"[a-fA-F0-9]{8}", text):
+            matches = [g for g, kind in self._types.items() if g.startswith(text.lower())
+                       and KIND_OF.get(kind) == self.kind.currentData()]
+            if len(matches) != 1:
+                raise ValueError(tr("Read partition IDs or enter the full unique BitLocker GUID."))
+            return matches[0]
         m = re.search(GUID, text)
         if text and text != tr("Any protector") and not m:
-            raise ValueError(f"Identifier is not a GUID: {text!r}")
+            raise ValueError(tr("Read partition IDs or enter the full unique BitLocker GUID."))
         return m.group(0) if m else None
 
     def unlock(self) -> Unlock:
