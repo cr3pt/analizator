@@ -1,5 +1,7 @@
 """Read-only incident views over the full case, independent of Qt and active table filters."""
+from collections import Counter
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from analizator.gui.i18n import tr
@@ -34,3 +36,47 @@ def super_timeline(export: Iterable[Row], artifacts: Iterable[Row]) -> tuple[lis
         rows.append({**art, "origin": origin(art), "source": art["module"], "macb": ""})
     rows.sort(key=lambda r: (r["ts_ns"], r["path"], r["source"], r.get("id", 0)))
     return rows, undated
+
+
+LEVELS = ("critical", "high", "medium", "low", "info", "other")
+
+
+def level(art: Row) -> str:
+    value = str(art.get("severity", "")).casefold()
+    return value if value in LEVELS else "other"
+
+
+@dataclass
+class Overview:
+    levels: Counter[str]
+    modules: Counter[str]
+    techniques: Counter[str]
+    first: str
+    last: str
+    undated: int
+    findings: list[Row]
+
+
+def overview(artifacts: list[Row]) -> Overview:
+    """Count original case rows, including undated ones. Detector levels are left intact."""
+    levels: Counter[str] = Counter()
+    modules: Counter[str] = Counter()
+    techniques: Counter[str] = Counter()
+    undated = 0
+    first = last = None
+    for art in artifacts:
+        levels[level(art)] += 1
+        modules[art["module"]] += 1
+        techniques.update({t.strip() for t in art["attack"].split(",") if t.strip()})
+        ts = art.get("ts_ns")
+        if type(ts) is not int:
+            undated += 1
+            continue
+        if first is None or ts < first["ts_ns"]:
+            first = art
+        if last is None or ts > last["ts_ns"]:
+            last = art
+    findings = sorted(artifacts, key=lambda a: (LEVELS.index(level(a)), a["ts_ns"] is None,
+                                               -(a["ts_ns"] or 0), a["id"]))
+    return Overview(levels, modules, techniques, first["time"] if first else "", last["time"] if last else "",
+                    undated, findings)
