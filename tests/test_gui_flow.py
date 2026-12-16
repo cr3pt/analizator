@@ -21,6 +21,7 @@ pytestmark = pytest.mark.integration
 NS = 1_000_000_000
 TREE = {"/Library": ("dir", b""), "/Library/LaunchAgents": ("dir", b""),
         "/Library/LaunchAgents/evil.plist": ("file", b"<plist/>"), "/note.txt": ("file", b"hello")}
+MTIMES: dict[str, int] = {}  # per-path mtime overrides (default 3 s)
 
 
 class FakeFs:
@@ -30,7 +31,7 @@ class FakeFs:
         base = path.rstrip("/")
         kids = sorted(x for x in TREE if x.rsplit("/", 1)[0] == base)
         for p in kids:
-            yield FileEntry(p, 1, TREE[p][0], len(TREE[p][1]), True, mtime_ns=3 * NS)
+            yield FileEntry(p, 1, TREE[p][0], len(TREE[p][1]), True, mtime_ns=MTIMES.get(p, 3 * NS))
         for p in kids:
             if TREE[p][0] == "dir":
                 yield from self.walk(p)
@@ -221,7 +222,8 @@ def test_files_date_filter_hides_and_lists(qapp, fake, tmp_path):
         note = files.tree.topLevelItem(1)
         assert note.text(0) == "note.txt" and not note.isHidden()
         files.dates.set_values("modified", "before", "01.01.1970 00:00:03")
-        assert files.dates.apply() and note.isHidden() and not files.tree.topLevelItem(0).isHidden()
+        library = files.tree.topLevelItem(0)
+        assert files.dates.apply() and note.isHidden() and library.isHidden()  # no match inside either
         files.dates.set_values("modified", "between", "01.01.1970 00:00:03", "01.01.1970 00:00:03")
         assert files.find_dates() == 2 and not files.found.isHidden()
         assert {r["path"] for r in files.found.all_rows} == {"/note.txt", "/Library/LaunchAgents/evil.plist"}
@@ -232,6 +234,35 @@ def test_files_date_filter_hides_and_lists(qapp, fake, tmp_path):
         assert files.dates.apply() and files.found.all_rows == []  # the list follows the filter
         files.dates.clear()
         assert files.found.isHidden() and not note.isHidden()
+    finally:
+        win.close()
+
+
+def test_date_filter_keeps_only_folders_with_matches(qapp, fake, monkeypatch):
+    """Marcin's NTFS report: "created after 02.12.2024" still listed old folders."""
+    img, _shown = fake
+    monkeypatch.setitem(MTIMES, "/Library/LaunchAgents/evil.plist", 10 * NS)
+    win = MainWindow()
+    files = win.files
+    try:
+        win.load_image(img)
+        library, note = files.tree.topLevelItem(0), files.tree.topLevelItem(1)
+        files.dates.set_values("modified", "after", "01.01.1970 00:00:05")
+        assert files.dates.apply()
+        assert not library.isHidden() and note.isHidden()  # Library holds the only match
+        library.setExpanded(True)
+        agents = library.child(0)
+        assert agents.text(0) == "LaunchAgents" and not agents.isHidden()
+        agents.setExpanded(True)
+        assert agents.child(0).text(0) == "evil.plist" and not agents.child(0).isHidden()
+        files.dates.set_values("modified", "after", "01.01.1970 00:00:11")
+        assert files.dates.apply() and library.isHidden() and note.isHidden()
+        # a folder whose own date matches but holds no matching file is hidden too
+        monkeypatch.setitem(MTIMES, "/Library", 20 * NS)
+        files.dates.set_values("modified", "after", "01.01.1970 00:00:11")
+        assert files.dates.apply() and library.isHidden()
+        files.dates.clear()
+        assert not library.isHidden() and not note.isHidden()
     finally:
         win.close()
 

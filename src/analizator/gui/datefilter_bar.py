@@ -63,8 +63,9 @@ class DateFilterBar(QWidget):
         self.op.currentIndexChanged.connect(lambda _i: self._op_changed())
         top, self.buttons = QHBoxLayout(), QHBoxLayout()  # owners add their own buttons to self.buttons
         top.addWidget(_label(tr("Date:")))
+        self.second_cal = _calendar(self.second)
         for w in (self.field, self.op, self.first, _calendar(self.first), self.and_label, self.second,
-                  _calendar(self.second)):
+                  self.second_cal):
             top.addWidget(w)
         top.addStretch(1)
         self.buttons.addWidget(apply)
@@ -119,7 +120,7 @@ class DateFilterBar(QWidget):
     # -- view ---------------------------------------------------------------------------------
     def _op_changed(self) -> None:
         between = self.op.currentData() == "between"
-        for w in (self.and_label, self.second):
+        for w in (self.and_label, self.second, self.second_cal):
             w.setVisible(between)
 
     def tz_changed(self) -> None:

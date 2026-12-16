@@ -156,7 +156,7 @@ class Session:
         return rows
 
     def find(self, keep: Callable[[dict[str, Any]], bool], limit: int = MAX_FOUND) -> tuple[list[dict[str, Any]], bool]:
-        """Every entry of the volume whose record passes keep (one recursive walk in the worker);
+        """Every file of the volume whose record passes keep, from one recursive walk in the worker;
         (rows, truncated)."""
         found: list[dict[str, Any]] = []
 
