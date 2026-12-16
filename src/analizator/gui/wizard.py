@@ -25,27 +25,19 @@ from analizator.gui.case_tabs import COMMON_ZONES
 from analizator.gui.dialogs import is_locked_error
 from analizator.gui.i18n import tr
 from analizator.gui.model import Session, partition_label
+from analizator.gui.open_task import run_open
 from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.wizard_pages import ERRORS, CasePage, Page, SourcePage, UnlockPage, plain
 
 ROLE = 0x0100  # Qt.ItemDataRole.UserRole
 
 
-class _Closing:
-    def __init__(self, session: Session) -> None:
-        self.session = session
-
-    def __enter__(self) -> Session:
-        return self.session
-
-    def __exit__(self, *exc: object) -> None:
-        self.session.close()
-
-
 class PartitionPage(Page):
     def __init__(self) -> None:
         super().__init__("Partition", "The partition table is read in the sandboxed worker. "
                                       "Next opens the chosen file system once to check that it can be read.")
+        self.active_session: Session | None = None
+        self.timings: list[str] = []
         self.parts = QListWidget()
         self.volume = QSpinBox()
         self.volume.setRange(0, 99)
@@ -61,6 +53,7 @@ class PartitionPage(Page):
         self.finish_layout()
 
     def initializePage(self) -> None:  # noqa: N802 - Qt naming
+        self.release()
         self.parts.clear()
         self.error.clear()
         self.volume.setValue(self.plan.volume)
@@ -72,8 +65,7 @@ class PartitionPage(Page):
             return
         self.parts.setEnabled(True)
         try:
-            with self._session() as s:
-                parts = s.partitions
+            parts = self._session().partitions
         except ERRORS as exc:
             self.info.setText("")
             self.error.setText(printable(self._hint(exc)))
@@ -101,8 +93,9 @@ class PartitionPage(Page):
         plan.partition, plan.auto_partition, plan.volume = item.data(ROLE), False, self.volume.value()
         plan.locked = ""
         try:
-            with self._session() as session:
-                plan.locked = session.bitlocker_ids(plan.partition)
+            session, index = self._session(), plan.partition
+            plan.locked = run_open(self, tr("BitLocker identifiers"), lambda: session.bitlocker_ids(index),
+                                   self.timings.append)
         except ERRORS as exc:
             self.error.setText(printable(self._hint(exc)))
             return
@@ -122,12 +115,22 @@ class PartitionPage(Page):
                 if isinstance(page, UnlockPage):
                     page.show_ids()
                     break
+        self.release()
         super().cleanupPage()
 
-    def _session(self) -> _Closing:
-        unlock = self.plan.unlock
-        return _Closing(Session(self.plan.image, None, unlock.pair() if unlock else None,
-                                       unlock.key_id if unlock else None))
+    def release(self) -> None:
+        session, self.active_session = self.active_session, None
+        if session is not None:
+            session.close()
+
+    def _session(self) -> Session:
+        if self.active_session is None:
+            path, unlock = self.plan.image, self.plan.unlock
+            pair, key_id = (unlock.pair(), unlock.key_id) if unlock else (None, None)
+            self.active_session = run_open(self, tr("Image and partition table"),
+                                           lambda: Session(path, None, pair, key_id),
+                                           self.timings.append, Session.close)
+        return self.active_session
 
     @staticmethod
     def _hint(exc: BaseException) -> str:
@@ -153,11 +156,13 @@ class PartitionPage(Page):
             raise ValueError(self.error.text() or "choose a partition")
         p.auto_partition, p.partition = False, item.data(ROLE)
         try:
-            with self._session() as s:
-                fs_type = s.open_partition(p.partition, p.volume)
+            session, index, volume = self._session(), p.partition, p.volume
+            fs_type = run_open(self, tr("Opening partition"), lambda: session.open_partition(index, volume),
+                               self.timings.append)
         except ERRORS as exc:
             self.plan.locked = str(exc) if is_locked_error(str(exc)) else ""
             raise ValueError(self._hint(exc)) from exc
+        self.release()
         self.plan.locked = ""
         self.info.setText(f"File system: {fs_type}")
 
@@ -260,7 +265,10 @@ class OpenWizard(QWizard):
         self.setOption(QWizard.WizardOption.NoBackButtonOnStartPage)
         self.setWizardStyle(QWizard.WizardStyle.ModernStyle)  # same look on every OS
         self.plan = wp.Plan(examiner=examiner, tz=tz)
-        self.pages = (CasePage(examiner), SourcePage(), UnlockPage(), PartitionPage(), OptionsPage(tz),
+        partition = PartitionPage()
+        self.timings = partition.timings
+        self.finished.connect(partition.release)
+        self.pages = (CasePage(examiner), SourcePage(), UnlockPage(), partition, OptionsPage(tz),
                       SummaryPage())
         ids = [self.addPage(page) for page in self.pages]
         self.options_id = ids[4]

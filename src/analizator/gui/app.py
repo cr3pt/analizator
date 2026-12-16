@@ -9,6 +9,7 @@ import re
 import shlex
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -52,6 +53,7 @@ from analizator.gui.mail_tab import MailTab
 from analizator.gui.memory_model import dump_paths
 from analizator.gui.memory_tab import MemoryTab
 from analizator.gui.model import Session, partition_label
+from analizator.gui.open_task import OpenCancelled, run_open
 from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.tables import FilterTable
 from analizator.imageio import sniff
@@ -291,7 +293,10 @@ class MainWindow(QMainWindow):
         from analizator.gui.wizard_run import execute
 
         wiz = OpenWizard(self, self.examiner, self.tz)
-        return bool(wiz.exec()) and execute(self, wiz.plan)
+        accepted = wiz.exec()
+        for line in wiz.timings:
+            self._log(line)
+        return bool(accepted) and execute(self, wiz.plan)
 
     def set_examiner(self) -> None:
         name = ask_text(self, tr("Examiner"), tr("Name recorded in the audit log:"), self.examiner)
@@ -350,7 +355,10 @@ class MainWindow(QMainWindow):
             self.parts.blockSignals(False)
             self.image = None
             self._update_actions()
-            self.memory.open_failed(path, str(exc))
+            if isinstance(exc, OpenCancelled):
+                self.status.setText(str(exc))
+            else:
+                self.memory.open_failed(path, str(exc))
             return
         self.image = path
         self.ct.dates.set_reference(*self.session.reference())
@@ -385,7 +393,10 @@ class MainWindow(QMainWindow):
         while True:
             unlock = self.unlocks.get(path)
             try:
-                return Session(path, self.tz, unlock.pair() if unlock else None, key_id=unlock.key_id if unlock else None)
+                tz = self.tz
+                pair, key_id = (unlock.pair(), unlock.key_id) if unlock else (None, None)
+                return run_open(self, tr("Image and partition table"),
+                                partial(Session, path, tz, pair, key_id=key_id), self._log, Session.close)
             except ERRORS as exc:
                 if not is_locked_error(str(exc)) or not self._ask_unlock(path, printable(str(exc))):
                     raise
@@ -402,7 +413,9 @@ class MainWindow(QMainWindow):
         self.panel.show_snapshots([])
         if self._reopen() and self.session is not None and self.session.fs_type in ("apfs", "ntfs"):
             try:
-                self.panel.show_snapshots(self.session.snapshots(self.volume.value()))
+                session, volume = self.session, self.volume.value()
+                snapshots = run_open(self, tr("Loading snapshots"), lambda: session.snapshots(volume), self._log)
+                self.panel.show_snapshots(snapshots)
             except ERRORS as exc:
                 self._log(printable(f"snapshots: {exc}"))
 
@@ -432,7 +445,8 @@ class MainWindow(QMainWindow):
             self.actions_by_name["interesting"].setEnabled(True)
         except ERRORS as exc:
             self.status.setText(printable(f"{self.image}: {exc}"))
-            self.memory.open_failed(self.image or "", str(exc))
+            if not isinstance(exc, OpenCancelled):
+                self.memory.open_failed(self.image or "", str(exc))
             return False
         snap = self.snapshot.currentData()
         self.status.setText(f"{printable(self.session.img.info().path)} | {fs_type}"
@@ -444,8 +458,10 @@ class MainWindow(QMainWindow):
         assert self.session is not None and self.image is not None
         while True:
             try:
-                return self.session.open_partition(self.parts.currentData(), self.volume.value(),
-                                                   self.snapshot.currentData(), prefetch_root=True)
+                session = self.session
+                index, volume, snap = self.parts.currentData(), self.volume.value(), self.snapshot.currentData()
+                return run_open(self, tr("Opening partition"),
+                                partial(session.open_partition, index, volume, snap, prefetch_root=True), self._log)
             except ERRORS as exc:
                 if not is_locked_error(str(exc)) or not self._ask_unlock(self.image, printable(str(exc))):
                     raise
