@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
+    QPushButton,
     QStackedWidget,
     QTabWidget,
 )
@@ -39,6 +41,7 @@ from analizator.gui.dialogs import (
     message,
     pick_dir,
     pick_open,
+    pick_save,
 )
 from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.i18n import tr
@@ -72,7 +75,11 @@ class MainWindow(QMainWindow):
         self.files.failed.connect(self._error)
         self.files.export_requested.connect(self.export_files)
         self.files.hashlist_requested.connect(self.hash_list)
+        self.files.search_requested.connect(self.search_contents)
         self.artifacts = FilterTable(ARTIFACT_COLUMNS)
+        export = QPushButton(tr("Export JSON"))
+        export.clicked.connect(self.export_artifact)
+        self.artifacts.toolbar.addWidget(export)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.tabs = QTabWidget()
@@ -440,6 +447,31 @@ class MainWindow(QMainWindow):
             return 1
         return self.run_background(job, then)
 
+    def export_artifact(self) -> None:
+        row = self.artifacts.selected()
+        if self.case is None or row is None:
+            self._error(tr("Select an artifact first."))
+            return
+        out = pick_save(self, tr("Export JSON"), "JSON (*.json)", f"artifact-{row['id']}.json")
+        if out:
+            self.run(jobs.artifact_job(str(self.case.dir), row["id"], out, self.examiner))
+
+    def search_contents(self, text: str) -> None:
+        target = self.target()
+        if self.case is None or target is None:
+            self._error(tr("Open a case and an image first."))
+            return
+        case = self.case
+        before = max((row["id"] for row in self.artifacts.all_rows), default=0)
+
+        def finished(code: int) -> None:
+            if code or self.case is not case or self.target() != target:
+                return
+            rows = [r for r in self.artifacts.all_rows if r["id"] > before and r["kind"] == "search_hit"]
+            self.files.show_hits(rows)
+
+        self.run_background(jobs.search_job(str(case.dir), target, text, self.examiner), finished)
+
     def export_files(self) -> int:
         from analizator.gui.export_flow import export_selected
 
@@ -533,6 +565,7 @@ def run(image: str | None, case: str | None, tz: str | None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     assert isinstance(app, QApplication)
     app.setApplicationName("analizator")
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("analizator.png"))))
     prefs = actions.settings()
     i18n.init(prefs.value("ui/lang", None))  # type: ignore[arg-type]
     theme.apply(app, str(prefs.value("ui/theme", "system")))

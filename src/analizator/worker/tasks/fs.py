@@ -25,7 +25,7 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 
 __all__ = ["SIMPLE", "scan_artifacts"]
 
-OPS = frozenset({"walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
+OPS = frozenset({"browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
                  "snapshots", "bitlocker", "export", "dump", "serve",
                  "shadows"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
@@ -121,6 +121,35 @@ def _validate_container(p: dict[str, Any]) -> None:
     if p["container"] not in KINDS or type(w) is not list or len(w) != 2 or \
             any(type(x) is not int or x < 0 for x in w) or w[1] != p["size"]:
         raise TaskParamsError("container must be a known kind and window [offset, size]")
+
+
+def magic_type(fs: Any, entry: FileEntry) -> str:
+    from analizator.detect.signatures import HEADER_LEN, identify
+
+    if entry.kind != "file" or not entry.allocated:
+        return ""
+    try:
+        sig = identify(fs.read(entry.path, 0, HEADER_LEN))
+    except (OSError, ValueError, RuntimeError, AttributeError):
+        return "unavailable"
+    return f"{sig.name} ({sig.category})" if sig else "unknown"
+
+
+def folder_kind(fs: Any, path: str) -> str:
+    """Inspect one level only. Never classify an unreadable directory as empty."""
+    mask = 0
+    before = len(getattr(fs, "errors", []))
+    try:
+        for entry in children(fs, path):
+            if entry.allocated:
+                mask |= 1 if entry.kind == "dir" else 2
+            if mask == 3:
+                return "Mixed"
+    except (OSError, ValueError, RuntimeError):
+        return "Unknown"
+    if len(getattr(fs, "errors", [])) != before:
+        return "Unknown"
+    return ("Empty", "Folders", "Files")[mask]
 
 
 def children(fs: Any, path: str) -> Iterator[FileEntry]:
@@ -270,17 +299,25 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     # first message after hello: metadata for the parent, never stored as evidence
     ch.artifact(Artifact(META_MODULE, "fs_info", "/", None, {"fs_type": str(fs.fs_type)}))
     errors: list[str] = []
-    if p["op"] == "walk":
+    if p["op"] == "browse":
+        entries_here = list(children(fs, p["path"]))
+        for entry in entries_here:
+            ch.entry(entry)
+            if entry.kind == "dir" and entry.allocated:
+                ch.artifact(Artifact(META_MODULE, "folder_kind", entry.path, None,
+                                     {"kind": folder_kind(fs, entry.path)}))
+    elif p["op"] == "walk":
         entries = fs.walk(p["path"]) if p["recursive"] else children(fs, p["path"])
         for e in entries:
             ch.entry(e)
     elif p["op"] == "stat":
-        ch.entry(fs.stat(p["path"]))
+        entry = fs.stat(p["path"])
+        ch.entry(entry)
         try:
             sizes = {k[:MAX_NAME]: len(v) for k, v in list(fs.xattrs(p["path"]).items())[:256]}
         except (OSError, ValueError, AttributeError) as exc:
             sizes, errors = {}, [f"xattrs: {exc}"]
-        ch.artifact(Artifact(META_MODULE, "xattr_sizes", p["path"], None, {"sizes": sizes}))
+        ch.artifact(Artifact(META_MODULE, "xattr_sizes", p["path"], None, {"sizes": sizes, "magic": magic_type(fs, entry)}))
     elif p["op"] == "read":
         data = fs.read(p["path"], p["offset"], p["length"])
         ch.artifact(Artifact(META_MODULE, "file_data", p["path"], None,

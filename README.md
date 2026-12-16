@@ -90,3 +90,21 @@ python -P scripts/landlock_smoke.py   # tylko Linux
 ```
 CI w GitHub Actions uruchamia sie tylko recznie (zakladka Actions, workflow `ci`).
 Walidacja na prawdziwych bibliotekach i obrazach: `docs/VALIDATION.md`.
+
+## Przeglądanie dowodów
+
+- Na karcie Pliki wyszukuj fragment nazwy lub ścieżki w całym wolumenie. Wyszukiwanie
+  w treści wymaga sprawy. Działa w tle, zapisuje trafienia w artefaktach i obejmuje
+  UTF-8 oraz UTF-16LE. Limit to 1 GiB na plik, 100 trafień na plik i 10 000 łącznie.
+- Kolor katalogu oznacza jego bezpośrednią zawartość. Szary oznacza pusty katalog,
+  niebieski same podkatalogi, zielony same pliki, fioletowy oba rodzaje.
+  Domyślny kolor pozostaje przy braku danych. Metadane zawierają typ z sygnatury.
+- Kliknij nagłówek kolumny, aby filtrować. W podglądzie bazy filtr dotyczy bieżącej
+  strony. W drzewie katalogi pozostają widoczne, aby nadal można było je rozwinąć.
+- Ctrl+F (na macOS Cmd+F) szuka w widocznym podglądzie. Tryby całego pliku
+  przeszukują surowe bajty UTF-8 albo hex. Kolejne trafienia otwierają odpowiedni wiersz Hex.
+- Kopiuj komórkę lub użyj Ctrl+C / Cmd+C na zaznaczeniu. Eksport pliku lub folderu
+  otworzysz z menu podręcznego. Na karcie Artefakty zaznacz wiersz i wybierz Eksportuj JSON.
+  W terminalu użyj `analizator export-artifact 42 --case sprawa.noindex --out wynik.json`.
+
+Autor: Cr3pT[MM] 2026

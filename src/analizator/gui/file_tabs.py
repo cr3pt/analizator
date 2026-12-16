@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from analizator.commands_fs import printable
 from analizator.gui.dump_view import FIRST_CHUNK, DumpView, FileBytes, plain, viewer
 from analizator.gui.i18n import tr
+from analizator.gui.inspect_tools import FileHeader
 from analizator.gui.model import Session, as_text, format_meta
 from analizator.gui.preview_view import PreviewView
 
@@ -100,6 +101,7 @@ class FileTabs(QTabWidget):
         self.session: Session | None = None
         self.path: str | None = None
         self.is_file = False
+        self.header = FileHeader(self)
         self.hex_view = DumpView("hex")
         self.text_pane = TextPane(text_limit)
         self.meta_view = viewer()
@@ -114,6 +116,7 @@ class FileTabs(QTabWidget):
 
     def clear(self) -> None:
         self.session, self.path, self.is_file = None, None, False
+        self.header.set_path("")
         self.hex_view.clear()
         self.text_pane.clear()
         self.meta_view.clear()
@@ -124,6 +127,7 @@ class FileTabs(QTabWidget):
         """Metadata always; hex/text for files (kind None = take it from the metadata)."""
         self.clear()
         self.session, self.path = session, path
+        self.header.set_path(path)
         try:
             meta = session.metadata(path)
             self.meta_view.setPlainText(format_meta(meta))

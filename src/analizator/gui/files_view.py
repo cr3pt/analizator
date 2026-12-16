@@ -4,10 +4,16 @@
 Evidence-derived text is always PLAIN text (QTreeWidgetItem, setPlainText). All parsing happens in the
 sandboxed worker through gui/model.Session. A double click on a file asks for its own preview window.
 """
+import json
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
+    QInputDialog,
+    QLineEdit,
     QPushButton,
     QSplitter,
     QTreeWidget,
@@ -19,6 +25,7 @@ from PySide6.QtWidgets import (
 from analizator.gui.datefilter_bar import DateFilterBar
 from analizator.gui.file_tabs import ERRORS, FileTabs, mail_format
 from analizator.gui.i18n import tr
+from analizator.gui.inspect_tools import enable_copy
 from analizator.gui.model import Session, human_size
 from analizator.gui.preview_window import PreviewWindow
 from analizator.gui.tables import FilterTable
@@ -38,6 +45,7 @@ class FilesView(QSplitter):
     mail_found = Signal(str, str)  # (path, store format): a previewed file is a mailbox (T-055c)
     export_requested = Signal()  # context menu (T-064)
     hashlist_requested = Signal()
+    search_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -45,6 +53,11 @@ class FilesView(QSplitter):
         self.hidden: set[str] = set()  # known-good paths not shown (View > Hide known files)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels([tr(h) for h in TREE_HEADERS])
+        self.filters: dict[int, str] = {}
+        self.tree.header().setSectionsClickable(True)
+        self.tree.header().sectionClicked.connect(self.filter_column)
+        self.tree.header().setToolTip(tr("Click a column to filter. Clear the text to reset."))
+        enable_copy(self.tree)
         self.dates = DateFilterBar(lambda: self.session.tz if self.session else None)
         self.dates.changed.connect(self.apply_dates)
         find = QPushButton(tr("Find in whole volume"))
@@ -61,9 +74,29 @@ class FilesView(QSplitter):
         left = QSplitter(Qt.Orientation.Vertical)
         left.addWidget(self.tree)
         left.addWidget(self.found)
+        self.hits = FilterTable([("path", "Path"), ("offset", "Offset"), ("encoding", "Encoding"),
+                                 ("context", "Context")])
+        self.hits.opener = self._reveal_found
+        self.hits.hide()
+        left.addWidget(self.hits)
         pane = QWidget()
         box = QVBoxLayout(pane)
         box.setContentsMargins(0, 0, 0, 0)
+        self.query = QLineEdit()
+        self.query.setClearButtonEnabled(True)
+        self.query.setPlaceholderText(tr("Search volume"))
+        self.mode = QComboBox()
+        self.mode.addItems([tr("Name or path"), tr("File contents")])
+        self.mode.setToolTip(tr("Content search saves hits in the case. Files over 1 GiB are skipped."))
+        go = QPushButton(tr("Search"))
+        go.clicked.connect(self.search)
+        self.query.returnPressed.connect(self.search)
+        export = QPushButton(tr("Export..."))
+        export.clicked.connect(self.export_requested.emit)
+        bar = QHBoxLayout()
+        for widget in (self.query, self.mode, go, export):
+            bar.addWidget(widget)
+        box.addLayout(bar)
         box.addWidget(self.dates)
         box.addWidget(left, 1)
         self.tabs = FileTabs()
@@ -77,7 +110,12 @@ class FilesView(QSplitter):
         for col, width in enumerate((300, 90, 170, 170, 170, 170)):
             self.tree.setColumnWidth(col, width)
         self.addWidget(pane)
-        self.addWidget(self.tabs)
+        right = QWidget()
+        preview = QVBoxLayout(right)
+        preview.setContentsMargins(0, 0, 0, 0)
+        preview.addWidget(self.tabs.header)
+        preview.addWidget(self.tabs)
+        self.addWidget(right)
         self.setSizes([620, 480])
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._context_menu)
@@ -93,15 +131,79 @@ class FilesView(QSplitter):
     def _context_menu(self, pos: Any) -> None:
         if self.session is None:
             return
-        from PySide6.QtWidgets import QMenu
+        from PySide6.QtWidgets import QApplication, QMenu
 
+        item = self.tree.itemAt(pos)
+        if item is None or item.data(0, PATH_ROLE) is None:
+            return
+        self.tree.setCurrentItem(item)
         menu = QMenu(self.tree)
+        menu.addAction(tr("Copy path"), lambda: QApplication.clipboard().setText(item.data(0, PATH_ROLE)))
+        menu.addAction(tr("Copy cell"), lambda: QApplication.clipboard().setText(item.text(self.tree.columnAt(pos.x()))))
         menu.addAction(tr("Export..."), self.export_requested.emit)
         menu.addAction(tr("Hash list..."), self.hashlist_requested.emit)
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
+    def search(self) -> None:
+        text = self.query.text()
+        self.hits.hide()
+        self.found.hide()
+        self._listing = False
+        if not text or self.session is None:
+            return
+        if self.mode.currentIndex():
+            self.search_requested.emit(text)
+            return
+        needle = text.casefold()
+        try:
+            rows, cut = self.session.find(lambda row: needle in row["path"].casefold())
+        except ERRORS as exc:
+            self.failed.emit(str(exc))
+            return
+        self.found.set_rows([r for r in rows if r["path"] not in self.hidden])
+        self.found.show()
+        if cut:
+            self.failed.emit(tr("Too many results. Narrow the search."))
+
+    def show_hits(self, rows: list[dict[str, Any]]) -> None:
+        from analizator.commands_fs import printable
+
+        hits = []
+        for row in rows:
+            try:
+                data = json.loads(row["detail"])
+            except ValueError:
+                continue
+            if isinstance(data, dict) and row["path"] not in self.hidden:
+                hits.append({"path": row["path"], "offset": data.get("offset"),
+                             "encoding": printable(str(data.get("encoding", ""))),
+                             "context": printable(str(data.get("context", "")))})
+        self.found.hide()
+        self.hits.set_rows(hits)
+        self.hits.show()
+
+    def filter_column(self, column: int) -> None:
+        text, ok = QInputDialog.getText(self, tr("Column filter"), tr("Contains"),
+                                        text=self.filters.get(column, ""))
+        if not ok:
+            return
+        if text:
+            self.filters[column] = text
+        else:
+            self.filters.pop(column, None)
+        self.tree.headerItem().setText(column, tr(TREE_HEADERS[column]) + (" ▼" if text else ""))
+        self.apply_dates()
+
+    def _visible(self, item: QTreeWidgetItem) -> bool:
+        directory = item.data(0, KIND_ROLE) == "dir"
+        return (self._date_visible(item.data(0, PATH_ROLE), directory, item.data(0, TIMES_ROLE))
+                and (directory or all(q.casefold() in item.text(i).casefold() for i, q in self.filters.items())))
+
     def show_root(self, session: Session) -> None:
         self.session = session
+        self.hits.hide()
+        self.hits.set_rows([])
+        self.tabs.clear()
         self.tree.clear()
         self.found.set_rows([])
         self.found.setVisible(False)
@@ -123,6 +225,8 @@ class FilesView(QSplitter):
 
     def clear(self) -> None:
         self.session = None
+        self.hits.hide()
+        self.hits.set_rows([])
         self.tree.clear()
         self.found.set_rows([])
         self.found.setVisible(False)
@@ -170,13 +274,20 @@ class FilesView(QSplitter):
             item.setData(0, PATH_ROLE, row.path)
             item.setData(0, KIND_ROLE, row.kind)
             item.setData(0, TIMES_ROLE, row.ns())
-            item.setHidden(not self._date_visible(row.path, row.is_dir, row.ns()))
+            kind = getattr(self.session, "folder_kinds", {}).get(row.path)
+            colors = {"Empty": ("#687580", "#a9b5c3"), "Folders": ("#2259ac", "#84baff"),
+                      "Files": ("#007857", "#62dcb3"), "Mixed": ("#883ea0", "#dfa1ff")}
+            if kind in colors:
+                dark = self.tree.palette().base().color().lightness() < 128
+                item.setForeground(0, QColor(colors[kind][int(dark)]))
+                item.setToolTip(0, tr(kind))
             if row.is_dir and "deleted" not in row.flags:
                 item.addChild(QTreeWidgetItem(["..."]))
             if parent is None:
                 self.tree.addTopLevelItem(item)
             else:
                 parent.addChild(item)
+            item.setHidden(not self._visible(item))
 
     # -- date filter (T-063b) -------------------------------------------------------------------
     def _date_visible(self, path: str, is_dir: bool, times: dict[str, Any]) -> bool:
@@ -202,8 +313,7 @@ class FilesView(QSplitter):
                 continue
             times = item.data(0, TIMES_ROLE)
             if times is not None:
-                item.setHidden(not self._date_visible(item.data(0, PATH_ROLE), item.data(0, KIND_ROLE) == "dir",
-                                                      times))
+                item.setHidden(not self._visible(item))
             stack.extend(item.child(i) for i in range(item.childCount()))
         if rule is None:
             self._listing = False
@@ -238,6 +348,7 @@ class FilesView(QSplitter):
 
     def find_dates(self) -> int:
         """Every file of the volume that matches the bar, in a sortable table under the tree."""
+        self.hits.hide()
         self._listing = True
         if not self.dates.apply():
             self.failed.emit(self.dates.error)
@@ -250,6 +361,10 @@ class FilesView(QSplitter):
     def _reveal_found(self, row: dict[str, Any], _key: str) -> None:
         if not self.reveal(str(row["path"])):
             self.failed.emit(tr("The file is not in the opened volume."))
+        elif type(row.get("offset")) is int:
+            self.tabs.setCurrentWidget(self.hex_view)
+            self.hex_view.goto.setText(str(row["offset"]))
+            self.hex_view._goto()
 
     def _expand(self, item: QTreeWidgetItem) -> None:
         first = item.child(0) if item.childCount() == 1 else None
