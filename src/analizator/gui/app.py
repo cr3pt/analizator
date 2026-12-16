@@ -445,7 +445,7 @@ class MainWindow(QMainWindow):
         while True:
             try:
                 return self.session.open_partition(self.parts.currentData(), self.volume.value(),
-                                                   self.snapshot.currentData())
+                                                   self.snapshot.currentData(), prefetch_root=True)
             except ERRORS as exc:
                 if not is_locked_error(str(exc)) or not self._ask_unlock(self.image, printable(str(exc))):
                     raise

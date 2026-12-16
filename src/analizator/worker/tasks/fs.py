@@ -25,7 +25,7 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 
 __all__ = ["SIMPLE", "scan_artifacts"]
 
-OPS = frozenset({"index", "history", "browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
+OPS = frozenset({"probe", "index", "history", "browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
                  "snapshots", "bitlocker", "export", "dump", "serve",
                  "shadows"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
@@ -163,7 +163,9 @@ def folder_kind(fs: Any, path: str) -> str:
 def children(fs: Any, path: str) -> Iterator[FileEntry]:
     """Direct children only; relies on walk() yielding a directory's entries before descending."""
     base = path.rstrip("/")
-    for e in fs.walk(path):
+    # TSK can stop before descending even when all descendants are empty.
+    direct = getattr(fs, "direct_children", None)
+    for e in direct(path) if direct is not None else fs.walk(path):
         if e.path.rsplit("/", 1)[0] != base:
             break
         yield e
@@ -311,6 +313,12 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     # first message after hello: metadata for the parent, never stored as evidence
     ch.artifact(Artifact(META_MODULE, "fs_info", "/", None, {"fs_type": str(fs.fs_type)}))
     errors: list[str] = []
+    if p["op"] == "probe":
+        # Verify the root is readable without serializing an entire listing.
+        next(children(fs, "/"), None)
+        if getattr(fs, "errors", None):
+            raise OSError(fs.errors[0])
+        return
     if p["op"] == "browse":
         entries_here = list(children(fs, p["path"]))
         for entry in entries_here:

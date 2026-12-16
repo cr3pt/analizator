@@ -100,6 +100,12 @@ class TskFileSystem:
         )
 
     def walk(self, path: str = "/") -> Iterator[FileEntry]:
+        yield from self._walk(path, recursive=True)
+
+    def direct_children(self, path: str) -> Iterator[FileEntry]:
+        yield from self._walk(path, recursive=False)
+
+    def _walk(self, path: str, *, recursive: bool) -> Iterator[FileEntry]:
         stack = [(_norm(path), 0)]
         seen: set[int] = set()
         while stack:
@@ -121,7 +127,7 @@ class TskFileSystem:
                 yield entry
                 if self.fs_type == "ntfs" and entry.kind == "file" and allocated:
                     yield from self._streams(e, entry)
-                if entry.kind == "dir" and allocated and entry.inode not in seen:
+                if recursive and entry.kind == "dir" and allocated and entry.inode not in seen:
                     seen.add(entry.inode)
                     if depth < MAX_DEPTH:
                         subdirs.append((entry.path, depth + 1))
