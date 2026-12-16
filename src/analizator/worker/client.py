@@ -4,6 +4,7 @@ Runs INSIDE the sandboxed worker. The worker never sees the evidence path: Remot
 ImageSource.read_at into ReadRequest messages answered by the parent's EvidenceReadHandler.
 """
 from collections import OrderedDict
+from dataclasses import replace
 from typing import BinaryIO
 
 from analizator.contracts.types import Artifact, FileEntry, ImageInfo
@@ -12,6 +13,7 @@ from analizator.ipc.messages import (
     MAX_READ,
     MAX_STR,
     PARENT_TO_WORKER,
+    TIME_FIELDS,
     ArtifactMsg,
     Done,
     EntryMsg,
@@ -77,13 +79,22 @@ class Channel:
         return reply.size
 
     def artifact(self, art: Artifact) -> None:
-        self._send(ArtifactMsg(art))
+        normalized = art.normalized_time()
+        if normalized is not art:
+            self.error(f"{art.module}/{art.kind} {art.source_path[:200]}: invalid timestamp_ns, "
+                       "kept as undated with original value in metadata")
+        self._send(ArtifactMsg(normalized))
         self.sent += 1
 
     def entry(self, e: FileEntry) -> None:
         if len(e.path) > MAX_STR:
             self.error(f"path too long, skipped: {e.path[:200]}...")
             return
+        invalid = [key for key in TIME_FIELDS if (v := getattr(e, key)) is not None
+                   and (type(v) is not int or not -(1 << 63) <= v < 1 << 63)]
+        if invalid:
+            self.error(f"{e.path[:200]}: invalid time fields {', '.join(invalid)}")
+            e = replace(e, **dict.fromkeys(invalid))
         self._send(EntryMsg(e))
         self.sent += 1
 

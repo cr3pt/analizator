@@ -62,6 +62,7 @@ class Checkpoint:
         self.changes: dict[tuple[str, str], tuple[int, str]] = {}
 
     def stage(self, art: Artifact) -> None:
+        art = art.normalized_time()
         self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?)",
                         (art.module, art.kind, art.source_path, art.timestamp_ns,
                          json.dumps(art.data, sort_keys=True), json.dumps(list(art.attack))))
