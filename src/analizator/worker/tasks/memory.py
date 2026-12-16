@@ -6,6 +6,10 @@ params: {"op": "info"|"scan", "size": <dump bytes>[, "patterns": [...], "yara": 
 memory_hit / kernel_banner / yara_match artifacts and `scan_progress` meta artifacts. YARA rules
 compiled by the parent arrive in the per-run directory (detect.yara_scan.RULES_FILE).
 """
+import json
+import os
+import time
+from itertools import batched
 from typing import Any, BinaryIO
 
 from analizator import __version__
@@ -16,7 +20,8 @@ META_MODULE = "worker.memory"
 OPS = frozenset({"info", "scan"})
 MAX_HITS = 1_000_000
 PROGRESS_EVERY = 256 << 20
-_KEYS = {"op", "size", "patterns", "yara", "banners", "max_hits", "carve"}
+SAVE_SECONDS = 30
+_KEYS = {"op", "size", "patterns", "yara", "banners", "max_hits", "carve", "resume"}
 
 
 def validate(params: Any) -> dict[str, Any]:
@@ -29,6 +34,8 @@ def validate(params: Any) -> dict[str, Any]:
         raise ValueError("yara, banners and carve must be bools")
     if type(p["max_hits"]) is not int or not 0 < p["max_hits"] <= MAX_HITS:
         raise ValueError(f"max_hits must be 1..{MAX_HITS}")
+    if type(p.get("resume", False)) is not bool:
+        raise ValueError("resume must be a bool")
     if p["patterns"] is not None:
         from analizator.detect.search import validate as validate_patterns
 
@@ -50,19 +57,40 @@ def run(ch: Channel, p: dict[str, Any]) -> None:
     ch.artifact(Artifact(META_MODULE, "memory_info", "", None, dump.summary()))
     if p["op"] != "scan":
         return
+    from analizator.memory.carve_strings import Tally
     from analizator.memory.scan import Options, scan_dump
+    from analizator.worker.bootstrap import TMP_ENV
 
     errors: list[str] = []
-    mark = [0]
+    tally = Tally()
+    state: dict[str, Any] = {}
+    if p.get("resume"):
+        filename = os.path.join(os.environ[TMP_ENV], "resume.jsonl")
+        with open(filename, "rb") as stream:
+            state = json.loads(next(stream))
+            for line in stream:
+                k, v, n, phys = json.loads(line)
+                tally.values[k, v] = [n, phys]
+    mark = state.get("done", 0)
+    saved = time.monotonic()
+    total = dump.layer.mapped
 
-    def progress(done: int) -> None:
-        if done - mark[0] >= PROGRESS_EVERY:
-            mark[0] = done
-            ch.artifact(Artifact(META_MODULE, "scan_progress", "", None,
-                                 {"done": done, "total": dump.layer.mapped}))
+    def save(done: int, hits: int, seen: set[bytes], current: Tally) -> None:
+        nonlocal mark, saved
+        now = time.monotonic()
+        if done - mark < PROGRESS_EVERY and done != total and now - saved < SAVE_SECONDS:
+            return
+        mark, saved = done, now
+        for keys in batched(current.dirty, 128):
+            rows = [[*key, *current.values[key]] for key in keys]
+            ch.artifact(Artifact(META_MODULE, "tally", "", None, {"rows": rows}))
+        current.dirty.clear()
+        ch.artifact(Artifact(META_MODULE, "scan_progress", "", None,
+                             {"done": done, "total": total, "hits": hits, "dropped": current.dropped,
+                              "seen": sorted(b.decode("ascii") for b in seen)}))
 
     opts = Options(p["patterns"] or [], _rules() if p["yara"] else None, p["banners"], p["max_hits"], p["carve"])
-    for art in scan_dump(dump, opts, errors, progress):
+    for art in scan_dump(dump, opts, errors, resume=state, tally=tally, save=save):
         ch.artifact(art)
     for e in dict.fromkeys(errors):
         ch.error(e)

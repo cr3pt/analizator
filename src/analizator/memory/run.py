@@ -1,6 +1,7 @@
 # FILE: src/analizator/memory/run.py
 """Parent side of memory dump analysis (T-059): serve the dump to the "memory" worker, check what
 comes back. The dump is only pread here (like a RAW image); every header is parsed in the worker."""
+import json
 import os
 import re
 from collections.abc import Callable
@@ -10,6 +11,7 @@ from typing import Any
 from analizator.contracts.types import Artifact
 from analizator.imageio.raw import RawImage
 from analizator.memory.formats import KINDS
+from analizator.scan_resume import Checkpoint
 from analizator.worker.evidence import image_handler
 from analizator.worker.limits import Limits
 
@@ -52,7 +54,8 @@ def _info(d: dict[str, Any]) -> dict[str, Any]:
 
 def run_memory(path: str, params: dict[str, Any], sink: Callable[[Artifact], None] | None = None,
                progress: Callable[[int, int], None] | None = None, sandbox: bool = True,
-               yara_rules: bytes | None = None) -> tuple[dict[str, Any], list[str]]:
+               yara_rules: bytes | None = None, *, job: Checkpoint | None = None,
+               counts: dict[str, int] | None = None) -> tuple[dict[str, Any], list[str]]:
     """(memory_info, worker errors). Hits go to sink with source_path = the dump's absolute path."""
     from analizator.detect.yara_scan import RULES_FILE
     from analizator.worker.supervisor import run_worker
@@ -60,13 +63,30 @@ def run_memory(path: str, params: dict[str, Any], sink: Callable[[Artifact], Non
     path = os.path.abspath(path)
     info: list[dict[str, Any]] = []
 
+    cursor = job.state.get("done", 0) if job else 0
+
     def on_artifact(a: Artifact) -> None:
+        nonlocal cursor
         if a.module == META_MODULE:
             if a.kind == "memory_info" and not info:
                 info.append(_info(dict(a.data)))
-            elif a.kind == "scan_progress" and progress is not None:
+            elif a.kind == "tally" and job is not None:
+                job.update_tally(a.data.get("rows"))
+            elif a.kind == "scan_progress":
                 done, total = a.data.get("done"), a.data.get("total")
-                if type(done) is int and type(total) is int:
+                if type(done) is not int or type(total) is not int:
+                    raise MemoryDumpError("invalid memory progress")
+                if job is not None:
+                    hits, dropped, seen = a.data.get("hits"), a.data.get("dropped"), a.data.get("seen")
+                    if (not info or total != info[0]["mapped_bytes"] or not cursor < done <= total
+                            or type(hits) is not int or not 0 <= hits <= params["max_hits"]
+                            or type(dropped) is not int or not 0 <= dropped < 2**63
+                            or type(seen) is not list or len(seen) > 64
+                            or any(type(b) is not str or len(b) > 512 or not b.isascii() for b in seen)):
+                        raise MemoryDumpError("invalid memory checkpoint")
+                    cursor = done
+                    job.publish({"done": done, "hits": hits, "dropped": dropped, "seen": seen, "counts": counts})
+                if progress is not None:
                     progress(done, total)
             return
         if (a.module, a.kind) not in ALLOWED or sink is None:
@@ -80,8 +100,11 @@ def run_memory(path: str, params: dict[str, Any], sink: Callable[[Artifact], Non
         size = img.info().size
         if size <= 0:
             raise MemoryDumpError(f"{path}: the dump is empty")
-        files = {RULES_FILE: yara_rules} if yara_rules is not None else None
-        res = run_worker(TASK, LIMITS, image_handler(img), params={**params, "size": size, "yara": files is not None},
+        files = {RULES_FILE: yara_rules} if yara_rules is not None else {}
+        if job is not None and job.state:
+            params = {**params, "resume": True}
+            files["resume.jsonl"] = json.dumps(job.state).encode() + b"\n" + job.memory_input()
+        res = run_worker(TASK, LIMITS, image_handler(img), params={**params, "size": size, "yara": yara_rules is not None},
                          on_artifact=on_artifact, files=files, sandbox=sandbox)
     finally:
         img.close()

@@ -42,6 +42,7 @@ class Tally:
     """Unique values -> [count, first physical address]; capped at MAX_UNIQUE."""
     values: dict[tuple[str, str], list[int]] = field(default_factory=dict)
     dropped: int = 0
+    dirty: dict[tuple[str, str], None] = field(default_factory=dict)
 
     def add(self, kind: str, value: str, phys: int) -> None:
         key = (kind, value[:MAX_VALUE])
@@ -52,6 +53,8 @@ class Tally:
             self.values[key] = [1, phys]
         else:
             self.dropped += 1
+            return
+        self.dirty[key] = None
 
     def artifacts(self) -> Iterator[Artifact]:
         for (kind, value), (count, phys) in self.values.items():
@@ -124,4 +127,3 @@ def history(phys: int, ts: list[Text], is_new: Callable[[int], bool]) -> Iterato
         if is_new(at):
             yield Artifact(MODULE, "memory_shell_history", "", from_unix_s(int(m.group(1))), {
                 "severity": "info", "command": m.group(2).decode("ascii", "replace"), "phys": phys + at})
-
