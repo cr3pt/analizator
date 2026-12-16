@@ -63,6 +63,9 @@ class PreviewTable(QTableWidget):
         else:
             self.filters.pop(column, None)
         self.horizontalHeaderItem(column).setText(self.labels[column] + (" ▼" if value else ""))
+        self.apply_filters()
+
+    def apply_filters(self) -> None:
         self.clearSelection()
         for row in range(self.rowCount()):
             self.setRowHidden(row, any((cell := self.item(row, col)) is None or

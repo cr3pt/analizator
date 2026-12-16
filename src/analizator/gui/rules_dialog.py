@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from analizator.gui import jobs, runner
 from analizator.gui.i18n import tr
+from analizator.gui.inspect_tools import PreviewTable
 from analizator.gui.rules_model import large_selected, rows
 from analizator.rules.store import Store
 
@@ -36,8 +37,7 @@ class RulesDialog(QDialog):
         info.setTextFormat(Qt.TextFormat.PlainText)
         info.setWordWrap(True)
         info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.table = QTableWidget(0, len(COLUMNS))
-        self.table.setHorizontalHeaderLabels([tr(c) for c in COLUMNS])
+        self.table = PreviewTable(0, [tr(c) for c in COLUMNS])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -70,12 +70,13 @@ class RulesDialog(QDialog):
                 item = QTableWidgetItem(text)
                 item.setToolTip(r.description if j < 5 else text)
                 self.table.setItem(i, j, item)
+        self.table.apply_filters()
 
     def selected(self) -> list[str]:
         out = []
         for i in range(self.table.rowCount()):
             item = self.table.item(i, 0)
-            if item is not None and item.checkState() == Qt.CheckState.Checked:
+            if not self.table.isRowHidden(i) and item is not None and item.checkState() == Qt.CheckState.Checked:
                 out.append(str(item.data(Qt.ItemDataRole.UserRole)))
         return out
 
