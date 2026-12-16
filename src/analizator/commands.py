@@ -4,6 +4,7 @@ import getpass
 import json
 import sqlite3
 import sys
+import time
 from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
@@ -71,7 +72,18 @@ def cmd_hash(a: argparse.Namespace) -> int:
             if case:
                 with suppress(OSError):
                     before = stamp(img, info.path)
-            d = media_digests(img)
+            if getattr(a, "progress", False):
+                start = time.monotonic()
+
+                def report(done: int) -> None:
+                    speed = done / max(time.monotonic() - start, 0.001) / (1 << 20)
+                    print(f"progress: {100 * done / info.size:.2f}%  "
+                          f"{done / (1 << 30):.2f}/{info.size / (1 << 30):.2f} GiB  "
+                          f"{speed:.2f} MiB/s", file=sys.stderr, flush=True)
+
+                d = media_digests(img, report)
+            else:
+                d = media_digests(img)
             if case and before:
                 with suppress(OSError, sqlite3.Error, ValueError):
                     if stamp(img, info.path) == before:

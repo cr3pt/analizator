@@ -7,11 +7,12 @@ DMG, VMDK, qcow2, VHD, VHDX, .sparseimage and sparsebundle. An IsolatedImage onl
 the container's files read-only; decoding, partition scanning and hashing run in workers.
 """
 import re
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import Any
 
-from analizator.contracts.types import ImageInfo, Partition
-from analizator.hashing import Digests, hash_image
+from analizator.contracts.types import Artifact, ImageInfo, Partition
+from analizator.hashing import MAX_UPDATES, Digests, hash_image
 from analizator.imageio import open_image, sniff
 from analizator.partitions import PartitionTable, scan
 from analizator.worker.evidence import DIR_KINDS, SEGMENT_KINDS, SINGLE_FILE_KINDS, FileSetHandler
@@ -60,17 +61,40 @@ def _partition(raw: Any, size: int) -> Partition:
 
 
 def _run(handler: Any, params: dict[str, Any], sandbox: bool, limits: Limits,
-         secret: str | None = None) -> dict[str, Any]:
+         secret: str | None = None, progress: Callable[[int], None] | None = None,
+         total: int = 0) -> dict[str, Any]:
     from analizator.worker.supervisor import run_worker
 
-    res = run_worker(TASK, limits, handler, params=params, sandbox=sandbox, secret=secret)
+    results: list[Artifact] = []
+    previous = 0
+    invalid = False
+
+    def receive(a: Artifact) -> None:
+        nonlocal previous, invalid
+        if a.module == "worker.image" and a.kind == "hash_progress":
+            done = a.data.get("done")
+            if type(done) is int and previous < done <= total and progress is not None:
+                previous = done
+                progress(done)
+        elif a.module == "worker.image" and a.kind == "image_digests" and not results:
+            results.append(a)
+        else:
+            invalid = True
+
+    if progress is None:
+        res = run_worker(TASK, limits, handler, params=params, sandbox=sandbox, secret=secret)
+        results.extend(res.artifacts)
+    else:
+        limits = replace(limits, max_artifacts=limits.max_artifacts + MAX_UPDATES + 1)
+        res = run_worker(TASK, limits, handler, params={**params, "progress": True}, sandbox=sandbox,
+                         secret=secret, on_artifact=receive)
     if res.status == "failed":
         raise IsolatedImageError(f"{params['container']}: {'; '.join(res.errors[-3:])}"[:500])
-    if res.status != "ok" or len(res.artifacts) != 1:
+    if res.status != "ok" or len(results) != 1 or invalid:
         last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]
         kind = params["container"]
         raise IsolatedImageError(f"{kind} worker {res.status}: {'; '.join([*res.errors[-3:], *last])}"[:500])
-    return res.artifacts[0].data
+    return results[0].data
 
 
 def _parse_info(d: dict[str, Any], path: str, fmt: str) -> _Probe:
@@ -125,8 +149,12 @@ class IsolatedImage:
         """E01 header acquisition date (text from the worker, not parsed here); "" when absent."""
         return self._probed().acquired
 
-    def digests(self) -> Digests:
-        d = self._run("hash")
+    def digests(self, progress: Callable[[int], None] | None = None) -> Digests:
+        if progress is None:
+            d = self._run("hash")
+        else:
+            d = _run(self._handler, {"op": "hash", "container": self.kind}, self.sandbox, self._limits,
+                     self._secret, progress, self.info().size)
         size = _int(d.get("size"))
         hexes: list[str] = []
         for k, n in (("md5", 32), ("sha1", 40), ("sha256", 64)):
@@ -174,5 +202,7 @@ def partition_table(img: Any, sandbox: bool = True) -> PartitionTable:
     return probe.table
 
 
-def media_digests(img: Any) -> Digests:
+def media_digests(img: Any, progress: Callable[[int], None] | None = None) -> Digests:
+    if progress is not None:
+        return img.digests(progress) if isinstance(img, IsolatedImage) else hash_image(img, progress=progress)
     return img.digests() if isinstance(img, IsolatedImage) else hash_image(img)

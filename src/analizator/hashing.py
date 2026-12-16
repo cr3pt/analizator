@@ -1,6 +1,7 @@
 """Single-pass streaming hashing: MD5, SHA-1, SHA-256 (SPEC 6)."""
 import hashlib
-from collections.abc import Iterable, Iterator
+import time
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -29,16 +30,28 @@ def hash_chunks(chunks: Iterable[bytes]) -> Digests:
     return Digests(size, md5.hexdigest(), sha1.hexdigest(), sha256.hexdigest())
 
 
-def hash_image(src: ImageSource, chunk: int = CHUNK) -> Digests:
+MAX_UPDATES = 10_000
+
+
+def hash_image(src: ImageSource, chunk: int = CHUNK, *, progress: Callable[[int], None] | None = None) -> Digests:
     total = src.info().size
 
     def gen() -> Iterator[bytes]:
         offset = 0
+        bucket = -1
+        last = float("-inf")
         while offset < total:
             data = src.read_at(offset, min(chunk, total - offset))
             if not data:
                 raise OSError(f"short read at offset {offset}")
             offset += len(data)
             yield data
+            if progress is not None:
+                # A bounded number of notifications even for very large media.
+                current = offset * MAX_UPDATES // total
+                now = time.monotonic()
+                if offset == total or (current > bucket and now - last >= 0.5):
+                    progress(offset)
+                    last, bucket = now, current
 
     return hash_chunks(gen())
