@@ -103,11 +103,17 @@ def _scanner(rules: bytes | None) -> Any:
 
 
 def scan_dump(dump: Dump, opts: Options, errors: list[str],
-              progress: Callable[[int], None] | None = None) -> Iterator[Artifact]:
+              progress: Callable[[int], None] | None = None, *,
+              resume: dict[str, Any] | None = None, tally: Tally | None = None,
+              save: Callable[[int, int, set[bytes], Tally], None] | None = None) -> Iterator[Artifact]:
     pats = compile_patterns(opts.patterns) if opts.patterns else []
-    scanner, seen, hits, done = _scanner(opts.yara), set[bytes](), 0, 0
-    tally = Tally()
-    for phys, buf, last in dump.layer.chunks(CHUNK, OVERLAP):
+    state = resume or {}
+    scanner = _scanner(opts.yara)
+    seen = {s.encode("ascii") for s in state.get("seen", [])}
+    hits, done = state.get("hits", 0), state.get("done", 0)
+    tally = tally or Tally()
+    tally.dropped = state.get("dropped", 0)
+    for phys, buf, last in dump.layer.chunks(CHUNK, OVERLAP, done):
         fo = dump.layer.file_offset(phys) or 0
         found: list[Iterator[Artifact]] = [_search(pats, phys, buf, last, fo)]
         if opts.banners:
@@ -125,6 +131,8 @@ def scan_dump(dump: Dump, opts: Options, errors: list[str],
                         return
                 yield art
         done += len(buf) - (0 if last else OVERLAP)
+        if save is not None:
+            save(done, hits, seen, tally)
         if progress is not None:
             progress(done)
     yield from tally.artifacts()

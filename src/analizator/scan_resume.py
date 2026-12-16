@@ -1,0 +1,100 @@
+"""Case-local scan checkpoints. Only completed units become visible as artifacts."""
+import hashlib
+import json
+import sqlite3
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from analizator import __version__
+from analizator.contracts.types import Artifact
+from analizator.filelock import locked
+
+
+def fingerprint(path: str) -> str:
+    """Identify a read-only input without re-reading its contents, including sparsebundle bands."""
+    base = Path(path).resolve()
+    digest = hashlib.sha256()
+
+    def include(p: Path) -> None:
+        s = p.stat()
+        digest.update(json.dumps([str(p), s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns]).encode())
+
+    include(base)
+    if base.is_dir():
+        for entry in sorted(base.rglob("*")):
+            include(entry)
+    return digest.hexdigest()
+
+
+@contextmanager
+def checkpoint(case: Any, kind: str, inputs: Any, *, rescan: bool = False) -> Iterator["Checkpoint"]:
+    raw = json.dumps([1, __version__, kind, inputs], sort_keys=True)
+    key = "scan:" + hashlib.sha256(raw.encode()).hexdigest()
+    with locked(str(case.dir / (key[5:] + ".lock")), timeout=0):
+        job = Checkpoint(case.db._db, key)
+        if rescan and job.state:
+            # Drop only this scan's cursor and aggregate counts, under the same exclusive lock.
+            job.publish()
+            job.state = {}
+        if job.state:
+            print(f"Resuming {kind} scan at {job.state['done']}", file=sys.stderr)
+        yield job
+
+
+class Checkpoint:
+    """The TEMP table dies with the connection, even on a hard kill. Its contents and
+    the next cursor are published in one SQLite transaction. One scan per Case connection.
+    """
+
+    def __init__(self, db: sqlite3.Connection, key: str) -> None:
+        self.db, self.key = db, key
+        db.execute("CREATE TEMP TABLE pending AS SELECT * FROM artifacts WHERE 0")
+        row = db.execute("SELECT value FROM case_meta WHERE key=?", (key,)).fetchone()
+        self.state = json.loads(row[0]) if row else {}
+        db.execute("CREATE TABLE IF NOT EXISTS scan_tally (job TEXT, kind TEXT, value TEXT, "
+                   "n INTEGER, phys TEXT, PRIMARY KEY(job, kind, value))")
+        self.changes: dict[tuple[str, str], tuple[int, str]] = {}
+
+    def stage(self, art: Artifact) -> None:
+        self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?)",
+                        (art.module, art.kind, art.source_path, art.timestamp_ns,
+                         json.dumps(art.data, sort_keys=True), json.dumps(list(art.attack))))
+
+    def memory_input(self) -> bytes:
+        rows = self.db.execute("SELECT kind,value,n,phys FROM scan_tally WHERE job=? ORDER BY rowid", (self.key,))
+        return b"".join(json.dumps([k, v, n, int(p)]).encode() + b"\n" for k, v, n, p in rows)
+
+    def update_tally(self, rows: Any) -> None:
+        if type(rows) is not list or len(rows) > 128:
+            raise ValueError("invalid memory tally")
+        for row in rows:
+            if type(row) is not list or len(row) != 4:
+                raise ValueError("invalid memory tally row")
+            k, v, n, p = row
+            if (k not in ("email", "url", "endpoint") or type(v) is not str or len(v) > 2048
+                    or not v.isascii() or type(n) is not int or not 0 < n < 2**63
+                    or type(p) is not int or not 0 <= p < 2**64):
+                raise ValueError("invalid memory tally value")
+            self.changes[k, v] = n, str(p)
+            if len(self.changes) > 100_000:
+                raise ValueError("too many memory tally changes")
+
+    def publish(self, state: dict[str, Any] | None = None) -> None:
+        with self.db:
+            self.db.execute("INSERT INTO artifacts SELECT * FROM pending ORDER BY rowid")
+            self.db.execute("DELETE FROM pending")
+            if state is None:
+                self.db.execute("DELETE FROM case_meta WHERE key=?", (self.key,))
+                self.db.execute("DELETE FROM scan_tally WHERE job=?", (self.key,))
+            else:
+                self.db.execute("INSERT OR REPLACE INTO case_meta VALUES (?,?)", (self.key, json.dumps(state)))
+                if self.changes:
+                    self.db.executemany("INSERT INTO scan_tally VALUES(?,?,?,?,?) ON CONFLICT(job,kind,value) "
+                                        "DO UPDATE SET n=excluded.n",
+                                        ((self.key, k, v, n, p) for (k, v), (n, p) in self.changes.items()))
+                    if self.db.execute("SELECT count(*) FROM scan_tally WHERE job=?", (self.key,)).fetchone()[0] > 100_000:
+                        raise ValueError("too many memory tally entries")
+        self.changes.clear()

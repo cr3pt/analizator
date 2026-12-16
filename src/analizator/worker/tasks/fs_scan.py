@@ -74,19 +74,30 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
     dets = p["detectors"]
     t = tracker or NoTracker()
     t.plan(fs, scan_steps(dets))
+
+    def complete(name: str) -> None:
+        # A detector can emit results after exhausting its walk. Only its return is a boundary.
+        if tracker is not None:
+            warnings = dict.fromkeys([*errors, *getattr(fs, "errors", [])])
+            tracker.emit({"phase": "complete", "name": name,
+                          "warnings": [str(e)[:512] for e in list(warnings)[:100]]})
+
     for name, (module, funcs) in SIMPLE.items():
         if name in dets:
             mod = importlib.import_module(module)
             for fn in funcs:
                 yield from getattr(mod, fn)(fs, t.walk(fs.walk()), errors)
+            complete(name)
     if "shellhistory" in dets or "cron" in dets:
         from analizator.artifacts.unix_shell import scan_shell
 
         yield from scan_shell(fs, t.walk(fs.walk()), errors, "shellhistory" in dets, "cron" in dets)
+        complete("shellhistory" if "shellhistory" in dets else "cron")
     if "trash" in dets:
         from analizator.artifacts.macos_trash import scan_trash
 
         yield from scan_trash(fs, t.walk(fs.walk()), errors)
+        complete("trash")
     if "clamav" in dets:
         from analizator.detect.clamav_scan import scan_clamav
         from analizator.worker.bootstrap import TMP_ENV
@@ -94,10 +105,12 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         # in-process backend (tests only) has no per-run directory: the system temp dir then
         yield from scan_clamav(fs, t.walk(fs.walk()), p["clamav"], errors,
                                os.environ.get(TMP_ENV) or tempfile.gettempdir())
+        complete("clamav")
     if "yara" in dets:
         from analizator.detect.yara_scan import scan_yara
 
         yield from scan_yara(fs, t.walk(fs.walk()), rules if rules is not None else _worker_rules(), errors)
+        complete("yara")
 
 
 def validate_clamav(cfg: Any, wanted: bool) -> dict[str, Any] | None:

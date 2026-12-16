@@ -173,6 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--clamav-max-size", type=int, metavar="MB", default=100,
                     help="ClamAV: skip files larger than MB (default 100, like clamscan)")
     sc.add_argument("--json", action="store_true")
+    sc.add_argument("--rescan", action="store_true", help="start over, keeping existing case artifacts")
     sc.add_argument("--progress", action="store_true", help="print progress lines on stderr (used by the GUI)")
     sc.set_defaults(func=commands_fs.cmd_scan)
 

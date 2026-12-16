@@ -61,13 +61,20 @@ class PhysicalLayer:
                 out[lo - phys:hi - phys] = self._read(r.file_offset + lo - r.phys, hi - lo)
         return bytes(out)
 
-    def chunks(self, size: int, overlap: int) -> Iterator[tuple[int, bytes, bool]]:
+    def chunks(self, size: int, overlap: int, skip: int = 0) -> Iterator[tuple[int, bytes, bool]]:
         """(physical address, bytes, last_in_run) over mapped runs only; consecutive chunks of a run
         overlap by `overlap` bytes so matches across a chunk edge are seen whole."""
         if not 0 <= overlap < size:
             raise ValueError("overlap must be smaller than the chunk")
+        if not 0 <= skip <= self.mapped:
+            raise ValueError("invalid mapped byte offset")
         for r in self.runs:
-            off = 0
+            if skip >= r.length:
+                skip -= r.length
+                continue
+            off, skip = skip, 0
+            if off % (size - overlap) or (off and off + overlap >= r.length):
+                raise ValueError("resume offset is not a chunk boundary")
             while off < r.length:
                 n = min(size, r.length - off)
                 yield r.phys + off, self._read(r.file_offset + off, n), off + n >= r.length

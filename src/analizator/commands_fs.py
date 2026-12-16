@@ -23,6 +23,7 @@ from analizator.known import Scope, digests_from, hidden_paths, record_hashes  #
 from analizator.progress_line import ProgressLine
 from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, yara_rules
 from analizator.scan_eta import ScanEta
+from analizator.scan_resume import checkpoint, fingerprint
 from analizator.timeutil import to_iso
 from analizator.unlock import audit_details, key_id, secret
 
@@ -282,13 +283,30 @@ def cmd_scan(a: argparse.Namespace) -> int:
     severity: Counter[str] = Counter()
     line = ProgressLine(getattr(a, "progress", False))
     try:
-        with opened(a) as (_, fs, part):
+        with opened(a) as (img, fs, part), contextlib.ExitStack() as stack:
+            from analizator.worker.tasks.fs_scan import scan_steps
+
             dets = [n for _, n in SCAN_DETECTORS if not getattr(a, f"no_{n}", False)] + (["yara"] if rules else []) \
                 + (["clamav"] if clam else [])
             if not dets and hdb is None:
                 raise ValueError("no detectors enabled")
+            members = img.handler().members if isinstance(img, IsolatedImage) else [a.image]
+            inputs = [a.image, [fingerprint(m) for m in members], part.index, part.offset, part.length,
+                      getattr(a, "volume", 0), getattr(a, "snapshot", None), getattr(a, "shadow", None),
+                      dets, fingerprint(a.hashdb) if hdb else None, rules[1] if rules else None,
+                      [clam[1], fingerprint(clam[1]["dir"])] if clam else None, _sandbox(a), audit_details(a)]
+            rescan = getattr(a, "rescan", False)
+            job = stack.enter_context(checkpoint(case, "disk", inputs, rescan=rescan))
+            counts.update(job.state.get("counts", {}))
+            severity.update(job.state.get("severity", {}))
+            errors.extend(job.state.get("warnings", []))
+            completed = list(job.state.get("done", []))
+            groups = list(dict.fromkeys(scan_steps(dets)))
+            if groups[:len(completed)] != completed:
+                raise ValueError("invalid disk checkpoint")
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
-                              details={"partition": part.index, "offset": part.offset,
+                              details={"partition": part.index, "offset": part.offset, "resumed": list(completed),
+                                       "rescan": rescan,
                                        "volume": getattr(a, "volume", 0),
                                        "snapshot": getattr(a, "snapshot", None),
                                        "shadow": getattr(a, "shadow", None),
@@ -298,18 +316,30 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                        "yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}
                                        if rules else None, "clamav": clam[1] if clam else None})
 
+            dets = [n for n in dets if n not in completed and not (n == "cron" and "shellhistory" in completed)]
             eta = ScanEta(["hashes"] if hdb is not None and dets else [])
             tick = _progress(line, counts, eta)
 
             def report(base: int) -> Callable[[dict[str, Any]], None]:
                 def on(d: dict[str, Any]) -> None:
+                    if d.get("phase") == "complete":
+                        warnings = d.get("warnings")
+                        if (len(completed) >= len(groups) or d.get("name") != groups[len(completed)]
+                                or type(warnings) is not list or len(warnings) > 100
+                                or any(type(w) is not str or len(w) > 512 for w in warnings)):
+                            raise ValueError("invalid detector checkpoint")
+                        completed.append(groups[len(completed)])
+                        if len(completed) < len(groups):
+                            job.publish({"done": completed, "counts": counts, "severity": severity,
+                                         "warnings": errors + warnings})
+                        return
                     eta.feed(d, base)
                     tick("detectors", force=d.get("phase") == "step" and d.get("files") == 0)  # new step
                 return on
 
             def store(name: str) -> Callable[[Artifact], None]:
                 def sink(art: Artifact) -> None:
-                    case.db.add_artifact(art)
+                    job.stage(art)
                     counts[name] += 1
                     severity[str(art.data.get("severity", "-"))] += 1
                     tick(name)
@@ -318,13 +348,17 @@ def cmd_scan(a: argparse.Namespace) -> int:
             if dets:
                 tick("detectors", force=True)
                 errors += fs.scan(dets, lambda art: store(_BY_MODULE.get(art.module, art.module))(art),
-                                  rules[0] if rules else None, clam[0] if clam else None, on_progress=report(0))
+                                  rules[0] if rules else None, clam[0] if clam and "clamav" in dets else None,
+                                  on_progress=report(0))
+                if hdb is not None:
+                    job.publish({"done": groups, "counts": counts, "severity": severity, "warnings": errors})
             if hdb is not None:
                 tick("hashes", force=True)
                 scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), scope_view(a))
                 known = record_hashes(case.db, scope, fs, hdb, store("hashes"), errors,
                                       report(max(len(eta.steps) - 1, 0)))
             fs_type = fs.fs_type
+            job.publish()
         case.audit.append(case.examiner, "scan_done", a.image,
                           details={"artifacts": dict(counts), "errors": len(dict.fromkeys(errors)),
                                    **({"known_files": known} if hdb is not None else {})})

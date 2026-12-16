@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 SP = QStyle.StandardPixmap
 SEP = None
-TOOLBAR = ("wizard", SEP, "open", "add", SEP, "scan", "timeline", SEP, "report")
+TOOLBAR = ("wizard", SEP, "open", "add", SEP, "scan", "rescan", "timeline", SEP, "report")
 THEME_NAMES = {"system": "System", "light": "Light", "dark": "Dark"}
 
 
@@ -41,11 +41,13 @@ def _specs(win: MainWindow) -> dict[str, list]:
                   ("examiner", "Examiner...", SP.SP_DirHomeIcon, None, win.set_examiner), SEP,
                   ("quit", "Quit", SP.SP_BrowserStop, QKeySequence.StandardKey.Quit, win.close)],
         "&Analysis": [("scan", "Scan...", SP.SP_FileDialogContentsView, "Ctrl+R", win.scan),
+                      ("rescan", "Rescan", SP.SP_BrowserReload, None, win.rescan),
                       ("timeline", "Timeline", SP.SP_FileDialogListView, "Ctrl+T", ct.build_timeline), SEP,
                       ("export", "Export files...", SP.SP_DialogSaveButton, "Ctrl+Shift+E", win.export_files),
                       ("hashlist", "Hash list...", SP.SP_FileDialogDetailedView, None, win.hash_list),
                       ("convert", "Convert image...", SP.SP_DriveCDIcon, None, win.convert_image), SEP,
                       ("memory", "Memory dump...", SP.SP_DriveFDIcon, "Ctrl+M", win.memory.add_dump),
+                      ("rescan_memory", "Rescan memory dump...", SP.SP_BrowserReload, None, win.memory.rescan),
                       ("correlate", "Correlate memory with disk", SP.SP_ArrowRight, None, win.memory.correlate), SEP,
                       ("rules", "Rules and databases...", SP.SP_BrowserReload, None, win.rules_dialog),
                       ("assistant", "LLM assistant...", SP.SP_MessageBoxQuestion, "Ctrl+L",

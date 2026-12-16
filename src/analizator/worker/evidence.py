@@ -103,17 +103,20 @@ class FileSetHandler:
         self.kind, self._max_read = kind, max_read
         self._dir = FileDir(path) if kind in DIR_KINDS else None
         self._file = None if self._dir or kind in SEGMENT_KINDS else FileBlob(path)
+        self.members = [path]
         self._segments: list[Any] = []
         if kind == "aff4":
             from analizator.imageio.aff4 import segment_names
 
-            self._segments = [FileBlob(n) for n in segment_names(path)]
+            self.members = list(segment_names(path))
+            self._segments = [FileBlob(n) for n in self.members]
         elif kind in SEGMENT_KINDS:
             from analizator.imageio.ewf import load_pyewf
 
             names = list(load_pyewf().glob(path))  # segment NAMES from the path; no content parsed
             if not names or len(names) > MAX_SEGMENTS:
                 raise ValueError(f"EWF segment set of {path} not found or too large")
+            self.members = names
             self._segments = [FileBlob(n) for n in names]
         self.requests = 0
         self.bytes_served = 0

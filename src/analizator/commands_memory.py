@@ -17,6 +17,7 @@ from analizator.imageio.raw import RawImage
 from analizator.memory.run import run_memory
 from analizator.progress_line import ProgressLine
 from analizator.scan_eta import LinearEta
+from analizator.scan_resume import checkpoint, fingerprint
 from analizator.worker.gate import require_worker_sandbox
 
 
@@ -94,23 +95,31 @@ def cmd_memory_scan(a: argparse.Namespace) -> int:
     counts: dict[str, int] = {}
     try:
         sha = _register(case, path)
-        case.audit.append(case.examiner, "memory_scan_start", path, sha256=sha, details={
-            "patterns": specs, "banners": not a.no_banners, "carve": not a.no_carve, "max_hits": a.max_hits, "tool_version": __version__,
-            "sandbox": _sandbox(a), **({"yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}}
-                                       if rules else {})})
-
-        def sink(art: Artifact) -> None:
-            case.db.add_artifact(art)
-            counts[art.kind] = counts.get(art.kind, 0) + 1
-
         params = {"op": "scan", "patterns": specs or None, "banners": not a.no_banners, "max_hits": a.max_hits,
                   "carve": not a.no_carve}
-        line = ProgressLine(a.progress)
-        try:
-            info, errors = run_memory(path, params, sink, _progress(line), _sandboxed(a), rules[0] if rules else None)
-        finally:
-            line.close()
-        case.db.add_artifact(_dump_artifact(path, info))
+        sandbox = _sandboxed(a)
+        inputs = [path, fingerprint(path), sha, params, rules[1] if rules else None, sandbox]
+        rescan = getattr(a, "rescan", False)
+        with checkpoint(case, "memory", inputs, rescan=rescan) as job:
+            counts.update(job.state.get("counts", {}))
+            case.audit.append(case.examiner, "memory_scan_start", path, sha256=sha, details={
+                "patterns": specs, "banners": not a.no_banners, "carve": not a.no_carve, "max_hits": a.max_hits,
+                "tool_version": __version__, "rescan": rescan, "resume_bytes": job.state.get("done", 0),
+                "sandbox": _sandbox(a), **({"yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}}
+                                           if rules else {})})
+
+            def sink(art: Artifact) -> None:
+                job.stage(art)
+                counts[art.kind] = counts.get(art.kind, 0) + 1
+
+            line = ProgressLine(a.progress)
+            try:
+                info, errors = run_memory(path, params, sink, _progress(line), sandbox,
+                                          rules[0] if rules else None, job=job, counts=counts)
+            finally:
+                line.close()
+            job.stage(_dump_artifact(path, info))
+            job.publish()
         case.audit.append(case.examiner, "memory_scan_done", path, sha256=sha,
                           details={"format": info["format"], "counts": counts, "errors": len(errors)})
     except Exception as exc:
@@ -148,6 +157,7 @@ def add_parser(sub: Any, case: argparse.ArgumentParser, fsp: argparse.ArgumentPa
     sc.add_argument("--no-carve", action="store_true",
                     help="skip URLs, e-mails, endpoints, command lines, shell history, PE/ELF/Mach-O and hive headers")
     sc.add_argument("--max-hits", type=int, default=10_000, help="limit of text/regex and YARA hits")
+    sc.add_argument("--rescan", action="store_true", help="start over, keeping existing case artifacts")
     sc.add_argument("--progress", action="store_true", help="progress lines on stderr")
     sc.set_defaults(func=cmd_memory_scan)
     from analizator import commands_memory_link

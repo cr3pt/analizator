@@ -54,6 +54,33 @@ Kreator "Open evidence (wizard)" (otwiera sie sam, gdy GUI startuje bez obrazu i
 6. Podsumowanie z komendami CLI; Zakoncz uruchamia je po kolei i zatrzymuje sie na pierwszym bledzie.
 Kazdy krok sprawdza pola przed przejsciem dalej i pokazuje, co poprawic.
 
+## Wznawianie skanu dysku i pamięci
+
+Po przerwaniu uruchom ponownie ten sam skan w GUI lub powtórz polecenie
+`scan` albo `memory scan` z tą samą sprawą, ścieżką i ustawieniami.
+Program automatycznie odczyta postęp z `case.db` i odnotuje wznowienie w dzienniku audytu.
+
+- Pamięć — zapis po bloku, gdy od ostatniego zapisu minęło 30 s lub przetworzono
+  co najmniej 256 MiB. Wstępne obliczanie skrótów zrzutu musi się zakończyć w jednym przebiegu.
+- Dysk — zapis po ukończeniu detektora. Program ponownie zlicza pliki i powtarza
+  przerwany detektor lub etap porównywania skrótów z bazą. Historia powłoki i cron
+  korzystają ze wspólnego przebiegu.
+
+Używaj niezmienionych obrazów. Program rozpoznaje pliki po ścieżce i metadanych
+systemu plików. Zmiana źródła lub ustawień może rozpocząć osobny skan.
+Po zakończeniu program usuwa punkt wznowienia. Kolejne pełne skany dodają wyniki do sprawy.
+
+### Rescan
+
+Przycisk **Rescan** na górnym pasku uruchamia skan od początku po potwierdzeniu.
+Na karcie **Pamięć** lub gdy nie ma otwartego dysku, dotyczy zrzutu pamięci.
+W pozostałych przypadkach otwiera ustawienia skanu bieżącego dysku.
+Zrzut można też wybrać przez **Analiza → Skanuj zrzut pamięci od początku...**.
+
+W terminalu dodaj `--rescan` do `scan` lub `memory scan`. Program zeruje postęp
+tylko dla wybranego źródła i ustawień. Wcześniejsze wyniki pozostają w sprawie,
+więc wpisy mogą się powtarzać. Po przerwaniu nowego skanu wznów go bez tej flagi.
+
 ## Testy
 ```
 pytest -m "integration or not integration"

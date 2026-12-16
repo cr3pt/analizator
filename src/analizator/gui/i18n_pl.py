@@ -3,6 +3,10 @@
 
 PL: dict[str, str] = {
     # menus and toolbar
+    "Rescan": "Rescan",
+    "Rescan memory dump...": "Skanuj zrzut pamięci od początku...",
+    "RESCAN_CONFIRM": "Rozpocząć skan od początku dla {path}? Program wyzeruje postęp dla tych ustawień. "
+                      "Poprzednie wyniki pozostaną w sprawie i mogą się powtórzyć.",
     "&Case": "&Sprawa", "&Analysis": "&Analiza", "A&nnotate": "&Adnotacje", "&Report": "&Raport",
     "&View": "&Widok", "&Help": "Pomo&c", "Main toolbar": "Główny pasek narzędzi",
     "Open evidence...": "Otwórz dowód...", "New case...": "Nowa sprawa...", "Open case...": "Otwórz sprawę...",
