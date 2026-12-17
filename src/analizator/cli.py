@@ -279,6 +279,14 @@ def main(argv: list[str] | None = None) -> int:
     if _wants_gui(argv):
         argv = ["gui"]
     args = parser.parse_args(argv)
+    # Resolve host paths against the calling GUI, never change the child's cwd.
+    # Virtual paths inside evidence (e.g. --path) must remain untouched.
+    base = os.environ.pop("ANALIZATOR_GUI_BASE", None)
+    if base and sys.flags.isolated and os.path.isabs(base):
+        for field in ("case", "image", "archive", "file", "dump", "source", "out", "hashdb", "yara", "bek"):
+            value = getattr(args, field, None)
+            if isinstance(value, str) and value and not os.path.isabs(value):
+                setattr(args, field, os.path.join(base, value))
     if not getattr(args, "func", None):
         parser.print_help()
         return 0

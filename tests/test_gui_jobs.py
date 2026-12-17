@@ -58,7 +58,7 @@ def test_case_dir_suffix_and_target_args(tmp_path):
         jobs.case_dir("/")
     assert jobs.Target("x.dd", 2, 1).args() == ["x.dd", "--partition", "2", "--volume", "1"]
     assert jobs.Target("x.dd").args() == ["x.dd"]
-    assert jobs.hash_job("c", "x.dd").argv()[:3] == [sys.executable, "-m", "analizator"]
+    assert jobs.hash_job("c", "x.dd").argv()[:4] == [sys.executable, "-I", "-m", "analizator"]
 
 
 def test_detector_help_covers_every_detector():
