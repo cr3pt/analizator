@@ -20,6 +20,8 @@ def test_profile_denies_by_default_and_names_paths_only_as_parameters():
     assert '(param "READ2")' in text and '(param "READ3")' not in text and '(param "TMP")' in text
     for word in ("network", "process-fork", "process-exec", "mach-lookup", "iokit"):
         assert word not in text
+    assert "(allow file-read-metadata)" not in text
+    assert '(allow file-read-metadata (literal "/"))' in text
     assert "/Users" not in text and "/Volumes" not in text
     with pytest.raises(LandlockError):
         sm.profile(sm.MAX_READ_PARAMS + 1)
@@ -52,6 +54,12 @@ def test_tmpdir_and_imports_allowed_everything_else_denied(tmp_path):
     secret.write_bytes(b"EVIDENCE")
     res = probe(tmp_path, f"""
         open("inside.txt", "w").write("ok")
+        assert os.stat("inside.txt").st_size == 2
+        try:
+            os.stat({str(secret)!r})
+            print("STAT-ALLOWED")
+        except (PermissionError, FileNotFoundError):
+            pass
         import json, zoneinfo, sqlite3, zlib, bz2, lzma, plistlib  # stdlib, C extensions included
         zoneinfo.ZoneInfo("Europe/Warsaw")
         for target in ({str(outside)!r}, os.path.expanduser("~/analizator-sandbox-probe")):
