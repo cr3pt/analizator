@@ -183,7 +183,7 @@ class Documents(QWidget):
         self.query = QLineEdit()
         self.query.setClearButtonEnabled(True)
         self.query.setPlaceholderText(tr("Find in analysis (Enter)"))
-        self.query.returnPressed.connect(self.find)
+        self.query.returnPressed.connect(self.find_in_report)
         box.addWidget(self.query)
         box.addWidget(self.report)
         split.addWidget(detail)
@@ -195,13 +195,16 @@ class Documents(QWidget):
         self.bad = FilterTable([("id", "ID"), ("module", "Source"), ("kind", "Type"),
                                 ("path", "Path"), ("detail", "Detail")])
         self.bad.box.insertWidget(0, label(tr("DETECTION_HINT")))
-        self.bad.opener = lambda row, key: self.bad.show_text(row, "detail")
+        def show_detail(row: dict[str, Any], key: str) -> None:
+            self.bad.show_text(row, "detail")
+
+        self.bad.opener = show_detail
         locate = QPushButton(tr("Find on current volume"))
         locate.clicked.connect(self.locate)
         self.bad.toolbar.addWidget(locate)
         self.stop()
 
-    def find(self) -> None:
+    def find_in_report(self) -> None:
         text = self.query.text()
         if text and not self.report.find(text):
             cursor = self.report.textCursor()

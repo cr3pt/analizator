@@ -3,6 +3,7 @@
 import plistlib
 import sqlite3
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 import benign_data as bd
@@ -18,7 +19,7 @@ EVIL = "https://updates.malicious.example"
 DMG_URL = f"{EVIL}/dl/PlayerUpdate_2026.dmg"
 
 
-def sqlite_bytes(script: str, rows: list[tuple[str, tuple]] = ()) -> bytes:
+def sqlite_bytes(script: str, rows: Sequence[tuple[str, tuple]] = ()) -> bytes:
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "x.db"
         con = sqlite3.connect(p)
@@ -49,7 +50,8 @@ def safari(p: Plan) -> None:
                   title TEXT, load_successful BOOLEAN, http_non_get BOOLEAN, synthesized BOOLEAN,
                   redirect_source INTEGER, redirect_destination INTEGER, origin INTEGER, generation INTEGER,
                   attributes INTEGER, score INTEGER);"""
-    rows, ids = [], {}
+    rows: list[tuple[str, tuple]] = []
+    ids: dict[str, int] = {}
     for t, url, title in sorted(visits + bd.visits(160)):
         if url not in ids:
             ids[url] = len(ids) + 1
@@ -78,7 +80,7 @@ def chrome(p: Plan) -> None:
                   referrer VARCHAR, tab_url VARCHAR, mime_type VARCHAR);
                 CREATE TABLE downloads_url_chains (id INTEGER, chain_index INTEGER, url LONGVARCHAR);"""
     target = f"/{HOME}/Downloads/raport_Q3.zip"
-    rows = [("INSERT INTO urls VALUES (1, 'https://files.example.net/share', 'Shared files', 1, 0, ?, 0)", (webkit(t),)),
+    rows: list[tuple[str, tuple]] = [("INSERT INTO urls VALUES (1, 'https://files.example.net/share', 'Shared files', 1, 0, ?, 0)", (webkit(t),)),
             ("INSERT INTO visits VALUES (1, 1, ?, 0, 805306368, 0, 0)", (webkit(t),))]
     for i, (vt, vurl, vtitle) in enumerate(bd.visits(80, seed=1), 2):
         rows += [("INSERT INTO urls VALUES (?, ?, ?, 1, 0, ?, 0)", (i, vurl, vtitle, webkit(vt))),

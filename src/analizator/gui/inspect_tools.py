@@ -62,7 +62,9 @@ class PreviewTable(QTableWidget):
             self.filters[column] = value
         else:
             self.filters.pop(column, None)
-        self.horizontalHeaderItem(column).setText(self.labels[column] + (" ▼" if value else ""))
+        header = self.horizontalHeaderItem(column)
+        if header is not None:
+            header.setText(self.labels[column] + (" ▼" if value else ""))
         self.apply_filters()
 
     def apply_filters(self) -> None:
@@ -142,7 +144,7 @@ class FileHeader(QWidget):
             return
         page = self.tabs.currentWidget()
         widgets = [page, *page.findChildren(QWidget)]
-        hits = []
+        hits: list[tuple[QPlainTextEdit | PreviewTable | QLabel, Any]] = []
         for w in widgets:
             if not w.isVisibleTo(page):
                 continue

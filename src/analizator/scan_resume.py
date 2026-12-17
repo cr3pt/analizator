@@ -30,7 +30,7 @@ def fingerprint(path: str) -> str:
 
 
 @contextmanager
-def checkpoint(case: Any, kind: str, inputs: Any, *, rescan: bool = False) -> Iterator["Checkpoint"]:
+def checkpoint(case: Any, kind: str, inputs: Any, *, rescan: bool = False) -> Iterator[Checkpoint]:
     raw = json.dumps([1, __version__, kind, inputs], sort_keys=True)
     key = "scan:" + hashlib.sha256(raw.encode()).hexdigest()
     with locked(str(case.dir / (key[5:] + ".lock")), timeout=0):

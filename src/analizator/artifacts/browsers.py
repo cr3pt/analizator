@@ -15,7 +15,14 @@ from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
-from analizator.artifacts.sqlite_mem import MAX_DB, ArtifactDbError, columns, open_bytes, read_all, text
+from analizator.artifacts.sqlite_mem import (
+    MAX_DB,
+    ArtifactDbError,
+    columns,
+    open_bytes,
+    read_all,
+    text,
+)
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.timeutil import from_cocoa, from_filetime, from_unix_us, from_webkit_us
