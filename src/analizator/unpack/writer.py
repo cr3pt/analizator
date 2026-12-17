@@ -45,7 +45,7 @@ class UnpackWriter:
         for part in parts[:-1]:
             d = os.path.join(d, part)
             try:
-                os.mkdir(d, 0o755)
+                os.mkdir(d, 0o700)
             except FileExistsError:
                 if not stat.S_ISDIR(os.lstat(d).st_mode):  # a symlink or a file: never followed
                     raise UnsafeName(f"{name!r}: {d} exists and is not a folder") from None
@@ -124,7 +124,7 @@ class UnpackWriter:
             if error:
                 os.remove(cur["full"])
             else:
-                os.chmod(cur["full"], 0o444)  # unpacked evidence stays read-only
+                os.chmod(cur["full"], 0o400)  # unpacked evidence stays read-only
         md5, sha1, sha256 = (h.hexdigest() for h in cur["h"])
         rec = {"member": cur["member"], "path": None if error else cur["path"], "size": cur["written"],
                "mtime": mtime if type(mtime) is int else None, "error": error}

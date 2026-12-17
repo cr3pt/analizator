@@ -12,6 +12,7 @@ from typing import Any
 
 from analizator.contracts.types import FileEntry
 from analizator.isolated import IsolatedImage, media_digests
+from analizator.private_output import private_file
 from analizator.scan_resume import fingerprint
 
 VERSION = 1
@@ -31,7 +32,9 @@ def stamp(img: Any, path: str) -> str:
 def connection(path: Path, write: bool = False) -> Iterator[sqlite3.Connection]:
     if path.is_symlink():
         raise ValueError("Unexpected symbolic link for case index")
-    mode = "rwc" if write else "ro"
+    if write:
+        private_file(path)
+    mode = "rw" if write else "ro"
     with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=" + mode, uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
         db.row_factory = sqlite3.Row
@@ -90,7 +93,7 @@ class Volume:
         return Results(self.directory)
 
     @classmethod
-    def current(cls, case: Any, session: Any, target: Any) -> "Volume | None":
+    def current(cls, case: Any, session: Any, target: Any) -> Volume | None:
         if not case or not session or not target or session.partition_index is None:
             return None
         path = os.path.abspath(target.image)
@@ -102,7 +105,7 @@ class Volume:
 
     @classmethod
     def for_source(cls, directory: Path, img: Any, image: str, sha: str, partition: int, volume: int,
-                   snapshot: str | None, shadow: int | None) -> "Volume":
+                   snapshot: str | None, shadow: int | None) -> Volume:
         path = os.path.abspath(image)
         return cls(directory, dict(version=VERSION, image=path, sha256=sha, stamp=stamp(img, path),
                                    partition=partition, volume=volume, snapshot=snapshot, shadow=shadow))

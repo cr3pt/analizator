@@ -9,6 +9,7 @@ import time
 from typing import Any
 
 from analizator.commands import EXIT_OK, _case
+from analizator.commands_fs import printable
 from analizator.unpack import UnpackError, UnpackResult, unpack_archive
 
 PROGRESS_EVERY_S = 5.0
@@ -51,11 +52,11 @@ def cmd_unpack(a: argparse.Namespace) -> int:
     password = _password(a)  # before anything is read
     try:
         r = unpack_archive(a.archive, password, out_dir=a.out, sandbox=not a.unsafe_no_sandbox,
-                           max_total=a.max_total, progress=_progress())
+                           max_total=a.max_total, allow_indexing=a.allow_indexing, progress=_progress())
     except UnpackError as exc:
         _audit(a, "unpack_failed", os.path.abspath(a.archive), error=str(exc)[:300], code=exc.code,
                password_used=password is not None)
-        raise ValueError(f"{exc.code}: {exc}" if exc.code else str(exc)) from exc
+        raise ValueError(printable(f"{exc.code}: {exc}" if exc.code else str(exc))) from exc
     _audit(a, "unpack", r.archive, r.archive_digests.sha256, manifest=r.manifest, out=r.out_dir,
            files=[{k: f.get(k) for k in ("path", "size", "sha256", "error")} for f in r.files][:1000],
            skipped=len(r.skipped), errors=r.errors[:20], password_used=password is not None)
@@ -67,22 +68,23 @@ def _print(a: argparse.Namespace, r: UnpackResult) -> None:
     if a.json:
         print(json.dumps({"archive": r.archive, "format": r.format, "archive_sha256": r.archive_digests.sha256,
                           "out": r.out_dir, "manifest": r.manifest, "unpacked": r.unpacked, "files": r.files,
-                          "skipped": r.skipped, "errors": r.errors}, indent=2, ensure_ascii=False))
+                          "skipped": r.skipped, "errors": r.errors}, indent=2, ensure_ascii=True))
         return
     for f in r.files:
-        print(f"{f['path'] or '-'}\t{f['size']}\t{f.get('sha256', '-')}\t{f['error'] or 'ok'}")
+        print(printable(f["path"] or "-"), f["size"], f.get("sha256", "-"),
+              printable(f["error"] or "ok"), sep="\t")
     for s in r.skipped:
-        print(f"skipped\t{s['member']}\t{s['reason']}")
-    print(f"unpacked={len(r.unpacked)} out={r.out_dir} manifest={r.manifest}")
+        print("skipped", printable(s["member"]), printable(s["reason"]), sep="\t")
+    print(f"unpacked={len(r.unpacked)} out={printable(r.out_dir)} manifest={printable(r.manifest)}")
     for e in r.errors:
-        print(f"warning: {e}", file=sys.stderr)
+        print(f"warning: {printable(e)}", file=sys.stderr)
 
 
 def add_parser(sub: Any, parents: list[argparse.ArgumentParser]) -> None:
     up = sub.add_parser("unpack", parents=parents,
                         help="unpack an archived image (gzip, bzip2, xz, zstd, lz4, zip, tar) next to the archive")
     up.add_argument("archive")
-    up.add_argument("--out", metavar="DIR", help="folder for the unpacked files (default: the archive's folder)")
+    up.add_argument("--out", metavar="DIR", help="folder for the unpacked files (default: next to archive, in a .noindex folder on macOS)")
     g = up.add_mutually_exclusive_group()
     g.add_argument("--password-env", metavar="VAR", help="archive password, read from $VAR")
     g.add_argument("--password-prompt", action="store_true", help="ask for the archive password (no echo)")

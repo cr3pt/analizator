@@ -14,6 +14,8 @@ import zlib
 from dataclasses import dataclass, field
 from typing import BinaryIO
 
+from analizator.private_output import private_opener
+
 SIGNATURE = b"EVF\x09\x0d\x0a\xff\x00"
 DESCRIPTOR = 76
 SECTORS_PER_CHUNK = 64
@@ -108,7 +110,7 @@ class EwfWriter:
 
     def _open_segment(self) -> None:
         name = segment_name(self.path, len(self.segments) + 1)
-        self.fh = open(name, "xb")
+        self.fh = open(name, "xb", opener=private_opener)
         self.segments.append(name)
         self.fh.write(SIGNATURE + struct.pack("<BHH", 1, len(self.segments), 0))
         if len(self.segments) == 1:

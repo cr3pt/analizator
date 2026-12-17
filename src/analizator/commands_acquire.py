@@ -12,13 +12,14 @@ from analizator.acquire import acquire
 from analizator.commands import EXIT_INTEGRITY, EXIT_OK, _case, _dump
 from analizator.contracts.types import ImageInfo
 from analizator.imageio.ewf_writer import EwfMeta
+from analizator.private_output import private_opener
 
 
 def _sidecar(path: str, data: dict[str, object]) -> None:
-    with open(path, "x", encoding="utf-8") as fh:
+    with open(path, "x", encoding="utf-8", opener=private_opener) as fh:
         json.dump(data, fh, indent=2, sort_keys=True)
         fh.write("\n")
-    os.chmod(path, 0o444)
+    os.chmod(path, 0o400)
 
 
 def cmd_acquire(a: argparse.Namespace) -> int:

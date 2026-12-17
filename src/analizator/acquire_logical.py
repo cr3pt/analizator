@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, BinaryIO
 
+from analizator.private_output import private_opener
 from analizator.worker.gate import require_worker_sandbox
 
 CHUNK = 1 << 20
@@ -160,7 +161,7 @@ def collect(source: str, output: str, progress: Callable[[str], None] | None = N
         raise ValueError("refusing to write the output inside the source tree")
     manifest = output + ".manifest.jsonl"
     res = LogicalResult(source, output, manifest, started_ns=time.time_ns())
-    with open(output, "xb") as raw, open(manifest, "x", encoding="utf-8") as man:
+    with open(output, "xb", opener=private_opener) as raw, open(manifest, "x", encoding="utf-8", opener=private_opener) as man:
         try:
             _write(source, raw, man, res, progress)
             raw.flush()
@@ -172,7 +173,7 @@ def collect(source: str, output: str, progress: Callable[[str], None] | None = N
                 os.replace(name, name + ".incomplete")
             raise
     for name in (output, manifest):
-        os.chmod(name, 0o444)
+        os.chmod(name, 0o400)
     res.tar_sha256, res.manifest_sha256 = _sha256(output), _sha256(manifest)
     res.finished_ns = time.time_ns()
     return res

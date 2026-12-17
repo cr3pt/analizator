@@ -4,7 +4,7 @@ module (the approach of AVML). Only reads: /proc/iomem gives the "System RAM" ra
 segments of /proc/kcore map them (p_paddr = physical address). Each range becomes one LiME record
 (magic EMiL, version 1, first and last physical address). Unreadable pages are written as zeros and
 counted. macOS (Apple Silicon: no physical memory access) and Windows (needs a signed kernel driver)
-are refused with the reason. The output is new (O_EXCL), fsynced, 0444, hashed while writing."""
+are refused with the reason. The output is new (O_EXCL), fsynced, 0400, hashed while writing."""
 import hashlib
 import os
 import struct
@@ -140,6 +140,6 @@ def capture(output: str, kcore: str = "/proc/kcore", iomem: str = "/proc/iomem",
     finally:
         os.close(fd_in)
     os.close(fd_out)
-    os.chmod(output, 0o444)
+    os.chmod(output, 0o400)
     res.md5, res.sha1, res.sha256 = (h.hexdigest() for h in hs)
     return res

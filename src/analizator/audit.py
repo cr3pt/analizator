@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 
 from analizator.contracts.types import AuditEvent
 from analizator.filelock import locked
+from analizator.private_output import private_opener
 
 GENESIS = "0" * 64
 
@@ -135,12 +136,12 @@ class AuditLog:
     def _write(self, ev: AuditEvent) -> None:
         h = event_hash(ev)
         line = json.dumps({"event": asdict(ev), "hash": h}, sort_keys=True, ensure_ascii=False)
-        with open(self._path, "a", encoding="utf-8", newline="\n") as fh:
+        with open(self._path, "a", encoding="utf-8", newline="\n", opener=private_opener) as fh:
             fh.write(line + "\n")
             fh.flush()
             os.fsync(fh.fileno())
         self._head = h
-        with open(sidecar_path(self._path), "w", encoding="utf-8", newline="\n") as fh:
+        with open(sidecar_path(self._path), "w", encoding="utf-8", newline="\n", opener=private_opener) as fh:
             fh.write(h + "\n")
             fh.flush()
             os.fsync(fh.fileno())

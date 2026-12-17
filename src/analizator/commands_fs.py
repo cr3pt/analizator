@@ -20,6 +20,7 @@ from analizator.imageio import open_image
 from analizator.isolated import IsolatedImage, open_evidence
 from analizator.isolated import partition_table as scan_partitions
 from analizator.known import Scope, digests_from, hidden_paths, record_hashes  # noqa: F401 - digests_from re-exported
+from analizator.private_output import private_opener
 from analizator.progress_line import ProgressLine
 from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, yara_rules
 from analizator.scan_eta import ScanEta
@@ -436,7 +437,7 @@ def cmd_timeline(a: argparse.Namespace) -> int:
             events = tl.build(entries, arts)  # artifacts of known files stay: NSRL also lists hacking tools
         writer = tl.to_csv if a.format == "csv" else tl.to_json
         if a.out:
-            with open(a.out, "w" if a.force else "x", encoding="utf-8", newline="") as fp:
+            with open(a.out, "w" if a.force else "x", encoding="utf-8", newline="", opener=private_opener) as fp:
                 writer(events, fp, a.tz)
         else:
             writer(events, sys.stdout, a.tz)
