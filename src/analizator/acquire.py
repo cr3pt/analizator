@@ -3,7 +3,7 @@
 
 The source is opened O_RDONLY only (never written, never mounted). Unreadable sectors are
 retried one by one, zero-filled and logged; the image is then re-read and its hashes compared.
-Output (RAW file or E01 segments) is created exclusively, fsync'ed and made read-only (0444).
+Output (RAW file or E01 segments) is created exclusively, fsync'ed and made read-only (0400).
 """
 import errno
 import hashlib
@@ -17,6 +17,7 @@ from typing import Any
 
 from analizator.hashing import CHUNK, Digests, hash_image
 from analizator.imageio.ewf_writer import DEFAULT_SEGMENT, EwfMeta, EwfWriter
+from analizator.private_output import private_opener
 from analizator.worker.gate import require_worker_sandbox
 
 Reader = Callable[[int, int], bytes]  # (offset, size) -> bytes; raises OSError on media errors
@@ -154,7 +155,7 @@ def mounted(source_rdev: int, mountinfo: str = "/proc/self/mountinfo") -> bool |
 
 
 def _write_raw(output: str, run: Callable[[Any], Digests]) -> tuple[Digests, list[str]]:
-    with open(output, "xb") as out:
+    with open(output, "xb", opener=private_opener) as out:
         try:
             d = run(out)
             out.flush()
@@ -217,7 +218,7 @@ def acquire(source: str, output: str, *, fmt: str = "raw", meta: EwfMeta | None 
     finally:
         os.close(fd)
     for name in res.files:
-        os.chmod(name, 0o444)
+        os.chmod(name, 0o400)
     res.finished_ns = time.time_ns()
     if verify:
         res.verified = _verify(fmt, res.files, res.digests)

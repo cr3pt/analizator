@@ -4,7 +4,7 @@
 
 Containers (E01, DMG, VMDK, VHD(X), qcow2, sparse*) are decoded only in the sandboxed worker,
 which streams the bytes; the parent hashes them (MD5/SHA-1/SHA-256) and writes the new image
-exclusively (0444), then re-reads it to verify, as `acquire` does. `--partition N` converts one
+exclusively (0400), then re-reads it to verify, as `acquire` does. `--partition N` converts one
 partition; with an unlock option it is written decrypted (BitLocker, LUKS, VeraCrypt), which needs
 --legal-basis; `--shadow N` writes that Volume Shadow Copy of the NTFS volume (T-066).
 Without --partition an unlock option only opens an encrypted DMG.
@@ -91,7 +91,7 @@ def convert(a: argparse.Namespace) -> tuple[AcquireResult, dict[str, str]]:
         res.digests, res.files = (_write_raw(a.out, run) if a.format == "raw"
                                   else _write_e01(a.out, res, meta, a.segment_size << 20, False, run))
     for name in res.files:
-        os.chmod(name, 0o444)
+        os.chmod(name, 0o400)
     res.finished_ns = time.time_ns()
     if not a.no_verify:
         res.verified = _verify(a.format, res.files, res.digests)

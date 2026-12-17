@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QWidget
 from analizator.gui import jobs, runner
 from analizator.gui import unpack_model as um
 from analizator.gui.i18n import tr
+from analizator.private_output import unpack_folder
 
 RunJob = Callable[[jobs.Job], tuple[int, list[str]]]
 AskPassword = Callable[[str], str | None]
@@ -23,7 +24,7 @@ def ask_password(parent: QWidget, reason: str) -> str | None:
 
 
 def confirm(parent: QWidget, archive: str, fmt: str) -> bool:
-    folder = str(Path(archive).parent)
+    folder = str(unpack_folder(archive))
     text = tr("UNPACK_CONFIRM").format(name=Path(archive).name, fmt=fmt, folder=folder)
     ans = QMessageBox.question(parent, tr("Unpack archive"), text)
     return ans == QMessageBox.StandardButton.Yes

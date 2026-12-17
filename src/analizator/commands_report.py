@@ -14,6 +14,7 @@ from analizator.casedb import CaseDB
 from analizator.commands import EXIT_INTEGRITY, EXIT_OK, _case
 from analizator.commands_fs import _check_tz
 from analizator.detect import sigma
+from analizator.private_output import private_opener
 
 
 def read_audit(path: str) -> list[dict[str, Any]]:
@@ -45,7 +46,7 @@ def _open(a: argparse.Namespace, what: str) -> tuple[Any, CaseDB, Any, str]:
 
 
 def _write(a: argparse.Namespace, data: bytes) -> None:
-    with open(a.out, "wb" if a.force else "xb") as fh:
+    with open(a.out, "wb" if a.force else "xb", opener=private_opener) as fh:
         fh.write(data)
 
 

@@ -7,6 +7,7 @@ every unpacked file to the archive by MD5/SHA-1/SHA-256.
 """
 import json
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from typing import Any
 from analizator import __version__
 from analizator.hashing import Digests, hash_chunks
 from analizator.imageio.archive import HEAD_BYTES, archive_format
+from analizator.private_output import prepare_unpack, private_opener, unpack_folder
 from analizator.unpack.code_roots import check_output
 from analizator.unpack.names import single_name
 from analizator.unpack.writer import UnpackWriter
@@ -99,9 +101,9 @@ def _worker_failure(res: Any) -> UnpackError:
 
 
 def unpack_archive(path: str, password: str | None = None, *, out_dir: str | None = None,
-                   sandbox: bool = True, max_total: int = 0,
+                   sandbox: bool = True, max_total: int = 0, allow_indexing: bool = False,
                    progress: Callable[[int], None] | None = None) -> UnpackResult:
-    """Unpack `path` into out_dir (default: the archive's folder). Raises UnpackError if the worker
+    """Unpack `path` into out_dir (default on macOS: adjacent .noindex folder). Raises UnpackError if the worker
     could not read the archive at all (password problems carry .code); member errors are recorded."""
     from analizator.imageio.blob import FileBlob
     from analizator.worker.evidence import EvidenceReadHandler
@@ -109,8 +111,9 @@ def unpack_archive(path: str, password: str | None = None, *, out_dir: str | Non
 
     path = os.path.abspath(path)
     fmt = detect_format(path)
-    out = os.path.abspath(out_dir or os.path.dirname(path))
+    out = os.path.abspath(out_dir or unpack_folder(path))
     check_output(out)
+    out = prepare_unpack(path, out_dir, allow_indexing)
     if not os.path.isdir(out):
         raise UnpackError(f"{out} is not a folder")
     started = time.time()
@@ -131,7 +134,8 @@ def unpack_archive(path: str, password: str | None = None, *, out_dir: str | Non
     if isinstance(digests, Exception):
         raise UnpackError(f"cannot hash {path}: {digests}")
     errors = list(res.errors) + ([] if res.status in ("ok", "failed") else [_worker_failure(res).args[0]])
-    result = UnpackResult(path, fmt, out, _manifest_path(path), digests, writer.files, writer.skipped, errors)
+    manifest_base = os.path.join(out, os.path.basename(path)) if sys.platform == "darwin" else path
+    result = UnpackResult(path, fmt, out, _manifest_path(manifest_base), digests, writer.files, writer.skipped, errors)
     _write_manifest(result, password is not None, started)
     return result
 
@@ -143,6 +147,6 @@ def _write_manifest(r: UnpackResult, password_used: bool, started: float) -> Non
             "archive_sha1": r.archive_digests.sha1, "archive_sha256": r.archive_digests.sha256,
             "password_used": password_used, "out_dir": r.out_dir, "started": stamp(started),
             "finished": stamp(time.time()), "files": r.files, "skipped": r.skipped, "errors": r.errors}
-    with open(r.manifest, "x", encoding="utf-8") as fh:
+    with open(r.manifest, "x", encoding="utf-8", opener=private_opener) as fh:
         json.dump(body, fh, indent=2, ensure_ascii=False)
-    os.chmod(r.manifest, 0o444)
+    os.chmod(r.manifest, 0o400)

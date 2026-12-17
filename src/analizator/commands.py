@@ -16,6 +16,7 @@ from analizator.case_index import Results, stamp
 from analizator.casedb import CaseDB
 from analizator.detect.hashlist import HashDB
 from analizator.isolated import media_digests, open_evidence, partition_table
+from analizator.private_output import private_directory, private_file, private_opener
 
 EXIT_OK, EXIT_ERROR, EXIT_INTEGRITY = 0, 1, 3
 _ALGO_BY_LEN = {32: "md5", 40: "sha1", 64: "sha256"}
@@ -27,13 +28,13 @@ class Case:
 
     def __init__(self, path: str, examiner: str | None, allow_indexing: bool) -> None:
         p = Path(path)
-        if sys.platform == "darwin" and not p.name.endswith(".noindex") and not allow_indexing:
+        if sys.platform == "darwin" and not p.resolve().name.endswith(".noindex") and not allow_indexing:
             raise ValueError(
                 "on macOS the case directory name must end with .noindex so Spotlight skips it "
                 "(or pass --allow-indexing)"
             )
-        p.mkdir(parents=True, exist_ok=True)
-        (p / ".metadata_never_index").touch()
+        private_directory(p)
+        private_file(p / ".metadata_never_index")
         self.dir = p
         self.examiner = examiner or _os_user()
         self.db = CaseDB(str(p / "case.db"))
@@ -154,7 +155,7 @@ def cmd_export_artifact(a: argparse.Namespace) -> int:
         if row is None:
             raise ValueError("artifact not found")
         payload = json.dumps(row, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
-        with open(a.out, "xb") as stream:
+        with open(a.out, "xb", opener=private_opener) as stream:
             stream.write(payload)
         case.audit.append(case.examiner, "artifact_export", str(a.id),
                           details={"path": str(Path(a.out).absolute()), "bytes": len(payload)})

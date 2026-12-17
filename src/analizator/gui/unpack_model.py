@@ -11,6 +11,7 @@ from pathlib import Path
 
 from analizator.imageio import sniff
 from analizator.imageio.archive import HEAD_BYTES, archive_format
+from analizator.private_output import unpack_folder
 
 PASSWORD_CODES = ("password-required", "wrong-password")
 # preferred order when an archive holds several files: the first segment of a set, then containers
@@ -44,7 +45,8 @@ def password_problem(output: list[str]) -> str | None:
 
 def latest_manifest(archive: str) -> Path | None:
     """The manifest the last `unpack` of this archive wrote (<archive>.unpack[-N].json)."""
-    base = str(Path(archive).expanduser().absolute()) + ".unpack"
+    path = Path(archive).expanduser().absolute()
+    base = str(unpack_folder(str(path)) / path.name) + ".unpack"
     found, n = None, 1
     while os.path.isfile(cand := base + (".json" if n == 1 else f"-{n}.json")):
         found, n = Path(cand), n + 1

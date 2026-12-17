@@ -2,7 +2,10 @@
 import json
 import sqlite3
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from analizator.private_output import private_file
 
 if TYPE_CHECKING:
     from analizator.contracts.types import Artifact, ImageInfo
@@ -52,6 +55,8 @@ MIGRATIONS = [
 
 class CaseDB:
     def __init__(self, path: str) -> None:
+        if path and path != ":memory:":
+            private_file(Path(path))
         self._db = sqlite3.connect(path)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")

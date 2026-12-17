@@ -291,9 +291,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     try:
+        if getattr(args, "out", None) and args.func is not commands_unpack.cmd_unpack:
+            from analizator.private_output import check_destination
+
+            check_destination(args.out, getattr(args, "allow_indexing", False))
         return int(args.func(args))
     except (OSError, ValueError, RuntimeError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {commands_fs.printable(str(exc))}", file=sys.stderr)
         return 1
 
 
