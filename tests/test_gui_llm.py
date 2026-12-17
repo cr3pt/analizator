@@ -115,7 +115,10 @@ def test_window_asks_and_shows_plain_text(qapp: QApplication, llm: str, case_dir
     try:
         assert win.actions_by_name["assistant"].isEnabled()
         dlg = AssistantDialog(win)
+        assert dlg.ask() == 1 and dlg.history.count() == 0
+        dlg.consent.setChecked(True)
         assert dlg.ask() == 0
+        assert not dlg.consent.isChecked()
         text = dlg.answer_view.toPlainText()
         assert isinstance(dlg.answer_view, QPlainTextEdit) and dlg.answer_view.isReadOnly()
         assert text.startswith("<b>Persistence</b> found") and "‮" not in text
@@ -193,7 +196,9 @@ def test_report_asks_about_llm_only_when_answers_exist(qapp: QApplication, llm: 
     try:
         monkeypatch.setattr("analizator.gui.case_tabs.message", lambda *a, **k: None)
         assert win.ct.export_report(str(tmp_path / "a.html")) == 0 and not asked
-        assert AssistantDialog(win).ask() == 0
+        dlg = AssistantDialog(win)
+        dlg.consent.setChecked(True)
+        assert dlg.ask() == 0
         assert win.ct.export_report(str(tmp_path / "b.html")) == 0 and asked
         assert "not evidence" in (tmp_path / "b.html").read_text()
     finally:

@@ -41,6 +41,9 @@ class DirectSource:
 
 class Window:
     def __init__(self, src: Any, offset: int, size: int) -> None:
+        if (type(offset) is not int or type(size) is not int or offset < 0
+                or size <= 0 or offset + size > src.size):
+            raise SourceError("partition exceeds exposed view")
         self._src, self.offset, self.size = src, offset, size
 
     def read(self, offset: int, size: int) -> bytes:
@@ -54,8 +57,11 @@ class Window:
 class WorkerSource:
     """fs: a WorkerFs on the window to serve (it holds image, partition, sandbox and secret)."""
 
-    def __init__(self, fs: Any, size: int) -> None:
+    def __init__(self, fs: Any, size: int, *, allow_smaller: bool = False) -> None:
         """size: the window; the worker then announces the served size (smaller once decrypted)."""
+        if type(size) is not int or size <= 0:
+            raise SourceError("invalid view size")
+        self._limit, self._allow_smaller = size, allow_smaller
         if size >= MAX_OFFSET:
             raise SourceError("image too large for the serve channel (8 TiB)")
         self.size, self.bytes_served = size, 0
@@ -77,6 +83,9 @@ class WorkerSource:
             raise SourceError(str(self._failed)) from self._failed
 
     def _set_size(self, n: int) -> None:
+        if (self._sized.is_set() or type(n) is not int or not 0 < n <= self._limit
+                or (n != self._limit and not self._allow_smaller)):
+            raise SourceError("worker announced an invalid view size")
         self.size = n
         self._sized.set()
 

@@ -11,9 +11,11 @@ from typing import Any
 
 from analizator import __version__
 from analizator.carve import header_regex
+from analizator.cli_output import print_row
 from analizator.commands import EXIT_OK, _case
-from analizator.commands_fs import _evidence_sha, _sandbox, _warn, opened
+from analizator.commands_fs import _evidence_sha, _sandbox, _warn, opened, printable
 from analizator.contracts.types import Artifact, Partition
+from analizator.private_output import private_opener
 from analizator.recover import RecoveryWriter
 from analizator.unlock import audit_details
 
@@ -43,7 +45,7 @@ def _manifest(out_dir: str, a: argparse.Namespace, records: list[dict[str, Any]]
     body = json.dumps({"image": a.image, "partition": a.partition, "tool_version": __version__,
                        "files": records}, indent=2, ensure_ascii=False).encode()
     path = Path(out_dir) / "manifest.json"
-    with open(path, "xb") as fh:
+    with open(path, "xb", opener=private_opener) as fh:
         fh.write(body)
     path.chmod(0o400)
     return hashlib.sha256(body).hexdigest()
@@ -76,7 +78,7 @@ def export(a: argparse.Namespace, action: str, details: dict[str, Any], call: Ca
                               details={"partition": part.index, **details, "max_size": a.max_size,
                                        "max_total": a.max_total, "out": out_rel, "tool_version": __version__,
                                        "sandbox": _sandbox(a), **audit_details(a)})
-            Path(out_dir).parent.mkdir(exist_ok=True)
+            Path(out_dir).parent.mkdir(mode=0o700, exist_ok=True)
             writer = (make_writer or (lambda d: RecoveryWriter(d, a.max_size, a.max_total)))(out_dir)
 
             def sink(art: Artifact) -> None:
@@ -121,8 +123,8 @@ def _print(a: argparse.Namespace, out_rel: str, records: list[dict[str, Any]], e
     else:
         for r in records:
             status = r["error"] or "ok"
-            print(f"{r['file'] or '-'}\t{r['size']}\t{r['sha256'] if r['file'] else '-'}\t{r['path']}\t{status}")
-        print(f"exported={sum(1 for r in records if r['file'])} out={out_rel}")
+            print_row(r["file"] or "-", r["size"], r["sha256"] if r["file"] else "-", r["path"], status)
+        print(f"exported={sum(1 for r in records if r['file'])} out={printable(out_rel)}")
     _warn(errors)
 
 

@@ -6,10 +6,12 @@ answer is untrusted text: shown only in a read-only QPlainTextEdit under a fixed
 records are listed separately and open the artifact from the case, never anything from evidence.
 """
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QHBoxLayout,
@@ -88,6 +90,13 @@ class AssistantDialog(QDialog):
         split.setStretchFactor(0, 3)
         lay = QVBoxLayout(self)
         lay.addLayout(top)
+        self.consent = QCheckBox("Wyślij kontekst sprawy z tym zapytaniem" if language() == "pl"
+                                 else "Send case context with this request")
+        lay.addWidget(self.consent)
+        lay.addWidget(_plain_label(
+            "Lokalna usługa LLM może zapisać dane sprawy lub przesłać je dalej, także do chmury."
+            if language() == "pl" else
+            "The local LLM service can store case records or forward them, including to the cloud."))
         lay.addWidget(self.banner)
         lay.addWidget(split, 1)
         lay.addLayout(self._settings())
@@ -105,8 +114,11 @@ class AssistantDialog(QDialog):
         return row
 
     def _show_server(self) -> None:
+        self.consent.setChecked(False)
+        self._endpoint = ""
         try:
             cfg = config.load()
+            self._endpoint = cfg.endpoint
             model = cfg.model or tr("the only model on the server")
             self.server.setText(f"{tr('Local endpoint:')} {cfg.endpoint}  {tr('Model:')} {model}")
         except ValueError as exc:
@@ -135,6 +147,12 @@ class AssistantDialog(QDialog):
         except ValueError as exc:
             QMessageBox.information(self, tr("LLM assistant"), tr(str(exc)))
             return 1
+        if not self._endpoint or not self.consent.isChecked():
+            self.consent.setFocus()
+            return 1
+        self.consent.setChecked(False)
+        job = replace(job, args=(*job.args[:2], "--send-case-context", "--llm-url", self._endpoint,
+                                 *job.args[2:]))
         code, lines = self._run_job(job)
         if code != 0:
             self.answer_view.setPlainText("\n".join(lines))

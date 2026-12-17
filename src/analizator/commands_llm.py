@@ -31,6 +31,9 @@ def add_parser(sub: Any, case: argparse.ArgumentParser) -> None:
                       f"${config.ENV_MODEL}, or the only model the server has)")
     conn.add_argument("--json", action="store_true")
     run = argparse.ArgumentParser(add_help=False, parents=[case, conn])
+    run.add_argument("--send-case-context", action="store_true",
+                     help="allow sending case records to the local LLM for this request. "
+                     "The local service can store or forward them, including to cloud providers.")
     run.add_argument("--lang", choices=sorted(LANGUAGES), default=_default_lang(),
                      help="answer language (default: ANALIZATOR_LANG or en)")
     run.add_argument("--budget", type=int, metavar="CHARS", help="context size in characters")
@@ -52,12 +55,12 @@ def add_parser(sub: Any, case: argparse.ArgumentParser) -> None:
     cf.set_defaults(func=cmd_config)
     for name, text in (("summary", "summarise the case and its timeline"),
                        ("hypotheses", "competing hypotheses with ATT&CK mapping")):
-        sp = ls.add_parser(name, parents=[run], help=text)
+        sp = ls.add_parser(name, parents=[run], allow_abbrev=False, help=text)
         sp.set_defaults(func=cmd_run, task=name, question=None, artifact=None)
-    sp = ls.add_parser("ask", parents=[run], help="ask a question about the case")
+    sp = ls.add_parser("ask", parents=[run], allow_abbrev=False, help="ask a question about the case")
     sp.add_argument("question")
     sp.set_defaults(func=cmd_run, task="ask", artifact=None)
-    sp = ls.add_parser("explain", parents=[run], help="explain one artifact in its context")
+    sp = ls.add_parser("explain", parents=[run], allow_abbrev=False, help="explain one artifact in its context")
     sp.add_argument("--artifact", type=int, required=True, metavar="ID")
     sp.set_defaults(func=cmd_run, task="explain", question=None)
     hi = ls.add_parser("history", parents=[case], help="stored answers of the case")
@@ -125,29 +128,32 @@ def cmd_config(a: argparse.Namespace) -> int:
 
 def print_answer(ans: Answer, model: str, answer_id: int | None = None) -> None:
     print(f"=== {BANNER.format(model=printable(model))} ===")
-    print(ans.answer)
+    print("\n".join(printable(line) for line in ans.answer.split("\n")))
     if ans.parse_error:
-        print(f"(model did not return the expected JSON: {ans.parse_error})")
+        print(f"(model did not return the expected JSON: {printable(ans.parse_error)})")
     if ans.claims:
         print("\nClaims:")
         for c in ans.claims:
-            print(f" - {c.text} [{', '.join(c.refs) if c.verified else 'UNVERIFIED: no valid record'}]")
+            print(printable(f" - {c.text} [{', '.join(c.refs) if c.verified else 'UNVERIFIED: no valid record'}]"))
     if ans.attack:
         print("\nATT&CK:")
         for t in ans.attack:
-            print(f" - {t.tid} {t.name}: {t.reason} [{', '.join(t.refs) or 'no record'}]")
+            print(printable(f" - {t.tid} {t.name}: {t.reason} [{', '.join(t.refs) or 'no record'}]"))
     if ans.gaps:
         print("\nGaps / next steps:")
         for g in ans.gaps:
-            print(f" - {g}")
+            print(f" - {printable(g)}")
     if ans.dropped_refs or ans.dropped_tids:
         print(f"\nRemoved (not in the given records/catalogue): "
-              f"{', '.join(ans.dropped_refs + ans.dropped_tids)}")
+              f"{printable(', '.join(ans.dropped_refs + ans.dropped_tids))}")
     if answer_id is not None:
         print(f"\nanswer id {answer_id} (`analizator llm history --id {answer_id}`)")
 
 
 def cmd_run(a: argparse.Namespace) -> int:
+    if not getattr(a, "send_case_context", False):
+        raise ValueError("Case records were not sent. The local service may store or forward them. "
+                         "Use --send-case-context to authorize this request.")
     from analizator.llm.run import ask
 
     case = _open(a)

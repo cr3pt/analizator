@@ -8,6 +8,7 @@ from typing import Any
 
 from analizator import __version__
 from analizator.case_index import Volume
+from analizator.cli_output import print_row
 from analizator.commands import EXIT_OK, _case
 from analizator.commands_fs import _evidence_sha, _sandbox, _warn, opened
 from analizator.contracts.types import Artifact
@@ -71,7 +72,7 @@ def cmd_search(a: argparse.Namespace) -> int:
         print(json.dumps({"hits": rows, "errors": len(dict.fromkeys(errors))}, indent=2, ensure_ascii=False))
     else:
         for r in rows:
-            print(f"{r['path']}\t{r['offset']}\t{r['pattern']} [{r['encoding']}]\t{r['context']}")
+            print_row(r["path"], r["offset"], f"{r['pattern']} [{r['encoding']}]", r["context"])
         print(f"hits={len(rows)}")
     _warn(errors)
     return EXIT_OK

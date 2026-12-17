@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from analizator.audit import verify
+from analizator.cli_output import print_row
 from analizator.commands import EXIT_OK, Case, _case, _dump
 
 TAG_MAX = 64
@@ -106,11 +107,11 @@ def annotations(db: Any) -> dict[str, Any]:
 
 def _print_text(ann: dict[str, Any]) -> None:
     for n in ann["notes"]:
-        print(f"note #{n['id']}\t{n['target_type']}:{n['target']}\t{n['author']}\t{n['body']}")
+        print_row(f"note #{n['id']}", f"{n['target_type']}:{n['target']}", n["author"], n["body"])
     for t in ann["tags"]:
-        print(f"tag\t{t['target_type']}:{t['target']}\t{t['name']}")
+        print_row("tag", f"{t['target_type']}:{t['target']}", t["name"])
     for b in ann["bookmarks"]:
-        print(f"bookmark #{b['id']}\tfile:{b['evidence_id']}:{b['path']}\t{b['comment']}")
+        print_row(f"bookmark #{b['id']}", f"file:{b['evidence_id']}:{b['path']}", b["comment"])
 
 
 def cmd_annotations(a: argparse.Namespace) -> int:
