@@ -209,6 +209,11 @@ def run_worker(
     read_dirs: examiner-side directories the sandbox also lets the worker read (T-046: ClamAV)."""
     require_worker_sandbox()  # even with sandbox=False: the flag never unlocks an unsandboxed host
     refuse_unsandboxed_windows(sandbox)
+    if sys.platform.startswith("linux") and (0 in os.getresuid() or 0 in os.getresgid()):
+        # RLIMIT_FSIZE and a capability drop cannot change the owner of created files.
+        # Check before staging inputs, including for the explicit no-sandbox mode.
+        return WorkerResult("sandbox", detail="Linux parser workers require an unprivileged user "
+                            "and group. Run without sudo or root credentials.")
     read_dirs = [os.path.abspath(d) for d in read_dirs]
     with _workdir([*extra_pythonpath, *read_dirs]) as (tmpdir, starter):
         for name, data in (files or {}).items():
@@ -223,7 +228,8 @@ def run_worker(
 
 def _popen(cmd: list[str], env: dict[str, str], cwd: str, limits: Limits) -> subprocess.Popen[bytes]:
     return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            env=env, close_fds=True, start_new_session=True, cwd=cwd)
+                            env=env, close_fds=True, start_new_session=True, cwd=cwd,
+                            umask=0o077 if sys.platform.startswith("linux") else -1)
 
 
 @contextmanager

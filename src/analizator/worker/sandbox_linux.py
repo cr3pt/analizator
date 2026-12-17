@@ -16,8 +16,8 @@ Two layers, both REQUIRED (no fallback, SPEC 4.6 p.4):
   follow-up, because one missing number is SIGSYS on an untested kernel. Python must run
   single-threaded after this point (clone is denied).
 
-Before both, every capability is dropped (drop_capabilities), so a worker of a root analyst
-keeps uid 0 but no privileges. All three are inherited by nothing (the worker cannot create
+The supervisor rejects privileged Linux launches. Before both layers, the worker also
+drops all capabilities (drop_capabilities). All three are inherited by nothing (the worker cannot create
 processes) and cannot be lifted.
 """
 from __future__ import annotations
@@ -162,10 +162,14 @@ X32_SYSCALL_BIT = 0x40000000
 
 # Same numbers on x86_64 and aarch64 (syscalls added after the tables were unified).
 _GENERIC_ESCAPES = {"open_tree": 428, "move_mount": 429, "fsopen": 430, "fsconfig": 431, "fsmount": 432,
-                    "fspick": 433, "pidfd_getfd": 438, "process_madvise": 440, "mount_setattr": 442}
+                    "fspick": 433, "pidfd_getfd": 438, "process_madvise": 440, "mount_setattr": 442,
+                    "pidfd_send_signal": 424, "fchmodat2": 452, "openat2": 437}
 
 ARCHES: dict[str, tuple[int, dict[str, int]]] = {
     "x86_64": (0xC000003E, {
+        # Block signal senders even when Landlock lacks SCOPE_SIGNAL (ABI < 6).
+        "kill": 62, "tkill": 200, "tgkill": 234, "rt_sigqueueinfo": 129, "rt_tgsigqueueinfo": 297,
+        "chmod": 90, "fchmod": 91, "fchmodat": 268, "mknod": 133, "mknodat": 259, "creat": 85,
         "socket": 41, "socketpair": 53, "clone": 56, "fork": 57, "vfork": 58, "execve": 59,
         "ptrace": 101, "mount": 165, "umount2": 166, "kexec_load": 246, "keyctl": 250,
         "unshare": 272, "process_vm_readv": 310, "process_vm_writev": 311, "execveat": 322,
@@ -178,6 +182,8 @@ ARCHES: dict[str, tuple[int, dict[str, int]]] = {
         "sethostname": 170, "setdomainname": 171, "syslog": 103, **_GENERIC_ESCAPES,
     }),
     "aarch64": (0xC00000B7, {
+        "kill": 129, "tkill": 130, "tgkill": 131, "rt_sigqueueinfo": 138, "rt_tgsigqueueinfo": 240,
+        "fchmod": 52, "fchmodat": 53, "mknodat": 33,
         "socket": 198, "socketpair": 199, "clone": 220, "execve": 221, "ptrace": 117,
         "mount": 40, "umount2": 39, "kexec_load": 104, "keyctl": 219, "unshare": 97,
         "process_vm_readv": 270, "process_vm_writev": 271, "execveat": 281, "bpf": 280,
@@ -219,9 +225,39 @@ class _SockFprog(ctypes.Structure):
     _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
 
 
+def _creation_filter(machine: str) -> bytes:
+    """Second filter, installed after the architecture and syscall gate.
+
+    Check mode only when the caller supplied one. Both supported ABIs are little-endian,
+    with seccomp_data.args starting at byte 16 and each argument occupying eight bytes.
+    openat2 uses an indirect argument and is denied by the first filter.
+    """
+    calls = {"x86_64": ((2, 1), (257, 2)), "aarch64": ((56, 2),)}
+    jset = 0x45  # BPF_JMP | BPF_JSET | BPF_K
+    create = 0o100 | 0o20000000  # O_CREAT or __O_TMPFILE (without O_DIRECTORY)
+    body = [(BPF_LD_W_ABS, 0, 0, OFF_NR)]
+    for nr, flags in calls[machine]:
+        body.extend([
+            (BPF_JEQ_K, 0, 5, nr),
+            (BPF_LD_W_ABS, 0, 0, 16 + 8 * flags),
+            (jset, 0, 3, create),
+            (BPF_LD_W_ABS, 0, 0, 16 + 8 * (flags + 1)),
+            (jset, 0, 1, 0o6000),
+            (BPF_RET_K, 0, 0, SECCOMP_RET_KILL_PROCESS),
+            (BPF_LD_W_ABS, 0, 0, OFF_NR),
+        ])
+    body.append((BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW))
+    return b"".join(struct.pack("=HBBI", *insn) for insn in body)
+
+
 def apply_seccomp(machine: str | None = None) -> None:
     """Install the deny-list for this CPU. Irreversible; raises LandlockError on failure."""
-    prog = seccomp_program(machine or os.uname().machine)
+    arch = machine or os.uname().machine
+    _install_filter(seccomp_program(arch))
+    _install_filter(_creation_filter(arch))
+
+
+def _install_filter(prog: bytes) -> None:
     buf = ctypes.create_string_buffer(prog, len(prog))
     fprog = _SockFprog(len(prog) // 8, ctypes.cast(buf, ctypes.c_void_p))
     libc = _libc()
@@ -237,9 +273,8 @@ _LINUX_CAPABILITY_VERSION_3 = 0x20080522
 def drop_capabilities() -> None:
     """Empty the effective, permitted and inheritable capability sets (ambient follows).
 
-    A worker started by root (e.g. `sudo analizator scan /dev/disk4`) keeps uid 0 but loses
-    CAP_DAC_OVERRIDE, CAP_SYS_ADMIN, CAP_SYS_RAWIO, CAP_SYS_TIME and the rest, so a parser
-    exploit cannot use root powers that Landlock and the deny-list do not cover."""
+    Independent of the supervisor's UID check, an ordinary user can have capabilities
+    through the launcher. Always clear them before entering the sandbox."""
     libc = _libc()
     header = struct.pack("=Ii", _LINUX_CAPABILITY_VERSION_3, 0)
     if libc.capset(header, bytes(24)) != 0:  # two zeroed __user_cap_data_struct (eff, perm, inh)
