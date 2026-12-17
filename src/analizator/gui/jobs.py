@@ -22,7 +22,7 @@ class Job:
     env: dict[str, str] = field(default_factory=dict, repr=False, compare=False)  # secrets: never logged
 
     def argv(self) -> list[str]:
-        return [sys.executable, "-m", "analizator", *self.args]
+        return [sys.executable, "-I", "-m", "analizator", *self.args]
 
 
 @dataclass(frozen=True, slots=True)

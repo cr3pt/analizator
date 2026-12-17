@@ -9,7 +9,7 @@ import os
 import re
 import time
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer
+from PySide6.QtCore import QProcess, Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from analizator.commands_fs import printable
 from analizator.gui.jobs import Job
+from analizator.gui.process import start_job
 
 # Tests with in-process fakes (commands_fs.USE_WORKER = False) run the job here instead of a child.
 IN_PROCESS = False
@@ -66,12 +67,7 @@ class JobDialog(QDialog):
         if IN_PROCESS:
             self._run_here()
         else:
-            argv = self.job.argv()
-            env = QProcessEnvironment.systemEnvironment()
-            for key, value in self.job.env.items():
-                env.insert(key, value)
-            self.proc.setProcessEnvironment(env)
-            self.proc.start(argv[0], argv[1:])
+            start_job(self.proc, self.job)
             self.timer.start(1000)
         if self.code is None or self.code != 0:
             self.exec()

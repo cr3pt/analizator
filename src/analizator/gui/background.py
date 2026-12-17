@@ -9,13 +9,14 @@ import re
 import time
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
+from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QPushButton, QWidget
 
 from analizator.gui import runner
 from analizator.gui.case_panel import label
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import Job
+from analizator.gui.process import start_job
 
 
 class BackgroundJob(QObject):
@@ -47,12 +48,7 @@ class BackgroundJob(QObject):
             self.output = dlg.output
             self._done(dlg.code if dlg.code is not None else 1)
             return
-        argv = self.job.argv()
-        env = QProcessEnvironment.systemEnvironment()
-        for key, value in self.job.env.items():
-            env.insert(key, value)
-        self.proc.setProcessEnvironment(env)
-        self.proc.start(argv[0], argv[1:])
+        start_job(self.proc, self.job)
 
     def cancel(self) -> None:
         if self.code is None:

@@ -16,6 +16,7 @@ from typing import Any
 from analizator import __version__
 from analizator.hashing import Digests, hash_chunks
 from analizator.imageio.archive import HEAD_BYTES, archive_format
+from analizator.unpack.code_roots import check_output
 from analizator.unpack.names import single_name
 from analizator.unpack.writer import UnpackWriter
 from analizator.worker.limits import Limits
@@ -109,6 +110,7 @@ def unpack_archive(path: str, password: str | None = None, *, out_dir: str | Non
     path = os.path.abspath(path)
     fmt = detect_format(path)
     out = os.path.abspath(out_dir or os.path.dirname(path))
+    check_output(out)
     if not os.path.isdir(out):
         raise UnpackError(f"{out} is not a folder")
     started = time.time()
