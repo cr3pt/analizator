@@ -6,7 +6,7 @@ used by browsers) puts the CALLING process under an SBPL profile for good; there
 lift it. The profile denies by default and allows only:
 - reading (and mapping executable code from) the Python runtime, sys.path and system libraries;
 - reading and writing inside the per-run tmpdir;
-- /dev/null, /dev/urandom, sysctl reads and stat() of any path (Python's startup and realpath).
+- /dev/null, /dev/urandom, sysctl reads and metadata of explicitly permitted paths.
 No network, no process creation (fork/exec), no IPC services beyond what is inherited (the pipes).
 Paths reach the profile as parameters, never by string formatting into SBPL.
 """
@@ -31,7 +31,7 @@ def profile(n_read: int) -> str:
     reads = " ".join(f'(subpath (param "READ{i}"))' for i in range(n_read))
     return f"""(version 1)
 (deny default)
-(allow file-read-metadata)
+(allow file-read-metadata (literal "/"))
 (allow file-read* file-map-executable {reads})
 (allow file-read* file-write* (subpath (param "TMP")))
 (allow file-read* (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))
@@ -57,7 +57,7 @@ def apply_sandbox(tmpdir: str, extra_read: Iterable[str] = ()) -> str:
     """Seatbelt (required on macOS, SPEC 4.6). Returns a description for the audit log."""
     if not os.path.isdir(tmpdir):
         raise LandlockError(f"tmpdir does not exist: {tmpdir}")
-    reads = _real_dirs((*SYSTEM_READ_PATHS, *python_read_paths(), *extra_read))[:MAX_READ_PARAMS]
+    reads = _real_dirs((*SYSTEM_READ_PATHS, *python_read_paths(), *extra_read))
     params: list[bytes | None] = [b"TMP", os.path.realpath(tmpdir).encode()]
     for i, p in enumerate(reads):
         params += [f"READ{i}".encode(), p.encode()]
