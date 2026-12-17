@@ -91,3 +91,25 @@ def test_bad_image_shows_error_without_crashing(window, tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "exec", lambda self: shown.append(self.text()) or 0)
     window.load_image(str(tmp_path / "missing.dd"))
     assert shown and window.session is None
+
+
+def test_filter_values_are_literal_in_tooltips(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QTextDocument
+
+    from analizator.gui.filter_popup import FilterPopup
+    from analizator.gui.tables import FilterTable
+
+    value = '<b>example</b> &amp; <img src="local">'
+    table = FilterTable([("name", "Name")])
+    table.set_rows([{"name": value}])
+    popup = FilterPopup("Name", [(value, 1)], None)
+    index = table.model.index(0, 0)
+    assert index.data() == value
+    for tip in (index.data(Qt.ItemDataRole.ToolTipRole), popup.list.item(0).toolTip()):
+        assert "<img" not in tip and "<b>" not in tip
+        document = QTextDocument()
+        document.setHtml(tip)
+        assert document.toPlainText() == value
+    popup.close()
+    table.close()

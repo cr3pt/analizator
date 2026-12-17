@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import available_timezones
 
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QTabWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QTabWidget
 
 from analizator.gui import jobs
+from analizator.gui.case_panel import label
 from analizator.gui.casedata import load_timeline
 from analizator.gui.dashboard import Dashboard
 from analizator.gui.datefilter_bar import DateFilterBar
@@ -62,9 +63,9 @@ class CaseTabs:
         self.exports.setMinimumContentsLength(20)
         self.exports.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.exports.activated.connect(self._select_export)
-        self.coverage = QLabel()
+        self.coverage = label(wrap=False)
         sources = QHBoxLayout()
-        sources.addWidget(QLabel(tr("Disk events")))
+        sources.addWidget(label(tr("Disk events"), wrap=False))
         sources.addWidget(self.exports, 1)
         sources.addWidget(self.coverage)
         self.timeline.box.insertLayout(1, sources)
@@ -184,7 +185,7 @@ class CaseTabs:
             message(self.win, "Open a case and select an evidence item first.")
             return 1
         out_dir = self.win.case.dir / EXPORTS
-        out_dir.mkdir(exist_ok=True)
+        out_dir.mkdir(mode=0o700, exist_ok=True)
         part = "all" if target.partition is None else str(target.partition)
         out = out_dir / f"timeline-{Path(target.image).stem}-p{part}-v{target.volume}-{time.strftime('%Y%m%d-%H%M%S')}.json"
         code = self.win.run(jobs.timeline_job(str(self.win.case.dir), target, str(out), self.win.examiner))

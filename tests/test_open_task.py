@@ -83,3 +83,14 @@ def test_error_not_written_to_timing_log(parent):
     with pytest.raises(ValueError, match="private message"):
         run_open(parent, "test", operation, log.append)
     assert "private" not in log[0]
+
+
+def test_opening_labels_are_plain(parent):
+    from PySide6.QtCore import Qt
+
+    from analizator.gui.open_task import _Opening
+
+    dialog = _Opening(parent, "<b>image</b>", OpenProgress())
+    assert dialog.stage.text() == "<b>image</b>"
+    assert dialog.stage.textFormat() == dialog.stats.textFormat() == Qt.TextFormat.PlainText
+    dialog.deleteLater()

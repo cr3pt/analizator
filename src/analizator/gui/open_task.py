@@ -27,8 +27,11 @@ class _Opening(QDialog):
         self.setWindowTitle(title)
         self.setMinimumWidth(440)
         self.progress = progress
-        self.stage = QLabel(title)
+        self.stage = QLabel()
+        self.stage.setTextFormat(Qt.TextFormat.PlainText)
+        self.stage.setText(title)
         self.stats = QLabel()
+        self.stats.setTextFormat(Qt.TextFormat.PlainText)
         bar = QProgressBar()
         bar.setRange(0, 0)
         self.stop = QPushButton(tr("Cancel"))
