@@ -7,7 +7,14 @@ from tempfile import TemporaryDirectory
 from analizator.commands import Case
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.ipc.frames import read_frame
-from analizator.ipc.messages import WORKER_TO_PARENT, ArtifactMsg, ErrorMsg, ProtocolError, decode, encode
+from analizator.ipc.messages import (
+    WORKER_TO_PARENT,
+    ArtifactMsg,
+    ErrorMsg,
+    ProtocolError,
+    decode,
+    encode,
+)
 from analizator.scan_resume import checkpoint
 from analizator.worker.client import Channel
 

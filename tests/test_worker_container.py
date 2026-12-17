@@ -5,8 +5,6 @@ import os
 from pathlib import Path
 
 import pytest
-from dmg_build import build
-from test_imageio_sparsebundle import bundle
 
 from analizator.imageio import dmg as d
 from analizator.imageio import open_image, sniff
@@ -22,6 +20,8 @@ from analizator.ipc.messages import (
 )
 from analizator.worker.container import Window, open_container
 from analizator.worker.evidence import EvidenceReadError, EvidenceReadHandler, FileSetHandler
+from tests.dmg_build import build
+from tests.test_imageio_sparsebundle import bundle
 
 DATA = Path(__file__).parent / "data"
 

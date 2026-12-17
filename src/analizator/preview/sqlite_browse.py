@@ -139,7 +139,8 @@ def browse(g: Guard, props: list[tuple[str, Any]], found: list[dict[str, str]], 
             yield from _query_blocks(g, query, opts.offset)
         else:
             cols, rows, more = table_page(g, tables[index], opts.offset)
-            total = counts[index][1] if index < len(counts) and type(counts[index][1]) is int else -1
+            value = counts[index][1]
+            total = value if type(value) is int else -1
             yield blocks.cursor(opts.offset, len(rows), total, more, "", tables[index])
             yield blocks.table(f"Table: {tables[index]}", cols, rows, more)
     yield blocks.text("Schema (SQL, not executed)", "\n\n".join(f"-- {r[0]} {r[1]}\n{r[3] or ''}" for r in schema),

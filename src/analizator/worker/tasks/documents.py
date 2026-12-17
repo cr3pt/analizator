@@ -125,7 +125,7 @@ def pdf_actions(data: bytes) -> tuple[str, bool]:
         return "Encrypted PDF, inspection incomplete", False
     pending: list[Any] = [reader.trailer["/Root"]]
     seen: set[tuple[int, int]] = set()
-    lines = []
+    lines: list[str] = []
     budget = 20000
     while pending and budget > 0 and len(lines) < 64:
         node = pending.pop()

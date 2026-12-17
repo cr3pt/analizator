@@ -5,7 +5,7 @@ ImageSource.read_at into ReadRequest messages answered by the parent's EvidenceR
 """
 from collections import OrderedDict
 from dataclasses import replace
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from analizator.contracts.types import Artifact, FileEntry, ImageInfo
 from analizator.ipc.frames import read_frame, write_frame
@@ -94,7 +94,8 @@ class Channel:
                    and (type(v) is not int or not -(1 << 63) <= v < 1 << 63)]
         if invalid:
             self.error(f"{e.path[:200]}: invalid time fields {', '.join(invalid)}")
-            e = replace(e, **dict.fromkeys(invalid))
+            cleared: dict[str, Any] = dict.fromkeys(invalid)
+            e = replace(e, **cleared)
         self._send(EntryMsg(e))
         self.sent += 1
 

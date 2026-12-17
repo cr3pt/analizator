@@ -89,7 +89,7 @@ def run(ch: Channel, p: dict[str, Any]) -> None:
         if done - mark < PROGRESS_EVERY and done != total and now - saved < SAVE_SECONDS:
             return
         mark, saved = done, now
-        for keys in batched(current.dirty, 128):
+        for keys in batched(current.dirty, 128, strict=False):
             rows = [[*key, *current.values[key]] for key in keys]
             ch.artifact(Artifact(META_MODULE, "tally", "", None, {"rows": rows}))
         current.dirty.clear()

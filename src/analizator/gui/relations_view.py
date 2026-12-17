@@ -38,7 +38,10 @@ class Relations(QSplitter):
         self.directory: Path | None = None
         self.pending: list[Row] | None = None
 
-    def refresh(self, rows: list[Row]) -> None:
+    def refresh(self, rows: list[Row] | None = None) -> None:
+        if rows is None:
+            super().refresh()
+            return
         self.pending = rows
         self.groups.set_rows([])
         self.members.set_rows([])

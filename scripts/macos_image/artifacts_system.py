@@ -2,6 +2,7 @@
 """System side of the scenario: macOS layout, version, installs, logs, LaunchDaemons, cron, FSEvents."""
 import datetime as dt
 import plistlib
+from typing import cast
 
 import benign_data as bd
 import binfmt as b
@@ -55,7 +56,7 @@ def installs(p: Plan) -> None:
              "processName": "Installer", "packageIdentifiers": ["com.helper.playerupdate.pkg"]}]
     hist += [{"date": _d(ts(t)), "displayName": n, "displayVersion": v, "processName": pr, "packageIdentifiers": [pk]}
              for t, n, v, pr, pk in bd.INSTALLS]
-    hist.sort(key=lambda d: d["date"])
+    hist.sort(key=lambda d: cast(dt.datetime, d["date"]))
     p.root("Library/Receipts/InstallHistory.plist", plistlib.dumps(hist), ts("2026-11-21 08:45:00"))
     log = (f"2026-11-18 09:00:00Z {HOST} softwareupdated[412]: Installed \"macOS 26.1\" (26.1)\n"
            f"2026-11-18 12:30:00Z {HOST} installer[1501]: Installed \"Google Chrome\" (142.0)\n"

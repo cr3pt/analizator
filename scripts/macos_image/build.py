@@ -105,6 +105,8 @@ def initrd(work: Path, fs: str, module: Path | None, kver: str) -> Path:
         raw = subprocess.run(["zstd", "-qdc", str(kmods / f"{dep}.ko.zst")], check=True, capture_output=True).stdout
         (rd / f"lib/mod/{i:02d}-{Path(dep).name}.ko").write_bytes(raw)
     if fs == "apfs":
+        if module is None:
+            raise ValueError("APFS module is required")
         shutil.copy(module, rd / "lib/mod/50-apfs.ko")
     (rd / "fs.env").write_text("FSTYPE=apfs; MOPTS=readwrite\n" if fs == "apfs" else "FSTYPE=hfsplus; MOPTS=rw,nls=utf8\n")
     out = work / "initrd.cpio"

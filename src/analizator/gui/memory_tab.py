@@ -62,6 +62,8 @@ class MemoryTab:
         if out:
             case = str(self.win.case.dir)
             if mode == "one":
+                if ident is None:
+                    return
                 self.win.run(jobs.artifact_job(case, int(ident), out, self.win.examiner))
             else:
                 self.win.run(jobs.findings_job(case, dump, out, self.win.examiner, ident if mode == "bin" else None))

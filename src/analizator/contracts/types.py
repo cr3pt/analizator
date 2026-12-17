@@ -45,7 +45,7 @@ class Artifact:
     data: dict[str, object] = field(default_factory=dict)
     attack: tuple[str, ...] = ()
 
-    def normalized_time(self) -> "Artifact":
+    def normalized_time(self) -> Artifact:
         """IPC and SQLite share a signed 64-bit nanosecond field. Preserve invalid source values."""
         ts = self.timestamp_ns
         if ts is None or (type(ts) is int and -(1 << 63) <= ts < 1 << 63):

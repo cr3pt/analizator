@@ -37,7 +37,7 @@ def check(d: Any) -> dict[str, Any] | None:
     steps, secs = d.get("steps"), d.get("seconds")
     if phase == "plan" and _count(d.get("files")) and _count(d.get("bytes")) and type(steps) is list \
             and len(steps) <= MAX_STEPS and all(type(s) is str and _NAME.fullmatch(s) for s in steps) \
-            and type(secs) in (int, float) and 0 <= secs < 1e9:
+            and secs is not None and type(secs) in (int, float) and 0 <= secs < 1e9:
         return d
     return None
 
