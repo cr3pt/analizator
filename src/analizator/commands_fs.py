@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from analizator import __version__
 from analizator import timeline as tl
+from analizator.cli_output import printable as printable
 from analizator.commands import EXIT_OK, _case
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.detect.hashlist import HashDB
@@ -126,11 +127,6 @@ def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
             u = bl.get("unlocked_with") or {}
             print(f"BitLocker: unlocked with {printable(str(u.get('type')))} Identifier "
                   f"{{{printable(str(u.get('identifier')))}}}", file=sys.stderr)
-
-
-def printable(s: str) -> str:
-    """Neutralise terminal control sequences coming from hostile file names."""
-    return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in s)
 
 
 def _warn(errors: list[str]) -> None:

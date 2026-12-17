@@ -11,6 +11,7 @@ from typing import Any
 from analizator import report, report_pdf
 from analizator.audit import verify
 from analizator.casedb import CaseDB
+from analizator.cli_output import printable
 from analizator.commands import EXIT_INTEGRITY, EXIT_OK, _case
 from analizator.commands_fs import _check_tz
 from analizator.detect import sigma
@@ -69,7 +70,7 @@ def cmd_report(a: argparse.Namespace) -> int:
                                        "include_llm": a.include_llm})
     finally:
         db.close()
-    print(f"{a.out}: {len(data)} bytes, audit chain {'OK' if res.ok else 'BROKEN'}")
+    print(f"{printable(a.out)}: {len(data)} bytes, audit chain {'OK' if res.ok else 'BROKEN'}")
     return EXIT_OK if res.ok else EXIT_INTEGRITY
 
 
@@ -85,5 +86,5 @@ def cmd_sigma(a: argparse.Namespace) -> int:
                               details={"rules": n, "audit_ok": res.ok})
     finally:
         db.close()
-    print(f"{a.out}: {n} Sigma rules, audit chain {'OK' if res.ok else 'BROKEN'}")
+    print(f"{printable(a.out)}: {n} Sigma rules, audit chain {'OK' if res.ok else 'BROKEN'}")
     return EXIT_OK if res.ok else EXIT_INTEGRITY

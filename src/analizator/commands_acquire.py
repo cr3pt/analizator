@@ -9,6 +9,7 @@ from dataclasses import asdict
 
 from analizator import __version__
 from analizator.acquire import acquire
+from analizator.cli_output import printable
 from analizator.commands import EXIT_INTEGRITY, EXIT_OK, _case, _dump
 from analizator.contracts.types import ImageInfo
 from analizator.imageio.ewf_writer import EwfMeta
@@ -57,7 +58,7 @@ def cmd_acquire(a: argparse.Namespace) -> int:
         _dump(info)
     else:
         d = res.digests
-        print(f"{a.out}: {d.size} bytes, bad sectors {res.bad_sector_count}, "
+        print(f"{printable(a.out)}: {d.size} bytes, bad sectors {res.bad_sector_count}, "
               f"verified {res.verified}\nMD5 {d.md5}\nSHA1 {d.sha1}\nSHA256 {d.sha256}")
         if res.source_mounted:
             print("warning: source (or a partition of it) was mounted; contents may have changed")
@@ -93,7 +94,7 @@ def cmd_collect(a: argparse.Namespace) -> int:
     if a.json:
         _dump(info)
     else:
-        print(f"{a.out}: {res.files} files, {res.bytes} bytes, {len(res.errors)} errors, "
+        print(f"{printable(a.out)}: {res.files} files, {res.bytes} bytes, {len(res.errors)} errors, "
               f"{len(res.skipped)} special files skipped\nSHA256 {res.tar_sha256}\nmanifest {res.manifest}")
     if res.atime_unprotected:
         print(f"warning: {res.atime_unprotected} files read on a writable mount without O_NOATIME; their atime "
@@ -131,6 +132,6 @@ def cmd_acquire_memory(a: argparse.Namespace) -> int:
     if a.json:
         _dump(info)
     else:
-        print(f"{a.out}: {res.size} bytes, {len(res.ranges)} RAM range(s), unreadable pages {res.unreadable_pages}"
+        print(f"{printable(a.out)}: {res.size} bytes, {len(res.ranges)} RAM range(s), unreadable pages {res.unreadable_pages}"
               f"\nMD5 {res.md5}\nSHA1 {res.sha1}\nSHA256 {res.sha256}")
     return EXIT_OK

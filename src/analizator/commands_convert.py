@@ -19,6 +19,7 @@ from typing import Any
 
 from analizator import __version__
 from analizator.acquire import AcquireResult, _verify, _write_e01, _write_raw
+from analizator.cli_output import printable
 from analizator.commands import EXIT_INTEGRITY, EXIT_OK, _case, _dump
 from analizator.commands_acquire import _sidecar
 from analizator.commands_fs import _evidence_sha, select_partition
@@ -134,7 +135,7 @@ def cmd_convert(a: argparse.Namespace) -> int:
     if a.json:
         _dump(info)
     else:
-        print(f"{a.out}: {d.size} bytes, verified {res.verified}, source stored MD5 match {stored_ok}\n"
+        print(f"{printable(a.out)}: {d.size} bytes, verified {res.verified}, source stored MD5 match {stored_ok}\n"
               f"MD5 {d.md5}\nSHA1 {d.sha1}\nSHA256 {d.sha256}")
     return EXIT_INTEGRITY if bad else EXIT_OK
 

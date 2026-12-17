@@ -13,7 +13,7 @@ from typing import Any
 
 from analizator import __version__
 from analizator.commands import EXIT_OK, _case
-from analizator.commands_fs import _evidence_sha, select_partition
+from analizator.commands_fs import _evidence_sha, printable, select_partition
 from analizator.contracts.types import Partition
 from analizator.expose import DirectSource, Window, WorkerSource
 from analizator.fsbackend import WorkerFs
@@ -35,7 +35,7 @@ def sources(img: Any, a: argparse.Namespace, sandbox: bool) -> tuple[dict[str, A
     if a.partition is not None or shadow is not None:
         part = select_partition(img, a.partition, sandbox=sandbox)
         fs = WorkerFs(img, part, sandbox=sandbox, unlock=unlock, key_id=kid, shadow=shadow)
-        src: Any = (WorkerSource(fs, part.length) if unlock or shadow or isinstance(img, IsolatedImage)
+        src: Any = (WorkerSource(fs, part.length, allow_smaller=bool(unlock or shadow is not None)) if unlock or shadow or isinstance(img, IsolatedImage)
                     else DirectSource(img, part))
         name = f"{stem}.p{part.index}" if a.partition is not None else stem
         return {f"{name}{f'.vss{shadow}' if shadow else ''}.raw": src}, [src]
@@ -43,8 +43,12 @@ def sources(img: Any, a: argparse.Namespace, sandbox: bool) -> tuple[dict[str, A
     base: Any = (WorkerSource(WorkerFs(img, whole, sandbox=sandbox), whole.length)
                  if isinstance(img, IsolatedImage) else DirectSource(img, whole))
     files = {f"{stem}.raw": base}
-    for p in partition_table(img, sandbox).partitions:
-        files[f"{stem}.p{p.index}.raw"] = Window(base, p.offset, p.length)
+    try:
+        for p in partition_table(img, sandbox).partitions:
+            files[f"{stem}.p{p.index}.raw"] = Window(base, p.offset, p.length)
+    except BaseException:
+        base.close()
+        raise
     return files, [base]
 
 
@@ -66,7 +70,7 @@ def cmd_expose(a: argparse.Namespace) -> int:
                                   details={"mountpoint": os.path.abspath(a.mountpoint), "files": sorted(files),
                                            "partition": a.partition, "tool_version": __version__,
                                            "host": platform.node(), **audit_details(a)})
-            print(f"exposing {len(files)} read-only file(s) at {a.mountpoint}; Ctrl+C or unmount to stop",
+            print(f"exposing {len(files)} read-only file(s) at {printable(a.mountpoint)}; Ctrl+C or unmount to stop",
                   file=sys.stderr)
             try:
                 expose_fuse.run(files, a.mountpoint)

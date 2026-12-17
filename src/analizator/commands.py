@@ -14,6 +14,7 @@ from analizator import __version__, unlock
 from analizator.audit import AuditLog, verify
 from analizator.case_index import Results, stamp
 from analizator.casedb import CaseDB
+from analizator.cli_output import print_row, printable
 from analizator.detect.hashlist import HashDB
 from analizator.isolated import media_digests, open_evidence, partition_table
 from analizator.private_output import private_directory, private_file, private_opener
@@ -138,11 +139,11 @@ def cmd_partitions(a: argparse.Namespace) -> int:
         _dump({"scheme": table.scheme, "warnings": list(table.warnings),
                "partitions": [asdict(p) for p in table.partitions]})
         return EXIT_OK
-    print(f"scheme: {table.scheme or 'none'}")
+    print(f"scheme: {printable(table.scheme or 'none')}")
     for p in table.partitions:
-        print(f"{p.index:>3}  {p.type_id:<38} offset={p.offset} length={p.length} {p.label or ''}".rstrip())
+        print(f"{p.index:>3}  {printable(p.type_id):<38} offset={p.offset} length={p.length} {printable(p.label or '')}".rstrip())
     for w in table.warnings:
-        print(f"warning: {w}", file=sys.stderr)
+        print(f"warning: {printable(w)}", file=sys.stderr)
     return EXIT_OK
 
 
@@ -214,7 +215,7 @@ def cmd_hashdb_lookup(a: argparse.Namespace) -> int:
     finally:
         db.close()
     for m in matches:
-        print(f"{m.list}\t{m.disposition}\t{m.algo}\t{m.label or ''}")
+        print_row(m.list, m.disposition, m.algo, m.label or "")
     if not matches:
         print("no match")
     return EXIT_OK

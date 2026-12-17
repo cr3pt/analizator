@@ -16,10 +16,11 @@ from typing import Any
 
 from analizator import __version__
 from analizator.commands import EXIT_OK, _case
-from analizator.commands_fs import _evidence_sha, _sandbox, _warn, opened
+from analizator.commands_fs import _evidence_sha, _sandbox, _warn, opened, printable
 from analizator.commands_recover import export
 from analizator.contracts.types import Artifact, Partition
 from analizator.export_names import KeepNames
+from analizator.private_output import private_opener
 from analizator.recover import TIME_KEYS, RecoveryWriter, seq_name
 from analizator.unlock import audit_details
 
@@ -55,17 +56,17 @@ def _row(art: Artifact) -> tuple[str, ...]:
 
 
 def write_csv(out: str, rows: list[tuple[str, ...]]) -> str:
-    """New file only (xb), 0444; returns its SHA-256. Paths start with '/', so no spreadsheet formulas."""
+    """New file only (xb), 0400; returns its SHA-256. Paths start with '/', so no spreadsheet formulas."""
     buf = io.StringIO(newline="")
     w = csv.writer(buf, lineterminator="\r\n")
     w.writerow(CSV_HEADER)
     w.writerows(rows)
     body = buf.getvalue().encode("utf-8")
-    with open(out, "xb") as fh:
+    with open(out, "xb", opener=private_opener) as fh:
         fh.write(body)
         fh.flush()
         os.fsync(fh.fileno())
-    os.chmod(out, 0o444)
+    os.chmod(out, 0o400)
     return hashlib.sha256(body).hexdigest()
 
 
@@ -94,7 +95,7 @@ def cmd_hashlist(a: argparse.Namespace) -> int:
     finally:
         if case is not None:
             case.close()
-    print(f"files={len(rows)} out={a.out} sha256={sha}")
+    print(f"files={len(rows)} out={printable(a.out)} sha256={sha}")
     _warn(errors)
     return EXIT_OK
 

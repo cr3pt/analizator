@@ -135,7 +135,7 @@ def test_hashlist_csv_matches_files(tmp_path, capsys):
             r = by_path[f"/{rel}"]
             assert r[:4] == [hashlib.md5(data).hexdigest(), hashlib.sha1(data).hexdigest(),
                              hashlib.sha256(data).hexdigest(), str(len(data))]
-    assert stat.S_IMODE(os.stat(out).st_mode) == 0o444
+    assert stat.S_IMODE(os.stat(out).st_mode) == 0o400
     mtime = os.stat(out).st_mtime_ns
     assert main(["hashlist", img, "--out", out]) != 0 and os.stat(out).st_mtime_ns == mtime
     sub = str(tmp_path / "sub.csv")

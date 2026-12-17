@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 from analizator import __version__
+from analizator.cli_output import print_row, printable
 from analizator.commands import EXIT_OK, _case
 from analizator.commands_fs import _evidence_sha, _sandbox, _warn, _yara
 from analizator.commands_search import patterns
@@ -34,9 +35,9 @@ def _print_info(info: dict[str, Any]) -> None:
     for k, v in (info.get("meta") or {}).items():
         if k == "module_list":
             continue
-        print(f"{k}\t{json.dumps(v, ensure_ascii=False) if isinstance(v, dict | list) else v}")
+        print_row(k, json.dumps(v, ensure_ascii=False) if isinstance(v, dict | list) else v)
     for w in info.get("warnings") or []:
-        print(f"warning: {w}", file=sys.stderr)
+        print(f"warning: {printable(str(w))}", file=sys.stderr)
 
 
 def cmd_memory_info(a: argparse.Namespace) -> int:

@@ -54,6 +54,14 @@ Kreator "Open evidence (wizard)" (otwiera sie sam, gdy GUI startuje bez obrazu i
 6. Podsumowanie z komendami CLI; Zakoncz uruchamia je po kolei i zatrzymuje sie na pierwszym bledzie.
 Kazdy krok sprawdza pola przed przejsciem dalej i pokazuje, co poprawic.
 
+## Ochrona materiału dowodowego
+
+- Zadania GUI wymagają instalacji Analizatora w środowisku używanego interpretera. Uruchamiają się z opcją `-I`. Samo ustawienie `PYTHONPATH` nie wystarczy.
+- Na Linuksie uruchamiaj procesy analizy jako zwykły użytkownik bez uprawnień roota.
+- W systemach POSIX nowe katalogi spraw są prywatne (0700), pliki mają domyślnie 0600, a zakończone obrazy tylko do odczytu 0400. Uprawnienia istniejących spraw pozostają bez zmian.
+- Na macOS wybierz katalog docelowy z końcówką `.noindex`. Domyślnie rozpakowane pliki trafią do sąsiedniego katalogu `<archiwum>.unpack.noindex`. Opcja CLI `--allow-indexing` pozwala świadomie zaakceptować indeksowanie. Sam sufiks nie gwarantuje wyłączenia podglądów systemowych.
+- Usługa LLM pod adresem lokalnym może przechowywać lub przekazywać dane dalej. Przed każdym wysłaniem kontekstu sprawy GUI wymaga zgody. W CLI służy do tego flaga `--send-case-context`, np. `analizator llm summary --case sprawa.noindex --send-case-context`.
+
 ## Szybki podgląd i rejestracja obrazu
 
 Jeśli chcesz najpierw obejrzeć pliki, uruchom kreator bez otwartej sprawy.
