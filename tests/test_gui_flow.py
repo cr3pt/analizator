@@ -287,16 +287,16 @@ def test_locked_image_asks_for_password_and_passes_it_on(qapp, fake, tmp_path, m
     from analizator.gui import dialogs
 
     img, shown = fake
-    real = app_mod.Session
     seen = []
 
-    def session(path, tz=None, unlock=None, key_id=None):
-        seen.append(unlock)
-        if unlock != ("password", "dobre"):
-            raise RuntimeError("encrypted disk image: a password is needed (--password-env/--password-prompt)")
-        return real(path, tz)
+    class LockedSession(app_mod.Session):
+        def __init__(self, path, tz=None, unlock=None, key_id=None):
+            seen.append(unlock)
+            if unlock != ("password", "dobre"):
+                raise RuntimeError("encrypted disk image: a password is needed (--password-env/--password-prompt)")
+            super().__init__(path, tz)
 
-    monkeypatch.setattr(app_mod, "Session", session)
+    monkeypatch.setattr(app_mod, "Session", LockedSession)
     answers = iter([None, jobs.Unlock("password", "zle", "nakaz"), jobs.Unlock("password", "dobre", "nakaz")])
     monkeypatch.setattr(app_mod, "ask_unlock", lambda *a: next(answers))
     win = MainWindow()

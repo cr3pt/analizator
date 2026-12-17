@@ -34,7 +34,7 @@ from analizator.gui.attack_help import tooltip
 from analizator.gui.casedata import matches
 from analizator.gui.cell_dialog import CellDialog
 from analizator.gui.column_filter import ColumnFilters, sort_rows
-from analizator.gui.filter_popup import FilterPopup
+from analizator.gui.filter_popup import FilterPopup, evidence_tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.inspect_tools import enable_copy
 
@@ -66,7 +66,7 @@ class RowsModel(QAbstractTableModel):
             text = str(self.rows[index.row()].get(self.columns[index.column()][0], ""))
             if role == Qt.ItemDataRole.ToolTipRole and self.columns[index.column()][0] == "attack":
                 return tooltip(text)
-            return text if role == Qt.ItemDataRole.DisplayRole else text[:2000]
+            return text if role == Qt.ItemDataRole.DisplayRole else evidence_tooltip(text[:2000])
         return None
 
     def headerData(self, section: int, orientation: Qt.Orientation,  # noqa: N802

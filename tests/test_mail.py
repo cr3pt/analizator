@@ -124,7 +124,13 @@ def test_mail_tab_appears_after_scan_and_browses(win, tmp_path):
 
     tabs = win.tabs
     assert tabs.indexOf(win.mail.view) < 0  # no mail yet: no tab
+    image = win.image
     assert win.new_case(str(tmp_path / "c"))
+    # Switching cases deliberately closes the old evidence session. The synthetic
+    # artifacts below have no registered image, so reopen their backing store.
+    assert win.session is None
+    win.load_image(image)
+    assert win.session is not None
     assert tabs.indexOf(win.mail.view) < 0
     db = CaseDB(str(win.case.dir / "case.db"))
     for art in scan_mail(FakeFs(), FakeFs().walk("/"), []):

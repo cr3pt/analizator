@@ -6,6 +6,7 @@ OK keeps every checked value. Only the first MAX_ITEMS matches are listed, but "
 search result cover all of them. Values come from evidence: shown as plain text, never markup.
 """
 from collections.abc import Sequence
+from html import escape
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -28,6 +29,13 @@ from analizator.gui.i18n import tr
 MAX_ITEMS = 2000
 MAX_LABEL = 200
 VALUE_ROLE = Qt.ItemDataRole.UserRole
+
+
+def evidence_tooltip(text: str) -> str:
+    """Qt auto-detects rich tooltips and has no PlainText flag for them."""
+    if "<" not in text and "&" not in text:
+        return text
+    return "<qt>" + escape(text).replace("\n", "<br>") + "</qt>"
 
 
 def item_label(value: str, count: int) -> str:
@@ -118,7 +126,7 @@ class FilterPopup(QDialog):
         for value in self.found[:MAX_ITEMS]:
             item = QListWidgetItem(item_label(value, self.counts[value]))
             item.setData(VALUE_ROLE, value)
-            item.setToolTip(value[:2000])
+            item.setToolTip(evidence_tooltip(value[:2000]))
             item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked if value in current else Qt.CheckState.Unchecked)
             self.list.addItem(item)

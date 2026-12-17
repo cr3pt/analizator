@@ -47,6 +47,7 @@ from analizator.gui.dialogs import (
 )
 from analizator.gui.documents_view import Documents
 from analizator.gui.files_view import ERRORS, FilesView
+from analizator.gui.filter_popup import evidence_tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.index_view import IndexView
 from analizator.gui.mail_tab import MailTab
@@ -209,7 +210,7 @@ class MainWindow(QMainWindow):
             if ev.format == "memory" or ev.path in scanned:
                 continue  # memory dumps live in the Memory tab (T-059d), not in Files
             item = QListWidgetItem(printable(ev.label))
-            item.setToolTip(printable(f"{ev.path}\nsize {ev.size}\nsha256 {ev.sha256}"))
+            item.setToolTip(evidence_tooltip(printable(f"{ev.path}\nsize {ev.size}\nsha256 {ev.sha256}")))
             item.setData(EVIDENCE_ROLE, ev.path)
             self.evidence.addItem(item)
         self.evidence.blockSignals(False)
@@ -365,7 +366,7 @@ class MainWindow(QMainWindow):
         largest, best = -1, 0
         for i, p in enumerate(self.session.partitions):
             self.parts.addItem(partition_label(p), p.index)
-            self.parts.setItemData(i, printable(p.type_id), Qt.ItemDataRole.ToolTipRole)
+            self.parts.setItemData(i, evidence_tooltip(printable(p.type_id)), Qt.ItemDataRole.ToolTipRole)
             if p.length > largest:
                 largest, best = p.length, i
         if not self.session.partitions:

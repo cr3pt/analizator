@@ -92,6 +92,7 @@ PL: dict[str, str] = {
     "&View": "&Widok", "&Help": "Pomo&c", "Main toolbar": "Główny pasek narzędzi",
     "Open evidence...": "Otwórz dowód...", "New case...": "Nowa sprawa...", "Open case...": "Otwórz sprawę...",
     "Add image...": "Dodaj obraz...", "Browse image (no case)...": "Przeglądaj obraz (bez sprawy)...",
+    "Super Timeline": "Rozszerzona oś czasu",
     "Examiner...": "Badający...", "Quit": "Zakończ", "Scan...": "Skanuj...", "Timeline": "Oś czasu",
     "Tag...": "Tag...", "Note...": "Notatka...", "Bookmark...": "Zakładka...", "Report...": "Raport...",
     "Verify audit log": "Weryfikuj dziennik audytu", "About analizator": "O programie analizator",
