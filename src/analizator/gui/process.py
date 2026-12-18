@@ -4,6 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QProcess, QProcessEnvironment
 
+from analizator.gui.diagnostic_log import connect_log
 from analizator.gui.jobs import Job
 from analizator.rules.store import DATA_ENV, data_dir
 
@@ -31,5 +32,6 @@ def start_job(proc: QProcess, job: Job) -> None:
         env.insert(key, value)
     # The installed interpreter's directory also exists in the mounted AppImage.
     proc.setWorkingDirectory(str(Path(argv[0]).absolute().parent))
+    connect_log(proc, env)
     proc.setProcessEnvironment(env)
     proc.start(argv[0], argv[1:])

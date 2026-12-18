@@ -2,6 +2,11 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "Verbose diagnostics": "Tryb szczegółowy (verbose)",
+    "Save diagnostics...": "Zapisz log diagnostyczny...",
+    "Save in case if scan fails": "Zapisz w sprawie po błędzie skanu",
+    "Cannot save diagnostics": "Nie udało się zapisać diagnostyki",
+    "Diagnostics saved": "Zapisano diagnostykę",
     "Reads": "Odczyty",
     "Cancelling…": "Anulowanie…",
     "Image and partition table": "Obraz i tablica partycji",

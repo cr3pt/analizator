@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from analizator import __version__
+from analizator import __version__, diagnostics
 from analizator import timeline as tl
 from analizator.cli_output import printable as printable
 from analizator.commands import EXIT_OK, _case
@@ -274,12 +274,15 @@ def _clamav(spec: str | None, max_mb: int) -> tuple[dict[str, Any], dict[str, An
 def cmd_scan(a: argparse.Namespace) -> int:
     if not a.case:
         raise ValueError("--case is required for scan")
+    diagnostics.event("scan_config", partition=getattr(a, "partition", None), hashdb=bool(a.hashdb),
+                      yara=bool(getattr(a, "yara", None)), clamav=bool(getattr(a, "clamav", None)))
     if is_keyword(a.hashdb):
         a.hashdb = hashdb_path(a.hashdb)[0]
     if a.hashdb and not Path(a.hashdb).is_file():
         raise ValueError(f"hash database not found: {a.hashdb}")
     rules = _yara(getattr(a, "yara", None))  # before the case: a bad rule set creates nothing
     clam = _clamav(getattr(a, "clamav", None), getattr(a, "clamav_max_size", 100))
+    diagnostics.event("rules_ready", yara_files=rules[2] if rules else 0)
     case = _case(a)
     assert case is not None
     hdb = HashDB(a.hashdb) if a.hashdb else None
@@ -391,6 +394,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                 except ScanResourceFailure as exc:
                     # Same evidence handles, rules, input key, case lock and sandbox. Never
                     # treat partial detector output as complete or retry a policy violation.
+                    diagnostics.event("retry", index_budget=0)
                     job.discard_pending()
                     completed = list(job.state.get("done", []))
                     counts = Counter(job.state.get("counts", {}))
@@ -416,6 +420,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                       report(max(len(eta.steps) - 1, 0)))
             fs_type = fs.fs_type
             job.publish()
+        diagnostics.event("scan_done", artifacts=sum(counts.values()), warnings=len(dict.fromkeys(errors)))
         case.audit.append(case.examiner, "scan_done", a.image,
                           details={"artifacts": dict(counts), "errors": len(dict.fromkeys(errors)),
                                    **({"known_files": known} if hdb is not None else {})})

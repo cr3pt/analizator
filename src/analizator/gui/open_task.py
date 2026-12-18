@@ -2,10 +2,12 @@
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import UTC, datetime
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
+from analizator.gui.diagnostic_log import find_log
 from analizator.gui.i18n import tr
 from analizator.worker.open_progress import OpenProgress
 
@@ -90,6 +92,12 @@ def run_open[T](parent: QWidget, title: str, task: Callable[[], T], log: Callabl
         until = stages[i + 1][1] if i + 1 < len(stages) else end
         times.append(f"{tr('OPEN_' + name)} {until - since:.2f} s")
     status = "cancelled" if progress.cancelled() else "failed" if future.exception() else "done"
+    panel = find_log(parent)
+    if panel is not None:
+        reads, count = progress.snapshot()
+        names = ",".join(name for name, _ in stages) or "-"
+        panel.receive(f"{datetime.now(UTC).isoformat()} open status={status} seconds={end - start:.3f} "
+                      f"reads={reads} bytes_served={count} stages={names}")
     log(" · ".join([title, tr(status), _metrics(progress, end - start), *times]))
     if progress.cancelled():
         if discard and future.exception() is None:

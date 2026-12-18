@@ -35,6 +35,7 @@ from analizator.gui.case_fields import ask_new_case
 from analizator.gui.case_panel import CasePanel, StartPage, label
 from analizator.gui.case_tabs import CaseTabs
 from analizator.gui.casedata import CaseView
+from analizator.gui.diagnostic_log import DiagnosticLog
 from analizator.gui.dialogs import (
     ask_text,
     ask_unlock,
@@ -89,8 +90,10 @@ class MainWindow(QMainWindow):
         self.artifacts.toolbar.addWidget(export)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(20000)
+        self.diagnostic_log = DiagnosticLog(self.log)
         self.tabs = QTabWidget()
-        for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.log, "Log")):
+        for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.diagnostic_log, "Log")):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
         self.documents = Documents(self)
@@ -633,6 +636,10 @@ class MainWindow(QMainWindow):
         else:
             self.scan_status.ended(f"{title}: {tr('failed')} (exit {code})", False)
             tail = "\n".join(bg.output[-15:])
+            saved = self.diagnostic_log.failed_scan(self.scan_case, code)
+            if saved:
+                self._log(saved)
+                tail += "\n" + saved
             self._error(f"{title}: {tr('failed')} (exit {code})\n\n{tail}")
         if then is not None:
             then(code)

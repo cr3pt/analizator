@@ -209,6 +209,7 @@ class WorkerFs:
              on_progress: ProgressSink | None = None) -> list[str]:
         """meta_kind: worker.fs metadata artifact routed to on_artifact (others are dropped);
         scan_progress metadata goes to on_progress, which also asks the worker to send it."""
+        from analizator.diagnostics import event
         from analizator.scan_eta import check
         from analizator.worker.open_progress import current_progress
         from analizator.worker.supervisor import run_worker
@@ -246,6 +247,13 @@ class WorkerFs:
                             stage = f"count entries={report['files']}"
                         elif report["step"] < len(steps):
                             stage = f"{steps[report['step']]} entries={report['files']}"
+                        step = report.get("step")
+                        detector = None
+                        if report["phase"] == "step" and type(step) is int and step < len(steps):
+                            if steps[step] in params.get("detectors", []) or steps[step] == "hashes":
+                                detector = steps[step]
+                        event("progress", phase=report["phase"], detector=detector, entries=report["files"],
+                              size=report.get("bytes"), served=getattr(handler, "bytes_served", 0))
                     on_progress({**a.data, "served": getattr(handler, "bytes_served", 0)})
                 elif a.kind == meta_kind and on_artifact is not None:
                     on_artifact(a)
