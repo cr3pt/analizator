@@ -2,7 +2,7 @@
 """Container decoding INSIDE the sandboxed worker (T-037b).
 
 The parent serves only raw bytes of the container's files (worker.evidence.FileSetHandler); the
-DMG (also encrypted)/VMDK/qcow2/VHD/VHDX/.sparseimage/sparsebundle decoders run here, so a hostile container
+DMG (also encrypted)/VDI/HDS/VMDK/qcow2/VHD/VHDX/.sparseimage/sparsebundle decoders run here, so a hostile container
 attacks a sandboxed process, not the examiner's. Window then exposes one partition of the
 decoded disk to the filesystem parsers, with offsets starting at 0.
 """
@@ -188,7 +188,8 @@ def open_container(ch: Channel, kind: str, secret: str | None = None) -> Any:
         from analizator.imageio.encrypted_dmg import open_encrypted_dmg
 
         return open_encrypted_dmg(RemoteBlob(ch, 0, size), secret)
-    cls = {"dmg": imageio.DmgImage, "vmdk": imageio.VmdkImage, "qcow2": imageio.Qcow2Image,
+    cls = {"vdi": imageio.VdiImage, "hds": imageio.HdsImage,
+           "dmg": imageio.DmgImage, "vmdk": imageio.VmdkImage, "qcow2": imageio.Qcow2Image,
            "vhd": imageio.VhdImage, "vhdx": imageio.VhdxImage, "sparseimage": imageio.SparseImage}[kind]
     return cls(RemoteBlob(ch, 0, size))
 

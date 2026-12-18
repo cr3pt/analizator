@@ -24,6 +24,7 @@ ENCRYPTED = "encrypted-dmg"
 FORMAT_NAMES = {
     "raw": "RAW / dd", "e01": "EnCase E01", "ex01": "EnCase Ex01", "dmg": "Apple DMG",
     ENCRYPTED: "Apple DMG (encrypted)", "sparseimage": "Apple sparse image", "sparsebundle": "Apple sparse bundle",
+    "vdi": "VirtualBox VDI", "hds": "Parallels HDS",
     "vmdk": "VMware VMDK", "vmdk-descriptor": "VMware VMDK (descriptor)", "vhd": "Microsoft VHD",
     "vhdx": "Microsoft VHDX", "qcow2": "QEMU qcow2", "logical": "logical archive",
 }
