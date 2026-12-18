@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QProcess, QProcessEnvironment
 
 from analizator.gui.jobs import Job
+from analizator.rules.store import DATA_ENV, data_dir
 
 # Keep settings needed by the OS, locale, certificates and per-user application data.
 # Job-specific secrets are injected separately, never inherited by unrelated jobs.
@@ -24,6 +25,8 @@ def start_job(proc: QProcess, job: Job) -> None:
     paths = [p for p in os.get_exec_path() if os.path.isabs(p)]
     env.insert("PATH", os.pathsep.join(paths) or os.defpath)
     env.insert("ANALIZATOR_GUI_BASE", os.getcwd())
+    if os.environ.get(DATA_ENV):
+        env.insert(DATA_ENV, str(data_dir().absolute()))
     for key, value in job.env.items():
         env.insert(key, value)
     # The installed interpreter's directory also exists in the mounted AppImage.
