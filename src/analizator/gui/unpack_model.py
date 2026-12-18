@@ -15,7 +15,7 @@ from analizator.private_output import unpack_folder
 
 PASSWORD_CODES = ("password-required", "wrong-password")
 # preferred order when an archive holds several files: the first segment of a set, then containers
-_PREFERRED = ("e01", "ex01", "dmg", "encrypted-dmg", "sparseimage", "vmdk", "vhdx", "vhd", "qcow2", "raw")
+_PREFERRED = ("e01", "ex01", "dmg", "encrypted-dmg", "sparseimage", "vdi", "hds", "vmdk", "vhdx", "vhd", "qcow2", "raw")
 
 
 def archive_kind(path: str) -> str | None:

@@ -54,8 +54,25 @@ class VmdkImage:
             raise VmdkError("not a VMDK sparse extent (KDMV)")
         return _HDR.unpack(raw)
 
+    def _check_descriptor(self, sector: int, length: int) -> None:
+        if length > 2048 or (sector + length) * SECTOR > self._blob.size:
+            raise VmdkError("invalid embedded VMDK descriptor range")
+        raw = self._blob.pread(length * SECTOR, sector * SECTOR)
+        if len(raw) != length * SECTOR:
+            raise VmdkError("short embedded VMDK descriptor")
+        for line in raw.partition(b"\0")[0].splitlines():
+            key, _, value = line.partition(b"=")
+            name = key.strip().lower()
+            field = value.partition(b"#")[0].strip().strip(b'"').lower()
+            if name == b"parentfilenamehint" or (name == b"parentcid" and field != b"ffffffff"):
+                raise VmdkError("differencing VMDK needs a parent disk")
+            if name == b"createtype" and field not in (b"monolithicsparse", b"streamoptimized"):
+                raise VmdkError("unsupported VMDK extent layout")
+
     def _parse(self, file_size: int) -> None:
-        _, version, flags, capacity, grain, _, _, gtes, _, gd, _ = self._header(0)
+        _, version, flags, capacity, grain, desc, length, gtes, _, gd, _ = self._header(0)
+        if desc and length:
+            self._check_descriptor(desc, length)
         if gd == GD_AT_END:  # streamOptimized: the real header is the footer
             if file_size < 1536:
                 raise VmdkError("streamOptimized VMDK without footer")
@@ -100,9 +117,12 @@ class VmdkImage:
         if sec in self._grains:
             self._grains.move_to_end(sec)
             return self._grains[sec]
-        lba, size = struct.unpack("<QI", self._blob.pread(12, sec * SECTOR))
-        if size > self._file_size:
-            raise VmdkError("VMDK compressed grain larger than the file")
+        marker = self._blob.pread(12, sec * SECTOR)
+        if len(marker) != 12:
+            raise VmdkError("truncated VMDK grain marker")
+        _, size = struct.unpack("<QI", marker)
+        if size > self._grain * 2 + 1024 or sec * SECTOR + 12 + size > self._file_size:
+            raise VmdkError("invalid VMDK compressed grain size")
         d = zlib.decompressobj()
         try:
             data = d.decompress(self._blob.pread(size, sec * SECTOR + 12), self._grain)
@@ -116,10 +136,14 @@ class VmdkImage:
     def _grain_bytes(self, g: int, rel: int, want: int) -> bytes:
         sec = self._table(g // self._gtes)[g % self._gtes]
         if sec <= 1:
-            return b""
+            return bytes(want)
         if self._compressed:
-            return self._inflate(sec)[rel:rel + want]
-        return self._blob.pread(want, sec * SECTOR + rel)
+            data = self._inflate(sec)[rel:rel + want]
+        else:
+            data = self._blob.pread(want, sec * SECTOR + rel)
+        if len(data) != want:
+            raise VmdkError("truncated allocated VMDK grain")
+        return data
 
     def read_at(self, offset: int, size: int) -> bytes:
         if offset < 0 or size < 0:
@@ -131,7 +155,7 @@ class VmdkImage:
                 g, rel = divmod(offset, self._grain)
                 want = min(self._grain - rel, end - offset)
                 data = self._grain_bytes(g, rel, want)
-                parts.append(data + bytes(want - len(data)))
+                parts.append(data)
                 offset += want
         return b"".join(parts)
 

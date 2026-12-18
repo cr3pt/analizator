@@ -44,6 +44,7 @@ class VhdImage:
         data_offset, = struct.unpack_from(">Q", f, 16)
         self._size, = struct.unpack_from(">Q", f, 48)
         self._type, = struct.unpack_from(">I", f, 60)
+        self._footer = file_size - SECTOR
         self._bat: tuple[int, ...] = ()
         if self._type == FIXED:
             if self._size > file_size - SECTOR:
@@ -54,7 +55,7 @@ class VhdImage:
         if self._type != DYNAMIC:
             raise ValueError(f"unsupported VHD disk type {self._type}")
         h = self._blob.pread(1024, data_offset)
-        if h[:8] != b"cxsparse":
+        if len(h) != 1024 or h[:8] != b"cxsparse":
             raise ValueError("VHD dynamic header not found")
         bat_off, = struct.unpack_from(">Q", h, 16)
         entries, block = struct.unpack_from(">II", h, 28)
@@ -85,8 +86,16 @@ class VhdImage:
             n, rel = divmod(offset, self._block)
             want = min(self._block - rel, end - offset)
             sec = self._bat[n]
-            data = b"" if sec == 0xFFFFFFFF else self._blob.pread(want, sec * SECTOR + self._bitmap + rel)
-            parts.append(data + bytes(want - len(data)))
+            if sec == 0xFFFFFFFF:
+                parts.append(bytes(want))
+            else:
+                start = sec * SECTOR + self._bitmap + rel
+                if start + want > self._footer:
+                    raise ValueError("allocated VHD block outside data area")
+                data = self._blob.pread(want, start)
+                if len(data) != want:
+                    raise ValueError("short allocated VHD block")
+                parts.append(data)
             offset += want
         return b"".join(parts)
 

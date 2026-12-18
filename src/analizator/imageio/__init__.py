@@ -12,15 +12,16 @@ from analizator.imageio.sparsebundle import SparseBundleImage, is_sparsebundle
 from analizator.imageio.sparseimage import SparseImage, is_sparseimage
 from analizator.imageio.vhd import VhdImage, is_vhd
 from analizator.imageio.vhdx import VhdxImage, is_vhdx
+from analizator.imageio.virtual_disk import HDS_MAGIC, VDI_MAGIC, HdsImage, VdiImage
 from analizator.imageio.vmdk import VmdkImage, is_vmdk
 
-__all__ = ["Aff4Image", "DmgImage", "EwfImage", "NotADiskImage", "archive_format", "check_not_archive", "Qcow2Image", "RawImage", "SparseBundleImage", "SparseImage", "VhdImage", "VhdxImage", "VmdkImage", "open_image", "sniff"]
+__all__ = ["Aff4Image", "DmgImage", "EwfImage", "NotADiskImage", "archive_format", "check_not_archive", "Qcow2Image", "RawImage", "SparseBundleImage", "SparseImage", "HdsImage", "VdiImage", "VhdImage", "VhdxImage", "VmdkImage", "open_image", "sniff"]
 ENCRYPTED_DMG = (b"encrcdsa", b"cdsaencr", b"AEA1")
 
 
 def sniff(path: str) -> str:
     """Return 'e01', 'ex01', 'logical', 'aff4', 'dmg', 'encrypted-dmg', 'sparsebundle', 'sparseimage', 'vhd', 'vmdk',
-    'vmdk-descriptor', 'qcow2', 'vhdx', 'archive' (gzip, zip, tar...: see check_not_archive) or 'raw'.
+    'vdi', 'hds', 'vmdk-descriptor', 'qcow2', 'vhdx', 'archive' (gzip, zip, tar...: see check_not_archive) or 'raw'.
 
     Devices and other non-regular files are raw."""
     if is_sparsebundle(path):
@@ -44,6 +45,10 @@ def sniff(path: str) -> str:
         return "dmg"
     if is_sparseimage(head):
         return "sparseimage"
+    if first[:16] in HDS_MAGIC:
+        return "hds"
+    if first[64:68] == VDI_MAGIC:
+        return "vdi"
     if is_vhdx(head):
         return "vhdx"
     if is_qcow2(head):
@@ -76,8 +81,12 @@ def check_not_archive(path: str) -> None:
         raise not_a_disk_image(path, name)
 
 
-def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage | SparseImage | VhdImage | VmdkImage | Qcow2Image | VhdxImage:
+def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage | SparseImage | VdiImage | HdsImage | VhdImage | VmdkImage | Qcow2Image | VhdxImage:
     kind = sniff(path)
+    if kind == "vdi":
+        return VdiImage(path)
+    if kind == "hds":
+        return HdsImage(path)
     if kind == "vhdx":
         return VhdxImage(path)
     if kind == "qcow2":

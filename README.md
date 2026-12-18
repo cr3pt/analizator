@@ -6,7 +6,28 @@ Stan projektu: `docs/STATE.md`; zadania: `docs/PLAN.md`; specyfikacja: `docs/SPE
 ## Wymagania
 - Python 3.15+
 - Host: macOS 27+ (Apple Silicon), Linux z Landlockiem albo Windows 10/11 (worker w AppContainerze).
-- Opcjonalnie: `pytsk3` (NTFS, ext4, FAT, HFS+; dla Pythona 3.15 kompiluje sie ze zrodel), `libfsapfs-python` (APFS), `yara-x` (YARA), `libewf-python` (E01), `pyliblzfse` (DMG z kompresja LZFSE), `PySide6` (GUI). Obrazy: RAW/dd, E01, DMG (UDIF), .sparsebundle.
+- Opcjonalnie: `pytsk3` (NTFS, ext4, FAT, HFS+; dla Pythona 3.15 kompiluje sie ze zrodel), `libfsapfs-python` (APFS), `yara-x` (YARA), `libewf-python` (E01), `pyliblzfse` (DMG z kompresja LZFSE), `PySide6` (GUI). Obrazy: RAW/dd, E01, DMG (UDIF), .sparsebundle oraz dyski maszyn wirtualnych.
+
+## Dyski maszyn wirtualnych
+
+W kreatorze „Otwórz dowód” wybierz plik obrazu. Analizator rozpoznaje format po sygnaturze
+i odczytuje dysk bez montowania oraz bez konwersji do RAW. Polecenia CLI działają tak samo,
+np. `analizator partitions dysk.vdi` i `analizator ls dysk.vmdk --partition 1`.
+
+| Źródło | Obsługiwany obraz |
+| --- | --- |
+| VirtualBox | VDI 1.1, stały lub dynamiczny |
+| VMware | Jednoplikowy VMDK monolithicSparse lub streamOptimized |
+| Microsoft / Hyper-V | VHD i VHDX, stałe lub dynamiczne, VHDX z pustym dziennikiem |
+| QEMU / KVM | QCOW2 v2 i v3, aktywny stan dysku bez zewnętrznego pliku danych |
+| Parallels | Samodzielny dysk rozszerzalny HDS v2, klasyczny lub rozszerzony |
+
+Wybierz kompletny, samodzielny dysk. Analizator nie składa łańcuchów migawek ani
+wieloplikowych VMDK. Nie otwieraj pojedynczego segmentu ani dysku różnicowego jako całego
+dysku. W przypadku pakietu Parallels sprawdź układ w DiskDescriptor.xml przed wybraniem
+pliku HDS. Sam plik HDS może nie zawierać informacji o zależnościach od innych plików.
+W razie potrzeby przygotuj scalony eksport na kopii roboczej. Zachowaj oryginały.
+Suma kontrolna dysku logicznego obejmuje bajty widoczne w maszynie wirtualnej.
 
 ## Instalacja
 Instalator wykrywa system, architekture i menedzer pakietow, pokazuje plan i pyta o zgode (szczegoly: `docs/INSTALL.md`):
