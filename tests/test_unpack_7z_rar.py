@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from analizator.private_output import unpack_folder
 from analizator.unpack import UnpackError, unpack_archive
 
 DATA = Path(__file__).parent / "data" / "unpack"
@@ -39,7 +40,7 @@ def test_7z_members_and_manifest(tmp_path):
     _7z(arch, {"img/disk.dd": DISK, "notes.txt": b"chain of custody\n"})
     r = unpack_archive(str(arch))
     assert r.format == "7z" and r.errors == []
-    assert (tmp_path / "img" / "disk.dd").read_bytes() == DISK
+    assert (unpack_folder(str(arch)) / "img" / "disk.dd").read_bytes() == DISK
     man = json.loads(Path(r.manifest).read_text())
     got = {f["path"]: f["sha256"] for f in man["files"]}
     assert got["img/disk.dd"] == hashlib.sha256(DISK).hexdigest() and "notes.txt" in got
@@ -53,9 +54,9 @@ def test_7z_aes_password(tmp_path, header):
         with pytest.raises(UnpackError) as exc:
             unpack_archive(str(arch), pw)
         assert exc.value.code == code
-    assert not (tmp_path / "disk.E01").exists() and not list(tmp_path.glob("*.json"))
+    assert not (unpack_folder(str(arch)) / "disk.E01").exists() and not list(unpack_folder(str(arch)).glob("*.json"))
     unpack_archive(str(arch), "hasło-ąę")
-    assert (tmp_path / "disk.E01").read_bytes() == DISK
+    assert (unpack_folder(str(arch)) / "disk.E01").read_bytes() == DISK
 
 
 def test_7z_corrupt_member_is_dropped(tmp_path):
@@ -67,7 +68,7 @@ def test_7z_corrupt_member_is_dropped(tmp_path):
     data[1000:1010] = b"\xff" * 10  # inside the stored member: CRC fails after its bytes were sent
     arch.write_bytes(bytes(data))
     r = unpack_archive(str(arch))
-    assert r.files[0]["error"] and "Crc" in r.files[0]["error"] and not (tmp_path / "disk.raw").exists()
+    assert r.files[0]["error"] and "Crc" in r.files[0]["error"] and not (unpack_folder(str(arch)) / "disk.raw").exists()
 
 
 def test_7z_unsafe_links_and_duplicates_skipped():
@@ -101,7 +102,7 @@ def test_rar_through_worker(tmp_path, name, expect):
     assert r.format == "rar" and {f["path"]: f["size"] for f in r.files} == expect
     assert all(not f["error"] for f in r.files)
     if name == "rar4.rar":
-        assert (tmp_path / "test.txt").read_bytes() == b"test text document\r\n"
+        assert (unpack_folder(str(arch)) / "test.txt").read_bytes() == b"test text document\r\n"
         assert any("link" in s["reason"] for s in r.skipped)
 
 

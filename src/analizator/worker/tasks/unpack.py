@@ -132,6 +132,11 @@ def run(ch: Channel, p: dict[str, Any], password: str | None) -> None:
     if p["format"] == "7z":
         from analizator.unpack import sevenzip
 
+        # Some libarchive versions accept an invalid start header as an empty archive.
+        header = fh.read(32)
+        if len(header) != 32 or zlib.crc32(header[12:]) != int.from_bytes(header[8:12], "little"):
+            raise ValueError("invalid 7z start header or checksum")
+        fh.seek(0)
         if sevenzip.available():
             sevenzip.extract(fh, password, _Sink(ch))  # type: ignore[arg-type]
             return

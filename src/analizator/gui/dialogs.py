@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QVBoxLayout,
     QWidget,
@@ -58,9 +59,19 @@ def pick_dir(parent: QWidget, title: str, start: str = "") -> str:
     return _remember(path, is_dir=True)
 
 
-def ask_text(parent: QWidget, title: str, label: str, default: str = "") -> str | None:
-    text, ok = QInputDialog.getText(parent, title, label, text=default)
-    return text if ok else None
+def ask_text(parent: QWidget, title: str, label: str, default: str = "", password: bool = False) -> str | None:
+    """QInputDialog.getText shows its label as AutoText; labels can hold evidence paths, which Qt
+    would render as rich text (and load <img> sources from host or UNC paths)."""
+    dlg = QInputDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setLabelText(" ")
+    dlg.setTextValue(default)
+    if password:
+        dlg.setTextEchoMode(QLineEdit.EchoMode.Password)
+    for lbl in dlg.findChildren(QLabel):
+        lbl.setTextFormat(Qt.TextFormat.PlainText)
+    dlg.setLabelText(label)
+    return dlg.textValue() if dlg.exec() else None
 
 
 def message(parent: QWidget, text: str, warning: bool = True) -> None:
@@ -73,9 +84,10 @@ def message(parent: QWidget, text: str, warning: bool = True) -> None:
 
 
 def ask_yes(parent: QWidget, title: str, text: str) -> bool:
-    box = QMessageBox(QMessageBox.Icon.Question, title, printable(text).replace("\\u000a", "\n"),
+    box = QMessageBox(QMessageBox.Icon.Question, title, "",
                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setText(printable(text).replace("\\u000a", "\n"))
     box.setDefaultButton(QMessageBox.StandardButton.Yes)
     return box.exec() == QMessageBox.StandardButton.Yes
 

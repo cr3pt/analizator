@@ -22,6 +22,7 @@ from analizator.contracts.types import Artifact, Partition
 from analizator.export_names import KeepNames
 from analizator.private_output import private_opener
 from analizator.recover import TIME_KEYS, RecoveryWriter, seq_name
+from analizator.timeline import safe_cell
 from analizator.unlock import audit_details
 
 CSV_HEADER = ("md5", "sha1", "sha256", "size", "mtime_utc", "path")
@@ -56,11 +57,12 @@ def _row(art: Artifact) -> tuple[str, ...]:
 
 
 def write_csv(out: str, rows: list[tuple[str, ...]]) -> str:
-    """New file only (xb), 0400; returns its SHA-256. Paths start with '/', so no spreadsheet formulas."""
+    """New file only (xb), 0400; returns its SHA-256. Evidence paths start with '/', but every cell
+    comes from the worker, so a formula-like cell is still quoted (timeline.safe_cell)."""
     buf = io.StringIO(newline="")
     w = csv.writer(buf, lineterminator="\r\n")
     w.writerow(CSV_HEADER)
-    w.writerows(rows)
+    w.writerows([safe_cell(c) for c in row] for row in rows)
     body = buf.getvalue().encode("utf-8")
     with open(out, "xb", opener=private_opener) as fh:
         fh.write(body)

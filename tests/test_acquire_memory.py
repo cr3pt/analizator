@@ -52,7 +52,8 @@ def test_capture_to_lime(tmp_path: Path) -> None:
     res = am.capture(str(out), kcore=str(kc), iomem=str(io))
     data = out.read_bytes()
     assert res.size == len(data) and res.sha256 == hashlib.sha256(data).hexdigest()
-    assert res.unreadable_pages == 8 and oct(os.stat(out).st_mode)[-3:] == "444"
+    assert res.unreadable_pages == 8
+    assert oct(os.stat(out).st_mode)[-3:] == ("444" if os.name == "nt" else "400")
     runs, info = lime_runs(lambda o, n: data[o:o + n], len(data))
     assert [(r.phys, r.length) for r in runs] == [(0x1000, 0x9000), (0x100000, 0x10000)]
     assert info["trailing_bytes"] == 0
@@ -76,10 +77,10 @@ def test_refusals(tmp_path: Path) -> None:
     assert (tmp_path / "o.lime.incomplete").exists() and not (tmp_path / "o.lime").exists()
 
 
-def test_cli_refuses_without_kcore(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_refuses_without_kcore(noindex_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from analizator.cli import main
 
     if os.path.exists("/proc/kcore") and os.access("/proc/kcore", os.R_OK):
         pytest.skip("this host exposes /proc/kcore: not capturing the test machine's RAM")
-    assert main(["acquire-memory", "--out", str(tmp_path / "r.lime")]) != 0
-    assert not (tmp_path / "r.lime").exists()
+    assert main(["acquire-memory", "--out", str(noindex_dir / "r.lime")]) != 0
+    assert not (noindex_dir / "r.lime").exists()

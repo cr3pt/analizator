@@ -33,6 +33,10 @@ analizator
 
 W Windows użyj [instalatora PowerShell](docs/INSTALL.md) z opcją `-NoRules`.
 Domyślna instalacja pobiera też bazy NSRL (około 24 GB przed rozpakowaniem).
+Opcja `--no-rules` pomija też ClamAV. Na Ubuntu użyj `./install.sh --rules clamav`,
+aby zainstalować lub zaktualizować silnik i pobrać tylko jego sygnatury.
+Zobacz [instrukcję dla Ubuntu](docs/INSTALL.md#clamav-na-ubuntu-i-debianie).
+
 Możesz później wybrać źródła w menu **Analiza → Reguły i bazy**.
 
 ## Pierwszy skan w terminalu

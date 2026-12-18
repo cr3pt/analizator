@@ -23,6 +23,8 @@ def test_profile_denies_by_default_and_names_paths_only_as_parameters():
     assert "(allow file-read-metadata)" not in text
     assert '(allow file-read-metadata (literal "/"))' in text
     assert "/Users" not in text and "/Volumes" not in text
+    assert '"/opt"' not in text
+    assert '(allow file-read-metadata (literal "/opt"))' in sm.profile(3, homebrew=True)
     with pytest.raises(LandlockError):
         sm.profile(sm.MAX_READ_PARAMS + 1)
 
@@ -45,6 +47,21 @@ def probe(tmp_path, code: str) -> subprocess.CompletedProcess[str]:
     """) + textwrap.dedent(code)
     return subprocess.run([sys.executable, "-P", "-c", script], cwd=str(work), capture_output=True,
                           text=True, timeout=60, env={**os.environ, "PYTHONPATH": SRC}, check=False)
+
+
+@macos_only
+def test_worker_uses_resolved_scratch_directory(tmp_path, monkeypatch):
+    import tempfile
+
+    from analizator.worker.supervisor import _workdir
+
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path, target_is_directory=True)
+    monkeypatch.setattr(tempfile, "tempdir", str(alias))
+    with _workdir(()) as (directory, _):
+        assert directory == os.path.realpath(directory)
+        assert os.path.dirname(directory) == str(tmp_path.resolve())
+    assert not os.path.exists(directory)
 
 
 @macos_only

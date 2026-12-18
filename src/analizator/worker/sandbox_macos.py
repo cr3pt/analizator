@@ -24,14 +24,17 @@ SYSTEM_READ_PATHS = ("/usr/lib", "/usr/share/zoneinfo", "/System/Library", "/pri
 MAX_READ_PARAMS = 64
 
 
-def profile(n_read: int) -> str:
+def profile(n_read: int, *, homebrew: bool = False) -> str:
     """SBPL text for n_read read-only roots named READ0..READ{n-1} and the writable TMP."""
     if not 0 <= n_read <= MAX_READ_PARAMS:
         raise LandlockError("too many read paths for the Seatbelt profile")
     reads = " ".join(f'(subpath (param "READ{i}"))' for i in range(n_read))
+    # The ClamAV verifier resolves /opt/homebrew/etc/clamav/certs one component at a time.
+    opt = '(allow file-read-metadata (literal "/opt"))' if homebrew else ""
     return f"""(version 1)
 (deny default)
 (allow file-read-metadata (literal "/"))
+{opt}
 (allow file-read* file-map-executable {reads})
 (allow file-read* file-write* (subpath (param "TMP")))
 (allow file-read* (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))
@@ -57,6 +60,11 @@ def apply_sandbox(tmpdir: str, extra_read: Iterable[str] = ()) -> str:
     """Seatbelt (required on macOS, SPEC 4.6). Returns a description for the audit log."""
     if not os.path.isdir(tmpdir):
         raise LandlockError(f"tmpdir does not exist: {tmpdir}")
+    # Resolve Apple's zoneinfo symlink before Seatbelt restricts metadata lookups.
+    # This changes only the worker's lookup path, not its allowed read roots.
+    import zoneinfo
+
+    zoneinfo.reset_tzpath(_real_dirs(("/usr/share/zoneinfo",)))
     reads = _real_dirs((*SYSTEM_READ_PATHS, *python_read_paths(), *extra_read))
     params: list[bytes | None] = [b"TMP", os.path.realpath(tmpdir).encode()]
     for i, p in enumerate(reads):
@@ -69,7 +77,8 @@ def apply_sandbox(tmpdir: str, extra_read: Iterable[str] = ()) -> str:
     fn.restype = ctypes.c_int
     argv = (ctypes.c_char_p * len(params))(*params)
     err = ctypes.c_char_p()
-    if fn(profile(len(reads)).encode(), 0, argv, ctypes.byref(err)) != 0:
+    policy = profile(len(reads), homebrew="/opt/homebrew" in reads)
+    if fn(policy.encode(), 0, argv, ctypes.byref(err)) != 0:
         msg = (err.value or b"unknown error").decode("utf-8", "replace")
         raise LandlockError(f"sandbox_init failed: {msg}")
     return "seatbelt"

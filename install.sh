@@ -27,7 +27,7 @@ NSRL modern+iOS (~24 GB pobierania, import trwa godzinami). Wlasny zestaw = odej
   --without LISTA    pomin zrodla albo rodzaje (yara, sigma, attack, nsrl, clamav), np. --without nsrl,clamav
   --no-nsrl          to samo co --without nsrl
   --no-clamav        bez ClamAV: nie instaluj pakietu i nie pobieraj sygnatur
-  --no-rules         nie pobieraj regul i baz wcale; pozniej: analizator rules update
+  --no-rules         pomin reguly, bazy i instalacje lub aktualizacje ClamAV
   --rules LISTA      tylko te zrodla, np. yara-forge-core,sigma-core (lista: analizator rules list --available)
   --all-rules        (domyslne; zostawione dla starych skryptow)
 EOF
@@ -81,7 +81,12 @@ detect() {
   CC_OK=0; { have cc || have gcc || have clang; } && CC_OK=1
   [ "$OS" = Darwin ] && ! xcode-select -p >/dev/null 2>&1 && CC_OK=0
   CLAMAV=""
-  for c in freshclam /opt/homebrew/bin/freshclam /usr/local/bin/freshclam; do
+  # Symulowany host używa tylko narzędzi z testowego PATH.
+  local candidates=(freshclam)
+  if [ -z "${AI_UNAME_S:-}" ]; then
+    candidates+=(/opt/homebrew/bin/freshclam /usr/local/bin/freshclam)
+  fi
+  for c in "${candidates[@]}"; do
     if have "$c"; then CLAMAV="$(command -v "$c")"; break; fi
   done
   UV_BIN="$(command -v uv || true)"
@@ -248,6 +253,13 @@ wants_clamav() {  # pakiet ClamAV potrzebny, gdy jego sygnatury sa w zestawie re
 
 plan_clamav() {  # libclamav + freshclam hosta (T-046); skan i tak idzie w workerze w sandboxie
   wants_clamav || return 0
+  # freshclam alone does not prove that the engine is installed or up to date.
+  # APT installs missing packages and upgrades the named packages to their candidates.
+  if [ "$PKG" = apt ] && [ "$NO_SYSTEM" = 0 ]; then
+    local packages; packages="$(pkg_names clamav)"
+    add "ClamAV (apt): $packages (instalacja lub aktualizacja)" "$(pkg_install_cmd "$packages")" 1
+    return 0
+  fi
   [ -n "$CLAMAV" ] && return 0
   if [ "$OS" = Darwin ]; then
     if [ "$PKG" = brew ]; then add "ClamAV z Homebrew (libclamav + freshclam do sygnatur)" "$BREW_Q install clamav"

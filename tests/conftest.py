@@ -12,3 +12,11 @@ def _isolated_data_dir(tmp_path_factory, monkeypatch):
     attack_catalogue.cache_clear()
     yield
     attack_catalogue.cache_clear()
+
+
+@pytest.fixture
+def noindex_dir(tmp_path):
+    """CLI output folder that satisfies the macOS evidence policy."""
+    dest = tmp_path / "output.noindex"
+    dest.mkdir(mode=0o700)
+    return dest

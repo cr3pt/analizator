@@ -111,10 +111,10 @@ def test_config_saves_and_refuses_remote(capsys: pytest.CaptureFixture[str]) -> 
     assert json.loads(path.read_text())["model"] == "m"
 
 
-def test_report_includes_llm_only_on_request(url: str, case: str, tmp_path: Path,
+def test_report_includes_llm_only_on_request(url: str, case: str, noindex_dir: Path,
                                              capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["llm", "summary", "--send-case-context", "--case", case, "--llm-url", url]) == 0
-    plain, marked, pdf = tmp_path / "r.html", tmp_path / "llm.html", tmp_path / "llm.pdf"
+    plain, marked, pdf = noindex_dir / "r.html", noindex_dir / "llm.html", noindex_dir / "llm.pdf"
     assert main(["report", "--case", case, "--out", str(plain)]) == 0
     assert "Daemon persistence" not in plain.read_text()
     assert main(["report", "--case", case, "--out", str(marked), "--include-llm"]) == 0

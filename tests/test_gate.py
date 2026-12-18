@@ -77,13 +77,13 @@ def test_bootstrap_ignores_unsafe_flag(windows, monkeypatch):
 
 
 @pytest.mark.parametrize("argv", EVIDENCE_COMMANDS, ids=lambda a: " ".join(a[:1] + a[2:]))
-def test_cli_refuses(windows, tmp_path, img, capsys, argv):
-    src = tmp_path / "src"
+def test_cli_refuses(windows, noindex_dir, img, capsys, argv):
+    src = noindex_dir / "src"
     src.mkdir()
-    fill = {"img": str(img), "case": str(tmp_path / "case"), "out": str(tmp_path / "out.bin"), "dir": str(src)}
+    fill = {"img": str(img), "case": str(noindex_dir / "case.noindex"), "out": str(noindex_dir / "out.bin"), "dir": str(src)}
     assert cli.main([a.format(**fill) for a in argv]) == 1
     assert "evidence access refused on plan9" in capsys.readouterr().err
-    assert not (tmp_path / "out.bin").exists()
+    assert not (noindex_dir / "out.bin").exists()
 
 
 def test_windows_refuses_unsafe_no_sandbox():

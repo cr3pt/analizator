@@ -58,7 +58,8 @@ def test_collect_tar_manifest_and_read_only(tree, tmp_path):
             assert m.pax_headers[f"SCHILY.xattr.{QNAME}"] == "0083;5f;Safari;"
             assert a["xattrs"][QNAME] == 15
             assert set(a["xattrs"]) - {QNAME} <= {"com.apple.provenance"}  # added by macOS itself
-    assert oct(os.stat(out).st_mode)[-3:] == "444" and res.tar_sha256 == hashlib.sha256(open(out, "rb").read()).hexdigest()
+    assert oct(os.stat(out).st_mode)[-3:] == ("444" if os.name == "nt" else "400")
+    assert res.tar_sha256 == hashlib.sha256(open(out, "rb").read()).hexdigest()
 
 
 def test_collect_refuses_output_inside_source_and_existing(tree, tmp_path):
@@ -87,9 +88,9 @@ def test_collect_aborts_cleanly_on_fatal_error(tree, tmp_path):
     assert not os.path.exists(out)
 
 
-def test_cli_collect_with_case(tree, tmp_path, capsys):
+def test_cli_collect_with_case(tree, noindex_dir, capsys):
     root, _ = tree
-    out, case = str(tmp_path / "c.tar"), str(tmp_path / "case.noindex")
+    out, case = str(noindex_dir / "c.tar"), str(noindex_dir / "case.noindex")
     assert main(["collect", str(root), "--out", out, "--case", case, "--json"]) == 0
     info = json.loads(capsys.readouterr().out)
     events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
@@ -140,14 +141,14 @@ def test_collect_reports_unprotected_atime(tree, tmp_path, monkeypatch):
     assert collect(str(root), str(tmp_path / "ev2.tar")).atime_unprotected == 0
 
 
-def test_cli_collect_warns_about_unprotected_atime(tree, tmp_path, monkeypatch, capsys):
+def test_cli_collect_warns_about_unprotected_atime(tree, noindex_dir, monkeypatch, capsys):
     import analizator.acquire_logical as al
 
     root, _ = tree
     monkeypatch.setattr(al, "_NOATIME", 0)
     monkeypatch.setattr(al, "_read_only_mount", lambda fd: False)
-    case = str(tmp_path / "case.noindex")
-    assert main(["collect", str(root), "--out", str(tmp_path / "w.tar"), "--case", case]) == 0
+    case = str(noindex_dir / "case.noindex")
+    assert main(["collect", str(root), "--out", str(noindex_dir / "w.tar"), "--case", case]) == 0
     assert "2 files read on a writable mount without O_NOATIME" in capsys.readouterr().err
     done = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))][-1]
     assert done["details"]["atime_unprotected"] == 2

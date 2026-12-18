@@ -17,6 +17,7 @@ import pytest
 
 from analizator import cli
 from analizator.contracts.types import Artifact
+from analizator.private_output import unpack_folder
 from analizator.unpack import UnpackError, UnsafeName, safe_parts, single_name, unpack_archive
 from analizator.unpack.writer import UnpackWriteError, UnpackWriter
 
@@ -33,7 +34,7 @@ def test_safe_parts_accepts(name):
 
 @pytest.mark.parametrize("name", ["", "/etc/passwd", "\\\\srv\\x", "C:/x", "../x", "a/../../x", "a\x00b",
                                   "a\nb", "con", "dir/NUL.txt", "a:b", "x?", "dot.", "sp ", "a" * 300,
-                                  "/".join(["d"] * 40)])
+                                  "/".join(["d"] * 40), "invoice\u202etxt.exe", "a\u200bb.raw"])
 def test_safe_parts_refuses(name):
     with pytest.raises(UnsafeName):
         safe_parts(name)
@@ -68,7 +69,7 @@ def test_single_stream(tmp_path, suffix, compress):
     arch = tmp_path / f"disk.raw{suffix}"
     arch.write_bytes(compress(DISK))
     r = unpack_archive(str(arch))
-    out = tmp_path / "disk.raw"
+    out = unpack_folder(str(arch)) / "disk.raw"
     assert out.read_bytes() == DISK and r.unpacked == [str(out)]
     assert r.files[0]["sha256"] == _sha(DISK) and r.errors == []
     assert not os.stat(out).st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH)
@@ -81,19 +82,19 @@ def test_zstd(tmp_path):
     from compression import zstd
 
     (tmp_path / "d.img.zst").write_bytes(zstd.compress(DISK))
-    unpack_archive(str(tmp_path / "d.img.zst"))
-    assert (tmp_path / "d.img").read_bytes() == DISK
+    result = unpack_archive(str(tmp_path / "d.img.zst"))
+    assert (Path(result.out_dir) / "d.img").read_bytes() == DISK
 
 
 def test_tar_gz_members_dirs_and_links(tmp_path):
     arch = tmp_path / "set.tar.gz"
     arch.write_bytes(gzip.compress(_tar({"case/disk.E01": DISK, "case/notes.txt": b"hi"}, link=True)))
     r = unpack_archive(str(arch))
-    assert (tmp_path / "case" / "disk.E01").read_bytes() == DISK
+    assert (unpack_folder(str(arch)) / "case" / "disk.E01").read_bytes() == DISK
     assert [f["path"] for f in r.files] == ["case/disk.E01", "case/notes.txt"]
     assert r.files[0]["mtime"] == 1_700_000_000
     assert r.skipped == [{"member": "evil-link", "reason": "link: not unpacked"}]
-    assert not (tmp_path / "evil-link").exists()
+    assert not (unpack_folder(str(arch)) / "evil-link").exists()
 
 
 def test_never_overwrites_and_refuses_traversal(tmp_path):
@@ -102,14 +103,16 @@ def test_never_overwrites_and_refuses_traversal(tmp_path):
         z.writestr("keep.raw", b"new")
         z.writestr("../escape.raw", b"x")
         z.writestr("ok.raw", DISK)
-    (tmp_path / "keep.raw").write_bytes(b"old")
+    dest = unpack_folder(str(arch))
+    dest.mkdir(mode=0o700, exist_ok=True)
+    (dest / "keep.raw").write_bytes(b"old")
     r = unpack_archive(str(arch))
-    assert (tmp_path / "keep.raw").read_bytes() == b"old"
-    assert not (tmp_path.parent / "escape.raw").exists()
+    assert (dest / "keep.raw").read_bytes() == b"old"
+    assert not (dest.parent / "escape.raw").exists()
     errors = {f["member"]: f["error"] for f in r.files}
     assert "never overwritten" in errors["keep.raw"] and "'..'" in errors["../escape.raw"]
-    assert errors["ok.raw"] is None and (tmp_path / "ok.raw").read_bytes() == DISK
-    assert r.unpacked == [str(tmp_path / "ok.raw")]
+    assert errors["ok.raw"] is None and (dest / "ok.raw").read_bytes() == DISK
+    assert r.unpacked == [str(dest / "ok.raw")]
     # a second run writes a second manifest and still overwrites nothing
     r2 = unpack_archive(str(arch))
     assert r2.manifest.endswith("a.zip.unpack-2.json") and r2.unpacked == []
@@ -119,8 +122,10 @@ def test_symlinked_folder_is_not_followed(tmp_path):
     other = tmp_path / "other"
     other.mkdir()
     (tmp_path / "in").mkdir()
-    (tmp_path / "in" / "sub").symlink_to(other)
     arch = tmp_path / "in" / "a.zip"
+    dest = unpack_folder(str(arch))
+    dest.mkdir(mode=0o700, exist_ok=True)
+    (dest / "sub").symlink_to(other)
     with zipfile.ZipFile(arch, "w") as z:
         z.writestr("sub/x.raw", b"data")
     r = unpack_archive(str(arch))
@@ -143,9 +148,10 @@ def test_aes_zip_password(tmp_path):
     with pytest.raises(UnpackError) as exc:
         unpack_archive(str(arch), "zle")
     assert exc.value.code == "wrong-password"
-    assert not (tmp_path / "img").exists() and not list(tmp_path.glob("*.json"))
+    dest = unpack_folder(str(arch))
+    assert not (dest / "img").exists() and not list(dest.glob("*.json"))
     r = unpack_archive(str(arch), "hasło-ąę")
-    assert (tmp_path / "img" / "disk.E01").read_bytes() == DISK
+    assert (dest / "img" / "disk.E01").read_bytes() == DISK
     assert json.loads(Path(r.manifest).read_text())["password_used"] is True
 
 
@@ -167,7 +173,7 @@ def test_corrupt_member_leaves_no_file(tmp_path):
     data[200:260] = bytes(60)  # inside the deflate stream
     arch.write_bytes(bytes(data))
     r = unpack_archive(str(arch))
-    assert r.files[0]["error"] and not (tmp_path / "disk.raw").exists()
+    assert r.files[0]["error"] and not (unpack_folder(str(arch)) / "disk.raw").exists()
 
 
 @pytest.mark.parametrize("fmt", ["7z", "rar"])
@@ -210,7 +216,7 @@ def test_cli_unpack_with_password_and_case(tmp_path, monkeypatch, capsys):
     rc = cli.main(["unpack", str(arch), "--password-env", "ARCH_PW", "--json", "--case", str(case),
                    "--examiner", "t"])
     out = json.loads(capsys.readouterr().out)
-    assert rc == 0 and out["unpacked"] == [str(arch.parent / "disk.raw")]
+    assert rc == 0 and out["unpacked"] == [str(unpack_folder(str(arch)) / "disk.raw")]
     log = (case / "audit.jsonl").read_text() if (case / "audit.jsonl").exists() else ""
     assert '"unpack"' in log and "pw" not in log.replace('"password_used"', "")
     monkeypatch.setenv("ARCH_PW", "bad")

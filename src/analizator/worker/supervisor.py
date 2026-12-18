@@ -257,7 +257,8 @@ def _workdir(extra_pythonpath: Sequence[str]) -> Iterator[tuple[str, Starter]]:
     """Per-run directory and process starter. Windows: inside the AppContainer folder (T-012e3d)."""
     if sys.platform != "win32":
         with tempfile.TemporaryDirectory(prefix="analizator-w-") as d:
-            yield d, _popen
+            # Seatbelt allows the resolved directory, not the /var alias in macOS TMPDIR.
+            yield (os.path.realpath(d) if sys.platform == "darwin" else d), _popen
         return
     from analizator.worker.win import launch
 

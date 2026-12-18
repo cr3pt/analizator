@@ -53,22 +53,22 @@ def test_writer_roundtrip_multi_segment_with_errors(tmp_path):
         assert r.returncode == 0 and "SUCCESS" in r.stdout
 
 
-def test_acquire_e01_cli_and_unaligned_refused(tmp_path, capsys):
-    src, case = tmp_path / "s.bin", str(tmp_path / "c.noindex")
+def test_acquire_e01_cli_and_unaligned_refused(noindex_dir, capsys):
+    src, case = noindex_dir / "s.bin", str(noindex_dir / "c.noindex")
     src.write_bytes(DATA)
-    out = str(tmp_path / "ev.E01")
+    out = str(noindex_dir / "ev.E01")
     assert main(["acquire", str(src), "--out", out, "--format", "e01", "--segment-size", "1",
                  "--case", case, "--case-number", "2026/1", "--json"]) == 0
     info = json.loads(capsys.readouterr().out)
     assert info["verified"] is True and info["format"] == "e01" and len(info["files"]) >= 2
-    assert all(oct(os.stat(f).st_mode)[-3:] == "444" for f in info["files"])
+    assert all(oct(os.stat(f).st_mode)[-3:] == ("444" if os.name == "nt" else "400") for f in info["files"])
     assert read_back(out)[2]["case_number"] == "2026/1"
     assert main(["hash", out, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["sha256"] == hashlib.sha256(DATA).hexdigest()
-    odd = tmp_path / "odd.bin"
+    odd = noindex_dir / "odd.bin"
     odd.write_bytes(b"x" * 1000)
     with pytest.raises(ValueError, match="multiple of 512"):
-        aq.acquire(str(odd), str(tmp_path / "odd.E01"), fmt="e01")
+        aq.acquire(str(odd), str(noindex_dir / "odd.E01"), fmt="e01")
     with pytest.raises(ValueError, match="must end with .E01"):
-        aq.acquire(str(src), str(tmp_path / "x.e02"), fmt="e01")
-    assert not os.path.exists(tmp_path / "odd.E01")
+        aq.acquire(str(src), str(noindex_dir / "x.e02"), fmt="e01")
+    assert not os.path.exists(noindex_dir / "odd.E01")

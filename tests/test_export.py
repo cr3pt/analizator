@@ -120,12 +120,12 @@ def test_export_cli_keep_names_through_worker(tmp_path, capsys):
 
 @pytest.mark.integration
 @needs_tsk
-def test_hashlist_csv_matches_files(tmp_path, capsys):
+def test_hashlist_csv_matches_files(noindex_dir, capsys):
     from analizator.cli import main
 
-    img, files = _ext4(tmp_path)
-    out = str(tmp_path / "h.csv")
-    case = str(tmp_path / "case.noindex")
+    img, files = _ext4(noindex_dir)
+    out = str(noindex_dir / "h.csv")
+    case = str(noindex_dir / "case.noindex")
     assert main(["hashlist", img, "--out", out, "--case", case]) == 0
     rows = list(csv.reader(open(out, newline="", encoding="utf-8")))
     assert rows[0] == ["md5", "sha1", "sha256", "size", "mtime_utc", "path"]
@@ -138,25 +138,40 @@ def test_hashlist_csv_matches_files(tmp_path, capsys):
     assert stat.S_IMODE(os.stat(out).st_mode) == 0o400
     mtime = os.stat(out).st_mtime_ns
     assert main(["hashlist", img, "--out", out]) != 0 and os.stat(out).st_mtime_ns == mtime
-    sub = str(tmp_path / "sub.csv")
+    sub = str(noindex_dir / "sub.csv")
     assert main(["hashlist", img, "--out", sub, "--path", "/docs/sub"]) == 0
     assert [r[5] for r in list(csv.reader(open(sub, encoding="utf-8")))[1:]] == ["/docs/sub/big.bin"]
 
 
 @pytest.mark.integration
 @needs_tsk
-def test_export_apfs_matches_hashlist(tmp_path, capsys):
+def test_export_apfs_matches_hashlist(noindex_dir, capsys):
     if importlib.util.find_spec("pyfsapfs") is None:
         pytest.skip("libfsapfs-python not installed")
     from analizator.cli import main
 
-    img = str(tmp_path / "apfs.raw")
+    img = str(noindex_dir / "apfs.raw")
     with gzip.open(os.path.join(os.path.dirname(__file__), "data", "apfs.raw.gz")) as src, open(img, "wb") as dst:
         shutil.copyfileobj(src, dst)
-    case = str(tmp_path / "case.noindex")
+    case = str(noindex_dir / "case.noindex")
     assert main(["export", img, "--case", case, "-r", "--json"]) == 0
     exported = {r["path"]: r["sha256"] for r in json.loads(capsys.readouterr().out)["files"] if r["size"]}
-    out = str(tmp_path / "h.csv")
+    out = str(noindex_dir / "h.csv")
     assert main(["hashlist", img, "--out", out]) == 0
     listed = {r[5]: r[2] for r in list(csv.reader(open(out, encoding="utf-8")))[1:]}
     assert exported and exported == listed
+
+
+def test_keep_names_treats_nfc_and_nfd_spellings_as_one_name():
+    names = KeepNames()
+    first, second = names(1, "/a/caf\u00e9.txt"), names(2, "/a/cafe\u0301.txt")
+    assert first == "files/a/caf\u00e9.txt" and second.endswith("~2.txt")
+
+
+def test_hashlist_csv_quotes_formula_cells(tmp_path):
+    from analizator.commands_export import write_csv
+
+    out = tmp_path / "h.csv"
+    write_csv(str(out), [("=1+1", "a", "b", "1", "t", "/ok"), ("x", "y", "z", "1", "t", "@SUM(A1)")])
+    rows = list(csv.reader(out.read_text(encoding="utf-8").splitlines()))
+    assert rows[1][0] == "'=1+1" and rows[1][5] == "/ok" and rows[2][5] == "'@SUM(A1)"

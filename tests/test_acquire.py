@@ -30,7 +30,7 @@ def test_acquire_file_hashes_readonly_and_exclusive(tmp_path):
     assert open(out, "rb").read() == DATA and res.digests.sha256 == sha(DATA) and res.verified is True
     assert res.digests.md5 == hashlib.md5(DATA).hexdigest() and res.size == len(DATA)
     assert seen[-1] == len(DATA) and res.bad_sector_count == 0 and res.source_mounted is None
-    assert stat.S_IMODE(os.stat(out).st_mode) == 0o444
+    assert stat.S_IMODE(os.stat(out).st_mode) == (0o444 if os.name == "nt" else 0o400)
     with pytest.raises(FileExistsError):
         aq.acquire(str(src), out)
     with pytest.raises(ValueError, match="regular file or a block"):
@@ -80,8 +80,8 @@ def test_mounted_reads_mountinfo(tmp_path):
     assert aq.mounted(os.makedev(7, 3), str(tmp_path / "nope")) is None
 
 
-def test_cli_acquire_with_case(tmp_path, capsys):
-    src, out, case = tmp_path / "s.bin", str(tmp_path / "o.dd"), str(tmp_path / "c.noindex")
+def test_cli_acquire_with_case(noindex_dir, capsys):
+    src, out, case = noindex_dir / "s.bin", str(noindex_dir / "o.dd"), str(noindex_dir / "c.noindex")
     src.write_bytes(DATA)
     assert main(["acquire", str(src), "--out", out, "--case", case, "--json"]) == 0
     meta = json.loads(capsys.readouterr().out)
