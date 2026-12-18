@@ -64,12 +64,13 @@ def ask_text(parent: QWidget, title: str, label: str, default: str = "", passwor
     would render as rich text (and load <img> sources from host or UNC paths)."""
     dlg = QInputDialog(parent)
     dlg.setWindowTitle(title)
-    dlg.setLabelText(label)
+    dlg.setLabelText(" ")
     dlg.setTextValue(default)
     if password:
         dlg.setTextEchoMode(QLineEdit.EchoMode.Password)
     for lbl in dlg.findChildren(QLabel):
         lbl.setTextFormat(Qt.TextFormat.PlainText)
+    dlg.setLabelText(label)
     return dlg.textValue() if dlg.exec() else None
 
 
@@ -83,9 +84,10 @@ def message(parent: QWidget, text: str, warning: bool = True) -> None:
 
 
 def ask_yes(parent: QWidget, title: str, text: str) -> bool:
-    box = QMessageBox(QMessageBox.Icon.Question, title, printable(text).replace("\\u000a", "\n"),
+    box = QMessageBox(QMessageBox.Icon.Question, title, "",
                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setText(printable(text).replace("\\u000a", "\n"))
     box.setDefaultButton(QMessageBox.StandardButton.Yes)
     return box.exec() == QMessageBox.StandardButton.Yes
 

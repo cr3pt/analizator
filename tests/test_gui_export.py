@@ -37,12 +37,12 @@ def _wait(win, qapp):
 
 
 @pytest.mark.skipif(importlib.util.find_spec("pytsk3") is None, reason="pytsk3 not installed")
-def test_export_and_hashlist_from_files_tab(qapp, tmp_path, monkeypatch):
+def test_export_and_hashlist_from_files_tab(qapp, noindex_dir, monkeypatch):
     from analizator.gui import export_flow
     from analizator.gui.app import MainWindow
 
-    img, files = _ext4(tmp_path)
-    case = tmp_path / "case.noindex"
+    img, files = _ext4(noindex_dir)
+    case = noindex_dir / "case.noindex"
     assert cli.main(["hash", img, "--case", str(case)]) == 0
     win = MainWindow()
     assert win.open_case(str(case)) and win.add_image(img)
@@ -54,7 +54,7 @@ def test_export_and_hashlist_from_files_tab(qapp, tmp_path, monkeypatch):
     (out,) = (case / "exported").iterdir()
     got = {str(p.relative_to(out / "files")): p.read_bytes() for p in (out / "files").rglob("*") if p.is_file()}
     assert got["docs/sub/big.bin"] == files["docs/sub/big.bin"] and got["docs/empty"] == b""
-    csv_out = str(tmp_path / "h.csv")
+    csv_out = str(noindex_dir / "h.csv")
     assert win.hash_list(csv_out) == 0
     _wait(win, qapp)
     rows = list(csv.reader(open(csv_out, encoding="utf-8")))[1:]
@@ -75,15 +75,15 @@ def test_convert_job():
 
 
 @pytest.mark.skipif(importlib.util.find_spec("pyewf") is None, reason="libewf-python not installed")
-def test_convert_from_gui(qapp, tmp_path):
+def test_convert_from_gui(qapp, noindex_dir):
     from analizator.gui.app import MainWindow
 
     src = os.path.join(os.path.dirname(__file__), "data", "ext2.E01")
-    case = tmp_path / "case.noindex"
+    case = noindex_dir / "case.noindex"
     assert cli.main(["hash", src, "--case", str(case)]) == 0
     win = MainWindow()
     assert win.open_case(str(case)) and win.add_image(src) and win.actions_by_name["convert"].isEnabled()
-    out = str(tmp_path / "c.dd")
+    out = str(noindex_dir / "c.dd")
     assert win.convert_image(out, True) == 0
     _wait(win, qapp)
     assert hashlib.md5(open(out, "rb").read()).hexdigest() == "196066add11fb71c4c49cf1bb50d6d24"

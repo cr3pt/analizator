@@ -33,6 +33,8 @@ def _run(tmp_path: Path, stubs: dict[str, str], *args: str, os_release: str = DE
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     for tool in CORE:
+        if tool in stubs:
+            continue
         real = shutil.which(tool)
         assert real, tool
         if not (bindir / tool).exists():
@@ -150,7 +152,7 @@ def test_rules_step_planned_and_optional(tmp_path):
 
 
 def test_clamav_package_planned_when_missing(tmp_path):
-    """T-047: ClamAV comes from the package manager when freshclam is missing; skipped with --no-clamav."""
+    """T-047: APT also updates existing ClamAV installations; skipped with --no-clamav."""
     deb = {"apt-get": "exit 0", "dpkg-query": "exit 0", "uv": "exit 0", "cc": "exit 0"}
     out = _run(tmp_path, deb, "--dry-run")[0].stdout
     assert "ClamAV (apt): clamav clamav-freshclam" in out and "apt-get install -y --no-install-recommends clamav" in out
@@ -161,8 +163,28 @@ def test_clamav_package_planned_when_missing(tmp_path):
     assert "ClamAV pomijam" in out.stderr and "rules update --without clamav ||" in out.stdout
     (tmp_path / "with").mkdir()
     out = _run(tmp_path / "with", {**deb, "freshclam": "exit 0"}, "--dry-run")[0].stdout
-    assert "ClamAV (apt)" not in out and "ClamAV:      " in out and "ClamAV:      brak" not in out
+    assert "ClamAV (apt)" in out and "ClamAV:      " in out and "ClamAV:      brak" not in out
     mac = {"sw_vers": "echo 27.2", "xcode-select": "exit 0", "brew": "exit 0", "uv": "exit 0"}
     (tmp_path / "mac").mkdir()
     out = _run(tmp_path / "mac", mac, "--dry-run", uname="Darwin", arch="arm64")[0].stdout
     assert "ClamAV z Homebrew" in out and "brew install clamav" in out
+
+
+@pytest.mark.parametrize("present", [False, True])
+def test_ubuntu_clamav_install_and_upgrade(tmp_path, present):
+    ubuntu = 'ID=ubuntu\nID_LIKE=debian\nPRETTY_NAME="Ubuntu 24.04 LTS"\n'
+    # Run the confirmed plan with stub executables only, including id to avoid real sudo.
+    stubs = {"apt-get": "exit 0", "uv": "exit 0", "cc": "exit 0", "id": "echo 0"}
+    if present:
+        stubs["freshclam"] = "exit 0"
+    args = ("--dev", "--no-gui", "--rules", "clamav")
+    proc, log = _run(tmp_path, stubs, *args, "--yes", os_release=ubuntu)
+    assert proc.returncode == 0, proc.stderr
+    assert [line for line in log.splitlines() if line.startswith("apt-get ")] == [
+        "apt-get update", "apt-get install -y --no-install-recommends clamav clamav-freshclam"]
+    assert log.index("apt-get install") < log.index("analizator rules update clamav")
+    for option in ("--no-system", "--no-clamav", "--no-rules", "--without", "--rules"):
+        flags = (option, "clamav") if option == "--without" else (
+            (option, "sigma-core") if option == "--rules" else (option,))
+        result, _ = _run(tmp_path, stubs, "--dry-run", "--no-gui", *flags, os_release=ubuntu)
+        assert result.returncode == 0 and "ClamAV (apt)" not in result.stdout

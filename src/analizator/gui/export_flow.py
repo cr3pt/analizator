@@ -30,8 +30,9 @@ class ExportDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("Export files"))
         lay = QVBoxLayout(self)
-        name = QLabel(printable(path))
+        name = QLabel()
         name.setTextFormat(Qt.TextFormat.PlainText)  # evidence path: never rich text
+        name.setText(printable(path))
         lay.addWidget(name)
         self.recursive = QCheckBox(tr("Include subfolders"))
         self.recursive.setChecked(True)

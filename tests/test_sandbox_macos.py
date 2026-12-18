@@ -23,6 +23,8 @@ def test_profile_denies_by_default_and_names_paths_only_as_parameters():
     assert "(allow file-read-metadata)" not in text
     assert '(allow file-read-metadata (literal "/"))' in text
     assert "/Users" not in text and "/Volumes" not in text
+    assert '"/opt"' not in text
+    assert '(allow file-read-metadata (literal "/opt"))' in sm.profile(3, homebrew=True)
     with pytest.raises(LandlockError):
         sm.profile(sm.MAX_READ_PARAMS + 1)
 

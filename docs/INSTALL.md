@@ -24,7 +24,7 @@ Wykrywa: system i wersje, architekture (arm64/x86_64, Rosetta 2 na Apple Silicon
 (brew, apt, dnf, pacman, zypper; Alpine odrzucany: brak kol musl), uv, kompilator C (na macOS Xcode CLT),
 Landlock (`/sys/kernel/security/lsm`; po instalacji prawdziwa proba ABI).
 
-Instaluje tylko brakujace elementy:
+Instalator przygotowuje następujące składniki (APT może też zaktualizować ClamAV).
 - pakiety systemowe (jedyny krok z `sudo`): kompilator, gdy potrzebny (`dmg` -> pyliblzfse ma tylko zrodla;
   inne extras maja kola dla x86_64/arm64), biblioteki Qt dla GUI (glib, EGL/GL, fontconfig, dbus, xkbcommon, xcb-*),
   curl gdy brak narzedzia do pobrania uv. Na macOS zamiast tego `xcode-select --install` (okno Apple, potem ponowne uruchomienie);
@@ -53,7 +53,7 @@ uruchomieniu); NSRL ma zapasowe endpointy S3 (NIST nie udostepnia innego lustra)
 NSRL po pobraniu jest rozpakowywany i importowany (komunikaty z postepem): wymaga duzo miejsca (iOS: archiwum
 5,6 GB -> baza 35 GiB tymczasowo; modern ~3x wiecej) i trwa godzinami. Przerwany import nie pobiera pliku ponownie.
 Domyślny zestaw: ClamAV z menedzera pakietow (brew / apt / dnf / pacman / zypper,
-Windows: winget Cisco.ClamAV), gdy go brak, i wszystkie zrodla z tabeli, takze NSRL (~24 GB pobierania, import godzinami).
+Windows: winget Cisco.ClamAV), na Ubuntu i Debianie także aktualizacja już zainstalowanych pakietów, i wszystkie zrodla z tabeli, takze NSRL (~24 GB pobierania, import godzinami).
 Wlasny zestaw = odejmowanie: `--without nsrl,clamav,sigma-all` / `-Without ...` (nazwy zrodel albo rodzaje: yara, sigma, attack,
 nsrl, clamav), skroty `--no-nsrl` / `-NoNsrl` i `--no-clamav` / `-NoClamAV` (bez pakietu i sygnatur). `--no-rules` / `-NoRules`
 pomija krok, `--rules a,b` / `-Rules a,b` pobiera tylko wskazane. `--all-rules` / `-AllRules` = domyslne (zgodnosc wstecz).
@@ -87,6 +87,27 @@ Sygnatury: `analizator rules update clamav` (uruchamia freshclam do katalogu reg
 aktualizuje freshclam systemu, np. `/opt/homebrew/var/lib/clamav`), albo `scan --clamav KATALOG` (wlasne .ndb/.hdb/.ldb/.yar).
 Skanowanie idzie w workerze w sandboxie (libclamav nie widzi nic poza baza, biblioteka i katalogiem przebiegu); pelna baza
 wymaga ok. 1,5 GB RAM. Bez ClamAV opcja konczy sie czytelnym bledem, reszta dziala.
+
+## ClamAV na Ubuntu i Debianie
+
+Uruchom instalator jako zwykły użytkownik w katalogu repozytorium. Aby ograniczyć pobieranie baz do ClamAV, najpierw sprawdź plan, a następnie go wykonaj.
+
+```bash
+./install.sh --dry-run --rules clamav
+./install.sh --rules clamav
+clamscan --version
+freshclam --version
+analizator rules list
+analizator rules verify
+```
+
+Instalator odświeża indeks APT i zleca instalację `clamav` oraz `clamav-freshclam`, także gdy wykrył już `freshclam`.
+[APT](https://manpages.ubuntu.com/manpages/noble/en/man8/apt-get.8.html) dobiera wersje z włączonych repozytoriów zgodnie z polityką systemu. Instalator nie uruchamia pełnej aktualizacji systemu.
+Następnie Analizator pobiera sygnatury do własnego katalogu. Jeśli pobieranie się nie udało, ponów `analizator rules update clamav`. To polecenie aktualizuje tylko bazę.
+
+Opcje `--no-rules`, `--no-clamav`, `--without clamav` oraz wybór samych innych źródeł pomijają oba kroki dla ClamAV.
+Opcja `--no-system` blokuje APT. Jeżeli `freshclam` jest już dostępny, można nadal aktualizować sygnatury.
+Gdy APT nie znajduje pakietów, sprawdź `apt-cache policy clamav clamav-freshclam` i konfigurację repozytoriów dystrybucji.
 
 ## Volatility 3 (opcjonalnie, T-059e)
 
