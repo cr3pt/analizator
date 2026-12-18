@@ -1,7 +1,11 @@
 """Defensive checks of the Linux worker launch policy and compiled filter decisions."""
+import os
 import struct
+import subprocess
 import sys
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from analizator.worker import sandbox_linux as sl
@@ -48,6 +52,31 @@ class LinuxPolicy(unittest.TestCase):
         with patch.object(supervisor.subprocess, "Popen") as start:
             supervisor._popen(["python"], {}, ".", Limits())
             self.assertEqual(start.call_args.kwargs["umask"], 0o077)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux NSS")
+    def test_detector_import_uses_private_home(self):
+        # Exercise the launch environment in a fresh interpreter, with no
+        # evidence and no dependence on the host NSS or Landlock configuration.
+        def inspect(cmd, env, cwd, limits):
+            self.assertEqual(env["HOME"], cwd)
+            self.assertNotEqual(env["HOME"], os.environ["HOME"])
+            code = """
+import os, pwd
+def no_nss(*args):
+    raise AssertionError("unexpected NSS lookup")
+pwd.getpwuid = no_nss
+from analizator.artifacts import macos_quarantine
+assert os.path.expanduser("~") == os.getcwd()
+"""
+            subprocess.run([*cmd[:cmd.index("-m")], "-c", code], env=env, cwd=cwd,
+                           check=True, timeout=15)
+            raise StopIteration
+
+        src = str(Path(supervisor.__file__).resolve().parents[2])
+        with (TemporaryDirectory() as tmp, patch.dict(os.environ, HOME="/examiner-private"),
+              self.assertRaises(StopIteration)):
+            supervisor._run("analizator.worker.tasks.fs", Limits(), supervisor._Sinks(Mock()),
+                            [src], None, os.path.realpath(tmp), {"op": "scan"}, starter=inspect)
 
     def test_signal_and_mode_policy_independent_of_landlock(self):
         for machine, blocked in {
