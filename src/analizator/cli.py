@@ -274,19 +274,33 @@ def _wants_gui(argv: list[str] | None) -> bool:
     return importlib.util.find_spec("PySide6") is not None
 
 
+def _resolve_gui_paths(args: argparse.Namespace, base: str) -> None:
+    """Resolve relative host paths without changing cwd, rule selectors or evidence paths."""
+    from analizator.rules.clamav import SYSTEM
+    from analizator.rules.installed import is_keyword
+
+    for field in ("case", "image", "archive", "file", "dump", "source", "out", "bek",
+                  "hashdb", "yara", "clamav", "rules"):
+        value = getattr(args, field, None)
+        if not isinstance(value, str) or not value or os.path.isabs(value):
+            continue
+        if field in ("hashdb", "yara", "clamav", "rules") and is_keyword(value):
+            continue
+        if field == "clamav" and value == SYSTEM:
+            continue
+        if field == "source" and args.command == "rules":  # rules path NAME
+            continue
+        setattr(args, field, os.path.join(base, value))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     if _wants_gui(argv):
         argv = ["gui"]
     args = parser.parse_args(argv)
-    # Resolve host paths against the calling GUI, never change the child's cwd.
-    # Virtual paths inside evidence (e.g. --path) must remain untouched.
     base = os.environ.pop("ANALIZATOR_GUI_BASE", None)
     if base and sys.flags.isolated and os.path.isabs(base):
-        for field in ("case", "image", "archive", "file", "dump", "source", "out", "hashdb", "yara", "bek"):
-            value = getattr(args, field, None)
-            if isinstance(value, str) and value and not os.path.isabs(value):
-                setattr(args, field, os.path.join(base, value))
+        _resolve_gui_paths(args, base)
     if not getattr(args, "func", None):
         parser.print_help()
         return 0
