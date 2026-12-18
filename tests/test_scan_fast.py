@@ -24,6 +24,14 @@ class FastScanTests(unittest.TestCase):
             self.assertEqual(fs.walk.call_count, expected)
             self.assertEqual(fs.read.call_count, 20)
 
+    def test_resumed_detector_announced_before_import(self):
+        reports = []
+        fs = SimpleNamespace(walk=lambda: iter(()))
+        with patch("importlib.import_module", side_effect=ImportError("fixture")), self.assertRaises(ImportError):
+            list(scan_artifacts(fs, {"detectors": ["quarantine"]}, [], tracker=Tracker(reports.append)))
+        self.assertEqual(reports[-2]["steps"][0], "quarantine")
+        self.assertEqual(reports[-1], {"phase": "step", "step": 0, "files": 0, "bytes": 0})
+
     def test_partial_walk(self):
         items = [FileEntry(f"/{i}", i, "file", 100) for i in range(10)]
         index = ScanIndex(SimpleNamespace(walk=lambda: iter(items)), 100_000)

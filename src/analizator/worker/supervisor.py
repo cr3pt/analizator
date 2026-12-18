@@ -272,6 +272,11 @@ def _run(
 ) -> WorkerResult:
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
            TMP_ENV: tmpdir, "TMPDIR": tmpdir}
+    if sys.platform.startswith("linux"):
+        # zoneinfo imports sysconfig, which expands "~" for its user scheme.
+        # Without HOME this can reach an NSS socket and trigger SIGSYS. Use only
+        # the worker's existing scratch directory, never the examiner's home.
+        env["HOME"] = tmpdir
     if not sandbox:
         env[NO_SANDBOX_ENV] = "1"
     if read_dirs:

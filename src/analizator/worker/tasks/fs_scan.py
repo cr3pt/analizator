@@ -92,9 +92,13 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
 
     for name, (module, funcs) in SIMPLE.items():
         if name in dets:
-            mod = importlib.import_module(module)
+            mod = None
             for fn in funcs:
+                # Report the active detector before its first import. A native
+                # dependency can terminate the process before any file is read.
                 entries = t.walk(index.walk())
+                if mod is None:
+                    mod = importlib.import_module(module)
                 if name == "signatures" and tracker is not None:
                     entries = signature_entries(entries, p.get("cursor"), save)
                 yield from getattr(mod, fn)(fs, entries, errors)
