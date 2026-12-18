@@ -24,6 +24,17 @@ Puste pola baz są prawidłowe przy pierwszym skanie. Aby użyć lokalnych regu�
 
 Po przerwaniu skanu powtórz go z tym samym materiałem i ustawieniami w tej samej sprawie. **Rescan** rozpoczyna analizę od początku. Szczegóły znajdziesz w [opisie wznawiania](../README.md#wznawianie-skanu-dysku-i-pamięci).
 
+### MySQL i MariaDB
+
+Pozostaw włączony detektor `mysql`, aby odczytać z obrazu UUID serwera z `auto.cnf`, dzienniki binarne, ogólne, wolnych zapytań i błędów oraz metadane kont z `mysql.ibd`. Program nie uruchamia serwera. W CLI możesz pominąć ten detektor poleceniem `analizator scan dysk.dd --case Analiza.noindex --no-mysql`.
+
+W wynikach wybierz moduł `mysql`. Otwórz plik źródłowy, np. `binlog.000001`, i odszukaj w tabeli **Binlog** pozycję **Offset** oraz numer **Row**. Porównaj **Before** i **After** przy operacji UPDATE. **GTID** pozwala powiązać zmiany z transakcją. Sprawdź też wpis XID lub COMMIT przed wyciągnięciem wniosku o zatwierdzeniu zmian.
+
+- Nazwy `@1`, `@2` oznaczają kolejne kolumny, gdy w pliku brakuje nazw. Brak pola oznacza, że obraz wiersza go nie zawiera. Wartość `null` oznacza jawny SQL NULL.
+- Czas binlogu jest w UTC. Dla czasu lokalnego bez strefy w logu tekstowym sprawdź oryginalny wpis. Nie każdy wpis trafi na oś czasu.
+- Po błędzie CRC32 odczyt zatrzymuje się. Sprawdź **Binlog warnings** i [limity odczytu](INTERFACES.md#binlogi-i-dzienniki-mysql).
+- Artefakt konta nie zawiera skrótu hasła. Treść SQL i obraz wiersza mogą zawierać dane poufne. Sprawdź je przed udostępnieniem raportu.
+
 ## 3. Sprawdź podejrzany plik
 
 W **Panelu incydentu** kliknij **Wysoka**. W przykładzie sześć wpisów spełnia filtr. Pierwszy dotyczy `obraz.jpg`. Detektor `extension_mismatch` wskazuje rozbieżność między rozszerzeniem a rozpoznaną zawartością.

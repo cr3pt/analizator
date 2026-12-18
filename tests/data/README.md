@@ -62,3 +62,10 @@ incompressible noise); file system metadata is untouched.
 - `mysql/mysql8.tar.gz`, `mysql/mariadb.tar.gz`: database directory `shop` written by MySQL 8.0.46 and MariaDB
   10.11.14 (Ubuntu 24.04 packages) running scripts/mysql_fixture/fixture.sql, slow shutdown; rebuild with
   scripts/mysql_fixture/build.sh; used by tests/test_preview_mysql.py (T-061).
+
+### MySQL and MariaDB binary logs (T-061d)
+
+`mysql/mysql8-bin.000001` and `mysql/mariadb-bin.000001` contain synthetic ledger changes from
+`scripts/mysql_fixture/binlog.sql`. Run `bash scripts/mysql_fixture/binlogs.sh` with Docker
+(MySQL 8.0 and MariaDB 10.11, isolated containers, ROW/FULL, CRC32, server ID 17).
+Timestamps and server UUIDs vary. The tests compare the decoded events and row values.

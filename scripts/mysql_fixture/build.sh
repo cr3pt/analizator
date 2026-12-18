@@ -12,13 +12,13 @@ trap 'mysqladmin -uroot -S "$work/s" shutdown >/dev/null 2>&1 || true; rm -rf "$
 if [ "$kind" = mysql8 ]; then
   mysqld --no-defaults --initialize-insecure --datadir="$work/data" --user="$(whoami)" >/dev/null 2>&1
   mysqld --no-defaults --datadir="$work/data" --socket="$work/s" --skip-networking --user="$(whoami)" \
-    --secure-file-priv="$work" --log-bin=binlog --server-id=1 >"$work/log" 2>&1 &
+    --secure-file-priv="$work" --log-bin=binlog --server-id=1 --binlog-format=ROW --binlog-row-image=FULL >"$work/log" 2>&1 &
 else
   R=${MARIADB_ROOT:?set MARIADB_ROOT}
   "$R/usr/bin/mariadb-install-db" --no-defaults --basedir="$R/usr" --datadir="$work/data" --user="$(whoami)" \
     --auth-root-authentication-method=normal >/dev/null 2>&1
   "$R/usr/sbin/mariadbd" --no-defaults --basedir="$R/usr" --datadir="$work/data" --socket="$work/s" \
-    --skip-networking --user="$(whoami)" --log-bin=mbin --server-id=2 --lc-messages-dir="$R/usr/share/mariadb" \
+    --skip-networking --user="$(whoami)" --log-bin=mbin --server-id=2 --binlog-format=ROW --binlog-row-image=FULL --lc-messages-dir="$R/usr/share/mariadb" \
     >"$work/log" 2>&1 &
 fi
 for _ in $(seq 60); do mysql -uroot -S "$work/s" -e 'select 1' >/dev/null 2>&1 && break; sleep 1; done
@@ -27,5 +27,6 @@ mysql -uroot -S "$work/s" -e 'SET GLOBAL innodb_fast_shutdown=0'
 mysqladmin -uroot -S "$work/s" shutdown
 for _ in $(seq 60); do [ -S "$work/s" ] || break; sleep 1; done
 cd "$work/data"
-tar --sort=name --mtime=2026-01-01 --owner=0 --group=0 -czf "$out" shop
+if [ "$kind" = mysql8 ]; then logs=(binlog.[0-9]*); else logs=(mbin.[0-9]*); fi
+tar --sort=name --mtime=2026-01-01 --owner=0 --group=0 -czf "$out" shop "${logs[@]}"
 ls -l "$out"

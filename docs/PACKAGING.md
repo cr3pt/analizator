@@ -27,13 +27,4 @@ Sprawdź też oba pola `License-File` w `METADATA` i zawartość sdist, który z
 
 ## Instalatory (T-041)
 - `install.sh` (macOS, Linux) i `install.ps1` (Windows): `docs/INSTALL.md`.
-
-## Plan dalszych krokow
-- T-021b Homebrew: formula `virtualenv_install_with_resources`, `depends_on "python@3.15"`, zasoby
-  pytsk3/libfsapfs-python/libewf-python ze zrodel; test `brew install --build-from-source` i
-  `brew audit --strict` tylko na macOS.
-- T-021c macOS .app: aplikacja z PySide6 (PyInstaller lub briefcase), App Sandbox + hardened runtime
-  (entitlements: tylko odczyt plikow wybranych przez uzytkownika, bez sieci), podpis Developer ID,
-  `notarytool` + `stapler`; Full Disk Access opisany w dokumentacji (nie da sie go nadac programowo).
-  Wymaga Maca i konta Apple Developer.
 - Windows korzysta z instalatora PowerShell. MSI pozostaje w planach.

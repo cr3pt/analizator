@@ -148,7 +148,7 @@ def test_scan_stores_artifacts_and_audit_links_evidence_hash(blank, factory, tmp
     path = os.path.join(case, "audit.jsonl")
     ev = [json.loads(x)["event"] for x in open(path)]
     assert [e["action"] for e in ev] == ["hash_start", "hash_done", "scan_start", "scan_done"]
-    assert ev[2]["sha256"] == ev[1]["sha256"] and ev[2]["details"]["detectors"] == ["signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm", "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages", "notes", "keychain", "spotlight", "authlog", "journal", "shellhistory", "cron", "trash", "mft", "usnjrnl", "logfile", "recyclebin", "pagefile", "ntfsindex", "webstorage", "mail", "apfsmeta", "evtx", "syslog", "logins", "packages", "minidump", "hashes"]
+    assert ev[2]["sha256"] == ev[1]["sha256"] and ev[2]["details"]["detectors"] == ["signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm", "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages", "notes", "keychain", "spotlight", "authlog", "journal", "shellhistory", "cron", "trash", "mft", "usnjrnl", "logfile", "recyclebin", "pagefile", "ntfsindex", "webstorage", "mail", "apfsmeta", "evtx", "syslog", "logins", "packages", "minidump", "mysql", "hashes"]
     assert ev[3]["details"]["artifacts"]["hashes"] == 1 and verify(path).ok
 
 
@@ -164,7 +164,7 @@ def test_scan_requires_case_hashdb_and_detectors(blank, factory, tmp_path, capsy
                  "--no-btm", "--no-system", "--no-fsevents", "--no-knowledgec", "--no-biome",
                  "--no-unifiedlog", "--no-browsers", "--no-messages", "--no-notes", "--no-keychain", "--no-spotlight",
                  "--no-authlog", "--no-journal", "--no-shellhistory", "--no-cron", "--no-trash",
-                 "--no-mft", "--no-usnjrnl", "--no-logfile", "--no-recyclebin", "--no-pagefile", "--no-ntfsindex", "--no-webstorage", "--no-mail", "--no-apfsmeta", "--no-evtx", "--no-syslog", "--no-logins", "--no-packages", "--no-minidump"]) == 1
+                 "--no-mft", "--no-usnjrnl", "--no-logfile", "--no-recyclebin", "--no-pagefile", "--no-ntfsindex", "--no-webstorage", "--no-mail", "--no-apfsmeta", "--no-evtx", "--no-syslog", "--no-logins", "--no-packages", "--no-minidump", "--no-mysql"]) == 1
     actions = [json.loads(x)["event"]["action"] for x in open(os.path.join(case, "audit.jsonl"))]
     assert actions == ["scan_failed"]
 
@@ -187,7 +187,7 @@ def test_timeline_csv_json_force_tz_and_audit(blank, factory, tmp_path, capsys):
     assert any(",detect.signature,extension_mismatch,/docs/report.pdf," in x for x in lines)
     stamps = [x.split(",")[0] for x in lines[1:]]
     assert stamps == sorted(stamps)
-    out = str(tmp_path / "t.json")
+    out = os.path.join(case, "t.json")
     assert main(["timeline", blank, "--case", case, "--format", "json", "--out", out]) == 0
     rows = json.load(open(out))
     assert rows[0]["timestamp"].endswith("Z") and {r["source"] for r in rows} >= {"fs", "detect.launchd"}

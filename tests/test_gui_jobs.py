@@ -119,7 +119,7 @@ def test_full_flow_through_jobs_and_case_view(blank, tmp_path, capsys):
     assert run(jobs.timeline_job(case, jobs.Target(blank), out)) == 0
     rows = load_timeline(out, "Europe/Warsaw")
     assert any(r["path"] == "/a.plist" and r["time"].startswith("1970-01-01T01:00:02") for r in rows)
-    assert run(jobs.report_job(case, str(tmp_path / "r.html"))) == 0
+    assert run(jobs.report_job(case, str(view.exports_dir() / "r.html"))) == 0
     assert run(jobs.verify_job(case)) == 0 and view.verify().ok
 
 

@@ -162,6 +162,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="skip finding mail stores (PST/OST, mbox, folders of .eml/.emlx/.msg) for the Mail tab")
     sc.add_argument("--no-apfsmeta", action="store_true",
                     help="skip APFS clones, sparse files and firmlinks (own parser over the volume's file-system tree)")
+    sc.add_argument("--no-mysql", action="store_true",
+                    help="skip MySQL/MariaDB binary and text logs, server UUID and mysql.ibd account metadata")
     sc.add_argument("--no-evtx", action="store_true",
                     help="skip Windows Event Logs (*.evtx: every record, also recovered ones; can be millions)")
     sc.add_argument("--no-syslog", action="store_true",

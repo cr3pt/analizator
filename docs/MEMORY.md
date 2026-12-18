@@ -11,9 +11,10 @@
   MEMORY.md — bez czekania na koniec zadania.
 
 ## Decyzje
+- 2026-12-18. T-061d DONE. Podgląd i skan współdzielą parser binlogów. Próbki odtwarza scripts/mysql_fixture/binlogs.sh. Granice odczytu opisuje INTERFACES.md. Podpis autora jest w oknie O programie.
 - Jezyk glowny Python >=3.15 (2026-12-07). CI wylaczone (tylko recznie); testy uruchamiaj lokalnie przed oznaczeniem DONE.
-- Windows jako host odlozony (2026-12-07): nie rozwijamy T-012e3 do odwolania.
-- Izolacja workera: Linux Landlock + seccomp (dziala, T-012e5); Windows odlozony; macOS opcja B (GUI .app z App Sandbox, CLI bez sandboxa); sandbox-exec nie dziala na macOS 27.
+- Izolacja procesów analizy działa przez Landlock i seccomp na Linuksie, AppContainer na Windows oraz Seatbelt na macOS.
+- 2026-12-18. Zamknięto zakresy T-035 i T-068 (ZAMKNIETE.md). T-012e i T-013c przeszły walidację na macOS 27.3. Bieżące zadania opisuje PLAN.md.
 - Kod ma byc read-only wobec dowodow; dowod nigdy nie jest wykonywany ani montowany automatycznie.
 
 ## Pulapki z sesji 2026-11-29..12-03
@@ -109,4 +110,4 @@
 - HEAD main po TP = 88e1f22; po tym wpisie docs = komit nizszy.
 - Nastepne: lokalnie pytest + ruff check . (pierwszy realny gate);
   ewentualnie poprawa over-assertu i usuniecie _DISTINCT_HASH_ORDER;
-  potem kod wg STATE: T-029c, T-008b3 (T-021d BLOCKED; T-021b/c macOS).
+  aktualny zakres prac opisuje PLAN.md.

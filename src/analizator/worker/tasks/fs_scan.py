@@ -53,6 +53,7 @@ SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
     "logins": ("analizator.artifacts.unix_logins", ("scan_logins",)),
     "packages": ("analizator.artifacts.unix_packages", ("scan_packages",)),
     "minidump": ("analizator.artifacts.windows_minidump", ("scan_minidump",)),
+    "mysql": ("analizator.artifacts.mysql", ("scan_mysql",)),
     "binids": ("analizator.artifacts.binary_ids", ("scan_binids",)),
 }
 
