@@ -1,12 +1,60 @@
-# analizator
+# Analizator
 
-Otwarte narzedzie DFIR w stylu Autopsy / FTK Imager: tylko odczyt, offline, priorytet macOS i APFS.
-Stan projektu: `docs/STATE.md`; zadania: `docs/PLAN.md`; specyfikacja: `docs/SPEC.md`.
+Analizator to narzędzie do informatyki śledczej i reagowania na incydenty (DFIR).
+Odczytuje obrazy dysków i zrzuty pamięci, a wyniki zapisuje w katalogu sprawy.
+W polskim lub angielskim interfejsie możesz przejść od podejrzanego pliku do zdarzeń
+na osi czasu, dodać notatkę i przygotować raport HTML lub PDF. Te same zadania
+możesz wykonywać w terminalu.
 
-## Wymagania
-- Python 3.15+
-- Host: macOS 27+ (Apple Silicon), Linux z Landlockiem albo Windows 10/11 (worker w AppContainerze).
-- Opcjonalnie: `pytsk3` (NTFS, ext4, FAT, HFS+; dla Pythona 3.15 kompiluje sie ze zrodel), `libfsapfs-python` (APFS), `yara-x` (YARA), `libewf-python` (E01), `pyliblzfse` (DMG z kompresja LZFSE), `PySide6` (GUI). Obrazy: RAW/dd, E01, DMG (UDIF), .sparsebundle oraz dyski maszyn wirtualnych.
+[Pierwsza sprawa](docs/OBSLUGA.md) · [Instalacja](docs/INSTALL.md) · [Akwizycja](docs/ACQUISITION.md) · [Pakowanie](docs/PACKAGING.md) · [Licencje](docs/LICENCJE.md)
+
+![Panel incydentu w sprawie demonstracyjnej APFS z podziałem na wagi i techniki ATT&CK](docs/screenshots/incydent.png)
+
+*Przykład z syntetycznego obrazu macOS. Spośród 614 artefaktów detektory przypisały sześciu wysoką wagę. Każde takie wskazanie wymaga weryfikacji.*
+
+## Wymagania i zakres analizy
+
+- Python 3.15+, macOS 27+ na Apple Silicon, Linux z Landlockiem lub Windows 10/11 z AppContainerem.
+- Obrazy RAW/dd, E01, DMG, sparseimage, sparsebundle oraz [dyski maszyn wirtualnych](#dyski-maszyn-wirtualnych). Obsługa obejmuje m.in. APFS, HFS+, NTFS, ext4 i FAT.
+- Zrzuty RAM, w tym RAW, LiME, ELF core i zrzuty Windows. Analiza pamięci może korzystać z osobno zainstalowanego Volatility 3.
+- Analiza korzysta z lokalnych danych. Pobieranie reguł wymaga sieci. Opcjonalny asystent LLM przekazuje wybrany kontekst lokalnej usłudze za zgodą użytkownika.
+
+## Instalacja i pierwszy start
+
+Na macOS i Linuksie poniższe polecenia pokazują plan, instalują program bez pobierania baz i uruchamiają kreator.
+
+```bash
+git clone https://github.com/cr3pt/analizator
+cd analizator
+./install.sh --dry-run --no-rules
+./install.sh --no-rules
+analizator
+```
+
+W Windows użyj [instalatora PowerShell](docs/INSTALL.md) z opcją `-NoRules`.
+Domyślna instalacja pobiera też bazy NSRL (około 24 GB przed rozpakowaniem).
+Możesz później wybrać źródła w menu **Analiza → Reguły i bazy**.
+
+## Pierwszy skan w terminalu
+
+Przykład dotyczy [syntetycznego obrazu macOS](scripts/macos_image/README.md).
+Dla własnego obrazu najpierw sprawdź numer partycji. Tutaj APFS znajduje się na drugiej.
+
+```bash
+analizator partitions macos_synthetic.E01
+analizator hash macos_synthetic.E01 --case APFS-Demo.noindex --examiner Demo
+analizator scan macos_synthetic.E01 --partition 2 --volume 0 --case APFS-Demo.noindex --examiner Demo
+analizator report --case APFS-Demo.noindex --out APFS-Demo.noindex/raport.html --examiner Demo
+analizator audit-verify APFS-Demo.noindex/audit.jsonl
+```
+
+[Instrukcja ze zrzutami ekranu](docs/OBSLUGA.md) opisuje wybór detektorów, przegląd wyników, analizę RAM i kontrolę raportu.
+
+## Licencje
+
+Główny kod jest objęty [Apache 2.0](LICENSE). Moduł `volbridge` ma odrębną
+[Volatility Software License 1.0](src/analizator/volbridge/LICENSE).
+Przed udostępnieniem pakietu lub wyników reguł sprawdź [warunki i otwarte kwestie](docs/LICENCJE.md).
 
 ## Dyski maszyn wirtualnych
 
@@ -31,7 +79,7 @@ Suma kontrolna dysku logicznego obejmuje bajty widoczne w maszynie wirtualnej.
 
 ## Diagnostyka
 
-W zakładce **Log** włącz **Tryb szczegółowy (verbose)**, aby śledzić przebieg zadań.
+W zakładce **Dziennik** włącz **Tryb szczegółowy (verbose)**, aby śledzić przebieg zadań.
 **Zapisz log diagnostyczny...** zapisuje ostatnie 10 000 zdarzeń sesji, także przy wyłączonym
 podglądzie szczegółowym. Opcja **Zapisz w sprawie po błędzie skanu** tworzy po niepowodzeniu
 zadania w tle nowy plik `analizator-failure-*.log` w katalogu sprawy. Domyślnie jest wyłączona.
@@ -48,52 +96,6 @@ Wybierz istniejący katalog i nową nazwę pliku. Zdarzenia zawierają czas UTC,
 odczytu, limity, próbkowane zużycie pamięci i wyniki procesów. Zrzut pomija surowe polecenia,
 ścieżki dowodów, treść plików i dane uwierzytelniające. Przed udostępnieniem sprawdź zawartość.
 Dziennik audytu sprawy jest prowadzony oddzielnie.
-
-## Instalacja
-Instalator wykrywa system, architekture i menedzer pakietow, pokazuje plan i pyta o zgode (szczegoly: `docs/INSTALL.md`):
-```
-git clone https://github.com/cr3pt/analizator
-cd analizator
-./install.sh --dry-run
-./install.sh
-```
-Windows: `powershell -ExecutionPolicy Bypass -File .\install.ps1 -DryRun`.
-Do rozwoju: `./install.sh --dev` (albo `uv sync --python 3.15 --all-extras`). Pakowanie: `docs/PACKAGING.md`.
-
-## Uzycie (przyklady)
-```
-analizator hash obraz.dd --case sprawa.noindex
-analizator partitions obraz.dd
-analizator ls obraz.dd -r
-analizator ls mac.dd --partition 2 --volume 0 -r   # APFS: wolumen w kontenerze
-analizator scan obraz.dd --case sprawa.noindex [--hashdb h.db] [--yara reguly/] [--no-<detektor>]
-analizator search obraz.dd --case sprawa.noindex --text haslo -i --regex '\d{4}-\d{4}'
-analizator timeline obraz.dd --case sprawa.noindex
-analizator report --case sprawa.noindex --out raport.pdf    # albo raport.html
-analizator acquire /dev/sdX --out dowod.E01 --format e01 --case sprawa.noindex   # albo RAW; docs/ACQUISITION.md
-analizator collect /Volumes/Dane --out dane.tar --case sprawa.noindex   # akwizycja logiczna
-analizator sigma --case sprawa.noindex --out reguly.yml       # reguly Sigma (IOC) z wynikow medium/high
-analizator gui obraz.dd --case sprawa.noindex
-```
-Na macOS katalog sprawy musi konczyc sie na `.noindex` (wylaczenie Spotlight, SPEC §4.3).
-
-## GUI (bez terminala)
-`analizator` bez argumentow (albo `analizator gui`) otwiera okno PySide6. Pasek narzedzi prowadzi przez cala sprawe:
-New case (dokleja `.noindex`) albo Open case, Add image (hash do sprawy; dla szyfrowanego DMG pyta o haslo i podstawe prawna),
-wybor partycji i wolumenu APFS po lewej, drzewo plikow z podgladem Hex/Text/Metadata, Scan (wybor detektorow, baza hashy, YARA,
-pasek postepu, Anuluj), Timeline (filtr tekstu, zakres dat, strefa czasowa), Tag/Note/Bookmark, Report (HTML/PDF) i Verify audit.
-Kazda zmiana sprawy to ta sama komenda CLI uruchomiona w tle (zakladka Log pokazuje jej odpowiednik), wiec audyt jest identyczny.
-Okna wyboru plikow sa Qt, nie systemowe (bez podgladu Quick Look dowodow).
-
-Kreator "Open evidence (wizard)" (otwiera sie sam, gdy GUI startuje bez obrazu i sprawy) prowadzi krok po kroku:
-1. Sprawa: nowa (dokleja `.noindex`, katalog musi byc pusty) albo istniejaca (`case.db`; na macOS nazwa z `.noindex`), badacz.
-2. Dowod: dowod juz w sprawie, plik obrazu (format rozpoznany z naglowka) albo urzadzenie do akwizycji
-   (RAW/E01, nowy plik, naglowki E01; macOS `/dev/rdiskN`, Linux `/dev/sdX`).
-3. Szyfrowanie: haslo DMG albo haslo/klucz odzyskiwania FileVault z podstawa prawna (sekret nie trafia do audytu).
-4. Partycja i wolumen APFS: lista z workera, domyslnie najwieksza; Dalej otwiera system plikow na probe.
-5. Analiza: strefa czasowa (`--tz`), skan z wyborem detektorow/bazy hashy/YARA, os czasu.
-6. Podsumowanie z komendami CLI; Zakoncz uruchamia je po kolei i zatrzymuje sie na pierwszym bledzie.
-Kazdy krok sprawdza pola przed przejsciem dalej i pokazuje, co poprawic.
 
 ## Ochrona materiału dowodowego
 
@@ -118,7 +120,7 @@ W terminalu polecenie `analizator hash obraz.E01 --progress` wypisuje postęp na
 Porównanie z zapisanymi sumami następuje po zakończeniu odczytu.
 
 Podczas otwierania partycji można anulować operację. Czasy etapów trafiają do zakładki
-**Log** po zamknięciu kreatora. Licznik IPC obejmuje bajty przesłane do procesu
+**Dziennik** po zamknięciu kreatora. Licznik IPC obejmuje bajty przesłane do procesu
 odczytującego obraz, w tym ponowne odczyty. Dla E01 obejmuje dane skompresowane,
 więc jego wartość może się różnić od rozmiaru odczytanych danych logicznych.
 
@@ -206,7 +208,7 @@ Każdy wątek obsługuje własny proces analizujący w izolacji. Program zapisuj
 w kolejności bloków, zachowuje wspólny limit trafień i pozwala zmienić liczbę wątków
 przy wznowieniu. Liczba wątków i budżet trafiają do dziennika audytu.
 
-## Super Timeline
+## Rozszerzona oś czasu (Super Timeline)
 
 Karta łączy datowane artefakty całej sprawy, w tym pamięć i dzienniki, ze zdarzeniami
 MACB z jednego wybranego eksportu dysku. Przy otwieraniu sprawy program wybiera
@@ -331,3 +333,7 @@ głównych tabel. Nie zapisuje w ustawieniach hasła do obrazu.
 Pliki volume-*.sqlite i analysis.sqlite w katalogu sprawy zawierają dane pochodne, w tym
 fragmenty treści, raporty, korelacje i zapytania. Nie są szyfrowane przez program. Chroń
 i archiwizuj cały katalog jak materiał dowodowy, również gdy obraz źródłowy jest zaszyfrowany.
+
+## Dokumentacja projektu
+
+[Stan prac](docs/STATE.md) · [Plan](docs/PLAN.md) · [Specyfikacja](docs/SPEC.md) · [Walidacja](docs/VALIDATION.md)

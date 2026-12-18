@@ -5,22 +5,23 @@ build-backend = "hatchling.build"
 [project]
 name = "analizator"
 dynamic = ["version"]
-description = "Read-only open-source DFIR tool with macOS/APFS priority"
+description = "Read-only DFIR toolkit for disk images and memory dumps with APFS support, incident triage and timeline analysis"
 readme = "README.md"
 requires-python = ">=3.15"
-license = "Apache-2.0"
+license = "Apache-2.0 AND LicenseRef-VSL-1.0"
+license-files = ["LICENSE", "src/analizator/volbridge/LICENSE"]
 keywords = ["forensics", "dfir", "apfs", "macos", "evidence"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Information Technology",
     "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3.15",
     "Topic :: Security",
     "Topic :: System :: Recovery Tools",
 ]
-# Windows host support deferred (T-012e3); pywin32 removed until it is resumed.
 # Safe-preview decoders (T-044) are core: every install (install.sh/.ps1, uv tool, pip) gets the Preview tab.
 # They run only in the sandboxed worker; all have wheels for Linux x86_64, macOS arm64 and Windows (cp315).
 dependencies = ["psutil>=6", "tzdata>=2026.6; sys_platform == 'win32'", "Pillow>=13.0.0", "pillow-heif>=1.9.0",

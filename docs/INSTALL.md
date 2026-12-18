@@ -1,8 +1,14 @@
-# INSTALL (T-041)
+# Instalacja Analizatora
 
-Instalatory instaluja z lokalnego klonu repozytorium (pakiet nie jest na PyPI, repo jest prywatne).
-Zawsze: wykrycie srodowiska -> plan z dokladnymi komendami -> zgoda (`t`) -> wykonanie -> sprawdzenie.
-`--dry-run` / `-DryRun` tylko wypisuje plan. Bez terminala trzeba podac `--yes` / `-Yes`.
+Instalatory korzystają z lokalnego klonu repozytorium. Pokazują plan, pytają o zgodę i sprawdzają wynik.
+Opcje `--dry-run` i `-DryRun` wyświetlają plan bez instalowania. W trybie bez terminala użyj `--yes` lub `-Yes`.
+
+**Przed pobraniem** zdecyduj, czy potrzebujesz wszystkich baz. Sam NSRL zajmuje około 24 GB transferu i znacznie więcej miejsca podczas importu.
+Do [pierwszej sprawy](OBSLUGA.md) wystarczy `./install.sh --no-rules` lub na Windows `.\install.ps1 -NoRules`.
+Te opcje pomijają reguły i bazy. Pobranie Pythona i pakietów nadal może wymagać internetu.
+
+Po instalacji sprawdź `analizator --version` i `analizator --help`. Jeśli powłoka nie znajduje polecenia, otwórz nowy terminal i sprawdź, czy katalog z `uv tool dir --bin` jest w PATH.
+Uruchom `analizator gui`, aby sprawdzić dostępność interfejsu.
 
 ## macOS i Linux: `./install.sh`
 ```
@@ -39,15 +45,14 @@ Siec z blokada astral.sh: `--uv-method pipx` (Python pobierany z wydan python-bu
 lustro: zmienna `UV_PYTHON_INSTALL_MIRROR`).
 
 ## Reguly i bazy do analizy (T-042)
-Ostatni krok instalacji: `analizator rules update`. To jedyne miejsce, gdzie analizator korzysta z sieci; analiza
-czyta tylko lokalna kopie. Blad pobierania nie przerywa instalacji (ponow: `analizator rules update`).
+Ostatni krok instalacji: `analizator rules update`. Aktualizacja pobiera dane przez sieć. Skan korzysta z kopii lokalnej. Blad pobierania nie przerywa instalacji (ponow: `analizator rules update`).
 Ponowna instalacja nie pobiera tego samego drugi raz: plik jest pobierany tylko wtedy, gdy serwer zglasza
 zmiane (ETag/Last-Modified, NSRL: opublikowany SHA-1) albo lokalna kopia jest uszkodzona; `--force` wymusza pobranie.
 Zerwane lub zawieszone pobieranie jest ponawiane i wznawiane od miejsca przerwania (takze przy kolejnym
 uruchomieniu); NSRL ma zapasowe endpointy S3 (NIST nie udostepnia innego lustra).
 NSRL po pobraniu jest rozpakowywany i importowany (komunikaty z postepem): wymaga duzo miejsca (iOS: archiwum
 5,6 GB -> baza 35 GiB tymczasowo; modern ~3x wiecej) i trwa godzinami. Przerwany import nie pobiera pliku ponownie.
-Domyslnie WSZYSTKO (decyzja Marcina 2026-12-13, T-047): ClamAV z menedzera pakietow (brew / apt / dnf / pacman / zypper,
+Domyślny zestaw: ClamAV z menedzera pakietow (brew / apt / dnf / pacman / zypper,
 Windows: winget Cisco.ClamAV), gdy go brak, i wszystkie zrodla z tabeli, takze NSRL (~24 GB pobierania, import godzinami).
 Wlasny zestaw = odejmowanie: `--without nsrl,clamav,sigma-all` / `-Without ...` (nazwy zrodel albo rodzaje: yara, sigma, attack,
 nsrl, clamav), skroty `--no-nsrl` / `-NoNsrl` i `--no-clamav` / `-NoClamAV` (bez pakietu i sygnatur). `--no-rules` / `-NoRules`
@@ -59,10 +64,10 @@ wybiera pelniejszy (YARA Forge extended, Sigma all).
 |---|---|---|---|---|
 | yara-forge-extended | tak (z extra yara) | 3 MB, ~10800 regul | rozne, per zestaw (naglowek w .yar) | `scan --yara installed` |
 | yara-forge-core | tak (z extra yara) | 2 MB, ~5000 regul | jw. | `scan --yara installed:yara-forge-core` (mniej falszywych trafien) |
-| sigma-all / sigma-core | tak | 3 / 1,5 MB | Detection Rule License 1.1 | na razie tylko pobierane (dopasowanie: T-042e) |
+| sigma-all / sigma-core | tak | 3 / 1,5 MB | Detection Rule License 1.1 | `analizator sigma-match --case sprawa.noindex --rules installed` · [autorstwo](LICENCJE.md) |
 | attack-enterprise | tak | 50 MB (STIX) | MITRE ATT&CK Terms of Use | nazwy i taktyki technik w raporcie i eksporcie Sigma |
-| clamav | tak | ~350 MB (main, daily, bytecode) | GPL-2 (Cisco Talos) | `scan --clamav installed`; pobiera freshclam z zainstalowanego ClamAV |
-| nsrl-modern-minimal / nsrl-ios-minimal | tak | 18 GB / 5,6 GB | NIST, domena publiczna | `scan --hashdb installed` (znane dobre pliki) |
+| clamav | tak | ~350 MB (main, daily, bytecode) | [Warunki baz Cisco Talos](LICENCJE.md) | `scan --clamav installed`; pobiera freshclam z zainstalowanego ClamAV |
+| nsrl-modern-minimal / nsrl-ios-minimal | tak | 18 GB / 5,6 GB | NIST, domena publiczna | `scan --hashdb installed` (pliki znane bazie) |
 
 Katalog: macOS `~/Library/Application Support/analizator/rules` (z `.metadata_never_index`), Linux `~/.local/share/analizator/rules`,
 Windows `%LOCALAPPDATA%\analizator\rules`; inny przez `ANALIZATOR_DATA_DIR`. `manifest.json` zapisuje URL, wersje (tag wydania),
@@ -92,7 +97,7 @@ Volatility dziala w sandboxie workera bez sieci, wiec symbole musza byc lokalnie
 (windows.zip, mac.zip, linux.zip albo pliki *.json.xz w podkatalogach windows/, linux/, mac/) w
 `<katalog danych>/volatility-symbols` lub w `--symbols DIR`. Przyklad:
 
-    analizator memory vol mem.raw --os windows --symbols ~/vol-symbols --case ~/sprawa
+    analizator memory vol mem.raw --os windows --symbols ~/vol-symbols --case ~/sprawa.noindex
     analizator memory vol guest.elf --plugin linux.pslist --plugin linux.bash --json
 
 ## Wirtualny obraz tylko do odczytu: `expose` (opcjonalnie, T-070)

@@ -1,12 +1,16 @@
-# PACKAGING (T-021)
+# Budowanie i dystrybucja
+
+Przed wydaniem sprawdź [licencje i ograniczenia dystrybucji](LICENCJE.md).
+W katalogu `.dist-info/licenses/` pliku wheel powinny być `LICENSE` i `src/analizator/volbridge/LICENSE`.
+Sprawdź też oba pola `License-File` w `METADATA` i zawartość sdist, który zawiera dodatkowo dane testowe.
 
 ## Python: wheel, sdist, pipx (T-021a, gotowe)
 - Wersja: jedno zrodlo `src/analizator/__init__.py` (`[tool.hatch.version]`).
 - Budowanie: `uv build` (albo `python -m build`) -> `dist/analizator-<wersja>.tar.gz` i `-py3-none-any.whl`.
-- Instalacja jako narzedzie: `pipx install "analizator[all]"` lub `uv tool install "analizator[all]"`
+- Instalacja jako narzedzie: `pipx install ".[all]"` lub `uv tool install ".[all]"`
   (z pliku: `pipx install "dist/analizator-<wersja>-py3-none-any.whl[fs,yara]"`).
 - Extras: `fs` (pytsk3; dla 3.15 kompilacja ze zrodel, na macOS potrzebne Xcode CLT), `apfs`, `e01`,
-  `yara`, `gui`, `dmg` (pyliblzfse: DMG z LZFSE), `all` = wszystkie, `dev` = testy.
+  `yara`, `gui`, `dmg` (pyliblzfse: DMG z LZFSE), `crypto`, `expose` i `documents` wchodzą w skład `all`. Osobno wybierz `7z` lub `dev` (testy).
 - Kontrola: `scripts/smoke_install.sh [python] [extras]` buduje paczki, instaluje wheel w czystym venv,
   uruchamia CLI poza drzewem zrodel (`--version`, `ls`, `scan` w workerze z sandboxem na ext4).
   Wynik 2026-12-07 (Linux, Python 3.15.2, extras `fs`): OK, `signatures: 1`.
@@ -32,4 +36,4 @@
   (entitlements: tylko odczyt plikow wybranych przez uzytkownika, bez sieci), podpis Developer ID,
   `notarytool` + `stapler`; Full Disk Access opisany w dokumentacji (nie da sie go nadac programowo).
   Wymaga Maca i konta Apple Developer.
-- MSI (Windows): odlozone razem z Windows.
+- Windows korzysta z instalatora PowerShell. MSI pozostaje w planach.

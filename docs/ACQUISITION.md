@@ -1,4 +1,16 @@
-# Akwizycja (T-013)
+# Akwizycja dysku, plików i pamięci
+
+Wybierz metodę zależnie od materiału. Zapisuj wyniki na osobnym nośniku, w nowym pliku. Na macOS użyj katalogu sprawy z końcówką `.noindex`.
+
+| Cel | Polecenie | Wynik |
+|---|---|---|
+| Kopia sektorowa | `acquire` | RAW lub segmenty E01 i metadane |
+| Kopia wybranego drzewa plików | `collect` | TAR, manifest i metadane |
+| Pamięć działającego hosta Linux | `acquire-memory` | LiME |
+
+Jeśli masz już obraz lub zrzut, przejdź do [analizy](OBSLUGA.md).
+
+## Kopia sektorowa
 
 `analizator acquire ZRODLO --out OBRAZ.dd [--case DIR] [--no-verify] [--json]`
 `analizator acquire ZRODLO --out OBRAZ.E01 --format e01 [--segment-size 1500] [--case-number ...] [--evidence-number ...] [--description ...] [--notes ...]`
@@ -18,7 +30,7 @@
   - jeśli nadal się nie da, wypełnia je zero;
   - trafiają do listy `bad_sectors` (do 10 000 numerów) i do licznika `bad_sector_count`.
 - Inny błąd przerywa akwizycję. Częściowy plik dostaje nazwę `OBRAZ.dd.incomplete`.
-- Obraz powstaje wyłącznie jako nowy plik (`xb`), z `fsync` i uprawnieniami 0444. Obok powstaje `OBRAZ.dd.json` z metadanymi: źródło, rozmiar, sektor, hashe, złe sektory, czasy, host i wersja.
+- Obraz powstaje wyłącznie jako nowy plik (`xb`), z `fsync` i uprawnieniami `0400` na POSIX. Obok powstaje `OBRAZ.dd.json` z metadanymi: źródło, rozmiar, sektor, hashe, złe sektory, czasy, host i wersja.
 - Linux:
   - program odmawia zapisu obrazu na urządzenie źródłowe lub jego partycję (sprawdza `/sys/dev/block`);
   - sprawdza `/proc/self/mountinfo` i ustawia `source_mounted`, z ostrzeżeniem, gdy źródło jest zamontowane.
@@ -54,7 +66,7 @@ Sprzętowy blokator zapisu jest nadal zalecany. Blokada programowa jest tylko dr
 ## Akwizycja logiczna (T-013d)
 `analizator collect KATALOG --out DOWOD.tar [--case DIR] [--json]`
 
-- Wynik: tar w formacie PAX, `DOWOD.tar.manifest.jsonl` i `DOWOD.tar.json`, wszystkie z uprawnieniami 0444.
+- Wynik: tar w formacie PAX, `DOWOD.tar.manifest.jsonl` i `DOWOD.tar.json`, wszystkie z uprawnieniami `0400` na POSIX.
 - Manifest ma jeden wiersz na wpis: ścieżka, tryb, uid i gid, rozmiar, czasy mtime/atime/ctime/btime (btime tylko tam, gdzie OS go podaje), MD5/SHA-1/SHA-256, nazwy i rozmiary xattr, cel dowiązania.
 - Pliki są otwierane `O_RDONLY|O_NOFOLLOW|O_NONBLOCK` oraz `O_NOATIME` (Linux, właściciel lub root), więc atime się nie zmienia. macOS nie ma `O_NOATIME`: czytanie z wolumenu zamontowanego do zapisu zmienia atime na źródle. Manifest zapisuje atime sprzed odczytu, a pliki przeczytane bez ochrony liczy pole `atime_unprotected` (sidecar, audyt `collect_done`, ostrzeżenie CLI). Na macOS przemontuj źródło tylko do odczytu (`sudo mount -u -r /Volumes/X`) albo zbieraj ze snapshotu. Dowiązania są zapisywane jako dowiązania. FIFO, gniazda i urządzenia trafiają tylko do manifestu i nigdy nie są otwierane.
 - Wartości xattr są zapisywane jako rekordy `SCHILY.xattr.*`, w tym `com.apple.quarantine` i `kMDItemWhereFroms` na macOS.
@@ -65,3 +77,17 @@ Sprzętowy blokator zapisu jest nadal zalecany. Blokada programowa jest tylko dr
   - resource forks (`..namedfork/rsrc`) nie są jeszcze kopiowane, a ich obecność widać w xattr `com.apple.ResourceFork`;
   - plik, który urośnie w trakcie, jest obcięty do rozmiaru z chwili `lstat`;
   - źródło powinno być zamontowane tylko do odczytu.
+
+
+## Pamięć działającego systemu
+
+`acquire-memory` obsługuje Linux z dostępem do `/proc/kcore` i zakresów RAM w `/proc/iomem`.
+Polecenie nie obsługuje akwizycji na macOS ani Windows. Gotowe zrzuty można analizować również na tych systemach.
+
+```bash
+analizator acquire-memory --out /mnt/dowody/host.lime --case /mnt/dowody/host.noindex --json
+analizator memory info /mnt/dowody/host.lime
+```
+
+Pamięć zmienia się podczas odczytu. Program wypełnia nieczytelne strony zerami.
+Zachowaj podsumowanie i odnotuj braki przed interpretacją wyników.

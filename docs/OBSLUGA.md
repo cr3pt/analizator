@@ -1,0 +1,65 @@
+# Pierwsza sprawa w Analizatorze
+
+Przykład wykorzystuje [syntetyczny obraz macOS](../scripts/macos_image/README.md).
+Zrzuty pokazują polski interfejs z ukrytym panelem bocznym sprawy. Wyniki zależą od obrazu, wersji programu i wybranych detektorów.
+
+## 1. Otwórz materiał
+
+Po [instalacji](INSTALL.md) uruchom `analizator` bez argumentów. W kreatorze **Otwórz dowód** wybierz nową sprawę, podaj katalog, nazwę i osobę badającą. Do wznowienia pracy wybierz istniejący katalog zawierający `case.db`. Na macOS używaj końcówki `.noindex`.
+
+Wskaż obraz i sprawdź partycję oraz wolumen. W przykładzie partycja 1 to EFI, a partycja 2 zawiera APFS. Dla obrazu szyfrowanego podaj wymagane dane odblokowania i podstawę prawną w kreatorze.
+
+- **Rejestracja w sprawie** odczytuje cały dysk logiczny i oblicza sumy kontrolne. Pozostaw szybki podgląd wyłączony, jeśli potrzebujesz śladu audytowego.
+- **Szybki podgląd poza sprawą** pozwala przejrzeć pliki bez zakładania sprawy. Pomija audyt, skan i liczenie sum całego obrazu.
+
+Jeśli masz urządzenie lub katalog zamiast obrazu, zacznij od [akwizycji](ACQUISITION.md).
+
+## 2. Wybierz detektory
+
+W kreatorze lub po otwarciu wolumenu wybierz **Skanuj**. Dla historii przeglądarek pozostaw zaznaczone `browsers`, dla historii powłoki `shellhistory`, dla mechanizmów autostartu macOS `launchd`. W przykładzie użyto domyślnego zestawu bez dodatkowych baz.
+
+![Okno skanowania z detektorami i polami na bazę skrótów, YARA oraz ClamAV](screenshots/skan.png)
+
+Puste pola baz są prawidłowe przy pierwszym skanie. Aby użyć lokalnych reguł, wskaż plik lub katalog. Pobrane zestawy możesz sprawdzić poleceniem `analizator rules verify`. Dopasowanie do NSRL oznacza obecność skrótu w bazie. Samo w sobie nie rozstrzyga, czy plik jest bezpieczny.
+
+Po przerwaniu skanu powtórz go z tym samym materiałem i ustawieniami w tej samej sprawie. **Rescan** rozpoczyna analizę od początku. Szczegóły znajdziesz w [opisie wznawiania](../README.md#wznawianie-skanu-dysku-i-pamięci).
+
+## 3. Sprawdź podejrzany plik
+
+W **Panelu incydentu** kliknij **Wysoka**. W przykładzie sześć wpisów spełnia filtr. Pierwszy dotyczy `obraz.jpg`. Detektor `extension_mismatch` wskazuje rozbieżność między rozszerzeniem a rozpoznaną zawartością.
+
+![Panel incydentu z wpisem extension_mismatch i identyfikatorem 5](screenshots/incydent.png)
+
+Otwórz **Artefakty** i wpisz `obraz.jpg` w filtr. Porównaj ścieżkę, czas, moduł i szczegóły. ID 5 identyfikuje rekord w tej konkretnej sprawie. Gdy obraz jest dostępny, sprawdź też zawartość pliku w podglądzie. Wybierz **Eksportuj JSON**, aby zachować szczegóły wybranego rekordu.
+
+![Artefakty przed filtrowaniem z kolumnami ID, waga, ścieżka i szczegóły](screenshots/artefakty.png)
+
+## 4. Ustal kolejność zdarzeń
+
+W panelu incydentu zaznacz datowany wpis i wybierz **Pokaż na osi czasu**. Jeśli go nie widzisz, wyczyść filtry i sprawdź strefę czasową. Porównaj zdarzenia z sąsiednich minut, w tym historię przeglądarki i polecenia powłoki.
+
+![Rozszerzona oś czasu w UTC z 613 datowanymi artefaktami i jednym pominiętym](screenshots/os-czasu.png)
+
+W trybie **Tylko artefakty sprawy** widać 613 z 614 wpisów. Jeden nie ma daty. Aby uwzględnić też czasy plików, otwórz wolumen i wybierz **Zbuduj oś czasu** lub wskaż istniejący eksport. W notatce zapisz ID, strefę czasową i podstawy wniosku.
+
+## 5. Dołącz zrzut RAM, jeśli jest dostępny
+
+W kreatorze wybierz zrzut pamięci. Wyniki znajdziesz na karcie **Pamięć**. W terminalu najpierw sprawdź format, a następnie zapisz wyniki w tej samej sprawie.
+
+```bash
+analizator memory info host.lime
+analizator memory scan host.lime --case APFS-Demo.noindex --examiner Demo --progress
+```
+
+Dla surowego pliku bez nagłówka potwierdź pochodzenie zrzutu. Błąd braku systemu plików sam nie wystarcza do rozpoznania RAM.
+
+## 6. Przygotuj raport
+
+Wybierz **Raport**, format HTML lub PDF i nowy plik docelowy. W terminalu możesz wykonać tę samą operację i sprawdzić dziennik.
+
+```bash
+analizator report --case APFS-Demo.noindex --out APFS-Demo.noindex/raport.pdf --examiner Demo
+analizator audit-verify APFS-Demo.noindex/audit.jsonl
+```
+
+Wynik `OK` dotyczy łańcucha wpisów audytu. Integralność obrazu sprawdzaj osobno, porównując sumy z rejestracji. Przy błędzie zachowaj dziennik i komunikat diagnostyczny. Przed przekazaniem raportu sprawdź zakres danych, autorstwo [reguł zewnętrznych](LICENCJE.md) i ewentualne pominięcia.
