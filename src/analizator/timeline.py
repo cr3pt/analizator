@@ -56,8 +56,12 @@ def build(entries: Iterable[FileEntry], artifacts: Iterable[Artifact]) -> list[T
     return sorted(events, key=lambda e: (e.ts_ns, e.path, e.source, e.kind))
 
 
-def _safe(cell: str) -> str:
+def safe_cell(cell: str) -> str:
+    """Spreadsheet-safe CSV cell: a leading formula character is quoted with an apostrophe."""
     return "'" + cell if cell.startswith(_DANGEROUS) else cell
+
+
+_safe = safe_cell
 
 
 def to_csv(events: Iterable[TimelineEvent], fp: IO[str], tz: str | None = None) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -29,7 +30,9 @@ class ExportDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("Export files"))
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(printable(path)))
+        name = QLabel(printable(path))
+        name.setTextFormat(Qt.TextFormat.PlainText)  # evidence path: never rich text
+        lay.addWidget(name)
         self.recursive = QCheckBox(tr("Include subfolders"))
         self.recursive.setChecked(True)
         self.recursive.setEnabled(is_dir)
