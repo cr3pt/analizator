@@ -317,7 +317,16 @@ def _run(
         status = "failed"  # orderly exit: the task reported why (bad evidence, not a worker fault)
     else:
         status = "crashed"
-        detail = detail or ("worker exited without done" if rc == 0 else "")
+        if rc is not None and rc < 0 and sys.platform != "win32":
+            try:
+                reason_text = signal.Signals(-rc).name
+            except ValueError:
+                reason_text = f"signal {-rc}"
+        elif rc == 0:
+            reason_text = "worker exited without done"
+        else:
+            reason_text = f"exit {rc}"
+        detail = f"{reason_text}: {detail}" if detail else reason_text
     return WorkerResult(status, tuple(arts), tuple(errors), rc, -rc if rc and rc < 0 else None,
                         stderr_text, time.monotonic() - start, hello, detail)
 

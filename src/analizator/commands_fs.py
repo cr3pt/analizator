@@ -16,7 +16,7 @@ from analizator.commands import EXIT_OK, _case
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.detect.hashlist import HashDB
 from analizator.detect.yara_scan import compile_rules
-from analizator.fsbackend import InProcessFs, WorkerFs
+from analizator.fsbackend import InProcessFs, ScanResourceFailure, WorkerFs
 from analizator.imageio import open_image
 from analizator.isolated import IsolatedImage, open_evidence
 from analizator.isolated import partition_table as scan_partitions
@@ -323,7 +323,12 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                        "yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}
                                        if rules else None, "clamav": clam[1] if clam else None})
 
-            dets = [n for n in dets if n not in completed and not (n == "cron" and "shellhistory" in completed)]
+            requested = dets
+
+            def remaining() -> list[str]:
+                return [n for n in requested if n not in completed and not (n == "cron" and "shellhistory" in completed)]
+
+            dets = remaining()
             cursor = job.state.get("cursor")
             if cursor is not None and (not valid_cursor(cursor) or dets[:1] != ["signatures"]):
                 raise ValueError("invalid signature checkpoint")
@@ -372,11 +377,36 @@ def cmd_scan(a: argparse.Namespace) -> int:
                     tick(name)
                 return sink
 
-            if dets:
+            def run_detectors(*, streaming: bool = False) -> None:
                 tick("detectors", force=True)
-                errors += fs.scan(dets, lambda art: store(_BY_MODULE.get(art.module, art.module))(art),
-                                  rules[0] if rules else None, clam[0] if clam and "clamav" in dets else None,
-                                  on_progress=report(0), cursor=cursor)
+                options = {"streaming": True} if streaming else {}
+                errors.extend(fs.scan(dets, lambda art: store(_BY_MODULE.get(art.module, art.module))(art),
+                                      rules[0] if rules and "yara" in dets else None,
+                                      clam[0] if clam and "clamav" in dets else None,
+                                      on_progress=report(0), cursor=cursor, **options))
+
+            if dets:
+                try:
+                    run_detectors()
+                except ScanResourceFailure as exc:
+                    # Same evidence handles, rules, input key, case lock and sandbox. Never
+                    # treat partial detector output as complete or retry a policy violation.
+                    job.discard_pending()
+                    completed = list(job.state.get("done", []))
+                    counts = Counter(job.state.get("counts", {}))
+                    severity = Counter(job.state.get("severity", {}))
+                    errors = list(job.state.get("warnings", []))
+                    cursor = job.state.get("cursor")
+                    last_saved = cursor[0] if cursor else 0
+                    dets = remaining()
+                    eta = ScanEta(["hashes"] if hdb is not None and dets else [])
+                    eta.skipped = last_saved
+                    metrics = ScanMetrics()
+                    tick = _progress(line, counts, eta, metrics)
+                    case.audit.append(case.examiner, "scan_retry", a.image,
+                                      details={"reason": str(exc)[:300], "index_bytes": 0, "resumed": completed})
+                    print(f"warning: {exc}. Retrying once without the RAM index.", file=sys.stderr, flush=True)
+                    run_detectors(streaming=True)
                 if hdb is not None:
                     job.publish({"done": groups, "counts": counts, "severity": severity, "warnings": errors})
             if hdb is not None:

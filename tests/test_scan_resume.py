@@ -75,6 +75,62 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(reads, ["/0.jpg", "/1.jpg", "/2.jpg", "/2.jpg", "/3.jpg"])
             self.assertEqual(len(self.results()), 4)
 
+    def test_worker_resource_retry(self):
+        from analizator.fsbackend import WorkerFs
+        from analizator.imageio import RawImage
+        from analizator.worker.supervisor import WorkerResult
+
+        attempts = []
+
+        def run(*args, params, on_artifact, sandbox, **kwargs):
+            self.assertTrue(sandbox)
+            attempts.append(params["detectors"])
+            if len(attempts) == 1:
+                self.assertGreater(params["index_bytes"], 0)
+                on_artifact(Artifact("one", "one", "/a"))
+                on_artifact(Artifact("worker.fs", "scan_progress", "/", None,
+                                     {"phase": "complete", "name": "one", "warnings": []}))
+                on_artifact(Artifact("two", "partial", "/b"))
+                return WorkerResult("crashed", returncode=-9, signal=9, detail="SIGKILL")
+            self.assertEqual(params["index_bytes"], 0)
+            on_artifact(Artifact("two", "two", "/b"))
+            on_artifact(Artifact("worker.fs", "scan_progress", "/", None,
+                                 {"phase": "complete", "name": "two", "warnings": []}))
+            return WorkerResult("ok")
+
+        part = Partition(0, 0, 16384, "none", "")
+        with (RawImage(self.args.image) as image,
+              patch.object(commands_fs, "opened", return_value=nullcontext((image, WorkerFs(image, part), part))),
+              patch.object(commands_fs, "SCAN_DETECTORS", [("one", "one"), ("two", "two")]),
+              patch.object(fs_scan, "SIMPLE", {"one": ("one", ("run",)), "two": ("two", ("run",))}),
+              patch("analizator.worker.supervisor.run_worker", run),
+              patch("psutil.virtual_memory", return_value=SimpleNamespace(available=1 << 30)),
+              patch.object(Path, "read_text", side_effect=OSError),
+              redirect_stdout(StringIO()) as out):
+            commands_fs.cmd_scan(self.args)
+        self.assertEqual(attempts, [["one", "two"], ["two"]])
+        self.assertEqual(json.loads(out.getvalue())["artifacts"], {"one": 1, "two": 1})
+        self.assertEqual([k for k, _ in self.results()], ["one", "two"])
+
+    def test_worker_policy_crash_no_retry(self):
+        from analizator.fsbackend import WorkerFailed, WorkerFs
+        from analizator.imageio import RawImage
+        from analizator.worker.supervisor import WorkerResult
+
+        def run(*args, on_artifact, **kwargs):
+            for d in ({"phase": "plan", "files": 100, "bytes": 1000, "seconds": 1, "steps": ["signatures"]},
+                      {"phase": "step", "step": 0, "files": 27, "bytes": 123}):
+                on_artifact(Artifact("worker.fs", "scan_progress", "/", None, d))
+            return WorkerResult("crashed", returncode=-31, signal=31, detail="SIGSYS")
+
+        part = Partition(0, 0, 16384, "none", "")
+        with (RawImage(self.args.image) as image,
+              patch.object(commands_fs, "opened", return_value=nullcontext((image, WorkerFs(image, part), part))),
+              patch("analizator.worker.supervisor.run_worker", side_effect=run) as worker,
+              self.assertRaisesRegex(WorkerFailed, "SIGSYS.*last=signatures entries=27.*rc=-31")):
+            commands_fs.cmd_scan(self.args)
+        worker.assert_called_once()
+
     def test_disk_rescan(self):
         self.args.rescan = True
         self._disk(True)
