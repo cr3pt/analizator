@@ -61,7 +61,7 @@ def test_acquire_e01_cli_and_unaligned_refused(tmp_path, capsys):
                  "--case", case, "--case-number", "2026/1", "--json"]) == 0
     info = json.loads(capsys.readouterr().out)
     assert info["verified"] is True and info["format"] == "e01" and len(info["files"]) >= 2
-    assert all(oct(os.stat(f).st_mode)[-3:] == "444" for f in info["files"])
+    assert all(oct(os.stat(f).st_mode)[-3:] == "400" for f in info["files"])
     assert read_back(out)[2]["case_number"] == "2026/1"
     assert main(["hash", out, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["sha256"] == hashlib.sha256(DATA).hexdigest()

@@ -33,7 +33,7 @@ def test_safe_parts_accepts(name):
 
 @pytest.mark.parametrize("name", ["", "/etc/passwd", "\\\\srv\\x", "C:/x", "../x", "a/../../x", "a\x00b",
                                   "a\nb", "con", "dir/NUL.txt", "a:b", "x?", "dot.", "sp ", "a" * 300,
-                                  "/".join(["d"] * 40)])
+                                  "/".join(["d"] * 40), "invoice\u202etxt.exe", "a\u200bb.raw"])
 def test_safe_parts_refuses(name):
     with pytest.raises(UnsafeName):
         safe_parts(name)

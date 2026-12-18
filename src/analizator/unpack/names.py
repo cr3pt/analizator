@@ -5,6 +5,7 @@ A name becomes a relative path of plain components under the output folder, or i
 no absolute paths, drive letters, "..", control characters, or names Windows cannot hold.
 """
 import re
+import unicodedata
 
 MAX_NAME = 1024
 MAX_DEPTH = 32
@@ -24,6 +25,9 @@ def _component(part: str, name: str) -> str:
         raise UnsafeName(f"{name!r}: '..' leaves the output folder")
     if any(ord(c) < 32 or ord(c) == 127 for c in part):
         raise UnsafeName(f"{name!r}: control characters in the name")
+    if any(unicodedata.category(c) in ("Cf", "Cs", "Co") for c in part):
+        # Bidi overrides and invisible characters disguise the real name or extension on the host.
+        raise UnsafeName(f"{name!r}: invisible or bidi-control characters in the name")
     if _WIN_BAD & set(part):
         raise UnsafeName(f"{name!r}: characters < > : \" | ? * are not allowed")
     if part[-1] in " ." or _WIN_RESERVED.fullmatch(part):

@@ -50,9 +50,10 @@ class KeepNames:
 
     def _unique(self, cand: str) -> str:
         base, n = cand, 1
-        while cand.casefold() in self._used:
+        # NFC first: macOS file systems treat NFC and NFD spellings of a name as the same file.
+        while unicodedata.normalize("NFC", cand).casefold() in self._used:
             n += 1
             head, dot, ext = base.rpartition(".")
             cand = f"{head}~{n}.{ext}" if dot and "/" not in ext and head.rsplit("/", 1)[-1] else f"{base}~{n}"
-        self._used.add(cand.casefold())
+        self._used.add(unicodedata.normalize("NFC", cand).casefold())
         return cand

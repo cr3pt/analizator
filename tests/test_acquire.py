@@ -30,7 +30,7 @@ def test_acquire_file_hashes_readonly_and_exclusive(tmp_path):
     assert open(out, "rb").read() == DATA and res.digests.sha256 == sha(DATA) and res.verified is True
     assert res.digests.md5 == hashlib.md5(DATA).hexdigest() and res.size == len(DATA)
     assert seen[-1] == len(DATA) and res.bad_sector_count == 0 and res.source_mounted is None
-    assert stat.S_IMODE(os.stat(out).st_mode) == 0o444
+    assert stat.S_IMODE(os.stat(out).st_mode) == 0o400
     with pytest.raises(FileExistsError):
         aq.acquire(str(src), out)
     with pytest.raises(ValueError, match="regular file or a block"):

@@ -52,7 +52,7 @@ def test_capture_to_lime(tmp_path: Path) -> None:
     res = am.capture(str(out), kcore=str(kc), iomem=str(io))
     data = out.read_bytes()
     assert res.size == len(data) and res.sha256 == hashlib.sha256(data).hexdigest()
-    assert res.unreadable_pages == 8 and oct(os.stat(out).st_mode)[-3:] == "444"
+    assert res.unreadable_pages == 8 and oct(os.stat(out).st_mode)[-3:] == "400"
     runs, info = lime_runs(lambda o, n: data[o:o + n], len(data))
     assert [(r.phys, r.length) for r in runs] == [(0x1000, 0x9000), (0x100000, 0x10000)]
     assert info["trailing_bytes"] == 0

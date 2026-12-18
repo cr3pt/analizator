@@ -7,10 +7,11 @@ hashes); the image found among the unpacked files is returned so the caller can 
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QWidget
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from analizator.gui import jobs, runner
 from analizator.gui import unpack_model as um
+from analizator.gui.dialogs import ask_text, ask_yes
 from analizator.gui.i18n import tr
 from analizator.private_output import unpack_folder
 
@@ -19,15 +20,13 @@ AskPassword = Callable[[str], str | None]
 
 
 def ask_password(parent: QWidget, reason: str) -> str | None:
-    text, ok = QInputDialog.getText(parent, tr("Archive password"), reason, QLineEdit.EchoMode.Password)
-    return text if ok and text else None
+    return ask_text(parent, tr("Archive password"), reason, password=True) or None
 
 
 def confirm(parent: QWidget, archive: str, fmt: str) -> bool:
     folder = str(unpack_folder(archive))
     text = tr("UNPACK_CONFIRM").format(name=Path(archive).name, fmt=fmt, folder=folder)
-    ans = QMessageBox.question(parent, tr("Unpack archive"), text)
-    return ans == QMessageBox.StandardButton.Yes
+    return ask_yes(parent, tr("Unpack archive"), text)  # plain text: the name can come from evidence
 
 
 def unpack(parent: QWidget, archive: str, run: RunJob | None = None,

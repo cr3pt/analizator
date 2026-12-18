@@ -160,3 +160,18 @@ def test_export_apfs_matches_hashlist(tmp_path, capsys):
     assert main(["hashlist", img, "--out", out]) == 0
     listed = {r[5]: r[2] for r in list(csv.reader(open(out, encoding="utf-8")))[1:]}
     assert exported and exported == listed
+
+
+def test_keep_names_treats_nfc_and_nfd_spellings_as_one_name():
+    names = KeepNames()
+    first, second = names(1, "/a/caf\u00e9.txt"), names(2, "/a/cafe\u0301.txt")
+    assert first == "files/a/caf\u00e9.txt" and second.endswith("~2.txt")
+
+
+def test_hashlist_csv_quotes_formula_cells(tmp_path):
+    from analizator.commands_export import write_csv
+
+    out = tmp_path / "h.csv"
+    write_csv(str(out), [("=1+1", "a", "b", "1", "t", "/ok"), ("x", "y", "z", "1", "t", "@SUM(A1)")])
+    rows = list(csv.reader(out.read_text(encoding="utf-8").splitlines()))
+    assert rows[1][0] == "'=1+1" and rows[1][5] == "/ok" and rows[2][5] == "'@SUM(A1)"

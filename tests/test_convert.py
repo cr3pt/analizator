@@ -44,7 +44,7 @@ def test_e01_to_raw_to_e01_round_trip(tmp_path, capsys):
     info = json.loads(capsys.readouterr().out)
     assert info["verified"] is True and info["source_stored_md5_match"] is True
     assert info["digests"]["sha256"] == _sha(raw) == _hash(src, capsys)
-    assert stat.S_IMODE(os.stat(raw).st_mode) == 0o444 and os.path.exists(raw + ".json")
+    assert stat.S_IMODE(os.stat(raw).st_mode) == 0o400 and os.path.exists(raw + ".json")
     e01 = str(tmp_path / "y.E01")
     assert main(["convert", raw, "--out", e01, "--case", case, "--description", "copy"]) == 0
     capsys.readouterr()

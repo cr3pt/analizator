@@ -88,3 +88,30 @@ def test_convert_from_gui(qapp, tmp_path):
     _wait(win, qapp)
     assert hashlib.md5(open(out, "rb").read()).hexdigest() == "196066add11fb71c4c49cf1bb50d6d24"
     win.close()
+
+
+def test_evidence_paths_in_dialogs_are_plain_text(qapp, monkeypatch):
+    """A file name such as <img src=...> must not be rendered: Qt would open that host or UNC path."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QInputDialog, QLabel, QMessageBox, QWidget
+
+    from analizator.gui import dialogs, unpack_flow
+    from analizator.gui.export_flow import ExportDialog
+
+    evil = '/Users/a/<img src="\\\\host\\s\\x.png"><b>name</b>'
+    parent = QWidget()
+    dialog = ExportDialog(parent, evil, False)
+    assert all(lbl.textFormat() == Qt.TextFormat.PlainText for lbl in dialog.findChildren(QLabel)
+               if "img" in lbl.text())
+    seen: list[tuple[str, object]] = []
+
+    def record(self):  # type: ignore[no-untyped-def]
+        seen.extend((lbl.text(), lbl.textFormat()) for lbl in self.findChildren(QLabel) if "img" in lbl.text())
+        return 0
+
+    monkeypatch.setattr(QInputDialog, "exec", record)
+    monkeypatch.setattr(QMessageBox, "exec", record)
+    assert dialogs.ask_text(None, "Note", "Note for file 1:" + evil) is None
+    assert unpack_flow.confirm(None, "/tmp/<img src=x.png>.zip", "ZIP") is False
+    assert len(seen) == 2 and all(fmt == Qt.TextFormat.PlainText for _, fmt in seen)
+    parent.deleteLater()

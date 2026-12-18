@@ -147,7 +147,10 @@ def test_worker_cannot_fork(tmp_path):
         return 0
     """
     res = go(tmp_path, "w_fork", body)
-    assert res.status == "ok" and res.errors == ("fork blocked",)
+    # seccomp kills the worker on fork/clone (SIGSYS); without the sandbox RLIMIT_NPROC refuses it.
+    assert (res.status == "crashed" and res.signal == signal.SIGSYS) or \
+        (res.status == "ok" and res.errors == ("fork blocked",))
+    assert "forked" not in res.errors
 
 
 @posix_only

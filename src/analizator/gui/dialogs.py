@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QVBoxLayout,
     QWidget,
@@ -58,9 +59,18 @@ def pick_dir(parent: QWidget, title: str, start: str = "") -> str:
     return _remember(path, is_dir=True)
 
 
-def ask_text(parent: QWidget, title: str, label: str, default: str = "") -> str | None:
-    text, ok = QInputDialog.getText(parent, title, label, text=default)
-    return text if ok else None
+def ask_text(parent: QWidget, title: str, label: str, default: str = "", password: bool = False) -> str | None:
+    """QInputDialog.getText shows its label as AutoText; labels can hold evidence paths, which Qt
+    would render as rich text (and load <img> sources from host or UNC paths)."""
+    dlg = QInputDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setLabelText(label)
+    dlg.setTextValue(default)
+    if password:
+        dlg.setTextEchoMode(QLineEdit.EchoMode.Password)
+    for lbl in dlg.findChildren(QLabel):
+        lbl.setTextFormat(Qt.TextFormat.PlainText)
+    return dlg.textValue() if dlg.exec() else None
 
 
 def message(parent: QWidget, text: str, warning: bool = True) -> None:

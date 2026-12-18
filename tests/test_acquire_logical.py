@@ -58,7 +58,7 @@ def test_collect_tar_manifest_and_read_only(tree, tmp_path):
             assert m.pax_headers[f"SCHILY.xattr.{QNAME}"] == "0083;5f;Safari;"
             assert a["xattrs"][QNAME] == 15
             assert set(a["xattrs"]) - {QNAME} <= {"com.apple.provenance"}  # added by macOS itself
-    assert oct(os.stat(out).st_mode)[-3:] == "444" and res.tar_sha256 == hashlib.sha256(open(out, "rb").read()).hexdigest()
+    assert oct(os.stat(out).st_mode)[-3:] == "400" and res.tar_sha256 == hashlib.sha256(open(out, "rb").read()).hexdigest()
 
 
 def test_collect_refuses_output_inside_source_and_existing(tree, tmp_path):
