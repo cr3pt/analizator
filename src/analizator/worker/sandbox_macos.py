@@ -57,6 +57,11 @@ def apply_sandbox(tmpdir: str, extra_read: Iterable[str] = ()) -> str:
     """Seatbelt (required on macOS, SPEC 4.6). Returns a description for the audit log."""
     if not os.path.isdir(tmpdir):
         raise LandlockError(f"tmpdir does not exist: {tmpdir}")
+    # Resolve Apple's zoneinfo symlink before Seatbelt restricts metadata lookups.
+    # This changes only the worker's lookup path, not its allowed read roots.
+    import zoneinfo
+
+    zoneinfo.reset_tzpath(_real_dirs(("/usr/share/zoneinfo",)))
     reads = _real_dirs((*SYSTEM_READ_PATHS, *python_read_paths(), *extra_read))
     params: list[bytes | None] = [b"TMP", os.path.realpath(tmpdir).encode()]
     for i, p in enumerate(reads):

@@ -48,6 +48,21 @@ def probe(tmp_path, code: str) -> subprocess.CompletedProcess[str]:
 
 
 @macos_only
+def test_worker_uses_resolved_scratch_directory(tmp_path, monkeypatch):
+    import tempfile
+
+    from analizator.worker.supervisor import _workdir
+
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path, target_is_directory=True)
+    monkeypatch.setattr(tempfile, "tempdir", str(alias))
+    with _workdir(()) as (directory, _):
+        assert directory == os.path.realpath(directory)
+        assert os.path.dirname(directory) == str(tmp_path.resolve())
+    assert not os.path.exists(directory)
+
+
+@macos_only
 def test_tmpdir_and_imports_allowed_everything_else_denied(tmp_path):
     outside = tmp_path / "outside.txt"
     secret = tmp_path / "evidence.dd"

@@ -81,7 +81,12 @@ detect() {
   CC_OK=0; { have cc || have gcc || have clang; } && CC_OK=1
   [ "$OS" = Darwin ] && ! xcode-select -p >/dev/null 2>&1 && CC_OK=0
   CLAMAV=""
-  for c in freshclam /opt/homebrew/bin/freshclam /usr/local/bin/freshclam; do
+  # Symulowany host używa tylko narzędzi z testowego PATH.
+  local candidates=(freshclam)
+  if [ -z "${AI_UNAME_S:-}" ]; then
+    candidates+=(/opt/homebrew/bin/freshclam /usr/local/bin/freshclam)
+  fi
+  for c in "${candidates[@]}"; do
     if have "$c"; then CLAMAV="$(command -v "$c")"; break; fi
   done
   UV_BIN="$(command -v uv || true)"
