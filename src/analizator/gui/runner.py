@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.commands_fs import printable
+from analizator.gui.diagnostic_log import consume
 from analizator.gui.jobs import Job
 from analizator.gui.process import start_job
 
@@ -99,6 +100,8 @@ class JobDialog(QDialog):
             self._line(raw.decode("utf-8", errors="replace"))
 
     def _line(self, text: str) -> None:
+        if consume(self.proc, text.rstrip("\r")):
+            return
         line = clean(text)
         self.output.append(line)
         if line.startswith("progress: "):

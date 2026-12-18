@@ -262,6 +262,11 @@ def build_parser() -> argparse.ArgumentParser:
     hl.set_defaults(func=commands.cmd_hashdb_lookup)
     commands_rules.add_parser(sub)
     commands_llm.add_parser(sub, case)
+    for target in (p, sc, gu):
+        target.add_argument("-v", "--verbose", action="store_true", default=argparse.SUPPRESS,
+                            help="show diagnostic events on stderr")
+        target.add_argument("--log-file", metavar="FILE", default=argparse.SUPPRESS,
+                            help="stream diagnostics to a new private file")
     return p
 
 
@@ -309,7 +314,13 @@ def main(argv: list[str] | None = None) -> int:
             from analizator.private_output import check_destination
 
             check_destination(args.out, getattr(args, "allow_indexing", False))
-        return int(args.func(args))
+        from analizator import diagnostics
+
+        with diagnostics.session(args.command, getattr(args, "verbose", False), getattr(args, "log_file", None),
+                                 getattr(args, "allow_indexing", False)):
+            code = int(args.func(args))
+            diagnostics.event("finish", code=code)
+            return code
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"error: {commands_fs.printable(str(exc))}", file=sys.stderr)
         return 1

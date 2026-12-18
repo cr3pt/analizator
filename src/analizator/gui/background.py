@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QPushButton, QWidget
 
 from analizator.gui import runner
 from analizator.gui.case_panel import label
+from analizator.gui.diagnostic_log import consume
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import Job
 from analizator.gui.process import start_job
@@ -63,6 +64,8 @@ class BackgroundJob(QObject):
             self._line(raw.decode("utf-8", errors="replace"))
 
     def _line(self, text: str) -> None:
+        if consume(self.proc, text.rstrip("\r")):
+            return
         line = runner.clean(text)
         if line.startswith("progress: "):
             self.progress.emit(line.removeprefix("progress: "))

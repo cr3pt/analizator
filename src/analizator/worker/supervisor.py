@@ -68,6 +68,7 @@ class WorkerResult:
     elapsed_s: float = 0.0
     hello: Hello | None = None
     detail: str = ""
+    peak_rss: int = 0
 
 
 class _StderrTail(threading.Thread):
@@ -89,6 +90,7 @@ class _Guard:
     def __init__(self, proc: subprocess.Popen[bytes]) -> None:
         self.proc, self._lock = proc, threading.Lock()
         self.reason: str | None = None
+        self.peak_rss = 0
 
     def kill(self, reason: str) -> None:
         with self._lock:
@@ -113,6 +115,8 @@ def _watch_memory(guard: _Guard, limits: Limits, stop: threading.Event,
             guard.kill("cancelled")
             return
         rss = rss_bytes(guard.proc.pid)
+        if rss is not None:
+            guard.peak_rss = max(guard.peak_rss, rss)
         if rss is not None and rss > limits.memory_bytes:
             guard.kill("memory")
             return
@@ -207,11 +211,17 @@ def run_worker(
     sandbox=False (only from --unsafe-no-sandbox) skips Landlock/seccomp; rlimits still apply.
     secret: passed only in the worker's environment (unlock.SECRET_ENV), never in argv or a file.
     read_dirs: examiner-side directories the sandbox also lets the worker read (T-046: ClamAV)."""
+    from analizator.diagnostics import event
+
+    task = (params or {}).get("op")
+    event("worker_start", module=module, op=task, container=(params or {}).get("container"), sandbox=sandbox,
+          memory_limit=limits.memory_bytes, index_budget=(params or {}).get("index_bytes"))
     require_worker_sandbox()  # even with sandbox=False: the flag never unlocks an unsandboxed host
     refuse_unsandboxed_windows(sandbox)
     if sys.platform.startswith("linux") and (0 in os.getresuid() or 0 in os.getresgid()):
         # RLIMIT_FSIZE and a capability drop cannot change the owner of created files.
         # Check before staging inputs, including for the explicit no-sandbox mode.
+        event("worker_end", status="sandbox", reason="privileged_user")
         return WorkerResult("sandbox", detail="Linux parser workers require an unprivileged user "
                             "and group. Run without sudo or root credentials.")
     read_dirs = [os.path.abspath(d) for d in read_dirs]
@@ -222,8 +232,18 @@ def run_worker(
             with open(os.path.join(tmpdir, name), "xb") as fh:
                 fh.write(data)
         sinks = _Sinks(on_read, on_artifact, on_entry)
-        return _run(module, limits, sinks, extra_pythonpath, python, tmpdir, params, sandbox, secret,
-                    starter, read_dirs)
+        result = _run(module, limits, sinks, extra_pythonpath, python, tmpdir, params, sandbox, secret,
+                      starter, read_dirs)
+        signame = None
+        if result.signal:
+            try:
+                signame = signal.Signals(result.signal).name
+            except ValueError:
+                signame = str(result.signal)
+        event("worker_end", op=task, status=result.status, rc=result.returncode, signal=signame,
+              seconds=round(result.elapsed_s, 3), errors=len(result.errors), peak_rss=result.peak_rss or None,
+              reads=getattr(on_read, "requests", None), bytes_served=getattr(on_read, "bytes_served", None))
+        return result
 
 
 def _popen(cmd: list[str], env: dict[str, str], cwd: str, limits: Limits) -> subprocess.Popen[bytes]:
@@ -328,7 +348,7 @@ def _run(
             reason_text = f"exit {rc}"
         detail = f"{reason_text}: {detail}" if detail else reason_text
     return WorkerResult(status, tuple(arts), tuple(errors), rc, -rc if rc and rc < 0 else None,
-                        stderr_text, time.monotonic() - start, hello, detail)
+                        stderr_text, time.monotonic() - start, hello, detail, guard.peak_rss)
 
 
 def sandbox_mode(platform: str = sys.platform, enabled: bool = True) -> str:

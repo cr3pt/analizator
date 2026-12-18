@@ -29,6 +29,26 @@ pliku HDS. Sam plik HDS może nie zawierać informacji o zależnościach od inny
 W razie potrzeby przygotuj scalony eksport na kopii roboczej. Zachowaj oryginały.
 Suma kontrolna dysku logicznego obejmuje bajty widoczne w maszynie wirtualnej.
 
+## Diagnostyka
+
+W zakładce **Log** włącz **Tryb szczegółowy (verbose)**, aby śledzić przebieg zadań.
+**Zapisz log diagnostyczny...** zapisuje ostatnie 10 000 zdarzeń sesji, także przy wyłączonym
+podglądzie szczegółowym. Opcja **Zapisz w sprawie po błędzie skanu** tworzy po niepowodzeniu
+zadania w tle nowy plik `analizator-failure-*.log` w katalogu sprawy. Domyślnie jest wyłączona.
+
+CLI obsługuje `-v` / `--verbose` (stderr) i `--log-file` (zapis na bieżąco). Flagi globalne
+podaj przed poleceniem. Dla `scan` i `gui` możesz też podać je po nazwie polecenia.
+
+```bash
+analizator scan ubuntu.vdi --case sprawa.noindex -v --log-file sprawa.noindex/skan.log
+analizator --verbose partitions ubuntu.vdi
+```
+
+Wybierz istniejący katalog i nową nazwę pliku. Zdarzenia zawierają czas UTC, etapy, liczniki
+odczytu, limity, próbkowane zużycie pamięci i wyniki procesów. Zrzut pomija surowe polecenia,
+ścieżki dowodów, treść plików i dane uwierzytelniające. Przed udostępnieniem sprawdź zawartość.
+Dziennik audytu sprawy jest prowadzony oddzielnie.
+
 ## Instalacja
 Instalator wykrywa system, architekture i menedzer pakietow, pokazuje plan i pyta o zgode (szczegoly: `docs/INSTALL.md`):
 ```
