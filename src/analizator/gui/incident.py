@@ -14,6 +14,8 @@ LOG_MODULES = frozenset({"windows.evtx", "linux.journal", "linux.syslog", "macos
 
 def origin(row: Row) -> str:
     module = row["module"]
+    if module == "mysql" and (row["kind"].startswith("binlog_") or row["kind"].endswith("_log")):
+        return tr("Logs")
     if module == "memory" or module.startswith("memory.") or row["kind"] == "vol_row":
         return tr("Memory")
     if module in LOG_MODULES:

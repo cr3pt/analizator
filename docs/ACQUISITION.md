@@ -48,7 +48,7 @@ Sprzętowy blokator zapisu jest nadal zalecany. Blokada programowa jest tylko dr
   - przed podłączeniem wyłącz automontowanie, np. narzędziem typu Disk Arbitrator albo sprzętowym blokatorem;
   - jeśli wolumeny się zamontowały, uruchom `diskutil unmountDisk /dev/diskN`, ale nie `eject`;
   - czytaj `/dev/rdiskN` (surowe urządzenie: szybsze, odczyt wyrównany do sektora).
-- **Wymagane uprawnienia:** Terminal potrzebuje Full Disk Access (TCC), a odczyt `/dev/rdisk*` wymaga `sudo`. SIP nie blokuje odczytu dysku zewnętrznego.
+- **Wymagane uprawnienia:** Dostęp zależy od uprawnień do urządzenia i ustawień prywatności macOS. W teście z własnym obrazem DMG odczyt nie wymagał podwyższania uprawnień.
 - **Wewnętrzny SSD Maca z T2 lub Apple Silicon:**
   - dane są szyfrowane sprzętowo kluczem związanym z Secure Enclave;
   - fizyczny obraz chipów NAND jest bezużyteczny;
@@ -59,8 +59,16 @@ Sprzętowy blokator zapisu jest nadal zalecany. Blokada programowa jest tylko dr
   - Apple Configurator: tylko przywracanie i DFU, nie akwizycja danych (DFU kasuje dysk!).
 - **FileVault:** bez hasła lub klucza odzyskiwania dane wolumenu pozostają zaszyfrowane. Obraz kontenera nadal ma wartość (metadane, liczba wolumenów, snapshoty), a odblokowanie odbywa się później w analizatorze, tylko za zgodą lub na podstawie prawnej.
 
-## Ograniczenia T-013a
-- Na macOS rozmiar urządzenia pochodzi z `lseek(SEEK_END)`. Wyrównanie do sektora, `diskutil info` i odmowa przy zamontowanych wolumenach to T-013c.
+## Kontrola urządzenia na macOS
+
+Przed utworzeniem obrazu program sprawdza urządzenie `/dev/rdiskN` lub `/dev/diskN` i jego geometrię. Rozmiar sektora i liczbę sektorów pobiera przez `DKIOCGETBLOCKSIZE` i `DKIOCGETBLOCKCOUNT`, a wynik porównuje z `diskutil info -plist`. Odczyty urządzenia są wyrównane do sektorów.
+
+Przy kopiowaniu całego dysku kontrola obejmuje jego partycje. Dla fizycznego magazynu APFS program sprawdza także wolumeny powiązanego kontenera. Zamontowany wolumen, rozbieżność geometrii lub brak wymaganych danych przerywa operację. Program sam nie odmontowuje źródła. Kontrola dotyczy chwili rozpoczęcia akwizycji. Nie podłączaj ponownie wolumenów w trakcie odczytu.
+
+**Walidacja na macOS 27.3** odbyła się na syntetycznym DMG HFS+ o rozmiarze 16 MiB podłączonym przez `hdiutil attach -readonly -nomount`. Kopia RAW miała identyczny SHA-256 i zero błędnych sektorów. Po zamontowaniu partycji tylko do odczytu program odmówił wykonania drugiej kopii przed utworzeniem pliku. Zależności APFS sprawdzono na symulowanych odpowiedziach plist. Test nie obejmował fizycznego urządzenia APFS.
+
+## Pozostałe ograniczenia
+
 - Test na prawdziwym urządzeniu: pętla `losetup --read-only` (Linux, root). Na sprzęcie z uszkodzonymi sektorami test nie był wykonywany; ścieżka złych sektorów jest testowana symulacją EIO.
 
 ## Akwizycja logiczna (T-013d)

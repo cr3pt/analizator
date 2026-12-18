@@ -49,13 +49,12 @@ class AcquireResult:
 
 
 def source_geometry(fd: int) -> tuple[int, int, bool]:
-    """(size, sector size, is block device). Linux ioctls for devices; lseek otherwise."""
+    """(size, sector size, is block device). Device ioctls on Linux and macOS."""
     st = os.fstat(fd)
     if not stat.S_ISBLK(st.st_mode) and not stat.S_ISCHR(st.st_mode):
         if not stat.S_ISREG(st.st_mode):
             raise ValueError("source must be a regular file or a block/character device")
         return st.st_size, 512, False
-    size, sector = os.lseek(fd, 0, os.SEEK_END), 512
     if sys.platform.startswith("linux"):
         import fcntl
         import struct
@@ -68,7 +67,9 @@ def source_geometry(fd: int) -> tuple[int, int, bool]:
 
         sector = struct.unpack("I", fcntl.ioctl(fd, DKIOCGETBLOCKSIZE, b"\0" * 4))[0]
         size = struct.unpack("Q", fcntl.ioctl(fd, DKIOCGETBLOCKCOUNT, b"\0" * 8))[0] * sector
-    if size <= 0:
+    else:
+        size, sector = os.lseek(fd, 0, os.SEEK_END), 512
+    if size <= 0 or sector <= 0:
         raise ValueError("cannot determine device size (on macOS use /dev/rdiskN; see docs/ACQUISITION.md)")
     return size, sector, True
 
@@ -205,10 +206,17 @@ def acquire(source: str, output: str, *, fmt: str = "raw", meta: EwfMeta | None 
     try:
         size, sector, is_dev = source_geometry(fd)
         rdev = os.fstat(fd).st_rdev
+        if is_dev and sys.platform == "darwin":
+            from analizator.acquire_macos import check_device
+
+            check_device(source, size, sector)
+            source_mounted: bool | None = False
+        else:
+            source_mounted = mounted(rdev) if is_dev else None
         if is_dev and output_on_source(rdev, output):
             raise ValueError("refusing to write the image onto the source device")
         res = AcquireResult(source, output, size, sector, Digests(0, "", "", ""), started_ns=time.time_ns(),
-                            source_mounted=mounted(rdev) if is_dev else None, format=fmt)
+                            source_mounted=source_mounted, format=fmt)
 
         def run(sink: Any) -> Digests:
             return copy(lambda off, n: os.pread(fd, n, off), size, sector, sink, res, chunk, progress)

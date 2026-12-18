@@ -93,7 +93,7 @@ def build(win: MainWindow) -> dict[str, QAction]:
     _view_menu(win)
     help_menu = bar.addMenu(tr("&Help"))
     about = help_menu.addAction(tr("About analizator"))
-    about.triggered.connect(lambda: message(win, tr("ABOUT") + "\n\nCr3pT[MM] 2026", warning=False))
+    about.triggered.connect(lambda: message(win, tr("ABOUT") + "\n\n(c) Cr3pT [MM] 2026", warning=False))
     _toolbar(win, actions)
     return actions
 

@@ -1,0 +1,143 @@
+"""Read-only MySQL/MariaDB detector. Server logs are data, never SQL to execute."""
+import io
+import re
+from collections.abc import Iterable, Iterator
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+from analizator.artifacts.mysql_binlog import MAGIC, MAX_RECORDS, events
+from analizator.contracts.types import Artifact, FileEntry
+from analizator.preview.run import FsSource
+
+if TYPE_CHECKING:
+    from analizator.contracts.protocols import FileSystem
+
+MODULE = "mysql"
+MAX_LOG = 32 << 20
+MAX_IBD = 512 << 20
+UUID = re.compile(r"(?im)^\s*server-uuid\s*=\s*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$")
+STAMP = r"(?:\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?|\d{6}\s+\d?\d:\d\d:\d\d)"
+GENERAL = re.compile(rf"^(?:({STAMP})\s+)?\s*(\d+)\s+(Query|Execute|Connect|Quit|Init DB|Prepare|Close stmt)\b\s*(.*)", re.I)
+ERROR = re.compile(rf"^({STAMP})\s+(?:\d+\s+)?\[(ERROR|Warning|Note|System|Server)\]\s*(.*)", re.I)
+
+
+def _ns(stamp: str) -> int | None:
+    try:
+        dt = datetime.fromisoformat(stamp)
+        if dt.tzinfo is not None:
+            delta = dt - datetime(1970, 1, 1, tzinfo=UTC)
+            ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
+            return ns if -(1 << 63) <= ns < 1 << 63 else None
+    except (ValueError, OverflowError):
+        pass
+    return None  # preserve server-local timestamps without inventing a timezone
+
+
+def _logs(text: str) -> Iterator[tuple[str, int | None, dict[str, Any]]]:
+    slow: dict[str, Any] | None = None
+    pending: dict[str, Any] | None = None
+    for line_no, line in enumerate(io.StringIO(text), 1):
+        line = line[:8192].rstrip("\r\n")
+        if line.startswith("# Time:"):
+            if slow and slow["sql"]:
+                yield "slow_log", slow.pop("time_ns"), slow
+            stamp = line[7:].strip()
+            slow = {"line": line_no, "timestamp": stamp, "time_ns": _ns(stamp), "sql": ""}
+        elif slow is not None:
+            if line.startswith("# User@Host:"):
+                slow["user_host"] = line[12:].strip()
+            elif line.startswith("# Query_time:"):
+                slow.update({k.lower(): v for k, v in re.findall(
+                    r"(Query_time|Lock_time|Rows_sent|Rows_examined):\s*([\d.]+)", line)})
+            elif m := re.match(r"SET timestamp=(\d{1,10});", line):
+                if slow["time_ns"] is None and int(m[1]) <= 0xFFFFFFFF:
+                    slow["time_ns"] = int(m[1]) * 1_000_000_000
+            elif not line.startswith("#") and len(slow["sql"]) < 8192:
+                slow["sql"] = (slow["sql"] + "\n" + line).strip()[:8192]
+        elif m := ERROR.match(line):
+            yield "error_log", _ns(m[1]), {"line": line_no, "timestamp": m[1], "level": m[2], "message": m[3]}
+        elif m := GENERAL.match(line):
+            if pending:
+                yield "general_log", _ns(pending["timestamp"]), pending
+            pending = {"line": line_no, "timestamp": m[1] or "", "thread": m[2], "command": m[3], "argument": m[4]}
+        elif pending and len(pending["argument"]) < 8192:
+            pending["argument"] = (pending["argument"] + "\n" + line)[:8192]
+    if pending:
+        yield "general_log", _ns(pending["timestamp"]), pending
+    if slow and slow["sql"]:
+        yield "slow_log", slow.pop("time_ns"), slow
+
+
+def _accounts(src: FsSource) -> Iterator[dict[str, Any]]:
+    from analizator.preview.innodb_pages import Space, scan_leaves
+    from analizator.preview.innodb_rows import LIVE, Stats, rows
+    from analizator.preview.innodb_sdi import tables
+
+    if src.size > MAX_IBD:
+        raise ValueError("mysql.ibd exceeds 512 MiB scan limit")
+    space = Space(src)
+    for tab in tables(space):
+        if tab.name.lower() != "user":
+            continue
+        fields = {c.name.lower(): i for i, c in enumerate(tab.columns)
+                  if c.name.lower() in ("host", "user", "plugin", "account_locked")}
+        if not {"user", "host"} <= fields.keys():
+            continue
+        leaves, _ = scan_leaves(space)
+        stats = Stats()
+        for row in rows(space, tab, leaves, 4096, stats):
+            if row.source == LIVE:
+                yield {k: str(row.values[i])[:256] for k, i in fields.items()}
+        if stats.damaged:
+            raise ValueError(f"{stats.damaged} damaged account records")
+        return
+    raise ValueError("mysql.user table definition unavailable")
+
+
+def _records(src: FsSource, path: str, errors: list[str]) -> Iterator[Artifact]:
+    name = src.name.lower()
+    if name == "mysql.ibd":
+        for fields in _accounts(src):
+            yield Artifact(MODULE, "account", path, None, fields)
+    elif name == "auto.cnf":
+        m = UUID.search(src.read(0, 65536).decode("utf-8", "replace"))
+        if m:
+            yield Artifact(MODULE, "server_uuid", path, None, {"server_uuid": m[1]})
+    elif src.read(0, 4) == MAGIC:
+        warnings: list[str] = []
+        for event in events(src, warnings):
+            ts = event.pop("time_ns")
+            yield Artifact(MODULE, "binlog_" + event["op"].lower(), path, ts, event)
+        errors.extend(f"mysql: {path}: {msg}" for msg in warnings)
+    elif name.endswith((".log", ".err")):
+        data = src.read(0, MAX_LOG)
+        if src.size > len(data):
+            errors.append(f"mysql: {path}: log truncated at {len(data)} bytes")
+            data = data.rpartition(b"\n")[0]
+        for kind, ts, fields in _logs(data.decode("utf-8", "replace")):
+            yield Artifact(MODULE, kind, path, ts, fields)
+
+
+def scan_mysql(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
+    for e in entries:
+        if e.kind != "file" or not e.size:
+            continue
+        path = e.path.lower()
+        name = path.rsplit("/", 1)[-1]
+        log = name.endswith((".log", ".err")) and (
+            "mysql" in path or "mariadb" in path or name in {"general.log", "slow.log", "slow-query.log"}
+            or name.endswith("-slow.log"))
+        if not (log or name.endswith(".err") or name in ("mysql.ibd", "auto.cnf") or re.search(r"\.\d{6,}$", name)
+                or name.endswith((".binlog", ".mysqlbin"))):
+            continue
+        try:
+            src = FsSource(fs, e.path, e.size)
+            if name.endswith(".err") and not log and src.neighbor("auto.cnf") is None:
+                continue
+            for i, art in enumerate(_records(src, e.path, errors)):
+                if i >= MAX_RECORDS:
+                    errors.append(f"mysql: {e.path}: record limit reached")
+                    break
+                yield art
+        except (OSError, ValueError, RuntimeError, LookupError, TypeError, ArithmeticError) as exc:
+            errors.append(f"mysql: {e.path}: {exc}"[:300])

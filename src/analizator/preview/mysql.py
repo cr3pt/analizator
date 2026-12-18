@@ -1,6 +1,6 @@
 # FILE: src/analizator/preview/mysql.py
 """MySQL / MariaDB data files (T-061): InnoDB tablespaces (.ibd, ibdata1, mysql.ibd), MyISAM
-(.MYD), table definitions (.frm, .sdi). Own parsers, no server is started and nothing from the
+(.MYD), binary logs, table definitions (.frm, .sdi). Own parsers, no server is started and nothing from the
 evidence is executed. Rows are copied into a private in-memory SQLite database and shown with
 the same browser as SQLite (row pages, read-only SELECT); deleted rows in `<table> [deleted]`.
 """
@@ -10,6 +10,7 @@ import sqlite3
 from collections.abc import Iterator
 from typing import Any
 
+from analizator.artifacts.mysql_binlog import MAGIC, events
 from analizator.preview import blocks
 from analizator.preview.blocks import Block
 from analizator.preview.innodb_mariadb import apply as mariadb_instant
@@ -30,6 +31,7 @@ from analizator.preview.mysql_schema import Table
 from analizator.preview.plugin import Options, PreviewError, Source
 from analizator.preview.sqldump import new_db
 from analizator.preview.sqlite_browse import Guard, browse
+from analizator.timeutil import to_iso
 
 NAME = "mysql"
 MAX_TABLE_ROWS = 200_000
@@ -43,6 +45,8 @@ def _stem(name: str) -> str:
 
 
 def probe(head: bytes, name: str) -> int:
+    if head.startswith(MAGIC):
+        return 100
     low = name.lower()
     if len(head) >= 64 and head[24:26] == b"\x00\x08" and head[4:8] == b"\x00" * 4 and head[34:38] == head[38:42]:
         return 95 if low.endswith(".ibd") or re.fullmatch(r"ibdata\d+|undo_?\d+", low) else 60
@@ -187,7 +191,35 @@ def _definition_only(src: Source, low: str) -> Iterator[Block]:
     yield blocks.text("Schema (reconstructed, not executed)", ddl(t), "sql")
 
 
+def _binlog(src: Source, opts: Options) -> Iterator[Block]:
+    errors: list[str] = []
+    page_size = 250
+    first = opts.page * page_size
+    data = []
+    count = 0
+    truncated = False
+    for event in events(src, errors):
+        if first <= count < first + page_size:
+            data.append([event["offset"], to_iso(event["time_ns"]) if event["time_ns"] else "",
+                         event["server_id"], event["gtid"], event["op"], event.get("database", ""),
+                         event.get("table", ""), event.get("row", ""), event.get("sql", event.get("version", "")),
+                         *(json.dumps(event[k], ensure_ascii=False) if k in event else "" for k in ("before", "after"))])
+            truncated |= bool(event.get("truncated")) or any(
+                isinstance(v, str) and len(v) > blocks.MAX_CELL for v in data[-1])
+        count += 1
+    pages = max(1, (count + page_size - 1) // page_size)
+    yield blocks.properties("MySQL / MariaDB binary log", [("records", count), ("warnings", len(errors))])
+    yield blocks.nav(min(opts.page, pages - 1), pages)
+    yield blocks.table("Binlog", ["Offset", "UTC", "Server", "GTID", "Operation", "Database", "Table",
+                                 "Row", "SQL / version", "Before", "After"], data, truncated=truncated)
+    if errors:
+        yield blocks.findings("Binlog warnings", [blocks.finding("medium", "binlog", e) for e in errors])
+
+
 def render(src: Source, opts: Options) -> Iterator[Block]:
+    if src.read(0, 4) == MAGIC:
+        yield from _binlog(src, opts)
+        return
     low = src.name.lower()
     if low.endswith((".frm", ".sdi")):
         yield from _definition_only(src, low)

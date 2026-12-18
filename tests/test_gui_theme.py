@@ -97,6 +97,10 @@ def test_main_window_menus_toolbar_and_start_page(qapp, monkeypatch, tmp_path):
         win = MainWindow()
         menus = [a.text() for a in win.menuBar().actions()]
         assert menus[:3] == ["&Sprawa", "&Analiza", "&Adnotacje"]
+        messages = []
+        monkeypatch.setattr(actions, "message", lambda parent, text, **kwargs: messages.append(text))
+        win.menuBar().actions()[-1].menu().actions()[0].trigger()
+        assert messages == [i18n.tr("ABOUT") + "\n\n(c) Cr3pT [MM] 2026"]
         bar = win.findChild(QToolBar, "main")
         names = [n for n in actions.TOOLBAR if n]
         assert [a for a in bar.actions() if not a.isSeparator()] == [win.actions_by_name[n] for n in names]
