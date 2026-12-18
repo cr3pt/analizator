@@ -40,6 +40,10 @@ class WorkerFailed(RuntimeError):
     """The worker did not finish normally (crash, limit, protocol or sandbox error)."""
 
 
+class ScanResourceFailure(WorkerFailed):
+    """A scan with an index can be retried once with streaming metadata."""
+
+
 class EvidenceError(RuntimeError):
     """The worker ran normally and reported that it cannot use the evidence (e.g. no filesystem)."""
 
@@ -205,14 +209,18 @@ class WorkerFs:
              on_progress: ProgressSink | None = None) -> list[str]:
         """meta_kind: worker.fs metadata artifact routed to on_artifact (others are dropped);
         scan_progress metadata goes to on_progress, which also asks the worker to send it."""
+        from analizator.scan_eta import check
         from analizator.worker.open_progress import current_progress
         from analizator.worker.supervisor import run_worker
 
+        stage = str(params["op"])
+        steps: list[str] = []
         opening = current_progress()
         if opening is not None and params["op"] in ("probe", "browse", "bitlocker", "shadows", "snapshots"):
             params = {**params, "progress": True}
 
         def arts(a: Artifact) -> None:
+            nonlocal stage, steps
             if a.module == META_MODULE:
                 if opening is not None and a.kind == "open_stage":
                     opening.stage(a.data.get("stage"))
@@ -229,6 +237,15 @@ class WorkerFs:
                     if self.on_view_size is not None:
                         self.on_view_size(v)
                 elif a.kind == "scan_progress" and on_progress is not None:
+                    report = check(a.data)
+                    if report:
+                        if report["phase"] == "plan":
+                            steps = report["steps"]
+                            stage = "plan"
+                        elif report["phase"] == "count":
+                            stage = f"count entries={report['files']}"
+                        elif report["step"] < len(steps):
+                            stage = f"{steps[report['step']]} entries={report['files']}"
                     on_progress({**a.data, "served": getattr(handler, "bytes_served", 0)})
                 elif a.kind == meta_kind and on_artifact is not None:
                     on_artifact(a)
@@ -255,11 +272,30 @@ class WorkerFs:
                                  "shadow": self._shadow,
                                  "secret_kind": self._unlock[0] if self._unlock else None})
         errors = list(res.errors)
-        if res.status == "failed":
+        if res.status == "failed" and not any(e.startswith("task failed: MemoryError:") for e in errors):
             raise EvidenceError("; ".join(errors[-3:])[:500])
         if res.status != "ok":
-            last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]
-            raise WorkerFailed(f"worker {res.status}: {'; '.join([*errors[-3:], *last])}"[:500])
+            from analizator.cli_output import printable
+
+            # Put trusted process information before potentially lengthy parser messages.
+            detail = res.detail if res.status == "crashed" else ""
+            fields = [detail, f"op={params['op']}", f"last={stage}", f"elapsed={res.elapsed_s:.1f}s"]
+            if res.returncode is not None:
+                fields.append(f"rc={res.returncode}")
+            if params.get("container"):
+                fields.append(f"format={params['container']}")
+            tail = res.stderr_tail.strip().splitlines()[-1:]
+            if not detail and not tail:
+                tail = [res.detail]
+            text = " ".join(filter(None, fields + errors[-3:] + tail))
+            message = f"worker {res.status}: {printable(text[:500])}"[:500]
+            if params["op"] == "scan" and params.get("index_bytes") and (
+                res.status in ("memory", "failed") or (res.status == "crashed" and res.signal == 9)
+            ):
+                raise ScanResourceFailure(message)
+            if res.status == "failed":
+                raise EvidenceError(message)
+            raise WorkerFailed(message)
         return errors
 
     def apfs_volumes(self) -> list[dict[str, Any]]:
@@ -331,7 +367,7 @@ class WorkerFs:
 
     def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None,
              clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None,
-             cursor: list[Any] | None = None) -> list[str]:
+             cursor: list[Any] | None = None, *, streaming: bool = False) -> list[str]:
         """clamav: {lib, db[, max_size]} (T-046): both directories become sandbox read paths, and the
         worker gets room for the signature set (memory) and for ClamAV's unpacked temp files."""
         from analizator.detect.yara_scan import RULES_FILE
@@ -356,7 +392,7 @@ class WorkerFs:
             budget = min(budget, available * 4 // 5)
         except (ImportError, OSError):
             budget = 0
-        params: dict[str, Any] = {"op": "scan", "detectors": detectors, "index_bytes": budget}
+        params: dict[str, Any] = {"op": "scan", "detectors": detectors, "index_bytes": 0 if streaming else budget}
         if cursor is not None:
             params["cursor"] = cursor
         if clamav is None:

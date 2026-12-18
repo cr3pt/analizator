@@ -61,6 +61,14 @@ class Checkpoint:
                    "n INTEGER, phys TEXT, PRIMARY KEY(job, kind, value))")
         self.changes: dict[tuple[str, str], tuple[int, str]] = {}
 
+    def discard_pending(self) -> None:
+        """Read the last committed cursor again while still holding this scan's lock."""
+        with self.db:
+            self.db.execute("DELETE FROM pending")
+            row = self.db.execute("SELECT value FROM case_meta WHERE key=?", (self.key,)).fetchone()
+            self.state = json.loads(row[0]) if row else {}
+        self.changes.clear()
+
     def stage(self, art: Artifact) -> None:
         art = art.normalized_time()
         self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?)",
