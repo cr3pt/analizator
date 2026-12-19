@@ -54,11 +54,17 @@ class Logons(QWidget):
         self.run_btn = QPushButton(tr("Correlate whole case"))
         self.run_btn.clicked.connect(self._run)
         self.engine = QComboBox()
-        self.engine.addItems(["Hayabusa", "Chainsaw", "Zircolite"])
+        for name in ("Hayabusa", "Chainsaw", "Zircolite"):
+            self.engine.addItem(name, name.lower())
+        self.engine.addItem(tr("All engines"), "all")
+        self.launch = QPushButton(tr("Run on EVTX"))
+        self.launch.setToolTip(tr("Run local Docker images and import their reports"))
+        self.launch.clicked.connect(self._launch)
         self.import_btn = QPushButton(tr("Import detections"))
         self.import_btn.clicked.connect(self._import)
+        self.engine.currentIndexChanged.connect(lambda _: self._actions())
         for widget in (QLabel(tr("Window (s)")), self.window_s, QLabel(tr("Threshold")), self.threshold,
-                       self.run_btn, self.engine, self.import_btn):
+                       self.run_btn, self.engine, self.launch, self.import_btn):
             actions.addWidget(widget)
         box.addLayout(actions)
         self.search = QLineEdit()
@@ -115,8 +121,7 @@ class Logons(QWidget):
         self.filtered = []
         self._render()
         self.pending = iter(self.win.artifacts.all_rows)
-        self.run_btn.setEnabled(self.win.case is not None)
-        self.import_btn.setEnabled(self.win.case is not None)
+        self._actions()
         self.info.setText(tr("Reading logons…"))
         if self.isVisible():
             self.populate()
@@ -222,10 +227,24 @@ class Logons(QWidget):
             self.win.run_background(jobs.logon_job(str(self.win.case.dir), self.win.examiner,
                                                    self.window_s.value(), self.threshold.value()))
 
+    def _actions(self) -> None:
+        opened = self.win.case is not None
+        self.run_btn.setEnabled(opened)
+        self.launch.setEnabled(opened)
+        self.import_btn.setEnabled(opened and self.engine.currentData() != "all")
+
+    def _launch(self) -> None:
+        case = self.win.case
+        if case:
+            path = pick_open(self.win, tr("Run on EVTX"), "Windows Event Log (*.evtx *.EVTX)")
+            if path and self.win.case is case:
+                self.win.run_background(jobs.engine_job(str(case.dir), self.win.examiner,
+                                                         self.engine.currentData(), path))
+
     def _import(self) -> None:
         case = self.win.case
         if case:
             path = pick_open(self.win, tr("Import detections"), "JSON (*.json *.jsonl)")
             if path and self.win.case is case:
                 self.win.run_background(jobs.detections_job(str(case.dir), self.win.examiner,
-                                                            self.engine.currentText().lower(), path))
+                                                            self.engine.currentData(), path))

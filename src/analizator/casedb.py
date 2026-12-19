@@ -168,6 +168,38 @@ class CaseDB:
             )
         return int(cur.lastrowid or 0)
 
+    def append_external(self, results: Iterable[Artifact]) -> tuple[int, int]:
+        """Import an entire engine report once, including concurrent replays."""
+        stored = shared = 0
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            keys, groups = set(), set()
+            for row in self._db.execute(
+                "SELECT data FROM artifacts WHERE module='detect.external' AND kind='external_detection'"
+            ):
+                data = json.loads(row[0])
+                keys.add(data.get("key"))
+                groups.add(data.get("group_key"))
+            for a in results:
+                if a.module != "detect.external" or a.kind != "external_detection":
+                    raise ValueError("unexpected external result")
+                key = a.data["key"]
+                if key in keys:
+                    continue
+                keys.add(key)
+                group = a.data.get("group_key")
+                if group:
+                    shared += int(group in groups)
+                    groups.add(group)
+                self._db.execute(
+                    "INSERT INTO artifacts (module, kind, source_path, timestamp_ns, data, attack)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (a.module, a.kind, a.source_path, a.timestamp_ns,
+                     json.dumps(a.data, sort_keys=True), json.dumps(list(a.attack))),
+                )
+                stored += 1
+        return stored, shared
+
     def append_logon_results(self, results: Iterable[Artifact]) -> tuple[int, int]:
         """Serialize concurrent runs, keeping existing findings and their annotations intact."""
         alerts = sessions = 0

@@ -238,6 +238,15 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--force", action="store_true", help="overwrite --out if it exists")
     sg.set_defaults(func=commands_report.cmd_sigma)
 
+    engines = sub.add_parser("run-detections", parents=[case],
+                             help="run local Docker engines on an exported EVTX and import results")
+    engines.add_argument("--engine", required=True, choices=["hayabusa", "chainsaw", "zircolite", "all"])
+    engines.add_argument("--input", required=True, help="one exported Windows EVTX file")
+    engines.add_argument("--engine-image", help="override the local image for a single engine")
+    engines.add_argument("--timeout", type=int, default=600, help="seconds per engine (1..86400)")
+    engines.add_argument("--json", action="store_true")
+    engines.set_defaults(func=commands_correlate.cmd_run_detections)
+
     imp = sub.add_parser("import-detections", parents=[case], help="import external JSON detections")
     imp.add_argument("--engine", required=True, choices=["hayabusa", "chainsaw", "zircolite"])
     imp.add_argument("--input", required=True, help="JSON array or JSONL file")

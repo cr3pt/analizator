@@ -354,3 +354,8 @@ def logon_job(case: str, examiner: str | None, seconds: int, threshold: int) -> 
 def detections_job(case: str, examiner: str | None, engine: str, source: str) -> Job:
     return Job("Import detections", ("import-detections", *_case(case, examiner),
                                      "--engine", engine, "--input", source))
+
+
+def engine_job(case: str, examiner: str | None, engine: str, source: str) -> Job:
+    return Job("EVTX / " + engine, ("run-detections", *_case(case, examiner),
+                                    "--engine", engine, "--input", source))
