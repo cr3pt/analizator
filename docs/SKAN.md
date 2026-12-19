@@ -1,0 +1,119 @@
+# Obrazy i skanowanie
+
+[Dokumentacja](README.md) · [Pierwsza sprawa](OBSLUGA.md)
+
+## Dyski maszyn wirtualnych
+
+W kreatorze „Otwórz dowód” wybierz plik obrazu. Analizator rozpoznaje format po sygnaturze
+i odczytuje dysk bez montowania oraz bez konwersji do RAW. Polecenia CLI działają tak samo,
+np. `analizator partitions dysk.vdi` i `analizator ls dysk.vmdk --partition 1`.
+
+| Źródło | Obsługiwany obraz |
+| --- | --- |
+| VirtualBox | VDI 1.1, stały lub dynamiczny |
+| VMware | Jednoplikowy VMDK monolithicSparse lub streamOptimized |
+| Microsoft / Hyper-V | VHD i VHDX, stałe lub dynamiczne, VHDX z pustym dziennikiem |
+| QEMU / KVM | QCOW2 v2 i v3, aktywny stan dysku bez zewnętrznego pliku danych |
+| Parallels | Samodzielny dysk rozszerzalny HDS v2, klasyczny lub rozszerzony |
+
+Wybierz kompletny, samodzielny dysk. Analizator nie składa łańcuchów migawek ani
+wieloplikowych VMDK. Nie otwieraj pojedynczego segmentu ani dysku różnicowego jako całego
+dysku. W przypadku pakietu Parallels sprawdź układ w DiskDescriptor.xml przed wybraniem
+pliku HDS. Sam plik HDS może nie zawierać informacji o zależnościach od innych plików.
+W razie potrzeby przygotuj scalony eksport na kopii roboczej. Zachowaj oryginały.
+Suma kontrolna dysku logicznego obejmuje bajty widoczne w maszynie wirtualnej.
+
+## Szybki podgląd i rejestracja obrazu
+
+Jeśli chcesz najpierw obejrzeć pliki, uruchom kreator bez otwartej sprawy.
+Wybierz plik obrazu bez dodatkowego zrzutu RAM, wskaż partycję i na stronie
+**Analiza** zaznacz **Szybki podgląd poza sprawą (tylko odczyt)**.
+Kreator wymaga uzupełnienia pól sprawy, ale w tym trybie jej nie tworzy ani nie otwiera.
+Podgląd pomija dziennik audytu, liczenie sum całego obrazu, skan i indeksowanie.
+
+Aby zarejestrować dowód, pozostaw opcję podglądu wyłączoną.
+Program odczyta cały logiczny dysk, nawet gdy wyłączysz skanowanie.
+Pasek postępu pokazuje procent przetworzonych danych, rozmiar i średnią prędkość.
+W terminalu polecenie `analizator hash obraz.E01 --progress` wypisuje postęp na stderr.
+Porównanie z zapisanymi sumami następuje po zakończeniu odczytu.
+
+Podczas otwierania partycji można anulować operację. Czasy etapów trafiają do zakładki
+**Dziennik** po zamknięciu kreatora. Licznik IPC obejmuje bajty przesłane do procesu
+odczytującego obraz, w tym ponowne odczyty. Dla E01 obejmuje dane skompresowane,
+więc jego wartość może się różnić od rozmiaru odczytanych danych logicznych.
+
+## Wznawianie skanu dysku i pamięci
+
+Po przerwaniu uruchom ponownie ten sam skan w GUI lub powtórz polecenie
+`scan` albo `memory scan` z tą samą sprawą, ścieżką i ustawieniami.
+Program automatycznie odczyta postęp z `case.db` i odnotuje wznowienie w dzienniku audytu.
+
+- Pamięć — zapis po bloku, gdy od ostatniego zapisu minęło 30 s lub przetworzono
+  co najmniej 256 MiB. Wstępne obliczanie skrótów zrzutu musi się zakończyć w jednym przebiegu.
+- Dysk — zapis po ukończeniu detektora, a w trakcie etapu `signatures` dodatkowo
+  co około 15 s po obsłużeniu wpisu. Przy wznowieniu program porównuje skrót
+  metadanych i kolejności przetworzonych wpisów przed odczytem kolejnych nagłówków.
+  Pozostałe przerwane detektory i porównywanie skrótów startują od początku etapu.
+
+Podczas liczenia wpisów skaner buduje w RAM wspólny indeks metadanych.
+Szacowany budżet to najmniejsza z wartości 384 MiB, 20% limitu procesu roboczego
+i 80% dostępnej pamięci. Gdy indeks się nie mieści lub wystąpi błąd przejścia,
+detektory ponownie czytają drzewo katalogów. Pliki bez rozszerzenia pomija wyłącznie
+kontrola zgodności rozszerzenia z nagłówkiem.
+
+Najedź na tekst postępu skanu dysku, aby sprawdzić użycie CPU (100% na rdzeń),
+sumę RSS procesów, wpisy na sekundę i transfer obrazu pomiędzy procesami (IPC).
+Transfer IPC może różnić się od fizycznego transferu dysku. W terminalu użyj
+`scan --progress`. Czas sprawdzania sygnatur jest szacowany osobno.
+
+Używaj niezmienionych obrazów. Program rozpoznaje pliki po ścieżce i metadanych
+systemu plików. Zmiana źródła lub ustawień może rozpocząć osobny skan.
+Po zakończeniu program usuwa punkt wznowienia. Kolejne pełne skany dodają wyniki do sprawy.
+
+### Rescan
+
+Przycisk **Rescan** na górnym pasku uruchamia skan od początku po potwierdzeniu.
+Na karcie **Pamięć** lub gdy nie ma otwartego dysku, dotyczy zrzutu pamięci.
+W pozostałych przypadkach otwiera ustawienia skanu bieżącego dysku.
+Zrzut można też wybrać przez **Analiza → Skanuj zrzut pamięci od początku...**.
+
+W terminalu dodaj `--rescan` do `scan` lub `memory scan`. Program zeruje postęp
+tylko dla wybranego źródła i ustawień. Wcześniejsze wyniki pozostają w sprawie,
+więc wpisy mogą się powtarzać. Po przerwaniu nowego skanu wznów go bez tej flagi.
+
+## Równoległy skan pamięci
+
+Dodanie zrzutu w GUI uruchamia skan w tle. Polecenie `memory scan` używa tego samego
+mechanizmu. Po aktualizacji odśwież zależności instalacji, w tym `psutil`.
+
+Przed skanem program odczytuje dostępną pamięć i przeznacza 80% na sumę limitów
+procesów analizujących. Dzieli budżet równo, z dokładnością do bajtu. Pamięć jest
+zajmowana w miarę potrzeb. GUI, koordynator i baza sprawy mają osobny narzut.
+Domyślnie działa o jeden wątek analizy mniej niż dostępnych procesorów logicznych,
+co najmniej jeden. Dla małych plików lub przy małej ilości RAM program nie uruchamia
+więcej procesów niż potrzeba na bloki po 16 MiB i ogranicza współbieżność tak, aby
+na proces przypadało co najmniej 384 MiB, o ile pozwala na to budżet.
+
+Każdy wątek obsługuje własny proces analizujący w izolacji. Program zapisuje wyniki
+w kolejności bloków, zachowuje wspólny limit trafień i pozwala zmienić liczbę wątków
+przy wznowieniu. Liczba wątków i budżet trafiają do dziennika audytu.
+
+## Diagnostyka
+
+W zakładce **Dziennik** włącz **Tryb szczegółowy (verbose)**, aby śledzić przebieg zadań.
+**Zapisz log diagnostyczny...** zapisuje ostatnie 10 000 zdarzeń sesji, także przy wyłączonym
+podglądzie szczegółowym. Opcja **Zapisz w sprawie po błędzie skanu** tworzy po niepowodzeniu
+zadania w tle nowy plik `analizator-failure-*.log` w katalogu sprawy. Domyślnie jest wyłączona.
+
+CLI obsługuje `-v` / `--verbose` (stderr) i `--log-file` (zapis na bieżąco). Flagi globalne
+podaj przed poleceniem. Dla `scan` i `gui` możesz też podać je po nazwie polecenia.
+
+```bash
+analizator scan ubuntu.vdi --case sprawa.noindex -v --log-file sprawa.noindex/skan.log
+analizator --verbose partitions ubuntu.vdi
+```
+
+Wybierz istniejący katalog i nową nazwę pliku. Zdarzenia zawierają czas UTC, etapy, liczniki
+odczytu, limity, próbkowane zużycie pamięci i wyniki procesów. Zrzut pomija surowe polecenia,
+ścieżki dowodów, treść plików i dane uwierzytelniające. Przed udostępnieniem sprawdź zawartość.
+Dziennik audytu sprawy jest prowadzony oddzielnie.
