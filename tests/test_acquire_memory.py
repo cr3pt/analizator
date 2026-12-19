@@ -84,3 +84,22 @@ def test_cli_refuses_without_kcore(noindex_dir: Path, capsys: pytest.CaptureFixt
         pytest.skip("this host exposes /proc/kcore: not capturing the test machine's RAM")
     assert main(["acquire-memory", "--out", str(noindex_dir / "r.lime")]) != 0
     assert not (noindex_dir / "r.lime").exists()
+
+
+def test_skip_only_gap_and_retry_page(tmp_path, monkeypatch):
+    kc, io = tmp_path / "kcore", tmp_path / "iomem"
+    kcore(kc, {0: b"A" * 4096, 8192: b"B" * 4096 + b"C" * 4096 + b"D" * 4096})
+    io.write_text("00000000-00004fff : System RAM\n")
+    output = tmp_path / "ram.lime"
+    real = os.pread
+
+    def fail_one(fd, count, off):
+        if off and off <= 12288 < off + count:
+            raise OSError("bad page")
+        return real(fd, count, off)
+
+    monkeypatch.setattr(os, "pread", fail_one)
+    res = am.capture(str(output), str(kc), str(io))
+    assert res.verified and res.read_finished_utc
+    assert res.unreadable_ranges == [(4096, 8191), (12288, 16383)]
+    assert output.read_bytes()[32:] == b"A"*4096 + bytes(4096) + b"B"*4096 + bytes(4096) + b"D"*4096

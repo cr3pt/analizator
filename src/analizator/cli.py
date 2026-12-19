@@ -22,6 +22,7 @@ from analizator import (
     commands_search,
     commands_sigma,
     commands_unpack,
+    evidence,
     unlock,
 )
 from analizator.gui import launch
@@ -64,6 +65,8 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("--json", action="store_true")
     unlock.add_arguments(h)
     h.set_defaults(func=commands.cmd_hash)
+
+    evidence.register(sub)
 
     aq = sub.add_parser("acquire", parents=[case], help="RAW image of a device or file (read-only source)")
     aq.add_argument("source", help="block device (Linux /dev/sdX, macOS /dev/rdiskN) or file")

@@ -105,6 +105,17 @@ def cmd_collect(a: argparse.Namespace) -> int:
 
 def cmd_acquire_memory(a: argparse.Namespace) -> int:
     """Live RAM of THIS host (T-072): Linux /proc/kcore -> LiME; refused elsewhere with the reason."""
+    from analizator.acquire_memory import DISK_FIRST, unsupported_reason
+    from analizator.evidence_devices import storage
+
+    print(DISK_FIRST, file=sys.stderr)
+    if reason := unsupported_reason():
+        raise OSError(reason)
+    with storage(os.path.dirname(a.out) or ".", external=True) as (directory, disk):
+        return _external_memory(a, str(directory / os.path.basename(a.out)), disk.serial)
+
+
+def _external_memory(a: argparse.Namespace, output: str, serial: str) -> int:
     from analizator.acquire_memory import capture
 
     case = _case(a)
@@ -113,15 +124,16 @@ def cmd_acquire_memory(a: argparse.Namespace) -> int:
             case.audit.append(case.examiner, "memory_acquire_start", "/proc/kcore",
                               details={"output": a.out, "tool_version": __version__, "host": platform.node()})
         try:
-            res = capture(a.out)
+            res = capture(output)
+            res.output = a.out
         except Exception as exc:
             if case:
                 case.audit.append(case.examiner, "memory_acquire_failed", "/proc/kcore",
                                   details={"error": str(exc)[:500]})
             raise
-        info = {**asdict(res), "format": "lime", "tool_version": __version__, "host": platform.node(),
+        info = {**asdict(res), "format": "lime", "usb_identifier": serial, "atomic_snapshot": False, "tool_version": __version__, "host": platform.node(),
                 "host_os": f"{platform.system()} {platform.release()}"}
-        _sidecar(a.out + ".json", info)
+        _sidecar(output + ".json", info)
         if case:
             case.audit.append(case.examiner, "memory_acquire_done", a.out, sha256=res.sha256,
                               details={"md5": res.md5, "sha1": res.sha1, "size": res.size,
@@ -134,4 +146,4 @@ def cmd_acquire_memory(a: argparse.Namespace) -> int:
     else:
         print(f"{printable(a.out)}: {res.size} bytes, {len(res.ranges)} RAM range(s), unreadable pages {res.unreadable_pages}"
               f"\nMD5 {res.md5}\nSHA1 {res.sha1}\nSHA256 {res.sha256}")
-    return EXIT_OK
+    return EXIT_INTEGRITY if res.unreadable_pages else EXIT_OK
