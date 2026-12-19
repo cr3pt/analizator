@@ -3,12 +3,14 @@
 
 Supported: field maps (AND of fields, OR of values), lists of maps (OR), keyword lists (any string
 of the event), modifiers contains/startswith/endswith/all/re (i, m, s)/cased/exists/windash/lt/lte/
-gt/gte, wildcards * and ?, null; conditions with and/or/not, parentheses, `1 of`/`all of` a name
-pattern or `them`. Anything else (aggregations `| count`, `near`, base64/cidr/expand modifiers)
+gt/gte/cidr/base64, wildcards * and ?, null; conditions with and/or/not, parentheses, `1 of`/`all of` a name
+pattern or `them`. Anything else (aggregations `| count`, `near`, expand/base64offset modifiers)
 makes the rule Unsupported with the reason: such a rule is reported as skipped, never half-applied.
 Matching is case-insensitive unless `cased` or `re` say otherwise (Sigma specification 2.0).
 """
+import base64
 import fnmatch
+import ipaddress
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -17,7 +19,7 @@ from typing import Any
 Event = dict[str, Any]
 Matcher = Callable[[Event], bool]
 _MODS = {"contains", "startswith", "endswith", "all", "re", "i", "m", "s", "cased", "exists", "windash",
-         "lt", "lte", "gt", "gte"}
+         "lt", "lte", "gt", "gte", "cidr", "base64"}
 _TOKEN = re.compile(r"\s*(\(|\)|1\s+of\b|all\s+of\b|any\s+of\b|[\w*.-]+)", re.I)
 
 
@@ -58,6 +60,26 @@ def _wild(v: str, cased: bool) -> re.Pattern[str]:
 
 def _value_matcher(v: Any, mods: list[str]) -> Callable[[Any], bool]:
     cased = "cased" in mods
+    if "cidr" in mods:
+        if not isinstance(v, str) or "/" not in v:
+            raise Unsupported("expected a CIDR network")
+        try:
+            network = ipaddress.ip_network(v, strict=False)
+        except ValueError as exc:
+            raise Unsupported("invalid CIDR network") from exc
+
+        def in_network(x: Any) -> bool:
+            try:
+                return isinstance(x, str) and ipaddress.ip_address(x) in network
+            except ValueError:
+                return False
+
+        return in_network
+    if "base64" in mods:
+        if not isinstance(v, str) or "*" in v or "?" in v:
+            raise Unsupported("base64 requires a literal string")
+        v = base64.b64encode(v.encode("utf-8")).decode("ascii")
+        cased = True
     if v is None:
         return lambda x: x is None or x == ""
     if any(m in mods for m in ("lt", "lte", "gt", "gte")):
@@ -90,6 +112,12 @@ def _field(spec: str, values: Any) -> Matcher:
     bad = [m for m in mods if m not in _MODS]
     if bad:
         raise Unsupported(f"modifier {bad[0]}")
+    if "cidr" in mods and mods not in (["cidr"], ["cidr", "all"]):
+        raise Unsupported("unsupported cidr combination")
+    if "base64" in mods:
+        ops = [m for m in mods if m not in ("all", "cased")]
+        if ops not in (["base64"], ["base64", "contains"], ["base64", "startswith"], ["base64", "endswith"]):
+            raise Unsupported("unsupported base64 combination")
     if "exists" in mods:
         want = bool(values)
         return lambda e: (name in e and e[name] not in (None, "")) == want

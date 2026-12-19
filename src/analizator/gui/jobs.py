@@ -344,3 +344,13 @@ def llm_status_job(url: str, model: str = "", api_key: str | None = None) -> Job
     if model.strip():
         args += ["--llm-model", model.strip()]
     return Job("LLM connection test", tuple(args), env={ENV_KEY: api_key} if api_key else {})
+
+
+def logon_job(case: str, examiner: str | None, seconds: int, threshold: int) -> Job:
+    return Job("Windows logons", ("correlate", *_case(case, examiner), "--window", str(seconds),
+                                  "--threshold", str(threshold)))
+
+
+def detections_job(case: str, examiner: str | None, engine: str, source: str) -> Job:
+    return Job("Import detections", ("import-detections", *_case(case, examiner),
+                                     "--engine", engine, "--input", source))

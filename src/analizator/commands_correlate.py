@@ -1,0 +1,110 @@
+"""Case command for network logon correlation and offline relationship review."""
+import argparse
+import hashlib
+import json
+from html import escape
+from itertools import groupby
+
+from analizator.detect.logons import KIND, Result, correlate
+from analizator.private_output import private_opener
+
+
+def graph(result: Result, verified: bool) -> str:
+    parts = ["""<!doctype html><html lang="pl"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Analizator | Logowania</title>
+<style>body{font:16px system-ui;max-width:72rem;margin:3rem auto;padding:1rem;color:#15304a}
+details{margin:.8rem 0;border:1px solid #d3e2ec;padding:1rem;border-radius:.6rem}
+summary{cursor:pointer;font-weight:bold}span{background:#e5f4f3;padding:.3rem;overflow-wrap:anywhere}
+p{line-height:2}small{color:#485b6d}</style><h1>Logowania sieciowe Windows</h1>"""]
+    if not verified:
+        parts.append("<strong>Uszkodzony łańcuch audytu. Wyników nie zapisano w sprawie.</strong>")
+    parts.append(f"<p>Alerty: {len(result.alerts)} · Pominięte rekordy: {result.skipped}</p>")
+    parts.append("<p>Rozwiń adres IP, aby zobaczyć konta, hosty docelowe i liczbę prób.</p>")
+    for ip, edges in groupby(sorted(result.edges), key=lambda e: e[0]):
+        parts.append(f"<details><summary>{escape(ip)}</summary>")
+        for edge in edges:
+            _, user, host, mode, eid = edge
+            status = "sukces" if eid == 4624 else "odmowa"
+            parts.append(f"<p>↳ <span>{escape(user)}</span> → <span>{escape(host)}</span> "
+                         f"<small>typ {mode} · {eid} · {status} × {result.edges[edge]}</small></p>")
+        parts.append("</details>")
+    parts.append("<h2>Alerty i identyfikatory artefaktów źródłowych</h2>")
+    for alert in result.alerts:
+        parts.append("<p>" + escape(json.dumps(alert.data, ensure_ascii=False)) + "</p>")
+    return "".join(parts) + "</html>"
+
+
+def cmd_correlate(a: argparse.Namespace) -> int:
+    from analizator.commands import EXIT_INTEGRITY, EXIT_OK
+    from analizator.commands_report import _open
+
+    case, db, res, _ = _open(a, "correlate")
+    try:
+        result = correlate(db.iter_evtx(), a.window, a.threshold)
+        existing = {r["data"].get("key") for r in db.artifacts(KIND) if r["module"] == "detect.logons"}
+        new = [art for art in result.alerts if art.data["key"] not in existing]
+        digest = None
+        if a.out:
+            content = graph(result, res.ok).encode("utf-8")
+            with open(a.out, "xb", opener=private_opener) as fh:
+                fh.write(content)
+            digest = hashlib.sha256(content).hexdigest()
+        summary: dict[str, object] = {"alerts": len(result.alerts), "stored": len(new) if case else 0,
+                   "skipped": result.skipped, "edges": len(result.edges), "audit_ok": res.ok,
+                   "threshold": a.threshold, "window_seconds": a.window}
+        if case:
+            for art in new:
+                db.add_artifact(art)
+            case.audit.append(case.examiner, "correlate", a.out or "windows.evtx",
+                              sha256=digest, details=summary)
+    finally:
+        db.close()
+    if a.json:
+        print(json.dumps({**summary, "findings": [art.data for art in result.alerts]}))
+    else:
+        print(f"{len(result.alerts)} alerts, {summary['stored']} new, {result.skipped} skipped"
+              + ("" if res.ok else " (audit chain BROKEN)"))
+    return EXIT_OK if res.ok else EXIT_INTEGRITY
+
+
+def cmd_import_detections(a: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from analizator.commands import EXIT_INTEGRITY, EXIT_OK
+    from analizator.commands_report import _open
+    from analizator.detect import external
+
+    path = Path(a.input)
+    if not path.is_file():
+        raise ValueError("expected an exported JSON file")
+    with path.open("rb") as fh:
+        raw = fh.read(external.MAX_BYTES + 1)
+    case, db, res, _ = _open(a, "import-detections")
+    try:
+        results, skipped = external.parse(a.engine, raw, db.iter_evtx(), str(path))
+        prior = db.artifacts(external.KIND)
+        existing = {r["data"].get("key") for r in prior}
+        groups = {r["data"].get("group_key") for r in prior}
+        new = [art for art in results if art.data["key"] not in existing]
+        shared = 0
+        for art in new:
+            group = art.data.get("group_key")
+            if group:
+                shared += int(group in groups)
+                groups.add(group)
+        summary: dict[str, object] = {
+            "engine": a.engine, "found": len(results), "skipped_rows": skipped,
+            "linked": sum("artifact_id" in art.data for art in results), "shared_rule_event": shared,
+            "stored": len(new) if case else 0, "audit_ok": res.ok,
+        }
+        if case:
+            for art in new:
+                db.add_artifact(art)
+            case.audit.append(case.examiner, "import_detections", str(path),
+                              sha256=hashlib.sha256(raw).hexdigest(), details=summary)
+    finally:
+        db.close()
+    print(json.dumps(summary) if a.json else f"{len(results)} findings, {summary['stored']} new, "
+          f"{summary['linked']} linked, {skipped} skipped" + ("" if res.ok else " (audit chain BROKEN)"))
+    return EXIT_OK if res.ok else EXIT_INTEGRITY

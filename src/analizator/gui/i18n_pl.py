@@ -2,6 +2,25 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "Same rule and event": "Ta sama reguła i zdarzenie",
+    "Logon succeeded": "Udane logowanie",
+    "Logon failed": "Odmowa logowania",
+    "Pre-authentication failed": "Błąd wstępnego uwierzytelnienia",
+    "Network logons": "Logowania sieciowe",
+    "Correlate whole case": "Koreluj całą sprawę",
+    "Import detections": "Importuj detekcje",
+    "Window (s)": "Okno (s)",
+    "Threshold": "Próg",
+    "IP, account, host, event ID": "IP, konto, host, ID zdarzenia",
+    "Successful logons to multiple hosts": "Udane logowania do wielu hostów",
+    "Page": "Strona",
+    "IP → account → host / KDC": "IP → konto → host / KDC",
+    "Events": "Zdarzenia",
+    "Timeline dates apply. Kerberos shows the recording KDC, not a destination.":
+        "Obowiązują daty z osi czasu. Dla Kerberos widoczny jest serwer KDC, który zapisał zdarzenie.",
+    "Reading logons…": "Odczyt logowań…",
+    "{} paths · page {}/{} · skipped {} · duplicates {}":
+        "Ścieżki: {} · strona {}/{} · pominięte: {} · duplikaty: {}",
     "Verbose diagnostics": "Tryb szczegółowy (verbose)",
     "Save diagnostics...": "Zapisz log diagnostyczny...",
     "Save in case if scan fails": "Zapisz w sprawie po błędzie skanu",
