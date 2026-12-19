@@ -1,6 +1,6 @@
 # Obrazy i skanowanie
 
-[Dokumentacja](README.md) · [Pierwsza sprawa](OBSLUGA.md)
+[Dokumentacja](README.md) · [Pierwsza sprawa](OBSLUGA.md) · [Detektory skanu](FORMATY.md#detektory-skanu)
 
 ## Dyski maszyn wirtualnych
 

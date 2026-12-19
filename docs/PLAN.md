@@ -6,7 +6,7 @@ Na 18 grudnia 2026 r. tabela szczegółowa zawiera **189 pozycji**. Status `DONE
 
 Status `DONE` oznacza sprawdzenie kryterium w podanym środowisku. `CLOSED` oznacza zamknięcie zakresu decyzją projektową. `TODO` oznacza pracę do rozważenia lub wykonania. Podsumowanie poniżej obejmuje wybrane punkty. Liczby pochodzą z tabeli szczegółowej, która uwzględnia też podzadania.
 
-[Historia](HISTORY.md) · [Stan projektu](STATE.md) · [Dokumentacja](README.md) · [Walidacja](VALIDATION.md)
+[Historia](HISTORY.md) · [Stan projektu](STATE.md) · [Dokumentacja](README.md) · [Analizatory i formaty](FORMATY.md) · [Walidacja](VALIDATION.md)
 
 | Punkt | Status | Commit lub weryfikacja |
 |---|---|---|

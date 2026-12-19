@@ -1,6 +1,6 @@
 # Stan projektu
 
-**19 grudnia 2026 r.** [Dokumentacja](README.md) ma osobne instrukcje skanowania i analizy wyników. [Plan](PLAN.md) obejmuje 187 zadań wykonanych i 2 zamknięte bez pełnego wdrożenia.
+**19 grudnia 2026 r.** [Wykaz analizatorów i formatów](FORMATY.md) uzupełnia instrukcje skanowania i analizy wyników. [Plan](PLAN.md) obejmuje 187 zadań wykonanych i 2 zamknięte bez pełnego wdrożenia.
 
 ## Ostatnia weryfikacja funkcji
 

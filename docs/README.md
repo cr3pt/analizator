@@ -1,5 +1,7 @@
 # Dokumentacja Analizatora
 
+[Analizatory i formaty](FORMATY.md) · [Co można otworzyć w podglądzie?](FORMATY.md#podgląd-zawartości) · [Lista detektorów](FORMATY.md#detektory-skanu)
+
 ## Pierwsza sprawa
 
 1. [Zainstaluj program](INSTALL.md) i wybierz reguły oraz bazy.
