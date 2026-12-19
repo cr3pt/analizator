@@ -1,0 +1,67 @@
+"""Case-wide logon paths. Keep original event rows for timeline navigation."""
+import json
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Any
+
+from analizator.detect.logons import identity
+
+Row = dict[str, Any]
+Route = tuple[str, str, str, str, int]
+
+
+@dataclass
+class Paths:
+    routes: dict[Route, list[Row]] = field(default_factory=dict)
+    skipped: int = 0
+    duplicates: int = 0
+    _seen: set[tuple[Route, int, int]] = field(default_factory=set)
+
+    def add(self, row: Row) -> None:
+        if row.get("module") != "windows.evtx" or row.get("kind") != "evtx_event":
+            return
+        try:
+            d = json.loads(row["detail"])
+        except (ValueError, KeyError, TypeError, RecursionError):
+            self.skipped += 1
+            return
+        if not isinstance(d, dict) or str(d.get("channel")).strip().casefold() != "security":
+            return
+        eid = d.get("event_id")
+        if eid not in (4624, 4625, 4768, 4769, 4771):
+            return
+        principal = identity(d, kerberos=True)
+        ts = row.get("ts_ns")
+        if principal is None or d.get("recovered") or type(ts) is not int:
+            self.skipped += 1
+            return
+        (ip, host, mode), user = principal
+        route = (ip, user, host, mode, eid)
+        record = d.get("record_id")
+        if type(record) is int:
+            token = (route, ts, record)
+            if token in self._seen:
+                self.duplicates += 1
+                return
+            self._seen.add(token)
+        self.routes.setdefault(route, []).append(row)
+
+    def matching(self, query: str, multiple: bool = False) -> Iterable[Route]:
+        """Multiple hosts means successful logons, never ticket requests alone."""
+        hosts: dict[tuple[str, str], set[str]] = {}
+        if multiple:
+            for ip, user, host, _, eid in self.routes:
+                if eid == 4624:
+                    hosts.setdefault((ip, user), set()).add(host)
+        words = query.casefold().split()
+        for route in self.routes:
+            if multiple and len(hosts.get((route[0], route[1]), ())) < 2:
+                continue
+            haystack = " ".join(map(str, route)).casefold()
+            if all(word in haystack for word in words):
+                yield route
+
+
+def evidence(paths: Paths, routes: Iterable[Route]) -> list[Row]:
+    return sorted((row for route in routes for row in paths.routes[route]),
+                  key=lambda r: (r["ts_ns"], r["id"]))

@@ -43,3 +43,20 @@ class TestExternal(TestCase):
         for raw in (b"[]", b"{", b'{"kind":"aggregate","name":"x"}'):
             with self.assertRaises(ValueError):
                 parse("chainsaw", raw, [], "bad")
+
+    def test_cross_engine_groups(self):
+        from analizator.gui.relations import correlate
+
+        def finding(i, engine, target):
+            external = engine != "sigma"
+            data = {"rule_id": RULE, "artifact_id": target, "engine": engine, "sha256": "1" * 64}
+            return {"module": "detect.external" if external else "detect.sigma",
+                    "kind": "external_detection" if external else "sigma_match", "detail": json.dumps(data),
+                    "id": i, "path": str(i), "ts_ns": i, "time": str(i), "severity": "medium"}
+
+        rows = [finding(1, "chainsaw", 10), finding(2, "chainsaw", 10), finding(3, "zircolite", 11)]
+        self.assertFalse(correlate(rows))
+        groups = correlate([*rows, finding(4, "sigma", 10), finding(5, "hayabusa", 10)])
+        self.assertEqual(len(groups), 1)
+        self.assertEqual((groups[0]["sources"], groups[0]["count"]), (3, 4))
+        self.assertEqual(groups[0]["scope"], "#10")

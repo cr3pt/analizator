@@ -20,6 +20,7 @@ from analizator.gui.dialogs import ask_text, message, pick_save
 from analizator.gui.files_view import ERRORS
 from analizator.gui.i18n import tr
 from analizator.gui.incident import super_timeline
+from analizator.gui.logon_view import Logons
 from analizator.gui.relations_view import Relations
 from analizator.gui.tables import FilterTable
 
@@ -41,6 +42,7 @@ class CaseTabs:
         self.timeline = FilterTable(TIMELINE_COLUMNS)
         self.dashboard = Dashboard()
         self.dashboard.locate.connect(self.locate_event)
+        self.logons = Logons(win)
         self.relations = Relations()
         self.relations.locate.connect(self.locate_event)
         self.relations.members.opener = lambda row, key: self.win.open_row(self.relations.members, row, key)
@@ -76,9 +78,12 @@ class CaseTabs:
         tabs.insertTab(3, self.annotations, tr("Notes && tags"))
         tabs.insertTab(4, self.dashboard, tr("Incident Dashboard"))
         tabs.insertTab(5, self.relations, tr("Correlations"))
+        tabs.insertTab(6, self.logons, tr("Network logons"))
         tabs.currentChanged.connect(self._tab_changed)
 
     def _tab_changed(self, index: int) -> None:
+        if self.win.tabs.widget(index) is self.logons:
+            self.logons.populate()
         if self.win.tabs.widget(index) is self.relations:
             self.relations.populate()
 
@@ -111,6 +116,7 @@ class CaseTabs:
         rule = self.dates.rule()
         self.range_pred = None if rule is None else rule.timeline
         self.win.artifacts.predicate = None if rule is None else (lambda row: rule.hit(row.get("ts_ns")))
+        self.logons.refresh()
         self._apply_predicates()
 
     def set_hidden(self, paths: set[str]) -> None:
@@ -132,6 +138,7 @@ class CaseTabs:
     def refresh(self) -> None:
         self.win.refresh_artifacts()
         self.dashboard.refresh(self.win.artifacts.all_rows)
+        self.logons.refresh()
         self.relations.directory = self.win.case.dir if self.win.case else None
         self.relations.refresh(self.win.artifacts.all_rows)
         self.timeline.set_rows([])
@@ -199,6 +206,9 @@ class CaseTabs:
     def current_target(self) -> tuple[str, str] | None:
         """What a note or tag applies to: the selected artifact, the selected file, or the evidence."""
         current = self.win.tabs.currentWidget()
+        if current is self.logons:
+            item = self.logons.members.selected()
+            return ("artifact", str(item["id"])) if item else None
         if current is self.relations:
             item = self.relations.members.selected()
             return ("artifact", str(item["id"])) if item else None

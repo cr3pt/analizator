@@ -24,13 +24,17 @@ def _text(value: object) -> str:
     return "" if s in {"-", "?"} else s
 
 
-def _identity(d: dict[str, Any]) -> tuple[Group, str] | None:
+def identity(d: dict[str, Any], *, kerberos: bool = False) -> tuple[Group, str] | None:
     f = d.get("fields")
     if not isinstance(f, dict):
         return None
     host, user = _text(d.get("computer")), _text(f.get("TargetUserName"))
     domain, mode = _text(f.get("TargetDomainName")), str(f.get("LogonType"))
-    if not host or not user or mode not in {"3", "10"}:
+    if kerberos and d.get("event_id") in (4768, 4769, 4771):
+        mode = "Kerberos"
+    elif mode not in {"3", "10"}:
+        return None
+    if not host or not user:
         return None
     try:
         addr = ip_address(_text(f.get("IpAddress")))
@@ -51,6 +55,9 @@ def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int 
     attempts: dict[tuple[Group, str], deque[tuple[int, int]]] = {}
     accounts: dict[Group, dict[str, tuple[int, int]]] = {}
     expiry: deque[tuple[int, int, Group, str]] = deque()
+    successes: dict[tuple[str, str], dict[str, tuple[int, int]]] = {}
+    reported: dict[tuple[str, str], tuple[int, frozenset[str]]] = {}
+    recent: deque[tuple[int, int, tuple[str, str], str]] = deque()
     last_ts: int | None = None
     seen: set[tuple[Group, str, int, int]] = set()
     for row in rows:
@@ -58,12 +65,12 @@ def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int 
         eid = d.get("event_id")
         if _text(d.get("channel")) != "security" or eid not in (4624, 4625):
             continue
-        identity = _identity(d)
+        principal = identity(d)
         ts, rid = row["timestamp_ns"], row["id"]
-        if not identity or ts is None or d.get("recovered"):
+        if not principal or ts is None or d.get("recovered"):
             result.skipped += 1
             continue
-        group, user = identity
+        group, user = principal
         if ts != last_ts:
             seen.clear()
             last_ts = ts
@@ -88,9 +95,31 @@ def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int 
                 del accounts[g][u]
                 if not accounts[g]:
                     del accounts[g]
+        while recent and recent[0][0] < cutoff:
+            old, oid, pair, machine = recent.popleft()
+            if successes[pair].get(machine) == (old, oid):
+                del successes[pair][machine]
+                if not successes[pair]:
+                    del successes[pair]
+                    reported.pop(pair, None)
         key = (group, user)
         failures = attempts.get(key)
         if eid == 4624:
+            pair = (ip, user)
+            hosts = successes.setdefault(pair, {})
+            added = host not in hosts
+            hosts[host] = (ts, rid)
+            recent.append((ts, rid, pair, host))
+            previous = reported.get(pair)
+            if (added and len(hosts) == threshold
+                    and (not previous or previous[0] < cutoff or previous[1] != hosts.keys())):
+                reported[pair] = (ts, frozenset(hosts))
+                result.alerts.append(Artifact("detect.logons", KIND, row["source_path"], ts, {
+                    "rule": "multiple_hosts", "severity": "medium", "source_ip": ip,
+                    "trigger_user": user, "computers": sorted(hosts), "window_seconds": window,
+                    "threshold": threshold, "artifact_ids": [i for _, i in sorted(hosts.values())],
+                    "key": f"v1:multiple_hosts:{rid}:{window}:{threshold}",
+                }))
             attempts.pop(key, None)
             if not failures or len(failures) < threshold:
                 continue

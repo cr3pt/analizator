@@ -38,6 +38,14 @@ def _keys(art: Row, data: Row) -> Iterator[tuple[Key, str]]:
     fields = fields if isinstance(fields, dict) else {}
     row = data.get("row") if kind == "vol_row" else None
     row = row if isinstance(row, dict) else {}
+    if (module, kind) in (("detect.external", "external_detection"), ("detect.sigma", "sigma_match")):
+        rule = _text(data.get("rule_id")).lower().strip("{}")
+        target = data.get("artifact_id")
+        if type(target) is int and target > 0 and _GUID.fullmatch(rule) and rule.replace("-", "").strip("0"):
+            yield ("Same rule and event", f"#{target}", rule), "rule_id + artifact_id"
+        if module == "detect.external":
+            # The export path and digest identify the report, not a file from the evidence.
+            return
     digest = _text(data.get("sha256"))
     if _SHA.fullmatch(digest) and digest != "0" * 64:
         yield ("SHA-256", "", digest.lower()), "sha256"
@@ -95,6 +103,8 @@ def correlate(artifacts: list[Row]) -> list[Row]:
         if not isinstance(data, dict):
             continue
         source = art["module"] + "/" + art["kind"]
+        if art["module"] == "detect.external":
+            source += "/" + _text(data.get("engine"))
         if art["kind"] == "vol_row":
             source += "/" + _text(data.get("plugin"))
         if art["module"] == "windows.evtx":
@@ -125,7 +135,7 @@ def cached_correlate(artifacts: list[Row], directory: Path | None) -> list[Row]:
     """Reuse group membership, always presenting the live annotations and local times."""
     if directory is None:
         return correlate(artifacts)
-    h = hashlib.sha256(("v1/" + language()).encode())
+    h = hashlib.sha256(("v2/" + language()).encode())
     for row in artifacts:
         h.update(json.dumps([row.get(k) for k in ("id", "module", "kind", "detail", "path", "ts_ns",
                                                    "severity")]).encode())
