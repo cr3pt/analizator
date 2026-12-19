@@ -8,6 +8,7 @@ inside the sandboxed worker (scan_yara). yara-python has no wheels for Python 3.
 import hashlib
 import io
 from collections.abc import Iterable, Iterator
+from itertools import islice
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -73,11 +74,13 @@ def _match(e: FileEntry, rule: Any) -> Artifact:
     meta = {str(k)[:64]: v if isinstance(v, int | float | bool) else str(v)[:256]
             for k, v in list(rule.metadata)[:32]}
     sev = severity(meta)
-    hits = [{"pattern": p.identifier, "offset": m.offset, "length": m.length}
-            for p in rule.patterns for m in p.matches][:MAX_MATCHES]
+    locations = ((p.identifier, m) for p in rule.patterns for m in p.matches)
+    hits = [{"pattern": name, "offset": m.offset, "length": m.length}
+            for name, m in islice(locations, MAX_MATCHES)]
+    truncated = next(locations, None) is not None
     return Artifact(MODULE, "yara_match", e.path, e.mtime_ns,
                     {"rule": rule.identifier, "namespace": rule.namespace, "tags": list(rule.tags),
-                     "meta": meta, "matches": hits,
+                     "meta": meta, "matches": hits, "matches_truncated": truncated,
                      "severity": sev})
 
 

@@ -46,6 +46,6 @@ Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Po
 2. **Graf logowań** — dostępny rozwijany widok IP → konto → host. Dalej filtrowanie czasu, przejścia między hostami i widok GUI.
 3. **Sigma** — dodano `cidr` dla IPv4 i IPv6 oraz `base64` dla tekstu UTF-8 z rozróżnianiem wielkości liter. Dalej agregacje i korelacje czasowe z testami zgodności. Polecenie correlate działa niezależnie od Sigma.
 4. **Hayabusa i Chainsaw** — import podstawowych profili działa. Dalej testy na rzeczywistych eksportach, obsługa agregatów i porównanie czasu.
-5. **YARA-X** — sprawdzić duże pliki, archiwa z limitami zasobów i przestrzeń nieprzydzieloną. Zweryfikować trafienia na granicy bloków przed zmianą limitów.
+5. **YARA-X** — skaner dyskowy zapisuje do 20 lokalizacji na regułę i oznacza skróconą listę polem `matches_truncated`. Dalej sprawdzić duże pliki, archiwa z limitami zasobów i przestrzeń nieprzydzieloną. Zweryfikować trafienia na granicy bloków przed zmianą limitów.
 6. **Zircolite** — import pojedynczych trafień działa. Dalej obsługa alertów korelacyjnych i wersjonowanie profili.
 7. **Scalanie wyników** — dostępny wspólny klucz reguły i zdarzenia. Dalej połączyć trafienia w widoku GUI z zachowaniem pochodzenia i wszystkich odniesień do dowodów. Sprawdzić, czy liczba silników nie zawyża oceny ryzyka.
