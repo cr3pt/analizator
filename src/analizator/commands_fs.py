@@ -60,6 +60,7 @@ SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launch
                   ("windows.logfile", "logfile"), ("windows.recyclebin", "recyclebin"),
                   ("windows.pagefile", "pagefile"), ("windows.ntfsindex", "ntfsindex"),
                   ("browser.webstorage", "webstorage"), ("mail.store", "mail"), ("macos.apfs", "apfsmeta"), ("windows.evtx", "evtx"),
+                  ("windows.activity", "winactivity"),
                   ("linux.syslog", "syslog"), ("linux.logins", "logins"), ("linux.packages", "packages"),
                   ("windows.minidump", "minidump"), ("mysql", "mysql"))
 _BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "detect.clamav": "clamav", "macos.auth": "authlog",
@@ -274,6 +275,15 @@ def _clamav(spec: str | None, max_mb: int) -> tuple[dict[str, Any], dict[str, An
 def cmd_scan(a: argparse.Namespace) -> int:
     if not a.case:
         raise ValueError("--case is required for scan")
+    pack = None
+    if getattr(a, "evtx_rules", None):
+        from analizator.detect.evtx_rules import load
+
+        if getattr(a, "no_evtx", False):
+            raise ValueError("--evtx-rules needs the evtx detector")
+        pack = load(a.evtx_rules)
+        if not pack.counts:
+            raise ValueError("no supported EVTX rules, see evtx-rules --show-skipped")
     diagnostics.event("scan_config", partition=getattr(a, "partition", None), hashdb=bool(a.hashdb),
                       yara=bool(getattr(a, "yara", None)), clamav=bool(getattr(a, "clamav", None)))
     if is_keyword(a.hashdb):
@@ -420,6 +430,14 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                       report(max(len(eta.steps) - 1, 0)))
             fs_type = fs.fs_type
             job.publish()
+        if pack is not None:
+            from analizator.commands_windows import apply_rules
+
+            applied = apply_rules(case, pack, a.evtx_rules)
+            counts["evtx_rules"] += applied["stored"]
+            severity.update(applied["by_severity"])
+            if applied["skipped"]:
+                errors.append(f"EVTX rules skipped: {applied['skipped']}")
         diagnostics.event("scan_done", artifacts=sum(counts.values()), warnings=len(dict.fromkeys(errors)))
         case.audit.append(case.examiner, "scan_done", a.image,
                           details={"artifacts": dict(counts), "errors": len(dict.fromkeys(errors)),

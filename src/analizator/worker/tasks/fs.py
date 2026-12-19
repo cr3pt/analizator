@@ -25,7 +25,7 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 
 __all__ = ["SIMPLE", "scan_artifacts"]
 
-OPS = frozenset({"probe", "index", "history", "browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
+OPS = frozenset({"windows_records", "probe", "index", "history", "browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
                  "snapshots", "bitlocker", "export", "dump", "serve",
                  "shadows"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
@@ -33,7 +33,7 @@ DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", 
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
                        "notes", "keychain", "spotlight", "authlog", "journal", "shellhistory", "cron", "trash", "yara",
                        "clamav", "mft", "usnjrnl", "logfile", "recyclebin", "pagefile", "ntfsindex", "webstorage",
-                       "mail", "apfsmeta", "evtx", "syslog", "logins",
+                       "mail", "apfsmeta", "winactivity", "evtx", "syslog", "logins",
                        "packages", "mysql", "binids", "minidump"})
 MAX_HITS = 100_000
 META_MODULE = "worker.fs"
@@ -91,6 +91,9 @@ def validate(params: Any) -> dict[str, Any]:
             header_regex(p["types"])
         except (ValueError, TypeError) as exc:
             raise TaskParamsError(str(exc)) from exc
+    if p["op"] == "windows_records" and (type(p["query"]) is not str or len(p["query"]) > 1024
+                                          or p["plugin"] not in ("literal", "regex")):
+        raise TaskParamsError("invalid record search")
     if p["op"] == "preview":
         from analizator.preview.run import check_params
 
@@ -370,6 +373,11 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         data = fs.read(p["path"], p["offset"], p["length"])
         ch.artifact(Artifact(META_MODULE, "file_data", p["path"], None,
                              {"offset": p["offset"], "b64": base64.b64encode(data).decode("ascii")}))
+    elif p["op"] == "windows_records":
+        from analizator.artifacts.windows_records import browse
+
+        for record in browse(fs, p["path"], p["query"], p["plugin"] == "regex", p["max_hits"], errors):
+            ch.artifact(record)
     elif p["op"] == "preview":
         from analizator.preview.run import run_preview
 

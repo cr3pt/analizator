@@ -59,6 +59,14 @@ class InProcessFs:
         self._fs = fs
         self.fs_type = str(fs.fs_type)
 
+    def windows_records(self, path: str, query: str, regex: bool, limit: int, sink: ArtifactSink) -> list[str]:
+        from analizator.artifacts.windows_records import browse
+
+        errors: list[str] = []
+        for record in browse(self._fs, path, query, regex, limit, errors):
+            sink(record)
+        return errors
+
     def history(self, path: str, sink: ArtifactSink) -> list[str]:
         from analizator.artifacts.browsers import history
 
@@ -366,6 +374,10 @@ class WorkerFs:
         if pending is not None:
             raise WorkerFailed("index: incomplete stream")
         return errors
+
+    def windows_records(self, path: str, query: str, regex: bool, limit: int, sink: ArtifactSink) -> list[str]:
+        return self._run({"op": "windows_records", "path": path, "query": query,
+                          "plugin": "regex" if regex else "literal", "max_hits": limit}, on_artifact=sink)
 
     def history(self, path: str, sink: ArtifactSink) -> list[str]:
         return self._run({"op": "history", "path": path, "max_hits": 50000}, on_artifact=sink)
