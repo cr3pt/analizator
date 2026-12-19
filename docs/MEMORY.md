@@ -11,6 +11,7 @@
   MEMORY.md — bez czekania na koniec zadania.
 
 ## Decyzje
+- 2026-12-19. Spis instrukcji jest w [docs/README.md](README.md). Bieżący stan opisuje [STATE.md](STATE.md), wcześniejsze wpisy zachowuje [ARCHIWUM.md](ARCHIWUM.md).
 - 2026-12-18. T-061d DONE. Podgląd i skan współdzielą parser binlogów. Próbki odtwarza scripts/mysql_fixture/binlogs.sh. Granice odczytu opisuje INTERFACES.md. Podpis autora jest w oknie O programie.
 - Jezyk glowny Python >=3.15 (2026-12-07). CI wylaczone (tylko recznie); testy uruchamiaj lokalnie przed oznaczeniem DONE.
 - Izolacja procesów analizy działa przez Landlock i seccomp na Linuksie, AppContainer na Windows oraz Seatbelt na macOS.

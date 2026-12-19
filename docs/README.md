@@ -1,0 +1,28 @@
+# Dokumentacja Analizatora
+
+## Pierwsza sprawa
+
+1. [Zainstaluj program](INSTALL.md) i wybierz reguły oraz bazy.
+2. Jeśli masz urządzenie lub katalog, [przygotuj kopię do analizy](ACQUISITION.md). Jeśli masz już obraz, przejdź do następnego kroku.
+3. [Otwórz obraz, wybierz detektory i przygotuj raport](OBSLUGA.md). Instrukcja zawiera zrzuty ekranu i przykład dla macOS.
+
+## Praca z istniejącą sprawą
+
+| Co chcesz zrobić? | Gdzie zajrzeć |
+|---|---|
+| Otworzyć VDI, VMDK, VHD lub VHDX | [Dyski maszyn wirtualnych](SKAN.md#dyski-maszyn-wirtualnych) |
+| Dokończyć przerwany skan lub zacząć od nowa | [Wznawianie i Rescan](SKAN.md#wznawianie-skanu-dysku-i-pamięci) |
+| Zapisać log po błędzie | [Diagnostyka GUI i CLI](SKAN.md#diagnostyka) |
+| Powiązać zdarzenia i przejrzeć pliki | [Analiza wyników](WYNIKI.md) |
+| Otworzyć zapisane wyniki bez obrazu lub przebudować indeks | [Powrót do analizy](WYNIKI.md#powrót-do-analizy) |
+
+## Rozwój i wydania
+
+- [Stan projektu](STATE.md), [plan z kryteriami odbioru](PLAN.md) i [zadania zamknięte bez pełnego wdrożenia](ZAMKNIETE.md)
+- [Specyfikacja](SPEC.md) i [interfejsy modułów](INTERFACES.md)
+- [Testy lokalne](../README.md#testy), [walidacja na obrazach](VALIDATION.md) i [pomiary wydajności](BENCHMARK.md)
+- [Budowanie pakietów](PACKAGING.md) i [licencje](LICENCJE.md)
+
+## Historia projektu
+
+[Decyzje projektowe](MEMORY.md) · [Dziennik zadań](HISTORY.md) · [Archiwalne wpisy stanu projektu](ARCHIWUM.md)
