@@ -10,6 +10,132 @@ Wybierz metodę zależnie od materiału. Zapisuj wyniki na osobnym nośniku, w n
 
 Jeśli masz już obraz lub zrzut, przejdź do [analizy](OBSLUGA.md).
 
+## Kolejność zabezpieczenia fizycznego hosta
+
+**Najpierw wykonaj i zweryfikuj obrazy wszystkich dysków objętych sprawą, następnie zrzut RAM.**
+To kolejność przyjęta w tym projekcie. Nie wyłączaj ani nie restartuj badanego hosta przed zrzutem RAM.
+Gdy obrazowanie wymaga wyłączenia, odmontowania działającego systemu lub grozi utratą danych ulotnych,
+udokumentuj przyczynę zmiany kolejności i zabezpiecz RAM wcześniej. W szczególności nie uruchamiaj
+systemu z innego nośnika przed zabezpieczeniem potrzebnej pamięci. Zobacz
+[SWGDE, akwizycja na żywo i ulotność danych](https://swgde.org/wp-content/uploads/2025/09/2025-08-05-Best-Practices-for-Computer-Forensic-Acquisitions-17-F-002-2.1.pdf).
+
+## Tryb dowodowy CLI
+
+Przed użyciem na materiale sprawy zwaliduj narzędzie i konfigurację na nośnikach testowych.
+Zapewnij podstawę prawną, wyłącz automontowanie na stacji badawczej, podłącz źródło przez sprawdzony
+blokator zapisu i porównaj etykiety, numery seryjne, pojemności i zakresy z protokołem.
+Użyj zaufanej stacji i przygotowanego, chronionego przed dostępem osób trzecich magazynu.
+Identyfikator USB może dotyczyć mostka. Sprawdź również fizycznie, czy urządzenie jest zewnętrzne.
+
+W przykładzie Bash zastąp wszystkie wartości danymi sprawy. W polu procedury wpisz również
+kolejność, odniesienia do wykonanych obrazów, identyfikator blokatora lub uzasadnienie odstępstwa.
+Każdy wiersz z poleceniem tworzy **tylko plan**. Wybierz właściwy wariant.
+
+```bash
+dane=(--directory /mnt/dowody --case-number K17 --evidence-number D1 --examiner "Jan Kowalski" --authority "Zlecenie 17" --location "Pracownia 2" --procedure "SOP 4, blokator B7, protokół P17")
+analizator evidence image "${dane[@]}" --source /dev/sdb
+analizator evidence image "${dane[@]}" --source /dev/sdb1 --source /dev/sdb3
+analizator evidence clone "${dane[@]}" --source /dev/sdb --target /dev/sdc
+analizator evidence clone "${dane[@]}" --source /dev/sdb1 --target /dev/sdc2 --source /dev/sdb3 --target /dev/sdc4
+analizator evidence ram "${dane[@]}"
+```
+
+Porównaj plan z nośnikami. Aby wykonać operację, powtórz dokładnie wybrane polecenie z opcją
+`--execute SKROT_PLANU`. Zmiana planu wymaga ponownego potwierdzenia. Katalog UUID zawiera
+dziennik, a przy obrazowaniu także osobny RAW `.dd` dla każdego źródła.
+
+- Linux, bezpośrednio widoczne urządzenia sd, NVMe i MMC z identyfikatorem i obsługą diskseq.
+  Magazyn wyników musi leżeć na innym dysku z ext4 lub XFS. RAID, LVM, urządzenia wirtualne
+  i niejednoznaczne topologie nie są obsługiwane. Wymagana blokada RO widoczna w systemie.
+  Nie używaj zamontowanych źródeł ani celów, również w innych przestrzeniach montowań.
+- **Klonowanie nadpisuje cel.** Program wymaga uprzednio wyzerowanych celów i jednakowych
+  rozmiarów sektorów logicznych. Cały dysk trafia na inny dysk o co najmniej tej samej
+  pojemności. Partycje są parowane według kolejności, każda z większą partycją na innym dysku.
+  Kopiowany jest zakres od bajtu 0 do rozmiaru źródła. Nadmiar pozostaje zerowy.
+  Program nie koryguje GPT ani nie rozszerza systemu plików. Wyłącz automontowanie również po klonowaniu.
+- Błąd zatrzymuje serię. Zapisane wcześniej cele pozostają zmienione. Odizoluj niepełny klon.
+  Brak końcowego wpisu `complete` oznacza niepotwierdzoną serię. Nie usuwaj plików częściowych.
+  SHA-256 strumienia jest porównywany z ponownym odczytem celu i źródła. Odczyt może korzystać
+  z pamięci podręcznej. Wykonaj niezależną kontrolę na stacji odczytowej po ponownym podłączeniu.
+
+### Obrazy RAW w Windows i macOS
+
+Polecenia poniżej pokazują plan. Powtórz wybrany wariant z `--execute SKROT_PLANU` po
+sprawdzeniu identyfikatorów. Cały dysk daje jeden plik, każda wybrana partycja osobny
+plik `.dd`. Do odczytu służy wyłącznie uchwyt otwarty bez prawa zapisu. Program porównuje
+SHA-256 strumienia, zapisanego pliku i ponownie odczytanego źródła. Nie zmienia stanu
+dysku, nie odmontowuje wolumenów i nie obsługuje klonowania na surowe cele na tych systemach.
+
+**Windows, PowerShell z uprawnieniami administratora.** Podłącz nośnik dowodowy przez blokator.
+Użyj dysku fizycznego offline, oznaczonego przez Windows jako tylko do odczytu.
+Wskaż katalog główny oddzielnego dysku USB NTFS. Numer po dwukropku to numer partycji
+z Get-Partition. Jeśli Windows nie udostępnia geometrii partycji offline, wybierz cały
+dysk i analizuj partycje z obrazu. Nie włączaj zapisu na źródle.
+
+```powershell
+$dane = @('--directory','E:\','--case-number','K17','--evidence-number','D1','--examiner','Jan Kowalski','--authority','Zlecenie 17','--location','Pracownia 2','--procedure','SOP 4, blokator B7')
+analizator evidence image @dane --source '\\.\PhysicalDrive2'
+analizator evidence image @dane --source '\\.\PhysicalDrive2:1' --source '\\.\PhysicalDrive2:3'
+```
+
+**macOS.** Wskaż fizyczny dysk chroniony przed zapisem lub jego odmontowane partycje.
+Powiązane wolumeny APFS muszą być odmontowane. Katalog docelowy z końcówką
+`.noindex` przygotuj bezpośrednio w katalogu głównym oddzielnego zewnętrznego wolumenu
+HFS+ lub APFS z jednym magazynem fizycznym. Potwierdź numer seryjny w protokole,
+ponieważ ścieżka sprzętowa i UUID mogą nie identyfikować jednoznacznie egzemplarza dysku.
+
+```bash
+dane=(--directory /Volumes/Dowody/K17.noindex --case-number K17 --evidence-number D1 --examiner "Jan Kowalski" --authority "Zlecenie 17" --location "Pracownia 2" --procedure "SOP 4, blokator B7")
+analizator evidence image "${dane[@]}" --source /dev/rdisk4
+analizator evidence image "${dane[@]}" --source /dev/rdisk4s1 --source /dev/rdisk4s3
+```
+
+Obraz obejmuje sektory widoczne dla systemu. Nie gwarantuje odszyfrowania FileVault ani
+BitLockera. Ten tryb nie wykonuje migawki pracującego dysku systemowego. Jeśli konieczne
+jest wyłączenie badanego komputera, uwzględnij wcześniej ryzyko utraty RAM i kluczy.
+Testy automatyczne korzystają z symulowanych odpowiedzi systemów i syntetycznych nośników.
+Przed użyciem procesowym sprawdź odczyt na docelowym sprzęcie i porównaj ze znanym wzorcem.
+
+### RAM fizycznego hosta
+
+- Linux wymaga odsłoniętych zakresów System RAM, dostępu do /proc/kcore i osobnego dysku USB
+  z ext4 lub XFS. Plik LiME zawiera zakresy z /proc/iomem. Luki wykryte przez program są
+  wypełniane zerami i wykazane w dzienniku. W trybie dowodowym plik otrzymuje wtedy końcówkę
+  `.incomplete`, a program zwraca kod 3. Starsze `acquire-memory` też wymaga USB i zwraca 3 przy lukach.
+- Windows wymaga uprawnień administratora, osobnego dysku USB NTFS oraz zatwierdzonego
+  [WinPmem mini](https://github.com/Velocidex/WinPmem) z kompatybilnym podpisanym sterownikiem.
+  Zweryfikuj wydanie i podpis sterownika w laboratorium, użyj pliku z zaufanego nośnika
+  tylko do odczytu i skrótu z niezależnego rejestru. Analizator nie pobiera sterowników.
+  Podaj katalog główny dysku. Zapewnij zapas miejsca na przerwy w adresacji fizycznej.
+
+```powershell
+analizator evidence ram --directory 'E:\' --winpmem 'F:\winpmem_mini_x64.exe' --tool-sha256 SKROT_Z_REJESTRU --case-number K17 --evidence-number R1 --examiner "Jan Kowalski" --authority "Zlecenie 17" --location "Pracownia 2" --procedure "Po obrazach D1 i D2, protokół P17"
+```
+
+Po potwierdzeniu planu narzędzie zapisuje RAW. Sprawdź `winpmem.log`, komunikaty sterownika i
+zakresy przed interpretacją. Dwa odczyty pliku kontrolują stabilność zapisu. Pokrycie pamięci
+pozostaje oznaczone jako nieznane. Uruchomienie narzędzia i sterownika pozostawia ślady na hoście.
+
+- macOS na Apple Silicon nie ma tu zwalidowanego dostawcy pełnej pamięci fizycznej.
+  Program odmawia akwizycji RAM. Nie obniżaj zabezpieczeń i nie restartuj hosta w celu
+  instalacji rozszerzenia. Zobacz [zalecenia SWGDE dla macOS](https://www.swgde.org/documents/published-complete-listing/23-f-005-swgde-best-practices-apple-macos-forensic-acquisition/).
+
+Pamięć jest odczytywana w czasie. Procesy, jądro i samo narzędzie zmieniają jej stan.
+Brak zgłoszonych błędów nie dowodzi kompletności ani jednoczesności odczytu.
+
+### Kontrola i przekazanie
+
+1. Zapisz SHA-256 ostatniego wpisu wyświetlony po operacji w oddzielnym podpisanym protokole.
+   To inna wartość niż potwierdzenie planu. Bez zewnętrznego punktu odniesienia dziennik można przepisać.
+2. Uruchom `analizator evidence-verify KATALOG_UUID --expect SKROT_OSTATNIEGO_WPISU`.
+   Polecenie sprawdza łańcuch wpisów i pliki. Klon fizyczny zweryfikuj osobno przez odczyt
+   dokładnie tylu bajtów, ile wskazuje pole size wpisu verified, i porównanie SHA-256.
+3. Zabezpiecz oryginał, kopię wzorcową, dziennik i raporty. Pracuj na kopii roboczej.
+   Odnotuj stan zegara, czas UTC, osoby obecne, błędy, odstępstwa, wersje i sumy narzędzi.
+   Przy każdym przekazaniu wpisz w protokole identyfikator dowodu, datę, przekazującego,
+   przyjmującego, cel, miejsce, numery plomb, wynik kontroli i podpisy.
+   Dziennik techniczny nie zastępuje wymaganego protokołu, podpisów ani oceny sądu.
+
 ## Kopia sektorowa
 
 `analizator acquire ZRODLO --out OBRAZ.dd [--case DIR] [--no-verify] [--json]`
@@ -90,7 +216,7 @@ Przy kopiowaniu całego dysku kontrola obejmuje jego partycje. Dla fizycznego ma
 ## Pamięć działającego systemu
 
 `acquire-memory` obsługuje Linux z dostępem do `/proc/kcore` i zakresów RAM w `/proc/iomem`.
-Polecenie nie obsługuje akwizycji na macOS ani Windows. Gotowe zrzuty można analizować również na tych systemach.
+W Windows użyj opisanego powyżej trybu `evidence ram`. Na macOS akwizycja RAM jest niedostępna. Gotowe zrzuty można analizować również na tych systemach.
 
 ```bash
 analizator acquire-memory --out /mnt/dowody/host.lime --case /mnt/dowody/host.noindex --json

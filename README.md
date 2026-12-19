@@ -19,6 +19,13 @@ możesz wykonywać w terminalu.
 - Zrzuty RAM, w tym RAW, LiME, ELF core i zrzuty Windows. Analiza pamięci może korzystać z osobno zainstalowanego Volatility 3.
 - Analiza korzysta z lokalnych danych. Pobieranie reguł wymaga sieci. Opcjonalny asystent LLM przekazuje wybrany kontekst lokalnej usłudze za zgodą użytkownika.
 
+## Zabezpieczenie fizycznego hosta
+
+**Najpierw wykonaj i zweryfikuj obrazy wszystkich dysków objętych sprawą, potem zrzut RAM.**
+Nie restartuj hosta przed zrzutem. Jeżeli grozi utrata danych ulotnych, zabezpiecz RAM wcześniej
+i udokumentuj odstępstwo. [Tryb dowodowy CLI](docs/ACQUISITION.md) obejmuje obrazy RAW
+w Linuksie, Windows i macOS, klonowanie w Linuksie oraz zrzuty RAM na USB w Linuksie i Windows (WinPmem).
+
 ## Instalacja i pierwszy start
 
 Na macOS i Linuksie poniższe polecenia pokazują plan, instalują program bez pobierania baz i uruchamiają kreator.
