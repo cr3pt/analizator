@@ -24,7 +24,7 @@ możesz wykonywać w terminalu.
 **Najpierw wykonaj i zweryfikuj obrazy wszystkich dysków objętych sprawą, potem zrzut RAM.**
 Nie restartuj hosta przed zrzutem. Jeżeli grozi utrata danych ulotnych, zabezpiecz RAM wcześniej
 i udokumentuj odstępstwo. [Tryb dowodowy CLI](docs/ACQUISITION.md) obejmuje obrazy RAW
-i klonowanie w Linuksie oraz zrzuty na USB w Linuksie i Windows (WinPmem).
+w Linuksie, Windows i macOS, klonowanie w Linuksie oraz zrzuty RAM na USB w Linuksie i Windows (WinPmem).
 
 ## Instalacja i pierwszy start
 

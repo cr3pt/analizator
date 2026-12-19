@@ -58,6 +58,44 @@ dziennik, a przy obrazowaniu także osobny RAW `.dd` dla każdego źródła.
   SHA-256 strumienia jest porównywany z ponownym odczytem celu i źródła. Odczyt może korzystać
   z pamięci podręcznej. Wykonaj niezależną kontrolę na stacji odczytowej po ponownym podłączeniu.
 
+### Obrazy RAW w Windows i macOS
+
+Polecenia poniżej pokazują plan. Powtórz wybrany wariant z `--execute SKROT_PLANU` po
+sprawdzeniu identyfikatorów. Cały dysk daje jeden plik, każda wybrana partycja osobny
+plik `.dd`. Do odczytu służy wyłącznie uchwyt otwarty bez prawa zapisu. Program porównuje
+SHA-256 strumienia, zapisanego pliku i ponownie odczytanego źródła. Nie zmienia stanu
+dysku, nie odmontowuje wolumenów i nie obsługuje klonowania na surowe cele na tych systemach.
+
+**Windows, PowerShell z uprawnieniami administratora.** Podłącz nośnik dowodowy przez blokator.
+Użyj dysku fizycznego offline, oznaczonego przez Windows jako tylko do odczytu.
+Wskaż katalog główny oddzielnego dysku USB NTFS. Numer po dwukropku to numer partycji
+z Get-Partition. Jeśli Windows nie udostępnia geometrii partycji offline, wybierz cały
+dysk i analizuj partycje z obrazu. Nie włączaj zapisu na źródle.
+
+```powershell
+$dane = @('--directory','E:\','--case-number','K17','--evidence-number','D1','--examiner','Jan Kowalski','--authority','Zlecenie 17','--location','Pracownia 2','--procedure','SOP 4, blokator B7')
+analizator evidence image @dane --source '\\.\PhysicalDrive2'
+analizator evidence image @dane --source '\\.\PhysicalDrive2:1' --source '\\.\PhysicalDrive2:3'
+```
+
+**macOS.** Wskaż fizyczny dysk chroniony przed zapisem lub jego odmontowane partycje.
+Powiązane wolumeny APFS muszą być odmontowane. Katalog docelowy z końcówką
+`.noindex` przygotuj bezpośrednio w katalogu głównym oddzielnego zewnętrznego wolumenu
+HFS+ lub APFS z jednym magazynem fizycznym. Potwierdź numer seryjny w protokole,
+ponieważ ścieżka sprzętowa i UUID mogą nie identyfikować jednoznacznie egzemplarza dysku.
+
+```bash
+dane=(--directory /Volumes/Dowody/K17.noindex --case-number K17 --evidence-number D1 --examiner "Jan Kowalski" --authority "Zlecenie 17" --location "Pracownia 2" --procedure "SOP 4, blokator B7")
+analizator evidence image "${dane[@]}" --source /dev/rdisk4
+analizator evidence image "${dane[@]}" --source /dev/rdisk4s1 --source /dev/rdisk4s3
+```
+
+Obraz obejmuje sektory widoczne dla systemu. Nie gwarantuje odszyfrowania FileVault ani
+BitLockera. Ten tryb nie wykonuje migawki pracującego dysku systemowego. Jeśli konieczne
+jest wyłączenie badanego komputera, uwzględnij wcześniej ryzyko utraty RAM i kluczy.
+Testy automatyczne korzystają z symulowanych odpowiedzi systemów i syntetycznych nośników.
+Przed użyciem procesowym sprawdź odczyt na docelowym sprzęcie i porównaj ze znanym wzorcem.
+
 ### RAM fizycznego hosta
 
 - Linux wymaga odsłoniętych zakresów System RAM, dostępu do /proc/kcore i osobnego dysku USB

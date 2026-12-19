@@ -14,7 +14,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from analizator import __version__, acquire_memory, evidence_windows
+from analizator import __version__, acquire_memory, evidence_image, evidence_windows
 from analizator.evidence_devices import Device, claim, describe, storage
 
 CHUNK = 4 << 20
@@ -210,7 +210,10 @@ def run_batch(folder: Path, plan: dict, sources: list[Device], targets: list[Dev
                 log.record(
                     "verified", source=source.name, destination=name, sha256=sha, size=source.size
                 )
-            if plan.get("winpmem"):
+            if plan.get("physical_image"):
+                evidence_image.acquire(folder, plan["physical_image"], log)
+                _sync(folder)
+            elif plan.get("winpmem"):
                 log.record("live_start", source="WinPmem mini", atomic_snapshot=False)
                 info = evidence_windows.capture(folder, plan)
                 log.record("live_readback", **info)
@@ -273,6 +276,21 @@ def command(a: argparse.Namespace) -> int:
             raise OSError("USB identification timed out") from exc
     if a.winpmem or a.tool_sha256:
         raise ValueError("WinPmem options only apply to Windows RAM")
+    if sys.platform in ("win32", "darwin") and a.mode == "image":
+        if a.target:
+            raise ValueError("image uses --directory only")
+        root = Path(a.directory).absolute()
+        try:
+            layout = evidence_image.prepare(root, a.source)
+            return confirm(
+                a,
+                root,
+                dict(fields, mode="image", directory=str(root), physical_image=layout),
+                [],
+                [],
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise OSError("disk identification timed out") from exc
     with storage(a.directory, external=a.mode == "ram") as (root, store):
         sources = [describe(p) for p in a.source]
         targets = [describe(p) for p in a.target]
@@ -335,7 +353,7 @@ def register(sub) -> None:
     p = sub.add_parser(
         "evidence",
         allow_abbrev=False,
-        help="verified Linux acquisition and Windows RAM",
+        help="RAW images on Linux, Windows and macOS, Linux clones, Linux and Windows RAM",
         epilog=acquire_memory.DISK_FIRST,
     )
     p.add_argument("mode", choices=["image", "clone", "ram"])
