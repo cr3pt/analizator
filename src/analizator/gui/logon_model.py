@@ -65,3 +65,34 @@ class Paths:
 def evidence(paths: Paths, routes: Iterable[Route]) -> list[Row]:
     return sorted((row for route in routes for row in paths.routes[route]),
                   key=lambda r: (r["ts_ns"], r["id"]))
+
+
+def derived_route(row: Row) -> Route | None:
+    """Map stored correlations to separate views without counting them as raw logons."""
+    if row.get("module") != "detect.logons":
+        return None
+    try:
+        d = json.loads(row["detail"])
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    if not isinstance(d, dict):
+        return None
+    if row["kind"] == "logon_session":
+        return str(d.get("source_ip")), str(d.get("user")), str(d.get("computer")), str(d.get("logon_type")), -1
+    if row["kind"] == "logon_alert" and d.get("rule") == "possible_lateral_movement":
+        return (str(d.get("source_computer")), str(d.get("source_user")), str(d.get("computer")),
+                str(d.get("target_user")), -2)
+    return None
+
+
+def source_rows(selected: Row, rows: Iterable[Row]) -> list[Row]:
+    try:
+        data = json.loads(selected["detail"])
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return []
+    ids = data.get("artifact_ids") if isinstance(data, dict) else None
+    if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+        return []
+    wanted = set(ids)
+    by_id = {r["id"]: r for r in rows if r.get("module") == "windows.evtx" and r["id"] in wanted}
+    return [by_id[i] for i in ids if i in by_id]

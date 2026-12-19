@@ -2,7 +2,7 @@
 import json
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -167,6 +167,34 @@ class CaseDB:
                  json.dumps(a.data, sort_keys=True), json.dumps(list(a.attack))),
             )
         return int(cur.lastrowid or 0)
+
+    def append_logon_results(self, results: Iterable[Artifact]) -> tuple[int, int]:
+        """Serialize concurrent runs, keeping existing findings and their annotations intact."""
+        alerts = sessions = 0
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            keys = {json.loads(r[0]).get("key") for r in self._db.execute(
+                "SELECT data FROM artifacts WHERE module='detect.logons' "
+                "AND kind IN ('logon_alert', 'logon_session')"
+            )}
+            for a in results:
+                key = a.data["key"]
+                if key in keys:
+                    continue
+                if a.module != "detect.logons" or a.kind not in ("logon_alert", "logon_session"):
+                    raise ValueError("unexpected logon result")
+                keys.add(key)
+                self._db.execute(
+                    "INSERT INTO artifacts (module, kind, source_path, timestamp_ns, data, attack)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (a.module, a.kind, a.source_path, a.timestamp_ns,
+                     json.dumps(a.data, sort_keys=True), json.dumps(list(a.attack))),
+                )
+                if a.kind == "logon_alert":
+                    alerts += 1
+                else:
+                    sessions += 1
+        return alerts, sessions
 
     def iter_evtx(self) -> Iterator[dict[str, Any]]:
         """Read EVTX in time order without materializing the entire case."""
