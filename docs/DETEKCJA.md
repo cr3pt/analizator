@@ -16,6 +16,16 @@ Filtr **Udane logowania do wielu hostów** wybiera pary IP i konto, dla których
 
 Przycisk **Koreluj całą sprawę** uruchamia w tle analizę wszystkich zapisanych zdarzeń, niezależnie od filtrów widoku. Ustaw próg i okno przed uruchomieniem. **Importuj detekcje** odczytuje wybrany eksport. Wyniki są dostępne w artefaktach. W zakładce korelacji grupa **Ta sama reguła i zdarzenie** łączy trafienia różnych silników, także wbudowanej Sigmy, przy zgodnym UUID i ID artefaktu. Waga grupy jest najwyższą wagą źródłową. Powtórzenie wyniku przez kolejny silnik samo w sobie nie podnosi wagi.
 
+## Sesje i możliwe przejścia między hostami
+
+Po kliknięciu **Koreluj całą sprawę** wybierz widok **Zakończone sesje** lub **Możliwe przejścia między hostami**. Wybierz węzeł i wiersz po prawej. Przycisk **Rekordy źródłowe** przełącza między wynikiem a zdarzeniami, z których powstał. Zaznacz zdarzenie i wybierz **Pokaż na osi czasu**. Filtr dat wybiera sesje według końca i przejścia według czasu logowania docelowego. Rekordy źródłowe mogą wykraczać poza ten zakres.
+
+- Sesja łączy [4624](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4624) typu 3 lub 10 z [4634](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4634) na tym samym komputerze, przy zgodności konta, typu i lokalnego identyfikatora logowania. Zdarzenia 4608 i 4609 usuwają aktywne sesje hosta. Kolejne logowanie o tym samym identyfikatorze zastępuje poprzednie. Bez 4634 program nie wylicza czasu trwania. Brak wpisów o restarcie i luki w dzienniku ograniczają wiarygodność powiązań.
+- Wykrycie przejścia wymaga aktywnej sesji na A, użycia jawnych poświadczeń [4648](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4648) przez jej konto i późniejszego 4624 na B. Analizator porównuje nazwę serwera docelowego, konto z domeną oraz niezerowy TargetLogonGuid z LogonGuid. W oknie musi wystąpić jedno pasujące użycie tego GUID. Sama zbieżność adresu IP lub czasu nie wystarcza. Okno dotyczy odstępu 4648 → 4624. Próg liczby prób nie dotyczy tej reguły.
+- **To hipoteza do weryfikacji.** Mechanizm może pominąć skrócone nazwy hostów, aliasy, brakujące identyfikatory i niesynchronizowane zegary. Sprawdź operacje administracyjne, źródło połączenia i czas na obu maszynach. Poprawne użycie konta serwisowego może dać taki sam układ zdarzeń.
+
+Wyniki CLI zawierają liczniki `sessions` i `sessions_stored` oraz tablicę `completed_sessions`. Zakończone sesje trafiają do sprawy jako `logon_session` z wagą informacyjną. Liczniki `alerts` i `stored` dotyczą wyłącznie alertów. Zapis jednej analizy w bazie jest atomowy. Ponowne uruchomienie nie powiela tej samej pary lub trójki źródłowych identyfikatorów. Starsze wyniki pozostają w sprawie po dodaniu nowych dowodów.
+
 ## Interpretacja
 
 Domyślne okno przesuwne obejmuje 300 sekund, łącznie z granicą. Próg to 5. Zmieniają je `--window` (1–86400 sekund) oraz `--threshold` (2–1000). Dla pierwszych trzech reguł każda grupa ma wspólny adres źródłowy, komputer docelowy i typ logowania 3 (sieciowe) albo 10 (zdalne interaktywne).
@@ -26,6 +36,7 @@ Domyślne okno przesuwne obejmuje 300 sekund, łącznie z granicą. Próg to 5. 
 | success_after_failures | Po co najmniej tylu odmowach nastąpił sukces 4624 dla tego samego konta. Sukces zeruje serię dla konta. |
 | possible_spray | Liczba różnych kont z odmową osiąga próg. Nie wiadomo, czy użyto tego samego hasła. |
 | multiple_hosts | Dla tego samego IP i konta liczba różnych komputerów z udanym logowaniem 4624 osiąga próg, łącznie dla typów 3 i 10. Powtórzenie ostatniego zestawu w tym samym oknie nie tworzy kolejnego alertu. |
+| possible_lateral_movement | Aktywna sesja na pierwszym hoście i zgodna para 4648 oraz 4624 na dwóch hostach. |
 
 Zweryfikuj alerty na podstawie `artifact_ids` w sprawie. Sprawdź m.in. wspólny NAT, konta usługowe i stare hasła w zadaniach. Przy jednakowym czasie kolejność wyznacza ID artefaktu. Nazwy kont obejmują dostępną domenę. Różnice nazw domen lub komputerów mogą rozdzielić serię, identyczne nazwy hostów mogą ją połączyć.
 
@@ -51,8 +62,8 @@ Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Po
 
 ## Plan rozbudowy detekcji
 
-1. **Korelacja** — dostępne cztery reguły powyżej. Dalej weryfikacja rzeczywistych spraw wielohostowych i identyfikatorów sesji. Sam typ 3 nie rozstrzyga protokołu.
-2. **Graf logowań** — dostępne drzewo w GUI, filtr dat, zdarzenia Kerberos i przejście do osi czasu. Dalej ustalanie kierunku przejść na podstawie danych o sesjach.
+1. **Korelacja** — dostępnych jest pięć reguł i rekonstrukcja zakończonych sesji. Dalej walidacja na wielohostowych sprawach. Sam typ 3 nie rozstrzyga protokołu.
+2. **Graf logowań** — dostępne drzewo w GUI, filtr dat, zdarzenia Kerberos i przejście do osi czasu. Widoki sesji i możliwych przejść prowadzą do rekordów źródłowych.
 3. **Sigma** — dodano `cidr` dla IPv4 i IPv6 oraz `base64` dla tekstu UTF-8 z rozróżnianiem wielkości liter. Dalej agregacje i korelacje czasowe z testami zgodności. Polecenie correlate działa niezależnie od Sigma.
 4. **Hayabusa i Chainsaw** — import podstawowych profili działa. Dalej testy na rzeczywistych eksportach, obsługa agregatów i porównanie czasu.
 5. **YARA-X** — skaner dyskowy zapisuje do 20 lokalizacji na regułę i oznacza skróconą listę polem `matches_truncated`. Dalej sprawdzić duże pliki, archiwa z limitami zasobów i przestrzeń nieprzydzieloną. Zweryfikować trafienia na granicy bloków przed zmianą limitów.

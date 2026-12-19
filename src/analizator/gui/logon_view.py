@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 from analizator.gui import jobs
 from analizator.gui.dialogs import pick_open
 from analizator.gui.i18n import tr
-from analizator.gui.logon_model import Paths, Route, Row, evidence
+from analizator.gui.logon_model import Paths, Route, Row, derived_route, evidence, source_rows
 from analizator.gui.tables import FilterTable
 
 if TYPE_CHECKING:
@@ -70,8 +70,11 @@ class Logons(QWidget):
         self.page = QSpinBox()
         self.page.setRange(1, 1)
         self.page.valueChanged.connect(lambda _: self._render())
+        self.mode = QComboBox()
+        self.mode.addItems([tr("Logon events"), tr("Completed sessions"), tr("Possible host transitions")])
+        self.mode.currentIndexChanged.connect(lambda _: self.refresh())
         controls = QHBoxLayout()
-        for widget in (self.search, self.multi, QLabel(tr("Page")), self.page):
+        for widget in (self.mode, self.search, self.multi, QLabel(tr("Page")), self.page):
             controls.addWidget(widget)
         box.addLayout(controls)
         self.info = QLabel()
@@ -87,6 +90,10 @@ class Logons(QWidget):
         self.members.opener = lambda row, key: self.win.open_row(self.members, row, key)
         locate = QPushButton(tr("Show on timeline"))
         locate.clicked.connect(self._locate)
+        self.sources = QPushButton(tr("Source records"))
+        self.sources.setCheckable(True)
+        self.sources.clicked.connect(self._sources)
+        self.members.toolbar.addWidget(self.sources)
         self.members.toolbar.addWidget(locate)
         split.addWidget(self.tree)
         split.addWidget(self.members)
@@ -99,6 +106,12 @@ class Logons(QWidget):
         self.timer.stop()
         self.delay.stop()
         self.paths = Paths()
+        index = self.mode.currentIndex()
+        self.multi.setVisible(index == 0)
+        self.sources.setVisible(index != 0)
+        self.tree.setHeaderLabels([tr("Host → account → host") if index == 2 else tr("IP → account → host / KDC"),
+                                   tr("Events")])
+        self.search.setPlaceholderText(tr("IP, account, host, event ID") if not index else tr("Account or host"))
         self.filtered = []
         self._render()
         self.pending = iter(self.win.artifacts.all_rows)
@@ -117,12 +130,18 @@ class Logons(QWidget):
             self.timer.stop()
             return
         keep = self.win.artifacts.predicate
+        index = self.mode.currentIndex()
         for _ in range(1000):
             row = next(self.pending, None)
             if row is None:
                 break
             if keep is None or keep(row):
-                self.paths.add(row)
+                if index == 0:
+                    self.paths.add(row)
+                else:
+                    route = derived_route(row)
+                    if route and route[-1] == -index:
+                        self.paths.routes.setdefault(route, []).append(row)
         else:
             return
         self.timer.stop()
@@ -132,7 +151,7 @@ class Logons(QWidget):
     def _filter(self) -> None:
         if self.pending is not None:
             return
-        self.filtered = sorted(self.paths.matching(self.search.text(), self.multi.isChecked()))
+        self.filtered = sorted(self.paths.matching(self.search.text(), self.mode.currentIndex() == 0 and self.multi.isChecked()))
         self.page.blockSignals(True)
         self.page.setRange(1, max(1, (len(self.filtered) + PAGE - 1) // PAGE))
         self.page.setValue(1)
@@ -140,6 +159,7 @@ class Logons(QWidget):
         self._render()
 
     def _render(self) -> None:
+        self.sources.setChecked(False)
         self.groups.clear()
         self.tree.clear()
         self.members.set_rows([])
@@ -148,9 +168,10 @@ class Logons(QWidget):
         counts: dict[tuple[str, ...], int] = {}
         for route in self.filtered[start:start + PAGE]:
             ip, user, host, mode, eid = route
-            action = {4624: tr("Logon succeeded"), 4625: tr("Logon failed"), 4768: "TGT",
+            action = {-1: tr("Completed sessions"), -2: tr("Target account"),
+                      4624: tr("Logon succeeded"), 4625: tr("Logon failed"), 4768: "TGT",
                       4769: "TGS", 4771: tr("Pre-authentication failed")}[eid]
-            labels = (ip, user, host, f"{mode} · {eid} · {action}")
+            labels = (ip, user, host, f"{mode} · {eid} · {action}" if eid > 0 else f"{action} · {mode}")
             for n in range(1, 5):
                 key = labels[:n]
                 if key not in nodes:
@@ -174,8 +195,22 @@ class Logons(QWidget):
             self.tree.setCurrentItem(first)
 
     def _select(self) -> None:
+        self.sources.setChecked(False)
         routes = self.groups.get(id(self.tree.currentItem()), [])
         self.members.set_rows(evidence(self.paths, routes))
+
+    def _sources(self) -> None:
+        if not self.sources.isChecked():
+            self._select()
+            return
+        row = self.members.selected()
+        if not row or row.get("module") != "detect.logons":
+            self.sources.setChecked(False)
+            return
+        sources = source_rows(row, self.win.artifacts.all_rows)
+        self.members.filter.clear()
+        self.members.clear_column_filters()
+        self.members.set_rows(sources)
 
     def _locate(self) -> None:
         row = self.members.selected()

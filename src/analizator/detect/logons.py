@@ -6,6 +6,7 @@ from ipaddress import IPv6Address, ip_address
 from typing import Any
 
 from analizator.contracts.types import Artifact
+from analizator.detect.windows_sessions import Sessions
 
 KIND = "logon_alert"
 Group = tuple[str, str, str]
@@ -17,6 +18,7 @@ class Result:
     alerts: list[Artifact] = field(default_factory=list)
     edges: Counter[Edge] = field(default_factory=Counter)
     skipped: int = 0
+    sessions: list[Artifact] = field(default_factory=list)
 
 
 def _text(value: object) -> str:
@@ -50,7 +52,8 @@ def identity(d: dict[str, Any], *, kerberos: bool = False) -> tuple[Group, str] 
 def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int = 5) -> Result:
     if not 1 <= window <= 86400 or not 2 <= threshold <= 1000:
         raise ValueError("window must be 1..86400 seconds and threshold 2..1000")
-    result = Result()
+    tracker = Sessions(window)
+    result = Result(sessions=tracker.closed, alerts=tracker.leads)
     # Latest failures for each account and latest failure per distinct account.
     attempts: dict[tuple[Group, str], deque[tuple[int, int]]] = {}
     accounts: dict[Group, dict[str, tuple[int, int]]] = {}
@@ -63,11 +66,17 @@ def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int 
     for row in rows:
         d = row["data"]
         eid = d.get("event_id")
-        if _text(d.get("channel")) != "security" or eid not in (4624, 4625):
+        if _text(d.get("channel")) != "security":
+            continue
+        if eid not in (4624, 4625):
+            if eid in (4608, 4609, 4634, 4648):
+                tracker.observe(row)
             continue
         principal = identity(d)
         ts, rid = row["timestamp_ns"], row["id"]
         if not principal or ts is None or d.get("recovered"):
+            if eid == 4624:
+                tracker.observe(row)
             result.skipped += 1
             continue
         group, user = principal
@@ -81,6 +90,8 @@ def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int 
                 result.skipped += 1
                 continue
             seen.add(token)
+        if eid == 4624:
+            tracker.observe(row, principal)
         ip, host, mode = group
         result.edges[ip, user, host, mode, eid] += 1
         cutoff = ts - window * 1_000_000_000

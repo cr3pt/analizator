@@ -3,9 +3,9 @@ import argparse
 import hashlib
 import json
 from html import escape
-from itertools import groupby
+from itertools import chain, groupby
 
-from analizator.detect.logons import KIND, Result, correlate
+from analizator.detect.logons import Result, correlate
 from analizator.private_output import private_opener
 
 
@@ -29,6 +29,15 @@ p{line-height:2}small{color:#485b6d}</style><h1>Logowania sieciowe Windows</h1>"
             parts.append(f"<p>↳ <span>{escape(user)}</span> → <span>{escape(host)}</span> "
                          f"<small>typ {mode} · {eid} · {status} × {result.edges[edge]}</small></p>")
         parts.append("</details>")
+    if result.sessions:
+        parts.append(f"<details><summary>Zakończone sesje ({len(result.sessions)})</summary>")
+        for session in result.sessions:
+            d = session.data
+            seconds = int(str(d["duration_ns"])) / 1e9
+            parts.append(f"<p>{escape(str(d['source_ip']))} → {escape(str(d['computer']))} · "
+                         f"{escape(str(d['user']))} · {seconds:.3f} s · "
+                         f"ID {escape(str(d['artifact_ids']))}</p>")
+        parts.append("</details>")
     parts.append("<h2>Alerty i identyfikatory artefaktów źródłowych</h2>")
     for alert in result.alerts:
         parts.append("<p>" + escape(json.dumps(alert.data, ensure_ascii=False)) + "</p>")
@@ -42,28 +51,30 @@ def cmd_correlate(a: argparse.Namespace) -> int:
     case, db, res, _ = _open(a, "correlate")
     try:
         result = correlate(db.iter_evtx(), a.window, a.threshold)
-        existing = {r["data"].get("key") for r in db.artifacts(KIND) if r["module"] == "detect.logons"}
-        new = [art for art in result.alerts if art.data["key"] not in existing]
         digest = None
         if a.out:
             content = graph(result, res.ok).encode("utf-8")
             with open(a.out, "xb", opener=private_opener) as fh:
                 fh.write(content)
             digest = hashlib.sha256(content).hexdigest()
-        summary: dict[str, object] = {"alerts": len(result.alerts), "stored": len(new) if case else 0,
-                   "skipped": result.skipped, "edges": len(result.edges), "audit_ok": res.ok,
-                   "threshold": a.threshold, "window_seconds": a.window}
+        stored = sessions_stored = 0
         if case:
-            for art in new:
-                db.add_artifact(art)
+            stored, sessions_stored = db.append_logon_results(chain(result.alerts, result.sessions))
+        summary: dict[str, object] = {
+            "alerts": len(result.alerts), "stored": stored, "sessions": len(result.sessions),
+            "sessions_stored": sessions_stored, "skipped": result.skipped, "edges": len(result.edges),
+            "audit_ok": res.ok, "threshold": a.threshold, "window_seconds": a.window,
+        }
+        if case:
             case.audit.append(case.examiner, "correlate", a.out or "windows.evtx",
                               sha256=digest, details=summary)
     finally:
         db.close()
     if a.json:
-        print(json.dumps({**summary, "findings": [art.data for art in result.alerts]}))
+        print(json.dumps({**summary, "findings": [art.data for art in result.alerts],
+                          "completed_sessions": [art.data for art in result.sessions]}))
     else:
-        print(f"{len(result.alerts)} alerts, {summary['stored']} new, {result.skipped} skipped"
+        print(f"{len(result.alerts)} alerts, {summary['stored']} new, {len(result.sessions)} sessions, {result.skipped} skipped"
               + ("" if res.ok else " (audit chain BROKEN)"))
     return EXIT_OK if res.ok else EXIT_INTEGRITY
 
