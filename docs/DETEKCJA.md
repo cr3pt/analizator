@@ -44,9 +44,13 @@ Licznik `skipped` dotyczy tylko Security 4624/4625. Obejmuje inne typy logowania
 
 Przy poprawnym audycie polecenie dopisuje artefakty `logon_alert` i wpis audytu. Powtórzenie z tymi samymi ustawieniami nie dopisuje alertu dla tej samej reguły i zdarzenia wyzwalającego. Zmiana parametrów tworzy osobny zestaw. Przy uszkodzeniu audytu polecenie zwraca kod 3 i pomija zapis wyników w sprawie.
 
+## Uruchamianie silników na EVTX
+
+W zakładce **Logowania sieciowe** wybierz Hayabusę, Chainsaw, Zircolite albo wszystkie silniki. Kliknij **Uruchom na EVTX**. Polecenie `run-detections` używa lokalnych obrazów Docker i importuje wyniki. [Przygotowanie obrazów, przykłady i ograniczenia](SILNIKI.md).
+
 ## Import wyników zewnętrznych
 
-Wskaż jeden plik JSON (tablica obiektów) lub JSONL. Program odczytuje gotowy eksport. Nie uruchamia zewnętrznych silników ani zapytań SQL z pliku.
+Wskaż jeden plik JSON (tablica obiektów) lub JSONL. Polecenie `import-detections` odczytuje gotowy eksport bez uruchamiania silnika lub zapytań SQL z pliku.
 
 ```sh
 analizator import-detections --case sprawa.noindex --engine hayabusa --input hayabusa.jsonl --json
@@ -65,7 +69,7 @@ Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Po
 1. **Korelacja** — dostępnych jest pięć reguł i rekonstrukcja zakończonych sesji. Dalej walidacja na wielohostowych sprawach. Sam typ 3 nie rozstrzyga protokołu.
 2. **Graf logowań** — dostępne drzewo w GUI, filtr dat, zdarzenia Kerberos i przejście do osi czasu. Widoki sesji i możliwych przejść prowadzą do rekordów źródłowych.
 3. **Sigma** — dodano `cidr` dla IPv4 i IPv6 oraz `base64` dla tekstu UTF-8 z rozróżnianiem wielkości liter. Dalej agregacje i korelacje czasowe z testami zgodności. Polecenie correlate działa niezależnie od Sigma.
-4. **Hayabusa i Chainsaw** — import podstawowych profili działa. Dalej testy na rzeczywistych eksportach, obsługa agregatów i porównanie czasu.
+4. **Hayabusa i Chainsaw** — dodano uruchamianie w lokalnych kontenerach i import podstawowych profili. Dalej testy na rzeczywistych eksportach, obsługa agregatów i porównanie czasu.
 5. **YARA-X** — skaner dyskowy zapisuje do 20 lokalizacji na regułę i oznacza skróconą listę polem `matches_truncated`. Dalej sprawdzić duże pliki, archiwa z limitami zasobów i przestrzeń nieprzydzieloną. Zweryfikować trafienia na granicy bloków przed zmianą limitów.
-6. **Zircolite** — import pojedynczych trafień działa. Dalej obsługa alertów korelacyjnych i wersjonowanie profili.
+6. **Zircolite** — dodano uruchamianie w lokalnym kontenerze i import pojedynczych trafień. Dalej obsługa alertów korelacyjnych i wersjonowanie profili.
 7. **Scalanie wyników** — dostępne grupy w GUI dla wspólnej reguły i zdarzenia. Dalej analiza równoważnych reguł z różnymi identyfikatorami.

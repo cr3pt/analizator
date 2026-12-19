@@ -2,11 +2,18 @@
 import argparse
 import hashlib
 import json
+import tempfile
 from html import escape
 from itertools import chain, groupby
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, BinaryIO
 
+from analizator.detect import engines, external
 from analizator.detect.logons import Result, correlate
-from analizator.private_output import private_opener
+from analizator.private_output import private_directory, private_opener
+
+if TYPE_CHECKING:
+    from analizator.casedb import CaseDB
 
 
 def graph(result: Result, verified: bool) -> str:
@@ -79,12 +86,19 @@ def cmd_correlate(a: argparse.Namespace) -> int:
     return EXIT_OK if res.ok else EXIT_INTEGRITY
 
 
-def cmd_import_detections(a: argparse.Namespace) -> int:
-    from pathlib import Path
+def _import(db: CaseDB, engine: str, raw: bytes, path: Path, verified: bool,
+            *, generated: bool = False) -> dict[str, Any]:
+    empty = generated and (raw.strip() == b"[]" or (engine == "hayabusa" and not raw))
+    results, skipped = ([], 0) if empty else external.parse(engine, raw, db.iter_evtx(), str(path))
+    stored, shared = db.append_external(results) if verified and results else (0, 0)
+    return {"engine": engine, "found": len(results), "skipped_rows": skipped,
+            "linked": sum("artifact_id" in art.data for art in results), "shared_rule_event": shared,
+            "stored": stored, "audit_ok": verified}
 
+
+def cmd_import_detections(a: argparse.Namespace) -> int:
     from analizator.commands import EXIT_INTEGRITY, EXIT_OK
     from analizator.commands_report import _open
-    from analizator.detect import external
 
     path = Path(a.input)
     if not path.is_file():
@@ -93,29 +107,77 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
         raw = fh.read(external.MAX_BYTES + 1)
     case, db, res, _ = _open(a, "import-detections")
     try:
-        results, skipped = external.parse(a.engine, raw, db.iter_evtx(), str(path))
-        prior = db.artifacts(external.KIND)
-        existing = {r["data"].get("key") for r in prior}
-        groups = {r["data"].get("group_key") for r in prior}
-        new = [art for art in results if art.data["key"] not in existing]
-        shared = 0
-        for art in new:
-            group = art.data.get("group_key")
-            if group:
-                shared += int(group in groups)
-                groups.add(group)
-        summary: dict[str, object] = {
-            "engine": a.engine, "found": len(results), "skipped_rows": skipped,
-            "linked": sum("artifact_id" in art.data for art in results), "shared_rule_event": shared,
-            "stored": len(new) if case else 0, "audit_ok": res.ok,
-        }
+        summary = _import(db, a.engine, raw, path, res.ok)
         if case:
-            for art in new:
-                db.add_artifact(art)
             case.audit.append(case.examiner, "import_detections", str(path),
                               sha256=hashlib.sha256(raw).hexdigest(), details=summary)
     finally:
         db.close()
-    print(json.dumps(summary) if a.json else f"{len(results)} findings, {summary['stored']} new, "
-          f"{summary['linked']} linked, {skipped} skipped" + ("" if res.ok else " (audit chain BROKEN)"))
+    print(json.dumps(summary) if a.json else f"{summary['found']} findings, {summary['stored']} new, "
+          f"{summary['linked']} linked, {summary['skipped_rows']} skipped" + ("" if res.ok else " (audit chain BROKEN)"))
     return EXIT_OK if res.ok else EXIT_INTEGRITY
+
+
+def _run_one(case: Any, source: BinaryIO, engine: str, image: str, timeout: int,
+             origin: Path, digest: str) -> dict[str, Any]:
+    details: dict[str, Any] = {"engine": engine, "image": image, "input_sha256": digest,
+                               "timeout": timeout, "sandbox": "docker-local"}
+    case.audit.append(case.examiner, "engine_start", str(origin), sha256=digest, details=dict(details))
+    try:
+        docker = engines.docker_command()
+        ident = engines.image_id(docker, image)
+        details["image_id"] = ident
+        raw = engines.execute(docker, engine, ident, source, timeout)
+        report_hash = hashlib.sha256(raw).hexdigest()
+        folder = case.dir / "engine-results"
+        if folder.is_symlink() or folder.resolve().parent != case.dir.resolve():
+            raise ValueError("unsafe engine results directory")
+        private_directory(folder)
+        path = folder / (engine + "-" + report_hash + (".jsonl" if engine == "hayabusa" else ".json"))
+        try:
+            with open(path, "xb", opener=private_opener) as fh:
+                fh.write(raw)
+        except FileExistsError:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size != len(raw) or path.read_bytes() != raw:
+                raise ValueError("existing report differs from engine output") from None
+        details.update(report=str(path), report_sha256=report_hash)
+        details.update(_import(case.db, engine, raw, path, True, generated=True))
+    except (OSError, RuntimeError, ValueError) as exc:
+        details["error"] = str(exc)[:500]
+        case.audit.append(case.examiner, "engine_failure", str(origin), sha256=digest, details=details)
+    else:
+        case.audit.append(case.examiner, "engine_complete", str(path), sha256=report_hash, details=details)
+    return details
+
+
+def cmd_run_detections(a: argparse.Namespace) -> int:
+    from analizator.commands import EXIT_ERROR, EXIT_INTEGRITY, EXIT_OK
+    from analizator.commands_report import _open
+
+    if a.engine_image and a.engine == "all":
+        raise ValueError("--engine-image requires a single engine")
+    if not 1 <= a.timeout <= 86400:
+        raise ValueError("timeout must be 1..86400 seconds")
+    case, db, res, _ = _open(a, "run-detections")
+    try:
+        if not case or not res.ok:
+            print(json.dumps({"audit_ok": False}) if a.json else "Audit chain BROKEN. No engines started.")
+            return EXIT_INTEGRITY
+        origin = Path(a.input).absolute()
+        selected = list(engines.IMAGES) if a.engine == "all" else [a.engine]
+        with tempfile.TemporaryFile(dir=case.dir) as source:
+            digest = engines.snapshot(origin, source)
+            results = [_run_one(case, source, engine, a.engine_image or engines.IMAGES[engine],
+                                a.timeout, origin, digest) for engine in selected]
+    finally:
+        db.close()
+    if a.json:
+        print(json.dumps({"audit_ok": True, "runs": results}))
+    else:
+        for report in results:
+            if "error" in report:
+                print(report["engine"], "failed", ascii(report["error"]))
+            else:
+                print(f"{report['engine']} {report['found']} findings, {report['stored']} new, "
+                      f"{report['linked']} linked, {report['skipped_rows']} skipped")
+    return EXIT_ERROR if any("error" in r for r in results) else EXIT_OK
