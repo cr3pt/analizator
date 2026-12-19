@@ -23,6 +23,7 @@ from analizator import (
     commands_search,
     commands_sigma,
     commands_unpack,
+    commands_windows,
     evidence,
     unlock,
 )
@@ -168,6 +169,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="skip APFS clones, sparse files and firmlinks (own parser over the volume's file-system tree)")
     sc.add_argument("--no-mysql", action="store_true",
                     help="skip MySQL/MariaDB binary and text logs, server UUID and mysql.ibd account metadata")
+    sc.add_argument("--no-winactivity", action="store_true", help="skip Shimcache, Amcache and SRUM")
+    sc.add_argument("--evtx-rules", metavar="PACK", help="apply builtin or a rules path to case EVTX after scan")
     sc.add_argument("--no-evtx", action="store_true",
                     help="skip Windows Event Logs (*.evtx: every record, also recovered ones; can be millions)")
     sc.add_argument("--no-syslog", action="store_true",
@@ -238,6 +241,19 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--force", action="store_true", help="overwrite --out if it exists")
     sg.set_defaults(func=commands_report.cmd_sigma)
 
+    wr = sub.add_parser("windows-records", parents=[fsp], help="read or search in-image EVTX, REGF, ESE or MFT")
+    wr.add_argument("image")
+    wr.add_argument("--path", required=True, help="absolute file path inside the image")
+    wr.add_argument("--query", default="", help="case-insensitive substring in a record field")
+    wr.add_argument("--regex", action="store_true", help="interpret query as a regular expression")
+    wr.add_argument("--limit", type=int, default=10000)
+    wr.set_defaults(func=commands_windows.cmd_records)
+
+    er = sub.add_parser("evtx-rules", parents=[case], help="apply native rules directly to scanned EVTX")
+    er.add_argument("--rules", default="builtin", help="builtin, YAML/JSON rule file or directory")
+    er.add_argument("--show-skipped", action="store_true")
+    er.set_defaults(func=commands_windows.cmd_evtx_rules)
+
     imp = sub.add_parser("import-detections", parents=[case], help="import external JSON detections")
     imp.add_argument("--engine", required=True, choices=["hayabusa", "chainsaw", "zircolite"])
     imp.add_argument("--input", required=True, help="JSON array or JSONL file")
@@ -307,6 +323,8 @@ def _resolve_gui_paths(args: argparse.Namespace, base: str) -> None:
                   "hashdb", "yara", "clamav", "rules"):
         value = getattr(args, field, None)
         if not isinstance(value, str) or not value or os.path.isabs(value):
+            continue
+        if args.command == "evtx-rules" and field == "rules" and value == "builtin":
             continue
         if field in ("hashdb", "yara", "clamav", "rules") and is_keyword(value):
             continue

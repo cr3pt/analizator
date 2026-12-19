@@ -57,6 +57,7 @@ Dwuklik otwiera okno podglądu. Program dobiera moduł na podstawie nagłówka, 
 | ESE/JET Blue, np. SRUDB.dat, WebCacheV01.dat, Windows.edb | Katalog tabel, kolumny i dostępne rekordy. | `ese` |
 | MySQL i MariaDB, InnoDB IBD, ibdata*, mysql.ibd, undo*, MyISAM MYD, FRM, SDI, binlogi | Strony, definicje tabel, dostępne wiersze, ślady usunięć i zdarzenia dziennika. Zachowaj sąsiednie pliki schematu. [Ograniczenia binlogów](INTERFACES.md#binlogi-i-dzienniki-mysql). | `mysql` |
 | LevelDB, pliki o nazwach liczbowych z końcówką LOG, LDB, SST | Klucze, wartości, numery sekwencji, starsze wersje i operacje usunięcia. | `leveldb` |
+| Rejestr REGF, np. SYSTEM, SOFTWARE, NTUSER.DAT i Amcache.hve | Strony kluczy i wartości, czas zapisu klucza UTC, typy i położenie. | `registry` |
 | Windows EVTX | Rekordy dziennika zdarzeń Windows. | `evtx` |
 | NTFS, `$MFT`, `$MFTMirr`, `$Boot`, `$AttrDef`, `$LogFile`, `$Secure:$SDS`, `$UpCase:$Info`, `$Bitmap`, `$UsnJrnl:$J`, `$UsnJrnl:$Max`, pliki Kosza `$I…` | Pola i rekordy właściwe dla wybranej struktury. Zachowaj oryginalną nazwę pliku lub strumienia. | `ntfs` |
 | pagefile.sys, swapfile.sys | Przegląd fragmentów pliku wymiany i pozostałości danych. | `pagefile` |
@@ -77,7 +78,7 @@ Detektor `signatures` porównuje pierwsze 64 bajty z rozszerzeniem. Niezgodnoś�
 
 ## Detektory skanu
 
-W oknie skanowania zaznacz potrzebne detektory. Tabela obejmuje 38 pozycji standardowego skanu dysku. W CLI opcja `--no-<nazwa>` wyłącza wybraną pozycję, np. `--no-mysql`. Wyniki zależą od obecności odpowiednich ścieżek, tabel i rekordów w badanym woluminie.
+W oknie skanowania zaznacz potrzebne detektory. Tabela obejmuje 39 pozycji standardowego skanu dysku. W CLI opcja `--no-<nazwa>` wyłącza wybraną pozycję, np. `--no-mysql`. Wyniki zależą od obecności odpowiednich ścieżek, tabel i rekordów w badanym woluminie.
 
 | Obszar | Nazwy detektorów | Czego szukają |
 |---|---|---|
@@ -91,6 +92,7 @@ W oknie skanowania zaznacz potrzebne detektory. Tabela obejmuje 38 pozycji stand
 | macOS, pliki | `dsstore`, `spotlight`, `trash`, `apfsmeta` | Wpisy .DS_Store, indeks Spotlight, pliki w Koszu i ich poprzednie lokalizacje, klony APFS, pliki rzadkie i firmlinki. |
 | macOS, komunikacja | `messages`, `notes` | iMessage i SMS z chat.db, powiązania z załącznikami oraz notatki z NoteStore.sqlite. |
 | Windows, NTFS | `mft`, `usnjrnl`, `logfile`, `ntfsindex` | Rekordy plików, dziennik zmian USN, operacje `$LogFile` i indeksy `$ObjId`, `$Reparse`, `$Quota`, `$Secure`. |
+| Windows, aktywność | `winactivity` | [Shimcache, Amcache, SRUM i sumy ruchu sieciowego](WINDOWS.md). |
 | Windows, zdarzenia i Kosz | `evtx`, `recyclebin` | Zdarzenia EVTX, w tym odzyskane wpisy, oraz informacje o plikach przeniesionych do Kosza. |
 | Windows, pamięć na dysku | `pagefile`, `minidump` | Ciągi tekstowe i nagłówki PE w plikach wymiany oraz zrzuty procesów MDMP. |
 | Linux i macOS, dostęp | `authlog`, `shellhistory`, `cron` | Próby logowania, SSH, sudo, su, historia poleceń powłok i zadania cykliczne. |

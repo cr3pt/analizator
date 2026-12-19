@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import time
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -195,6 +196,26 @@ class CaseDB:
                 else:
                     sessions += 1
         return alerts, sessions
+
+    def store_evtx_rules(self, matches: Iterable[Artifact]) -> Counter[str]:
+        counts: Counter[str] = Counter()
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            seen = {json.loads(r[0]).get("key") for r in self._db.execute(
+                "SELECT data FROM artifacts WHERE kind='evtx_rule_match' AND module='detect.evtx_rules'"
+            )}
+            for a in matches:
+                if a.data["key"] in seen:
+                    continue
+                seen.add(a.data["key"])
+                self._db.execute(
+                    "INSERT INTO artifacts (module, kind, source_path, timestamp_ns, data, attack)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (a.module, a.kind, a.source_path, a.timestamp_ns,
+                     json.dumps(a.data, sort_keys=True), json.dumps(list(a.attack))),
+                )
+                counts[str(a.data["severity"])] += 1
+        return counts
 
     def iter_evtx(self) -> Iterator[dict[str, Any]]:
         """Read EVTX in time order without materializing the entire case."""

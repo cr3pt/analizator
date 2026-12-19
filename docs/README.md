@@ -12,6 +12,7 @@
 
 | Co chcesz zrobić? | Gdzie zajrzeć |
 |---|---|
+| Sprawdzić reguły EVTX, rejestr, Shimcache, Amcache i SRUM | [Windows bez eksportu plików](WINDOWS.md) |
 | Powiązać logowania Windows i przejrzeć alerty | [Korelacja i plan detekcji](DETEKCJA.md) |
 | Otworzyć VDI, VMDK, VHD lub VHDX | [Dyski maszyn wirtualnych](SKAN.md#dyski-maszyn-wirtualnych) |
 | Dokończyć przerwany skan lub zacząć od nowa | [Wznawianie i Rescan](SKAN.md#wznawianie-skanu-dysku-i-pamięci) |

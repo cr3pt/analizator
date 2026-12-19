@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.gui import jobs
-from analizator.gui.dialogs import pick_open
+from analizator.gui.dialogs import pick_dir, pick_open
 from analizator.gui.i18n import tr
 from analizator.gui.logon_model import Paths, Route, Row, derived_route, evidence, source_rows
 from analizator.gui.tables import FilterTable
@@ -53,14 +53,24 @@ class Logons(QWidget):
         self.threshold.setValue(5)
         self.run_btn = QPushButton(tr("Correlate whole case"))
         self.run_btn.clicked.connect(self._run)
+        self.pack = QComboBox()
+        self.pack.addItems([tr("Built-in EVTX rules"), tr("Rule folder"), tr("Rule file")])
+        self.apply_btn = QPushButton(tr("Apply rules to case"))
+        self.apply_btn.clicked.connect(self._rules)
         self.engine = QComboBox()
         self.engine.addItems(["Hayabusa", "Chainsaw", "Zircolite"])
         self.import_btn = QPushButton(tr("Import detections"))
         self.import_btn.clicked.connect(self._import)
         for widget in (QLabel(tr("Window (s)")), self.window_s, QLabel(tr("Threshold")), self.threshold,
-                       self.run_btn, self.engine, self.import_btn):
+                       self.run_btn, self.pack, self.apply_btn):
             actions.addWidget(widget)
         box.addLayout(actions)
+        imports = QHBoxLayout()
+        imports.addWidget(QLabel(tr("Optional report import")))
+        imports.addWidget(self.engine)
+        imports.addWidget(self.import_btn)
+        imports.addStretch()
+        box.addLayout(imports)
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("IP, account, host, event ID"))
         self.search.setClearButtonEnabled(True)
@@ -71,7 +81,8 @@ class Logons(QWidget):
         self.page.setRange(1, 1)
         self.page.valueChanged.connect(lambda _: self._render())
         self.mode = QComboBox()
-        self.mode.addItems([tr("Logon events"), tr("Completed sessions"), tr("Possible host transitions")])
+        self.mode.addItems([tr("Logon events"), tr("Completed sessions"), tr("Possible host transitions"),
+                            tr("EVTX rule matches")])
         self.mode.currentIndexChanged.connect(lambda _: self.refresh())
         controls = QHBoxLayout()
         for widget in (self.mode, self.search, self.multi, QLabel(tr("Page")), self.page):
@@ -112,11 +123,15 @@ class Logons(QWidget):
         self.tree.setHeaderLabels([tr("Host → account → host") if index == 2 else tr("IP → account → host / KDC"),
                                    tr("Events")])
         self.search.setPlaceholderText(tr("IP, account, host, event ID") if not index else tr("Account or host"))
+        if index == 3:
+            self.tree.setHeaderLabels([tr("Engine → rule → host"), tr("Events")])
+            self.search.setPlaceholderText(tr("Rule, host, event ID"))
         self.filtered = []
         self._render()
         self.pending = iter(self.win.artifacts.all_rows)
         self.run_btn.setEnabled(self.win.case is not None)
         self.import_btn.setEnabled(self.win.case is not None)
+        self.apply_btn.setEnabled(self.win.case is not None)
         self.info.setText(tr("Reading logons…"))
         if self.isVisible():
             self.populate()
@@ -168,7 +183,7 @@ class Logons(QWidget):
         counts: dict[tuple[str, ...], int] = {}
         for route in self.filtered[start:start + PAGE]:
             ip, user, host, mode, eid = route
-            action = {-1: tr("Completed sessions"), -2: tr("Target account"),
+            action = {-3: "Event ID", -1: tr("Completed sessions"), -2: tr("Target account"),
                       4624: tr("Logon succeeded"), 4625: tr("Logon failed"), 4768: "TGT",
                       4769: "TGS", 4771: tr("Pre-authentication failed")}[eid]
             labels = (ip, user, host, f"{mode} · {eid} · {action}" if eid > 0 else f"{action} · {mode}")
@@ -204,7 +219,7 @@ class Logons(QWidget):
             self._select()
             return
         row = self.members.selected()
-        if not row or row.get("module") != "detect.logons":
+        if not row or row.get("module") not in ("detect.logons", "detect.evtx_rules"):
             self.sources.setChecked(False)
             return
         sources = source_rows(row, self.win.artifacts.all_rows)
@@ -221,6 +236,18 @@ class Logons(QWidget):
         if self.win.case:
             self.win.run_background(jobs.logon_job(str(self.win.case.dir), self.win.examiner,
                                                    self.window_s.value(), self.threshold.value()))
+
+    def _rules(self) -> None:
+        case = self.win.case
+        if not case:
+            return
+        path = "builtin"
+        if self.pack.currentIndex() == 1:
+            path = pick_dir(self.win, tr("Rule folder"))
+        elif self.pack.currentIndex() == 2:
+            path = pick_open(self.win, tr("Rule file"), "YAML / JSON (*.yml *.yaml *.json)")
+        if path and self.win.case is case:
+            self.win.run_background(jobs.evtx_rules_job(str(case.dir), self.win.examiner, path))
 
     def _import(self) -> None:
         case = self.win.case
