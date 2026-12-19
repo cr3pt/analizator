@@ -66,3 +66,45 @@ def cmd_correlate(a: argparse.Namespace) -> int:
         print(f"{len(result.alerts)} alerts, {summary['stored']} new, {result.skipped} skipped"
               + ("" if res.ok else " (audit chain BROKEN)"))
     return EXIT_OK if res.ok else EXIT_INTEGRITY
+
+
+def cmd_import_detections(a: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from analizator.commands import EXIT_INTEGRITY, EXIT_OK
+    from analizator.commands_report import _open
+    from analizator.detect import external
+
+    path = Path(a.input)
+    if not path.is_file():
+        raise ValueError("expected an exported JSON file")
+    with path.open("rb") as fh:
+        raw = fh.read(external.MAX_BYTES + 1)
+    case, db, res, _ = _open(a, "import-detections")
+    try:
+        results, skipped = external.parse(a.engine, raw, db.iter_evtx(), str(path))
+        prior = db.artifacts(external.KIND)
+        existing = {r["data"].get("key") for r in prior}
+        groups = {r["data"].get("group_key") for r in prior}
+        new = [art for art in results if art.data["key"] not in existing]
+        shared = 0
+        for art in new:
+            group = art.data.get("group_key")
+            if group:
+                shared += int(group in groups)
+                groups.add(group)
+        summary: dict[str, object] = {
+            "engine": a.engine, "found": len(results), "skipped_rows": skipped,
+            "linked": sum("artifact_id" in art.data for art in results), "shared_rule_event": shared,
+            "stored": len(new) if case else 0, "audit_ok": res.ok,
+        }
+        if case:
+            for art in new:
+                db.add_artifact(art)
+            case.audit.append(case.examiner, "import_detections", str(path),
+                              sha256=hashlib.sha256(raw).hexdigest(), details=summary)
+    finally:
+        db.close()
+    print(json.dumps(summary) if a.json else f"{len(results)} findings, {summary['stored']} new, "
+          f"{summary['linked']} linked, {skipped} skipped" + ("" if res.ok else " (audit chain BROKEN)"))
+    return EXIT_OK if res.ok else EXIT_INTEGRITY

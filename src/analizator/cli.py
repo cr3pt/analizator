@@ -238,6 +238,12 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--force", action="store_true", help="overwrite --out if it exists")
     sg.set_defaults(func=commands_report.cmd_sigma)
 
+    imp = sub.add_parser("import-detections", parents=[case], help="import external JSON detections")
+    imp.add_argument("--engine", required=True, choices=["hayabusa", "chainsaw", "zircolite"])
+    imp.add_argument("--input", required=True, help="JSON array or JSONL file")
+    imp.add_argument("--json", action="store_true")
+    imp.set_defaults(func=commands_correlate.cmd_import_detections)
+
     cr = sub.add_parser("correlate", parents=[case], help="correlate Windows network logons in a case")
     cr.add_argument("--window", type=int, default=300, help="rolling window in seconds (default 300)")
     cr.add_argument("--threshold", type=int, default=5, help="failed attempts or distinct accounts (default 5)")
@@ -297,7 +303,7 @@ def _resolve_gui_paths(args: argparse.Namespace, base: str) -> None:
     from analizator.rules.clamav import SYSTEM
     from analizator.rules.installed import is_keyword
 
-    for field in ("case", "image", "archive", "file", "dump", "source", "out", "bek",
+    for field in ("case", "image", "archive", "input", "file", "dump", "source", "out", "bek",
                   "hashdb", "yara", "clamav", "rules"):
         value = getattr(args, field, None)
         if not isinstance(value, str) or not value or os.path.isabs(value):

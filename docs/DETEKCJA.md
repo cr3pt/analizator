@@ -24,12 +24,28 @@ Licznik `skipped` dotyczy tylko Security 4624/4625. Obejmuje inne typy logowania
 
 Przy poprawnym audycie polecenie dopisuje artefakty `logon_alert` i wpis audytu. Powtórzenie z tymi samymi ustawieniami nie dopisuje alertu dla tej samej reguły i zdarzenia wyzwalającego. Zmiana parametrów tworzy osobny zestaw. Przy uszkodzeniu audytu polecenie zwraca kod 3 i pomija zapis wyników w sprawie.
 
+## Import wyników zewnętrznych
+
+Wskaż jeden plik JSON (tablica obiektów) lub JSONL. Program odczytuje gotowy eksport. Nie uruchamia zewnętrznych silników ani zapytań SQL z pliku.
+
+```sh
+analizator import-detections --case sprawa.noindex --engine hayabusa --input hayabusa.jsonl --json
+analizator import-detections --case sprawa.noindex --engine chainsaw --input chainsaw.json --json
+analizator import-detections --case sprawa.noindex --engine zircolite --input detected_events.json --json
+```
+
+Obsługiwane są [Hayabusa](https://github.com/Yamato-Security/hayabusa/blob/main/config/profiles.yaml) z RuleTitle, [Chainsaw hunt](https://github.com/WithSecureOpenSource/chainsaw/blob/master/src/cli.rs) z kind individual i document.data.Event.System oraz [Zircolite](https://github.com/wagga40/Zircolite/blob/master/docs/Usage.md) z title i listą matches. Limity na plik wynoszą 16 MiB oraz 50 000 trafień. Podziel większe eksporty na kompletne dokumenty. Licznik skipped_rows obejmuje wiersze bez obsługiwanego trafienia.
+
+Importer szuka jednego żywego rekordu o zgodnym komputerze, kanale, EventID i numerze rekordu. Takie skojarzenie wymaga sprawdzenia czasu, zwłaszcza po wyczyszczeniu dziennika. Przy braku jednoznacznego dopasowania zachowuje wynik bez czasu na osi i bez artifact_id. Oryginalny czas, jeśli dostępny jako tekst, trafia do source_time.
+
+Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Ponowny import identycznego pliku tym samym silnikiem pomija istniejące pozycje. Zmieniony eksport jest nowym źródłem. Wspólny UUID reguły i ID artefaktu dają wspólny group_key. Licznik shared_rule_event pokazuje kolejne trafienia w takiej grupie. Zachowujemy osobne artefakty external_detection. Import wykonaj po skanie EVTX, ponieważ ponowny import nie zmienia wcześniejszych powiązań.
+
 ## Plan rozbudowy detekcji
 
 1. **Korelacja** — dostępne trzy reguły powyżej. Dalej testy na wielohostowych sprawach, Kerberos i identyfikatory sesji. Sam typ 3 nie rozstrzyga protokołu.
 2. **Graf logowań** — dostępny rozwijany widok IP → konto → host. Dalej filtrowanie czasu, przejścia między hostami i widok GUI.
 3. **Sigma** — dodano `cidr` dla IPv4 i IPv6 oraz `base64` dla tekstu UTF-8 z rozróżnianiem wielkości liter. Dalej agregacje i korelacje czasowe z testami zgodności. Polecenie correlate działa niezależnie od Sigma.
-4. **Hayabusa i Chainsaw** — przygotować import wyników z próbek o ustalonej wersji, mapowanie do rekordów EVTX i testy rozbieżności czasu.
+4. **Hayabusa i Chainsaw** — import podstawowych profili działa. Dalej testy na rzeczywistych eksportach, obsługa agregatów i porównanie czasu.
 5. **YARA-X** — sprawdzić duże pliki, archiwa z limitami zasobów i przestrzeń nieprzydzieloną. Zweryfikować trafienia na granicy bloków przed zmianą limitów.
-6. **Zircolite** — dodać import wyników z identyfikatorem reguły, źródłem i wersją narzędzia.
-7. **Scalanie wyników** — połączyć równoważne trafienia różnych silników z zachowaniem pochodzenia i wszystkich odniesień do dowodów. Sprawdzić, czy liczba silników nie zawyża oceny ryzyka.
+6. **Zircolite** — import pojedynczych trafień działa. Dalej obsługa alertów korelacyjnych i wersjonowanie profili.
+7. **Scalanie wyników** — dostępny wspólny klucz reguły i zdarzenia. Dalej połączyć trafienia w widoku GUI z zachowaniem pochodzenia i wszystkich odniesień do dowodów. Sprawdzić, czy liczba silników nie zawyża oceny ryzyka.
