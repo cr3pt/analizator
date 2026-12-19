@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -166,6 +167,14 @@ class CaseDB:
                  json.dumps(a.data, sort_keys=True), json.dumps(list(a.attack))),
             )
         return int(cur.lastrowid or 0)
+
+    def iter_evtx(self) -> Iterator[dict[str, Any]]:
+        """Read EVTX in time order without materializing the entire case."""
+        for r in self._db.execute(
+            "SELECT id, source_path, timestamp_ns, data FROM artifacts "
+            "WHERE module='windows.evtx' AND kind='evtx_event' ORDER BY timestamp_ns, id"
+        ):
+            yield {**dict(r), "data": json.loads(r["data"])}
 
     def artifacts(self, kind: str | None = None) -> list[dict[str, Any]]:
         q, args = "SELECT * FROM artifacts", tuple[str, ...]()

@@ -11,6 +11,7 @@ from analizator import (
     commands_bitlocker,
     commands_case,
     commands_convert,
+    commands_correlate,
     commands_export,
     commands_expose,
     commands_fs,
@@ -236,6 +237,13 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--out", required=True, metavar="FILE", help="output .yml file")
     sg.add_argument("--force", action="store_true", help="overwrite --out if it exists")
     sg.set_defaults(func=commands_report.cmd_sigma)
+
+    cr = sub.add_parser("correlate", parents=[case], help="correlate Windows network logons in a case")
+    cr.add_argument("--window", type=int, default=300, help="rolling window in seconds (default 300)")
+    cr.add_argument("--threshold", type=int, default=5, help="failed attempts or distinct accounts (default 5)")
+    cr.add_argument("--out", help="create an offline HTML graph of logons")
+    cr.add_argument("--json", action="store_true")
+    cr.set_defaults(func=commands_correlate.cmd_correlate)
 
     sm = sub.add_parser("sigma-match", parents=[case],
                         help="apply Sigma rules to the case's artifacts (shell history, cron, auth logs, journal)")
