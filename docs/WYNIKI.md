@@ -1,6 +1,6 @@
 # Analiza wyników i praca offline
 
-[Dokumentacja](README.md) · [Pierwsza sprawa](OBSLUGA.md)
+[Dokumentacja](README.md) · [Pierwsza sprawa](OBSLUGA.md) · [Formaty podglądu](FORMATY.md#podgląd-zawartości)
 
 ## Przeglądanie dowodów
 

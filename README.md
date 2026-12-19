@@ -6,7 +6,7 @@ W polskim lub angielskim interfejsie możesz przejść od podejrzanego pliku do 
 na osi czasu, dodać notatkę i przygotować raport HTML lub PDF. Te same zadania
 możesz wykonywać w terminalu.
 
-[Pierwsza sprawa](docs/OBSLUGA.md) · [Instalacja](docs/INSTALL.md) · [Akwizycja](docs/ACQUISITION.md) · [Pełna dokumentacja](docs/README.md)
+[Pierwsza sprawa](docs/OBSLUGA.md) · [Instalacja](docs/INSTALL.md) · [Akwizycja](docs/ACQUISITION.md) · [Analizatory i formaty](docs/FORMATY.md) · [Pełna dokumentacja](docs/README.md)
 
 ![Panel incydentu w sprawie demonstracyjnej APFS z podziałem na wagi i techniki ATT&CK](docs/screenshots/incydent.png)
 
