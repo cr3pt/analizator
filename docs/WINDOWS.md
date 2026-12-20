@@ -87,6 +87,8 @@ W tekstowych wzorcach Tau tylko jedna gwiazdka na każdym końcu określa sposó
 
 Porównania liczbowe obsługują również liczbę po lewej stronie, np. `3 <= int(Event.System.EventID)` czy `2.5 > flt(Event.EventData.Cost)`. Filtr zagnieżdżony może wskazywać obiekt lub tablicę obiektów. Warunki jednej mapy muszą pasować do tego samego elementu tablicy. Lista map oznacza alternatywy. W przypadku EVTX nadal można użyć spłaszczonych ścieżek XML. Program nie rekonstruuje tablic obiektów z osobnych list wartości ani nie rozpakowuje automatycznie tekstu JSON w polu.
 
+W Tau `str(N)` zachowuje tekst bez zmian. Liczby zapisuje bez wykładnika i zbędnej końcówki `.0`, a wartości logiczne jako `true` lub `false`. Filtr `str(N): 1.0` pasuje do liczby `1.0` i tekstu `"1"`. Teksty `"01"` i `"1.0"` mają inny zapis i nie pasują. Do porównań liczbowych użyj `int` lub `flt`.
+
 W mapie pól Tau filtr `flt(Event.EventData.Cost): "<1.0e-6"` dopasuje tekst `"1e-7"`. Wartość pola jest przeliczana na liczbę zmiennoprzecinkową. Bez `flt` taki próg pasuje tylko do wartości typu zmiennoprzecinkowego. W progach tekstowych używaj kropki przed wykładnikiem. W wyrażeniu `condition` zapisz próg jako `0.000001`, ponieważ składnia liczb w tym miejscu nie obsługuje wykładnika.
 
 W warunkach Tau porównuj `flt(N)` z liczbą zmiennoprzecinkową, np. `1.0`, a `int(N)` z całkowitą, np. `1`. Przy konwersji liczby zmiennoprzecinkowej na `int` połówki są zaokrąglane od zera, a wynik ograniczany do zakresu i64. Tekst `"2.5"` nie jest poprawną liczbą całkowitą. Dla `not (int(N) == 1)` obecne pole z tekstem `"abc"` daje trafienie, a brak pola nie daje trafienia. Operandy są sprawdzane od lewej do prawej.
