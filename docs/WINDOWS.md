@@ -26,8 +26,14 @@ Po skanie opcja `--evtx-rules` sprawdza **wszystkie zapisane EVTX w sprawie**, r
 
 Reguły Hayabusa i Sigma mogą odwoływać się do innych definicji przez nazwę lub ID w tym samym zestawie, także w kolejnych dokumentach YAML. Niejednoznaczne i brakujące odwołania trafiają do raportu pominięć. Domyślnie reguły bazowe służą tylko korelacji. Opcja `generate: true` pozwala zachować ich trafienia.
 
+Korelacja Sigma może wskazywać inną korelację przez jej `name` lub `id`. Przykładowo reguła `event_count` grupuje nieudane logowania według `User` i osiąga próg 10 w ciągu 10 minut. Reguła `temporal_ordered` dla tego samego użytkownika może następnie wymagać udanego logowania w ciągu 10 minut od osiągnięcia progu. Okno nadrzędne zaczyna się od czasu trafienia korelacji podrzędnej. Wynik zachowuje identyfikatory źródłowych zdarzeń, również z pierwszego okna.
+
+- Łańcuch może mieć do 32 poziomów. Cykle i reguły zależne od błędnych definicji trafiają do raportu pominięć. Opcja `generate` dotyczy bezpośrednio wskazanych reguł.
+- Pola grupowania oraz pole zliczane przez `value_count` muszą być kluczami grupy każdej wskazanej korelacji. Zagnieżdżone zliczanie przyjmuje jedną korelację jako źródło i zlicza jej kolejne trafienia. Nie odczytuje metryk jako pól zdarzenia.
+- Lista dowodów z łańcucha zawiera do 128 unikalnych ID. Flaga `evidence_truncated` sygnalizuje skrócenie listy na dowolnym poziomie. Skrót `correlation_chain_sha256` uwzględnia zmiany definicji pośrednich i bazowych.
+
 - `event_count` zlicza zdarzenia, `value_count` różne wartości pola. Działa również składnia `count(User) by IpAddress > 3` z opcjonalnym `timeframe`.
-- `temporal` wymaga trafienia wszystkich reguł w oknie, a `temporal_ordered` dodatkowo zachowania kolejności. Wynik zawiera ID powiązanych rekordów.
+- `temporal` wymaga trafienia wszystkich reguł w oknie, a `temporal_ordered` dodatkowo ściśle rosnących znaczników czasu. Wynik zawiera ID powiązanych rekordów.
 - Okna przesuwają się według czasu zapisanych zdarzeń i obejmują obie granice. Każde kolejne dopasowanie spełniające warunek może dać wynik. Zdarzenia bez czasu są pomijane w korelacjach czasowych. Brak wymaganego pola grupy wyklucza rekord. Grupowanie obejmuje całą sprawę, więc uwzględnij Computer w group-by, gdy chcesz rozdzielić hosty.
 - Agregacje Chainsaw oraz count bez okna dają jeden wynik na pasującą grupę po zakończeniu analizy. Wynik wskazuje ostatni rekord grupy. Zaktualizowana liczność lub zmieniona definicja bazowa pozwala zapisać nowy wynik. Poprzednie wyniki pozostają w sprawie.
 - Dla `Name|expand: '%hosts%'` przygotuj `config/expand/hosts.txt` w katalogu zestawu lub obok wybranego pliku reguł. Wpisz po jednej wartości w wierszu. Puste wiersze i komentarze zaczynające się od # są pomijane. Brak listy powoduje pominięcie reguły. Dopuszczalny jest jeden rodzaj znacznika na wartość.
@@ -144,7 +150,7 @@ python3 scripts/check_zircolite.py /ścieżka/do/zestawów
 
 Skrypt porównuje zawartość trafień wraz z liczbą powtórzeń. Informuje o duplikatach definicji, pominiętych regułach i niepełnym pokryciu. Podaje czas dopasowania bez wczytywania reguł i parsowania dziennika. Oba przebiegi korzystają z silnika Analizatora.
 
-Formaty tych narzędzi mają szerszą semantykę. Nie ma pełnej interpretacji Tau, zagnieżdżonych korelacji, wszystkich planów Zircolite, funkcji SQL, przekształceń i mapowań wszystkich pól ani pełnej zgodności dialektów regex. Obsługiwane są wartości widoczne w znormalizowanym rekordzie EVTX. Brak pola, inny alias lub typ danych może zmienić wynik. Przed wnioskowaniem o braku zdarzenia sprawdź źródło, liczbę wczytanych reguł oraz przyczyny pominięć. Limit pliku YAML wynosi 1 MiB, JSON 64 MiB. Używaj zaufanych reguł, ponieważ wyrażenia regularne mogą być kosztowne.
+Formaty tych narzędzi mają szerszą semantykę. Nie ma pełnej interpretacji Tau, wszystkich wariantów korelacji Sigma, wszystkich planów Zircolite, funkcji SQL, przekształceń i mapowań wszystkich pól ani pełnej zgodności dialektów regex. Obsługiwane są wartości widoczne w znormalizowanym rekordzie EVTX. Brak pola, inny alias lub typ danych może zmienić wynik. Przed wnioskowaniem o braku zdarzenia sprawdź źródło, liczbę wczytanych reguł oraz przyczyny pominięć. Limit pliku YAML wynosi 1 MiB, JSON 64 MiB. Używaj zaufanych reguł, ponieważ wyrażenia regularne mogą być kosztowne.
 
 ## Aktywność na osi czasu
 
