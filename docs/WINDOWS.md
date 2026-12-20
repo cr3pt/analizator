@@ -55,6 +55,8 @@ Przykłady nie zawsze mają wywołać alarm. Raport rozdziela brak trafienia, b�
 
 Wartości z EventData, System i UserData są rozdzielone. Nowe skany przechowują ścieżki liści UserData, dzięki czemu można odróżnić pola o tej samej nazwie w różnych gałęziach. W starszych sprawach dostępne są tylko spłaszczone nazwy. Dla starszych wpisów UserData zachowano mapowanie na EventXML. Reguły korzystające z innych gałęzi, np. LogFileCleared i RuleAndFileData, wymagają ponownego skanu. Indeksy tablic zaczynają się od zera.
 
+Porównania liczbowe obsługują również liczbę po lewej stronie, np. `3 <= int(Event.System.EventID)` czy `2.5 > flt(Event.EventData.Cost)`. Filtr zagnieżdżony może wskazywać obiekt lub tablicę obiektów. Warunki jednej mapy muszą pasować do tego samego elementu tablicy. Lista map oznacza alternatywy. W przypadku EVTX nadal można użyć spłaszczonych ścieżek XML. Program nie rekonstruuje tablic obiektów z osobnych list wartości ani nie rozpakowuje automatycznie tekstu JSON w polu.
+
 Warunek `not A` wymaga, aby A zwróciło fałsz. Sam brak pola nie wystarcza do wywołania alertu. W Tau operator `or` ma wyższy priorytet niż `and`. Używaj nawiasów przy łączeniu obu operatorów. Funkcja `of(pole, 0)` wymaga braku dopasowań wśród sprawdzonych wartości. Indeks EventID ogranicza zestaw sprawdzanych reguł tylko wtedy, gdy identyfikator jest wymagany przez warunek.
 
 Po instalacji Analizatora z obsługą YAML uruchom w katalogu projektu poniższy test z lokalnymi kopiami obu repozytoriów.
@@ -63,7 +65,7 @@ Po instalacji Analizatora z obsługą YAML uruchom w katalogu projektu poniższy
 python3 scripts/check_tau.py /ścieżka/tau-engine/tests/rules /ścieżka/chainsaw/rules/evtx
 ```
 
-Skrypt sprawdza oznaczone przypadki pozytywne i negatywne Tau oraz ładowanie plików Chainsaw. Rozpoznaje pięć celowo błędnych przykładów wymienionych w tests/invalid.rs. Po aktualizacji zestawu sprawdź, czy lista tych przykładów się zmieniła. Wynik nie porównuje alertów z uruchomionym programem Chainsaw.
+Skrypt sprawdza oznaczone przypadki pozytywne i negatywne Tau oraz ładowanie plików Chainsaw. Rozpoznaje pięć celowo błędnych przykładów wymienionych w tests/invalid.rs. Plik `cast_flt_nested.yml` spoza tej piątki jest zgłaszany jako rozbieżność. Tak jak parser Tau, Analizator odrzuca rzutowanie całej mapy przez `flt`. Po aktualizacji zestawu sprawdź, czy lista tych przykładów się zmieniła. Wynik nie porównuje alertów z uruchomionym programem Chainsaw.
 
 #### Pola wyników i test referencyjny
 
