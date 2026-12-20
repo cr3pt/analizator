@@ -20,7 +20,7 @@ Po skanie opcja `--evtx-rules` sprawdza **wszystkie zapisane EVTX w sprawie**, r
 |---|---|
 | [Hayabusa i Sigma](https://github.com/Yamato-Security/hayabusa-rules) | YAML z warunkami Sigma, porównywaniem pól (fieldref, equalsfield, endswithfield), base64offset, wide, utf16le/be, expand i korelacjami. Pola systemowe i nazwane pola zdarzenia. Wybrane aliasy, m.in. ProviderName, ComputerName i RecordID. |
 | [Chainsaw](https://github.com/WithSecureOpenSource/chainsaw) | YAML `kind: evtx`. Filtry, porównania pól i liczb, int, flt, str, grupy z and/or/not, nawiasy, all i of dla pól i grup, indeksowanie tablic oraz aggregate.count z fields. Mapy oznaczają koniunkcję, listy alternatywę. Dopasowania dokładne, gwiazdka na brzegach tekstu, prefiksy i oraz ? dla dopasowania bez rozróżniania wielkości liter i regex. |
-| [Zircolite](https://github.com/wagga40/Zircolite) | Tablica JSON z listą `rule` w schemacie 1, 2 lub 3 albo planem `correlation_plan` w wersji 2 lub 3. Własny parser prostych warunków SELECT * FROM logs WHERE. Obsługuje równość, nierówność, IN, LIKE z ESCAPE, GLOB i NOT GLOB, IS NULL, COALESCE z wartością 0 lub 1, REGEXP, BETWEEN, NOT IN, NOT LIKE, porównania liczb i pól, COLLATE BINARY i NOCASE, nawiasy i logikę AND/OR/NOT. Tekst SQL nie jest przekazywany do bazy sprawy. |
+| [Zircolite](https://github.com/wagga40/Zircolite) | Tablica JSON z listą `rule` w schemacie 1–4 albo planem `correlation_plan` w wersji 2–4. Własny parser prostych warunków SELECT * FROM logs WHERE. Obsługuje równość, nierówność, IN, LIKE z ESCAPE, GLOB i NOT GLOB, IS NULL, COALESCE z wartością 0 lub 1, REGEXP, BETWEEN, NOT IN, NOT LIKE, porównania liczb i pól, COLLATE BINARY i NOCASE, nawiasy i logikę AND/OR/NOT. Tekst SQL nie jest przekazywany do bazy sprawy. |
 
 ### Korelacje i listy lokalne
 
@@ -84,6 +84,8 @@ python3 scripts/check_chainsaw_reference.py /ścieżka/chainsaw/tests/evtx
 Skrypt odczytuje testowy plik security_sample.evtx, wykonuje regułę Any Logon i porównuje wiersze z oczekiwanym wynikiem hunt oraz wartości pól ze wzorcem JSONL. Opcja `--chainsaw /ścieżka/do/chainsaw` pozwala dodatkowo wywołać zaufaną lokalną binarkę na tej samej próbce. Skrypt nie otwiera bazy sprawy. Kod wyjścia 0 oznacza zgodność tej próbki. Pole `live_chainsaw` wskazuje, czy uruchomiono binarkę.
 
 ### Zircolite i wyszukiwanie pełnotekstowe
+
+Schemat 4 wymaga `"required_sql_functions": ["sigma_cidr_contains"]` w regule, a przy korelacji także w planie. Analizator sprawdza adres IPv4 lub IPv6 względem sieci CIDR. Obsługuje generowane przez pySigma warunki wstępne LIKE, BETWEEN, instr oraz CASE dla CIDR. Dla pojedynczego hosta IPv4 rozpoznaje też porównanie IS z adresem. Błędne adresy i brak wartości dają wynik fałszywy funkcji. Inne wymagane funkcje oraz schemat 5 nie są obsługiwane.
 
 W zwykłych zapytaniach `GLOB` rozróżnia wielkość liter. Obsługuje `*`, `?`, literały pySigma `[*]`, `[?]`, `[[]`, zbiory znaków, pojedynczy zakres i negację przez `^`. Klasy zaczynające się od wykrzyknika, złożone zakresy i klauzula ESCAPE dla GLOB nie są obsługiwane.
 

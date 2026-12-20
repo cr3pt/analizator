@@ -118,3 +118,60 @@ class Coverage(TestCase):
         for expression in ("OtherField", "'[a-z0-9]'", "'[!x]'", "'[x'", "'*' ESCAPE 'x'"):
             with self.assertRaises(Unsupported):
                 Parser(HEADER + "Name GLOB " + expression).compile()
+
+
+class CidrCoverage(TestCase):
+    def test_exact_networks(self):
+        for network, guard, inside, outside in [
+            ("192.0.2.128/25", "IpAddress LIKE '192.0.2.%'", "192.0.2.255", "192.0.2.127"),
+            ("2001:db8::/32", "(IpAddress LIKE '2001:%')", "2001:DB8::1", "2001:db9::1"),
+            ("fe80::/16", "(IpAddress COLLATE NOCASE BETWEEN 'fe80:' AND 'fe80;')", "FE80::1", "fe80;"),
+            ("::1/128", "instr(IpAddress, ':')", "::1", "::2"),
+        ]:
+            with self.subTest(network=network):
+                exact = f"sigma_cidr_contains(IpAddress, '{network}')"
+                sql = f"CASE WHEN {guard} THEN {exact} ELSE 0 END"
+                if not guard.startswith("instr"):
+                    sql = f"({guard} AND {sql})"
+                pack = Pack()
+                pack.add({"title": "ip", "schema_version": 4, "required_sql_functions": ["sigma_cidr_contains"],
+                          "rule": [HEADER + "EventID=4625 AND " + sql]}, "ip")
+                self.assertFalse(pack.skipped)
+                events = [row(i, ip=v) for i, v in enumerate([inside, outside, None, "invalid", "192.0.2.999"], 1)]
+                self.assertEqual([x.data["artifact_id"] for x in pack.match(events)], [1])
+
+    def test_host_and_missing(self):
+        host = Parser(HEADER + "(IpAddress IS '192.0.2.1' AND IpAddress COLLATE BINARY IS '192.0.2.1')").compile()
+        self.assertTrue(host({"ipaddress": "192.0.2.1"}))
+        self.assertFalse(host({}))
+        self.assertFalse(host({"ipaddress": "192.0.2.1 "}))
+        wide = Parser(HEADER + "sigma_cidr_contains(IpAddress, '0.0.0.0/0')").compile()
+        self.assertTrue(wide({"ipaddress": "0.0.0.0"}))
+        self.assertFalse(wide({"ipaddress": "::1"}))
+        self.assertFalse(wide({}))
+
+    def test_schema_validation(self):
+        for version, functions in [(2, []), (4, []), (4, ["other"]), (5, ["sigma_cidr_contains"])]:
+            pack = Pack()
+            pack.add({"title": "bad", "schema_version": version, "required_sql_functions": functions,
+                      "rule": [HEADER + "sigma_cidr_contains(IpAddress, '10.0.0.0/8')"]}, "bad")
+            self.assertIn("bad", pack.skipped)
+        for sql in ("sigma_cidr_contains(IpAddress, Other)", "CASE WHEN EventID=1 THEN 1 ELSE 0 END"):
+            with self.assertRaises(Unsupported):
+                Parser(HEADER + sql).compile()
+
+    def test_plan_cidr_permission(self):
+        doc = plan()
+        spec = doc["correlation_plan"]
+        spec["prepare"][0]["select"] += " AND sigma_cidr_contains(IpAddress, '192.0.2.0/24')"
+        pack = Pack()
+        pack.add(doc, "denied")
+        self.assertIn("denied", pack.skipped)
+        doc.update(schema_version=4, required_sql_functions=["sigma_cidr_contains"])
+        pack.add(doc, "mismatch")
+        self.assertIn("mismatch", pack.skipped)
+        spec.update(version=4, required_sql_functions=["sigma_cidr_contains"])
+        pack.add(doc, "allowed")
+        self.assertNotIn("allowed", pack.skipped)
+        hit, = pack.match([row(i, ip="192.0.2.1" if i < 3 else "192.0.3.1") for i in range(1, 5)])
+        self.assertEqual(hit.data["artifact_ids"], [1, 2])

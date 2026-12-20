@@ -1,8 +1,10 @@
 """Parse a bounded subset of Zircolite predicates. No SQL is executed."""
 import fnmatch
+import ipaddress
 import ntpath
 import re
 from collections.abc import Callable
+from functools import lru_cache
 from typing import Any
 
 from analizator.detect.chainsaw_rules import number_test
@@ -12,6 +14,24 @@ _ASCII = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz
 Predicate = Callable[[dict[str, Any]], bool | None]
 _TOKEN = re.compile(r"""\s*('(?:''|[^'])*'|"[a-zA-Z_][\w.]*"|`[a-zA-Z_][\w.]*`|\|\||[a-zA-Z_]\w*|-?[0-9]+(?:\.[0-9]+)?|!=|<>|==|<=|>=|[=<>(),])""")
 _HEADER = re.compile(r"\s*SELECT\s+\*\s+FROM\s+logs\s+WHERE\s+", re.I)
+
+
+CIDR_FUNCTION = "sigma_cidr_contains"
+
+
+@lru_cache(maxsize=256)
+def _network(value: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
+    return ipaddress.ip_network(value)
+
+
+def cidr_contains(address: Any, network: Any) -> bool:
+    if not isinstance(address, str) or not isinstance(network, str):
+        return False
+    try:
+        net = _network(network) if len(network) <= 128 else ipaddress.ip_network(network)
+        return ipaddress.ip_address(address) in net
+    except ValueError:
+        return False
 
 
 def _like(value: str, escape: str) -> re.Pattern[str]:
@@ -83,6 +103,7 @@ class Parser:
         self.constraints: dict[Predicate, set[str]] = {}
         self.event_ids: set[str] = set()
         self.columns: set[str] = set()
+        self.uses_cidr = False
 
     def _compact(self) -> None:
         """Only fold complete parenthesized disjunctions of literal substring tests."""
@@ -193,6 +214,39 @@ class Parser:
 
         return compare
 
+    def _cidr(self) -> Predicate:
+        if not self.take("("):
+            raise Unsupported("expected CIDR arguments")
+        name = self.column()
+        if not self.take(","):
+            raise Unsupported("expected literal network")
+        network = self.literal()
+        if not self.take(")"):
+            raise Unsupported("invalid CIDR arguments")
+        self.uses_cidr = True
+        return lambda event: cidr_contains(event.get(name), network)
+
+    def _guarded_cidr(self) -> Predicate:
+        if not self.take("WHEN"):
+            raise Unsupported("expected CIDR guard")
+        if self.take("INSTR"):
+            if not self.take("("):
+                raise Unsupported("invalid IPv6 guard")
+            name = self.column()
+            if not (self.take(",") and self.literal() == ":" and self.take(")")):
+                raise Unsupported("invalid IPv6 separator")
+
+            def guard(event: dict[str, Any]) -> bool:
+                return ":" in str(event.get(name))
+        else:
+            guard = self.expr()
+        if not (self.take("THEN") and self.take(CIDR_FUNCTION.upper())):
+            raise Unsupported("expected CIDR test")
+        check = self._cidr()
+        if not (self.take("ELSE") and self.take("0") and self.take("END")):
+            raise Unsupported("expected CIDR fallback")
+        return lambda event: guard(event) is True and check(event) is True
+
     def atom(self) -> Predicate:
         if self.pos in self.groups:
             return self._contains_any(self.groups[self.pos])
@@ -204,6 +258,10 @@ class Parser:
         if self.take("NOT"):
             inner = self.atom()
             return lambda event: None if (value := inner(event)) is None else not value
+        if self.take(CIDR_FUNCTION.upper()):
+            return self._cidr()
+        if self.take("CASE"):
+            return self._guarded_cidr()
         if self.take("COALESCE"):
             if not self.take("("):
                 raise Unsupported("expected COALESCE expression")
@@ -226,9 +284,12 @@ class Parser:
         nocase = collation() if self.take("COLLATE") else True
         if self.take("IS"):
             neg = self.take("NOT")
-            if not self.take("NULL"):
-                raise Unsupported("only IS NULL supported")
-            return lambda event: (event.get(name) is None) != neg
+            if self.take("NULL"):
+                return lambda event: (event.get(name) is None) != neg
+            host = self.literal()
+            if str(ipaddress.IPv4Address(host)) != host:
+                raise Unsupported("expected IPv4 host")
+            return lambda event: (event.get(name) == host) != neg
         negated = self.take("NOT")
         op = self.pop().upper()
         if negated and op not in ("LIKE", "GLOB", "IN", "REGEXP", "BETWEEN"):
@@ -260,6 +321,15 @@ class Parser:
 
             def compare(x: str) -> bool:
                 return rx.search(x) is not None
+        elif (op == "BETWEEN" and self.pos < len(self.tokens)
+              and re.fullmatch("'[0-9a-fA-F]{1,4}:'", self.tokens[self.pos])):
+            start = self.literal()
+            if not self.take("AND") or self.literal() != start[:-1] + ";":
+                raise Unsupported("invalid IPv6 prefix range")
+            prefix = start.translate(_ASCII) if nocase else start
+
+            def compare(x: str) -> bool:
+                return prefix <= (x.translate(_ASCII) if nocase else x) <= prefix[:-1] + ";"
         elif op in ("<", ">", "<=", ">=", "BETWEEN"):
             def bound(operator: str) -> Callable[[Any], bool]:
                 value = self.literal()
