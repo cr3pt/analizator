@@ -147,6 +147,38 @@ class NestedTau(TestCase):
 
 
 class TauCastTests(TestCase):
+    def test_float_field_exponents(self):
+        for number in (1e-7, -2.5e-14, 1e20, 5e-324):
+            with self.subTest(number=number):
+                cast = compile_tau({"flt(N)": number})
+                self.assertTrue(cast({"N": str(number)}))
+                self.assertTrue(cast({"N": number}))
+                self.assertFalse(cast({"N": 0.0}))
+                plain = compile_tau({"N": number})
+                self.assertTrue(plain({"N": number}))
+                self.assertFalse(plain({"N": str(number)}))
+
+    def test_float_comparison_patterns(self):
+        values = ["-1e-9", "0", "1e-7", "2e-7", "1E+25"]
+        for pattern, expected in [("<1.0e-7", [0, 1]), ("<=0.0000001", [0, 1, 2]),
+                                  ("=1.0E-7", [2]), (">=1.0e-7", [2, 3, 4]),
+                                  (">0.0000001", [3, 4]), (">1.0e+20", [4])]:
+            with self.subTest(pattern=pattern):
+                check = compile_tau({"flt(N)": pattern})
+                self.assertEqual([i for i, n in enumerate(values) if check({"N": n})], expected)
+        self.assertFalse(compile_tau({"flt(N)": ">1"})({"N": "2.0"}))
+        self.assertFalse(compile_tau({"N": ">1"})({"N": 2.0}))
+        with self.assertRaises(Unsupported):
+            compile_tau({"flt(N)": ">1.0e500"})
+        self.assertFalse(compile_tau({"N": 1.0})({"N": 1}))
+        self.assertFalse(compile_tau({"N": ">1.0"})({"N": "2.0"}))
+
+    def test_evtx_float_negation(self):
+        pack = pack_for({"condition": "not tiny", "tiny": {"flt(Event.EventData.N)": 1e-7}})
+        self.assertFalse(pack.skipped)
+        rows = [row(1), row(2, N="bad"), row(3, N="1E-7"), row(4, N="0.0")]
+        self.assertEqual([h.data["artifact_id"] for h in pack.match(rows)], [2, 4])
+
     def test_rounding_and_i64_limits(self):
         for value, expected in [(0.49999999999999994, 0), (0.5, 1), (-0.5, -1), (2.5, 3),
                                 (-2.5, -3), (2.9, 3), (1e30, 2**63 - 1), (-1e30, -(2**63))]:
