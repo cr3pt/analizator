@@ -1,6 +1,9 @@
 """Windows-only extensions, keeping the generic Sigma matcher independent."""
 import base64
+import hashlib
 import re
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from analizator.detect.sigma_rule import Event, Matcher, Unsupported, condition, selection
@@ -68,19 +71,65 @@ def _encoded(name: str, mods: list[str], value: Any) -> Matcher:
     raise Unsupported("unsupported encoding pipeline")
 
 
-def _field(key: str, value: Any) -> Matcher:
+Patterns = tuple[re.Pattern[str], ...]
+Resolver = Callable[[str], Patterns]
+
+
+def read_patterns(root: Path, key: str) -> tuple[str, Patterns]:
+    """Only permit local lists directly under config/regex in the selected rule pack."""
+    path = root / key
+    if (path.parent.parent.is_symlink() or path.parent.is_symlink() or path.is_symlink()
+            or not path.is_file() or path.stat().st_size > 1 << 20):
+        raise Unsupported(f"missing, linked or oversized pattern list: {key}")
+    raw = path.read_bytes()
+    lines = raw.decode("utf-8-sig").splitlines()
+    if not lines or len(lines) > 4096 or any(len(line) > 4096 for line in lines):
+        raise Unsupported(f"empty or oversized pattern list: {key}")
+    patterns = []
+    for number, line in enumerate(lines, 1):
+        # Rust permits .* before the inline flag. Search already allows any prefix.
+        if line.startswith(".*(?i)"):
+            line = line[2:]
+        try:
+            patterns.append(re.compile(line))
+        except re.error as exc:
+            raise Unsupported(f"{key} line {number}: {exc}") from exc
+    return hashlib.sha256(raw).hexdigest(), tuple(patterns)
+
+
+def _special(name: str, kind: str, value: Any, resolve: Resolver | None) -> Matcher:
+    if kind == "min_length":
+        if type(value) is not int or not 0 <= value < 2**63:
+            raise Unsupported("expected nonnegative integer min_length")
+        return lambda e: any(len(item.encode("utf-8")) >= value for item in _items(e.get(name)))
+    if kind not in ("regexes", "allowlist") or not resolve or not isinstance(value, str):
+        raise Unsupported(f"unsupported field condition: {kind}")
+    key = value.replace(chr(92), "/").removeprefix("./").removeprefix("rules/")
+    if not re.fullmatch(r"config/regex/[A-Za-z0-9_-][A-Za-z0-9_.-]*[.]txt", key):
+        raise Unsupported("expected config/regex/<name>.txt")
+    patterns = resolve(key)
+
+    def match(event: Event) -> bool:
+        found = any(rx.search(item) for item in _items(event.get(name)) for rx in patterns)
+        return not found if kind == "allowlist" else found
+
+    return match
+
+
+def _field(key: str, value: Any, resolve: Resolver | None = None) -> Matcher:
     name, *mods = key.split("|")
     if "neq" in mods:
         if not name or mods.count("neq") != 1 or isinstance(value, (list, dict)):
             raise Unsupported("neq requires one named field and one scalar")
         mods.remove("neq")
-        positive = _field("|".join([name, *mods]), value)
+        positive = _field("|".join([name, *mods]), value, resolve)
         return lambda e: not positive(e)
-    if name and not mods and isinstance(value, dict) and set(value) == {"min_length"}:
-        limit = value["min_length"]
-        if type(limit) is not int or not 0 <= limit < 2**63:
-            raise Unsupported("expected nonnegative integer min_length")
-        return lambda e: any(len(item.encode("utf-8")) >= limit for item in _items(e.get(name)))
+    if name and not mods and isinstance(value, dict) and value:
+        checks = [_special(name, k, v, resolve) for k, v in value.items()]
+        return lambda e: all(check(e) for check in checks)
+    if name and not mods and isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
+        alternatives = [_field(name, v, resolve) for v in value]
+        return lambda e: any(check(e) for check in alternatives)
     vals = value if isinstance(value, list) else [value]
     if not vals or any(isinstance(v, (dict, list)) for v in vals):
         raise Unsupported("empty or nested value")
@@ -101,25 +150,25 @@ def _field(key: str, value: Any) -> Matcher:
     return selection({key: value})
 
 
-def _selection(body: Any) -> Matcher:
+def _selection(body: Any, resolve: Resolver | None) -> Matcher:
     if isinstance(body, dict):
         if not body:
             raise Unsupported("empty selection")
-        parts = [_field(str(k), v) for k, v in body.items()]
+        parts = [_field(str(k), v, resolve) for k, v in body.items()]
         return lambda e: all(p(e) for p in parts)
     if isinstance(body, list) and body and all(isinstance(p, dict) for p in body):
-        alternatives = [_selection(p) for p in body]
+        alternatives = [_selection(p, resolve) for p in body]
         return lambda e: any(p(e) for p in alternatives)
     return selection(body)
 
 
-def compile_windows(det: dict[str, Any]) -> Matcher:
+def compile_windows(det: dict[str, Any], resolve: Resolver | None = None) -> Matcher:
     expr = det.get("condition")
     if isinstance(expr, list) and all(isinstance(c, str) for c in expr):
         expr = " or ".join(f"({c})" for c in expr)
     if not isinstance(expr, str):
         raise Unsupported("missing condition")
-    return condition(expr, {str(k): _selection(v) for k, v in det.items() if k != "condition"})
+    return condition(expr, {str(k): _selection(v, resolve) for k, v in det.items() if k != "condition"})
 
 
 def expand(body: Any, lists: dict[str, list[str]]) -> Any:
