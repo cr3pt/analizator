@@ -1,11 +1,12 @@
 """Chainsaw EVTX filter subset over normalized single events."""
+import math
 import operator
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from decimal import Decimal
 from typing import Any
 
-from analizator.detect.sigma_rule import Matcher, Unsupported, condition
+from analizator.detect.sigma_rule import Event, Matcher, Unsupported
 
 SYSTEM = {"Provider": "Provider_Name", "Provider_attributes.Name": "Provider_Name",
           "Computer": "Computer", "EventRecordID": "EventRecordID", "EventID": "EventID",
@@ -33,9 +34,8 @@ def number_test(op: str, target: str) -> Callable[[Any], bool]:
 def field_name(key: str) -> str:
     if key.startswith("Event.System.") and key[13:] in SYSTEM:
         return SYSTEM[key[13:]]
-    for prefix in ("Event.EventData.", "Event.UserData.EventXML."):
-        if key.startswith(prefix) and re.fullmatch(r"[\w -]+", key[len(prefix):]):
-            return key[len(prefix):]
+    if re.fullmatch(r"Event\.(?:EventData|UserData)\.[\w# -]+(?:\.[\w# -]+)*", key):
+        return key
     raise Unsupported(f"unmapped EVTX field: {key}")
 
 
@@ -44,6 +44,8 @@ def _value(value: Any) -> Callable[[Any], bool]:
         return lambda x: x is None
     if isinstance(value, bool):
         return lambda x: x is value or str(x).lower() == str(value).lower()
+    if isinstance(value, float) and math.isfinite(value):
+        return number_test("==", str(value))
     if type(value) is int:
         return lambda x: str(x) == str(value)
     if not isinstance(value, str):
@@ -83,49 +85,270 @@ def _value(value: Any) -> Callable[[Any], bool]:
     return compare
 
 
-def _field(key: str, values: Any) -> Matcher:
-    name = field_name(key)
-    tests = [_value(v) for v in (values if isinstance(values, list) else [values])]
-    if not tests:
-        raise Unsupported("empty list")
+_MISSING = object()
+Test = Callable[[Event], bool | None]
+Read = Callable[[Event], Any]
+_CAST = r"(int|flt|str)\(\s*([^()]+?)\s*\)"
+_COMPARE = re.compile(_CAST + r"\s*(==|>=|<=|>|<)\s*(?:" + _CAST + r"|(-?\d+(?:\.\d+)?))")
+_FIELD = re.compile(r"(all|of|not|int|flt|str)\(\s*([^(),]+?)\s*(?:,\s*(\d+)\s*)?\)")
 
-    def check(event: dict[str, Any]) -> bool:
-        raw = event.get(name)
-        return any(test(item) for item in (raw if isinstance(raw, list) else [raw]) for test in tests)
+
+def tau_fields(data: Event, fields: Event) -> Event:
+    """Preserve XML namespaces even when data and system nodes share a name."""
+    result = {k: fields[k] for k in SYSTEM.values() if fields.get(k) is not None
+              and (k not in ("Keywords", "Version", "Task", "Opcode") or k in (data.get("system_fields") or {}))}
+    raw = data.get("fields") or {}
+    if data.get("user_data"):
+        if "user_paths" in data:
+            for path, names in data["user_paths"].items():
+                vals = []
+                for key, index in names:
+                    value = raw.get(key)
+                    if isinstance(value, list):
+                        if 0 <= index < len(value):
+                            vals.append(value[index])
+                    elif index == 0:
+                        vals.append(value)
+                if vals:
+                    result["Event.UserData." + path] = vals[0] if len(vals) == 1 else vals
+        else:
+            # Older scans stored only the final XML node name.
+            for k, v in raw.items():
+                result["Event.UserData.EventXML." + k] = v
+    else:
+        for k, v in raw.items():
+            result["Event.EventData." + k] = v
+            if "user_data" not in data:
+                result["Event.UserData.EventXML." + k] = v
+    return result
+
+
+def _reader(path: str, evtx: bool) -> Read:
+    suffix = re.fullmatch(r"(.+)\[([0-9]+)\]", path)
+    index = int(suffix[2]) if suffix else None
+    path = suffix[1] if suffix else path
+    if not path or any(c in path for c in "()[]"):
+        raise Unsupported("invalid Tau field path")
+    name = field_name(path) if evtx else path
+    parts = [name] if evtx else name.split(".")
+
+    def read(e: Event) -> Any:
+        value: Any = e
+        for part in parts:
+            if not isinstance(value, dict) or part not in value:
+                return _MISSING
+            value = value[part]
+        if index is None:
+            return value
+        if isinstance(value, list) and index < len(value):
+            return value[index]
+        # The EVTX parser flattens a single unnamed Data element.
+        if evtx and name == "Event.EventData.Data" and index == 0 and not isinstance(value, list):
+            return value
+        return _MISSING
+
+    return read
+
+
+def _cast(kind: str, value: Any) -> Any:
+    if value is _MISSING or value is None or isinstance(value, (dict, list)):
+        return _MISSING
+    if kind == "str":
+        return str(value).lower() if isinstance(value, bool) else str(value)
+    try:
+        if kind == "int":
+            if isinstance(value, str) and not re.fullmatch(r"[+-]?[0-9]+", value):
+                return _MISSING
+            number = int(value)
+            return number if -(2**63) <= number < 2**63 else _MISSING
+        real = float(value)
+        return real if math.isfinite(real) else _MISSING
+    except (ValueError, TypeError, OverflowError):
+        return _MISSING
+
+
+def _comparison(m: re.Match[str], evtx: bool) -> Test:
+    kind, lhs, op, other, rhs, literal = m.groups()
+    if (other and kind != other) or (kind == "str" and (not other or op != "==")):
+        raise Unsupported("incompatible Tau operands")
+    left = _reader(lhs, evtx)
+    right = _reader(rhs, evtx) if other else None
+    expected = _cast(kind, literal)
+    if not other and expected is _MISSING:
+        raise Unsupported("invalid Tau literal")
+
+    def test(event: Event) -> bool | None:
+        x = _cast(kind, left(event))
+        y = _cast(kind, right(event)) if right else expected
+        if x is _MISSING or y is _MISSING:
+            return None
+        return COMPARE[op](x, y)
+
+    return test
+
+
+def _combine(results: Iterable[bool | None], minimum: int | None) -> bool | None:
+    """None as threshold means AND. Missing fields stay distinct from failed matches."""
+    seen = False
+    count = 0
+    for result in results:
+        if minimum is None:
+            if result is not True:
+                return result
+        elif result is not None:
+            seen = True
+            if result:
+                count += 1
+                if count >= minimum:
+                    return minimum > 0
+    if minimum is None:
+        return True
+    return minimum == 0 if seen else None
+
+
+def _quantifier(op: str, count: str | None) -> int | None:
+    if (op == "of") != (count is not None):
+        raise Unsupported("invalid Tau quantifier")
+    if op == "all":
+        return None
+    return int(count) if count else 1
+
+
+def _field(key: str, value: Any, evtx: bool, prefix: str) -> Test:
+    modifier = _FIELD.fullmatch(key)
+    op, name, count = modifier.groups() if modifier else ("", key, None)
+    threshold = _quantifier(op, count)
+    read = _reader(prefix + name, evtx)
+    vals = value if isinstance(value, list) else [value]
+    if not vals or (op in ("all", "of") and len({type(v) for v in vals}) != 1):
+        raise Unsupported("empty or mixed Tau quantifier")
+    tests = [_value(v) for v in vals]
+
+    def check(event: Event) -> bool | None:
+        raw = read(event)
+        if raw is _MISSING:
+            return False if op == "not" else None
+        items = raw if isinstance(raw, list) else [raw]
+        if op in ("int", "flt", "str"):
+            items = [x for v in items if (x := _cast(op, v)) is not _MISSING]
+            if not items:
+                return None
+        result = _combine((any(test(item) for item in items) for test in tests), threshold)
+        return result is False if op == "not" else result
 
     return check
 
 
-def _group(body: Any) -> Matcher:
+def _parts(body: Any, evtx: bool, prefix: str = "") -> tuple[list[Test], int | None]:
     if isinstance(body, list) and body:
-        alternatives = [_group(x) for x in body]
-        return lambda event: any(test(event) for test in alternatives)
+        return [_group(v, evtx, prefix) for v in body], 1
     if isinstance(body, dict) and body:
-        checks = [_field(str(key), values) for key, values in body.items()]
-        return lambda event: all(check(event) for check in checks)
+        tests = []
+        for key, value in body.items():
+            if isinstance(value, dict):
+                if "(" in str(key):
+                    raise Unsupported("nested Tau modifier")
+                tests.append(_group(value, evtx, prefix + str(key) + "."))
+            else:
+                tests.append(_field(str(key), value, evtx, prefix))
+        return tests, None
     raise Unsupported("empty or unsupported Tau group")
 
 
-def compile_filter(doc: dict[str, Any]) -> Matcher:
+def _group(body: Any, evtx: bool, prefix: str = "") -> Test:
+    parts, threshold = _parts(body, evtx, prefix)
+    return lambda e: _combine((f(e) for f in parts), threshold)
+
+
+class _Expression:
+    """Tau binds OR more tightly than AND. Parse expressions separately from Sigma."""
+
+    def __init__(self, body: Event, evtx: bool):
+        self.text = str(body["condition"]).strip()
+        if len(self.text) > 16384:
+            raise Unsupported("oversized Tau condition")
+        self.evtx = evtx
+        self.groups = {str(k): _parts(v, evtx) for k, v in body.items() if k != "condition"}
+        self.pos = 0
+
+    def take(self, pattern: str) -> re.Match[str] | None:
+        m = re.compile(pattern).match(self.text, self.pos)
+        if m:
+            self.pos = m.end()
+            while self.pos < len(self.text) and self.text[self.pos].isspace():
+                self.pos += 1
+        return m
+
+    def atom(self) -> Test:
+        if self.take(r"\("):
+            term = self.expr()
+            if not self.take(r"\)"):
+                raise Unsupported("unclosed Tau group")
+            return term
+        if self.take(r"not\b"):
+            inner = self.atom()
+            return lambda e: inner(e) is False
+        comparison = self.take(_COMPARE.pattern)
+        if comparison:
+            return _comparison(comparison, self.evtx)
+        quant = self.take(r"(all|of)\(\s*([\w.-]+)\s*(?:,\s*(\d+)\s*)?\)")
+        ident = quant or self.take(r"[\w.-]+")
+        if not ident:
+            raise Unsupported("invalid Tau condition")
+        name = ident[2] if quant else ident[0]
+        if name not in self.groups:
+            raise Unsupported(f"unknown Tau identifier: {name}")
+        parts, threshold = self.groups[name]
+        if quant:
+            threshold = _quantifier(quant[1], quant[3])
+        return lambda e: _combine((f(e) for f in parts), threshold)
+
+    def disjunction(self) -> Test:
+        terms = [self.atom()]
+        while self.take(r"or\b|\|\|"):
+            terms.append(self.atom())
+        return terms[0] if len(terms) == 1 else lambda e: _combine((f(e) for f in terms), 1)
+
+    def expr(self) -> Test:
+        terms = [self.disjunction()]
+        while self.take(r"and\b|&&"):
+            terms.append(self.disjunction())
+        return terms[0] if len(terms) == 1 else lambda e: _combine((f(e) for f in terms), None)
+
+
+def compile_tau(body: Any, *, evtx: bool = False) -> Matcher:
+    if isinstance(body, dict) and "condition" in body:
+        parser = _Expression(body, evtx)
+        test = parser.expr()
+        if parser.pos != len(parser.text):
+            raise Unsupported("trailing Tau condition")
+    else:
+        test = _group(body, evtx)
+    return lambda e: test(e) is True
+
+
+def compile_filter(doc: Event) -> Matcher:
     if doc.get("kind") != "evtx":
         raise Unsupported("expected an EVTX filter")
-    body = doc["filter"]
-    if isinstance(body, dict) and "condition" in body:
-        groups = {str(k): _group(v) for k, v in body.items() if k != "condition"}
-        def sequence(m: re.Match[str]) -> str:
-            key = m[2]
-            if key not in groups or not isinstance(body[key], list):
-                raise Unsupported("expected a Tau sequence")
-            checks = [_group(part) for part in body[key]]
-            minimum = len(checks) if m[1] == "all" else int(m[3] or 0)
-            if not minimum or (m[1] == "all") == bool(m[3]):
-                raise Unsupported("invalid Tau quantifier")
-            label = f"__tau_{len(groups)}"
-            if label in groups:
-                raise Unsupported("reserved Tau identifier")
-            groups[label] = lambda e: sum(test(e) for test in checks) >= minimum
-            return label
+    return compile_tau(doc["filter"], evtx=True)
 
-        expr = re.sub(r"\b(all|of)\(\s*([\w.-]+)\s*(?:,\s*([0-9]+)\s*)?\)", sequence, str(body["condition"]))
-        return condition(expr, groups)
-    return _group(body)
+
+def required_event_ids(body: Any) -> set[str]:
+    """Only index conditions that imply an exact EventID constraint in every alternative."""
+    if isinstance(body, list):
+        alternatives = [required_event_ids(item) for item in body]
+        return {v for group in alternatives for v in group} if all(alternatives) else set()
+    if not isinstance(body, dict):
+        return set()
+    if "condition" in body:
+        expr = str(body["condition"]).strip()
+        first = re.match(r"^([\w.-]+)(?:$|\s+and\s+)", expr)
+        if first and first[1] not in ("condition", "not"):
+            return required_event_ids(body.get(first[1]))
+        if re.fullmatch(r"[\w.-]+(?:\s+or\s+[\w.-]+)+", expr):
+            terms = re.split(r"\s+or\s+", expr)
+            return required_event_ids([body.get(name) for name in terms])
+        return set()
+    ids = body.get("Event.System.EventID")
+    values = ids if isinstance(ids, list) else [ids]
+    return {str(v) for v in values} if all(str(v).isdecimal() for v in values) else set()

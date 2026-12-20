@@ -13,7 +13,7 @@ from typing import Any
 import yaml
 
 from analizator.contracts.types import Artifact
-from analizator.detect.chainsaw_rules import compile_filter
+from analizator.detect.chainsaw_rules import compile_filter, required_event_ids, tau_fields
 from analizator.detect.sigma_match import SEVERITY
 from analizator.detect.sigma_rule import Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
@@ -96,7 +96,7 @@ class Pack:
                 raise Unsupported("inactive rule")
             engine = "builtin" if builtin else "hayabusa_sigma"
             data = dict(doc)
-            event_id = None
+            event_ids: set[str] = set()
             matcher: Matcher
             plan = None
             pipeline = None
@@ -118,8 +118,7 @@ class Pack:
                     plan = chainsaw(doc["aggregate"])
                 engine = "chainsaw"
                 matcher = compile_filter(doc)
-                if isinstance(doc["filter"], dict) and "condition" not in doc["filter"]:
-                    event_id = doc["filter"].get("Event.System.EventID")
+                event_ids = required_event_ids(doc["filter"])
             elif "rule" in doc and "detection" not in doc:
                 engine = "zircolite"
                 needs_text = keyword(doc)
@@ -143,8 +142,8 @@ class Pack:
                     doc = dict(doc, detection=det)
                 det, plan = legacy(det)
                 sel = det.get(det["condition"]) if isinstance(det.get("condition"), str) else None
-                if isinstance(sel, dict):
-                    event_id = sel.get("EventID")
+                if isinstance(sel, dict) and str(sel.get("EventID")).isdecimal():
+                    event_ids.add(str(sel["EventID"]))
                 matcher = compile_windows(det)
             digest = hashlib.sha256(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()
             if digest in self.fingerprints:
@@ -175,8 +174,9 @@ class Pack:
             for ref in {data["id"], str(doc.get("name") or "")} - {""}:
                 self.symbols.setdefault(ref, []).append(entry)
             self.counts[engine] += 1
-            if isinstance(event_id, (int, str)) and str(event_id).isdecimal():
-                self.indexed.setdefault(str(event_id), []).append(entry)
+            if event_ids:
+                for event_id in sorted(event_ids):
+                    self.indexed.setdefault(event_id, []).append(entry)
             else:
                 self.general.append(entry)
         except (ValueError, KeyError, TypeError, RecursionError, re.error, OverflowError) as exc:
@@ -223,6 +223,7 @@ class Pack:
                         fields["OperationEssStartedPossibleCause"] = value
             for key, item in (d.get("system_fields") or {}).items():
                 fields[key] = item
+            tau = tau_fields(d, fields) if self.counts["chainsaw"] else {}
             lower = None
             if self.counts["zircolite"]:
                 lower = {k.lower(): v for k, v in fields.items()}
@@ -246,7 +247,7 @@ class Pack:
                     if ("service" in ls and ls["service"] not in services or
                             "category" in ls and ls["category"] not in categories):
                         continue
-                    event = fields
+                    event = tau if entry.engine == "chainsaw" else fields
                     if entry.engine == "zircolite":
                         assert lower is not None
                         if entry.fulltext and "_sigma_fulltext" not in lower:
@@ -267,7 +268,7 @@ class Pack:
                 if digest not in scans:
                     assert target.plan is not None
                     scans[digest] = target, Scan(target.plan)
-                info = scans[digest][1].add(row, fields, matched)
+                info = scans[digest][1].add(row, tau if target.engine == "chainsaw" else fields, matched)
                 if info:
                     yield _artifact(target, row, info)
         for target, scan in scans.values():

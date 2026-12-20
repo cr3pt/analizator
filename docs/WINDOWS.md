@@ -19,7 +19,7 @@ Po skanie opcja `--evtx-rules` sprawdza **wszystkie zapisane EVTX w sprawie**, r
 | Rodzina | Obsługiwany zakres |
 |---|---|
 | [Hayabusa i Sigma](https://github.com/Yamato-Security/hayabusa-rules) | YAML z warunkami Sigma, porównywaniem pól (fieldref, equalsfield, endswithfield), base64offset, wide, utf16le/be, expand i korelacjami. Pola systemowe i nazwane pola zdarzenia. Wybrane aliasy, m.in. ProviderName, ComputerName i RecordID. |
-| [Chainsaw](https://github.com/WithSecureOpenSource/chainsaw) | YAML `kind: evtx`. Filtry, porównania liczbowe, grupy z and/or/not, nawiasy, all i of dla list map oraz aggregate.count z fields. Mapy oznaczają koniunkcję, listy alternatywę. Dopasowania dokładne, gwiazdka na brzegach tekstu, prefiksy i oraz ? dla dopasowania bez rozróżniania wielkości liter i regex. |
+| [Chainsaw](https://github.com/WithSecureOpenSource/chainsaw) | YAML `kind: evtx`. Filtry, porównania pól i liczb, int, flt, str, grupy z and/or/not, nawiasy, all i of dla pól i grup, indeksowanie tablic oraz aggregate.count z fields. Mapy oznaczają koniunkcję, listy alternatywę. Dopasowania dokładne, gwiazdka na brzegach tekstu, prefiksy i oraz ? dla dopasowania bez rozróżniania wielkości liter i regex. |
 | [Zircolite](https://github.com/wagga40/Zircolite) | Tablica JSON z listą `rule` w schemacie 1, 2 lub 3 albo planem `correlation_plan` w wersji 2 lub 3. Własny parser prostych warunków SELECT * FROM logs WHERE. Obsługuje równość, nierówność, IN, LIKE z ESCAPE, IS NULL, COALESCE z wartością 0 lub 1, REGEXP, BETWEEN, NOT IN, NOT LIKE, porównania liczb i pól, COLLATE BINARY i NOCASE, nawiasy i logikę AND/OR/NOT. Tekst SQL nie jest przekazywany do bazy sprawy. |
 
 ### Korelacje i listy lokalne
@@ -32,6 +32,20 @@ Reguły Hayabusa i Sigma mogą odwoływać się do innych definicji przez nazwę
 - Agregacje Chainsaw oraz count bez okna dają jeden wynik na pasującą grupę po zakończeniu analizy. Wynik wskazuje ostatni rekord grupy. Zaktualizowana liczność lub zmieniona definicja bazowa pozwala zapisać nowy wynik. Poprzednie wyniki pozostają w sprawie.
 - Dla `Name|expand: '%hosts%'` przygotuj `config/expand/hosts.txt` w katalogu zestawu lub obok wybranego pliku reguł. Wpisz po jednej wartości w wierszu. Puste wiersze i komentarze zaczynające się od # są pomijane. Brak listy powoduje pominięcie reguły. Dopuszczalny jest jeden rodzaj znacznika na wartość.
 - Nowe skany zapisują dodatkowe pola systemowe, m.in. numeryczne Level, Version, Keywords i ExecutionThreadID. Starsze sprawy mogą wymagać ponownego skanowania, jeśli reguły zależą od tych pól.
+
+### Chainsaw i Tau
+
+Wartości z EventData, System i UserData są rozdzielone. Nowe skany przechowują ścieżki liści UserData, dzięki czemu można odróżnić pola o tej samej nazwie w różnych gałęziach. W starszych sprawach dostępne są tylko spłaszczone nazwy. Dla starszych wpisów UserData zachowano mapowanie na EventXML. Reguły korzystające z innych gałęzi, np. LogFileCleared i RuleAndFileData, wymagają ponownego skanu. Indeksy tablic zaczynają się od zera.
+
+Warunek `not A` wymaga, aby A zwróciło fałsz. Sam brak pola nie wystarcza do wywołania alertu. W Tau operator `or` ma wyższy priorytet niż `and`. Używaj nawiasów przy łączeniu obu operatorów. Funkcja `of(pole, 0)` wymaga braku dopasowań wśród sprawdzonych wartości. Indeks EventID ogranicza zestaw sprawdzanych reguł tylko wtedy, gdy identyfikator jest wymagany przez warunek.
+
+Po instalacji Analizatora z obsługą YAML uruchom w katalogu projektu poniższy test z lokalnymi kopiami obu repozytoriów.
+
+```sh
+python3 scripts/check_tau.py /ścieżka/tau-engine/tests/rules /ścieżka/chainsaw/rules/evtx
+```
+
+Skrypt sprawdza oznaczone przypadki pozytywne i negatywne Tau oraz ładowanie plików Chainsaw. Rozpoznaje pięć celowo błędnych przykładów wymienionych w tests/invalid.rs. Po aktualizacji zestawu sprawdź, czy lista tych przykładów się zmieniła. Wynik nie porównuje alertów z uruchomionym programem Chainsaw.
 
 ### Zircolite i wyszukiwanie pełnotekstowe
 
