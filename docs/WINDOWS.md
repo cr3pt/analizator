@@ -67,6 +67,8 @@ Skrypt sprawdza oznaczone przypadki pozytywne i negatywne Tau oraz ładowanie pl
 
 Dla pojedynczego trafienia Chainsaw pole `display_fields` w danych artefaktu zawiera wartości określone przez sekcję `fields` reguły. Obsługiwane są ścieżki bezpośrednie, tablice Data, proste wartości z obiektów JSON i pary klucz–wartość w kontenerach `kv`. Brakująca wartość, błędny kontener lub nieobsługiwana ścieżka pomija daną kolumnę. Limit wynosi 64 kolumny na regułę. Dotychczas zapisane wyniki pozostają bez zmian.
 
+Plan może korzystać ze wszystkich zdarzeń w tabeli `logs` albo z maksymalnie 16 tabel dla odrębnych kanałów EVTX. Domyślne nazwy to `security`, `system`, `application`, `sysmon`, `powershell` i `defender`. Trzy ostatnie wskazują odpowiednie kanały Operational. W katalogu reguł można dodać plik `config/zircolite_sources.json`, np. `{"custom":"MyApp/Admin"}`. Wielkość liter kanału jest obojętna. Nakładające się źródła w jednym planie są niedozwolone. Każda tabela wymaga pola `row_id`. Analizator sprawdza numer źródła i kanał każdego dowodu. Dla nazwanych tabel lista `artifact_sources` odpowiada kolejności `artifact_ids`.
+
 Nowy skan EVTX zapamiętuje dodatkowo wybrane atrybuty systemowe oraz różnice między standardową reprezentacją danych i reprezentacją używaną przez Chainsaw. Obejmuje to m.in. natywne liczby, szesnastkowe identyfikatory bez zer wiodących, GUID, czas z dokładnością do 100 ns oraz końcowe spacje w nazwanych polach. W starszych sprawach dostępność tych wartości zależy od wersji skanera. Pełne porównanie wymaga nowego skanu.
 
 Aby porównać wynik z plikami referencyjnymi dostarczonymi w [testach Chainsaw](https://github.com/WithSecureOpenSource/chainsaw/tree/master/tests/evtx), uruchom w katalogu projektu poniższe polecenie.
@@ -79,13 +81,15 @@ Skrypt odczytuje testowy plik security_sample.evtx, wykonuje regułę Any Logon 
 
 ### Zircolite i wyszukiwanie pełnotekstowe
 
-Uruchom `analizator evtx-rules --case sprawa.noindex --rules zestaw.json --show-skipped`. W przypadku planu program sprawdza jego etapy na pustej bazie, a następnie analizuje zdarzenia w prywatnej bazie SQLite w pamięci. Przyjmuje jedno źródło `logs` z identyfikatorem `row_id`. Ogranicza odczyt do zadeklarowanych kolumn i wyników wcześniejszych etapów. Tworzeniem tabel i indeksów zarządza Analizator. Polecenia z pól cleanup i diagnostics są ignorowane. Alert zawiera identyfikatory źródłowych artefaktów, grupę, metrykę i granice okna. Rekordem głównym jest ostatnie zdarzenie.
+Uruchom `analizator evtx-rules --case sprawa.noindex --rules zestaw.json --show-skipped`. W przypadku planu program sprawdza jego etapy na pustej bazie, a następnie analizuje zdarzenia w prywatnej bazie SQLite w pamięci. Ogranicza odczyt do zadeklarowanych kolumn i wyników wcześniejszych etapów. Tworzeniem tabel i indeksów zarządza Analizator. Polecenia z pól cleanup i diagnostics są ignorowane. Alert zawiera identyfikatory źródłowych artefaktów, grupę, metrykę i granice okna. Rekordem głównym jest ostatnie zdarzenie.
 
-Nowy skan EVTX zapisuje tekst wartości BinXML przed skróceniem pól. Plan lub reguła w schemacie 3 musi deklarować `source-values-v1` dla `logs._sigma_fulltext`. Kolejność i reprezentacja wartości BinXML mogą różnić się od danych po konwersji do JSON w innych parserach. Limit tekstu jednego zdarzenia wynosi 64 KiB. Zapis tekstu zwiększa rozmiar sprawy.
+Plan może korzystać ze wszystkich zdarzeń w tabeli `logs` albo z maksymalnie 16 tabel dla odrębnych kanałów EVTX. Domyślne nazwy to `security`, `system`, `application`, `sysmon`, `powershell` i `defender`. Trzy ostatnie wskazują odpowiednie kanały Operational. W katalogu reguł można dodać plik `config/zircolite_sources.json`, np. `{"custom":"MyApp/Admin"}`. Wielkość liter kanału jest obojętna. Nakładające się źródła w jednym planie są niedozwolone. Każda tabela wymaga pola `row_id`. Analizator sprawdza numer źródła i kanał każdego dowodu. Dla nazwanych tabel lista `artifact_sources` odpowiada kolejności `artifact_ids`.
+
+Nowy skan EVTX zapisuje tekst wartości BinXML przed skróceniem pól. Plan lub reguła w schemacie 3 musi deklarować `source-values-v1` dla pola `_sigma_fulltext` każdej tabeli wymagającej tekstu. Kolejność i reprezentacja wartości BinXML mogą różnić się od danych po konwersji do JSON w innych parserach. Limit tekstu jednego zdarzenia wynosi 64 KiB. Zapis tekstu zwiększa rozmiar sprawy.
 
 W starszych sprawach lub po przekroczeniu limitu tekstu raport `missing_source_values` wskazuje liczbę niekompletnych rekordów dla danej reguły. Reguła pojedynczego zdarzenia pomija taki rekord. Plan pełnotekstowy pomija wtedy całą korelację, aby nie wyciągać wniosków z niepełnego okna. Dla starszych danych wykonaj nowy skan EVTX w osobnej sprawie.
 
-Limity obejmują 64 etapy, 256 kolumn na plan, 512 kolumn łącznie, 10 000 dowodów na alert i 65 536 stron bazy w pamięci. Limit stron nie obejmuje całej pamięci procesu. Po przekroczeniu budżetu instrukcji SQLite analiza przerywa się i transakcja wyników jest wycofywana. Używaj zaufanych zestawów. Plany wymagające dodatkowych źródeł lub funkcji spoza dozwolonej listy są pomijane.
+Limity obejmują 64 etapy, 256 kolumn na plan, 512 kolumn łącznie, 10 000 dowodów na alert i 65 536 stron bazy w pamięci. Limit stron nie obejmuje całej pamięci procesu. Po przekroczeniu budżetu instrukcji SQLite analiza przerywa się i transakcja wyników jest wycofywana. Używaj zaufanych zestawów. Plany wymagające niezmapowanych źródeł lub funkcji spoza dozwolonej listy są pomijane.
 
 #### Warunki i indeksowanie
 

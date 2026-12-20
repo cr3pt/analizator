@@ -28,7 +28,7 @@ from analizator.detect.sigma_rule import Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
 from analizator.detect.windows_correlation import Plan, Scan, chainsaw, correlation, legacy
 from analizator.detect.windows_sigma import ALIASES, compile_windows, expand, selection_ids
-from analizator.detect.zircolite_plan import Pipeline, Projection, keyword, timestamp
+from analizator.detect.zircolite_plan import CHANNELS, Pipeline, Projection, keyword, read_sources, timestamp
 from analizator.detect.zircolite_rules import Parser, event_columns
 
 MODULE = "detect.evtx_rules"
@@ -76,6 +76,7 @@ class Pack:
     hidden: set[str] = field(default_factory=set)
     pipelines: list[tuple[Entry, Pipeline]] = field(default_factory=list)
     incomplete: Counter[str] = field(default_factory=Counter)
+    channels: dict[str, str] = field(default_factory=lambda: dict(CHANNELS))
     query_columns: set[str] = field(default_factory=set)
 
     def resolve(self) -> None:
@@ -120,7 +121,7 @@ class Pack:
             if "correlation_plan" in doc or isinstance(doc.get("correlation"), dict) or doc.get("correlation"):
                 if "correlation_plan" in doc:
                     engine = "zircolite"
-                    pipeline = Pipeline.parse(doc)
+                    pipeline = Pipeline.parse(doc, self.channels)
                     needs_text = pipeline.fulltext
                 else:
                     plan = correlation(doc["correlation"])
@@ -174,6 +175,9 @@ class Pack:
             digest = hashlib.sha256(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()
             if engine == "hayabusa_sigma" and self.alias_digest:
                 digest = hashlib.sha256((digest + self.alias_digest).encode()).hexdigest()
+            if pipeline and pipeline.routes:
+                routes = json.dumps(pipeline.routes, sort_keys=True)
+                digest = hashlib.sha256((digest + routes).encode()).hexdigest()
             if digest in self.fingerprints:
                 raise Unsupported("duplicate rule")
             data.setdefault("title", doc.get("name"))
@@ -222,8 +226,7 @@ class Pack:
         with ExitStack() as stack:
             db = None
             if self.pipelines:
-                columns = [k for _, p in self.pipelines for k in p.columns]
-                db = stack.enter_context(closing(Projection(columns)))
+                db = stack.enter_context(closing(Projection([p for _, p in self.pipelines])))
             yield from self._stream(rows, db)
             if db is not None:
                 for entry, pipeline in self.pipelines:
@@ -280,7 +283,9 @@ class Pack:
                 if db is not None:
                     if "_sigma_fulltext" not in lower:
                         for owner, pipeline in self.pipelines:
-                            if pipeline.fulltext:
+                            if pipeline.fulltext and any(
+                                    t == "logs" or pipeline.routes[t] == str(d.get("channel") or "").casefold()
+                                    for t in pipeline.text_tables):
                                 self.incomplete[owner.rule.path] += 1
                     try:
                         db.add(row, lower)
@@ -371,6 +376,7 @@ def load(root: str) -> Pack:
     if not base.exists():
         raise ValueError(f"rules not found: {root}")
     folder = (base if base.is_dir() else base.parent) / "config" / "expand"
+    pack.channels = read_sources(folder.parent / "zircolite_sources.json")
     alias_file = folder.parent / "eventkey_alias.txt"
     try:
         configured = read_aliases(alias_file)
@@ -388,6 +394,8 @@ def load(root: str) -> Pack:
             except (OSError, UnicodeError) as exc:
                 pack.skipped[str(item)] = str(exc)[:180]
     for path in sorted(base.rglob("*")) if base.is_dir() else [base]:
+        if path == folder.parent / "zircolite_sources.json":
+            continue
         ext = path.suffix.lower()
         if path.is_symlink() or ext not in (".yaml", ".yml", ".json") or not path.is_file():
             continue
