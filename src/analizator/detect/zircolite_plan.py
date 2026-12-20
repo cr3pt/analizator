@@ -11,7 +11,7 @@ from typing import Any
 
 from analizator.detect.sigma_rule import Event, Unsupported
 from analizator.detect.zircolite_rules import CIDR_FUNCTION, cidr_contains
-from analizator.detect.zircolite_strict import STRICT, register
+from analizator.detect.zircolite_strict import STRICT, register, sqlite_text
 
 FULLTEXT = [{"table": "logs", "field": "_sigma_fulltext", "representation": "source-values-v1"}]
 FUNCTIONS = frozenset("""
@@ -258,9 +258,12 @@ class Projection:
     def _regexp(self, pattern: str, value: Any) -> int | None:
         if value is None:
             return 0 if self.strict else None
-        if pattern not in self.regexes or len(str(value)) > 65536:
+        if pattern not in self.regexes or (isinstance(value, bytes) and len(value) > 65536):
             raise ValueError("unapproved regex or oversized input")
-        return int(self.regexes[pattern].search(str(value)) is not None)
+        text = sqlite_text(value) if self.strict else str(value)
+        if len(text) > 65536:
+            raise ValueError("unapproved regex or oversized input")
+        return int(self.regexes[pattern].search(text) is not None)
 
     def close(self) -> None:
         self.db.close()
