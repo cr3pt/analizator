@@ -2,8 +2,10 @@
 import hashlib
 import json
 import re
+import sqlite3
 from collections import Counter
 from collections.abc import Iterable, Iterator
+from contextlib import ExitStack, closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,7 @@ from analizator.detect.sigma_rule import Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
 from analizator.detect.windows_correlation import Plan, Scan, chainsaw, correlation, legacy
 from analizator.detect.windows_sigma import ALIASES, compile_windows, expand
+from analizator.detect.zircolite_plan import Pipeline, Projection, keyword, timestamp
 from analizator.detect.zircolite_rules import Parser
 
 MODULE = "detect.evtx_rules"
@@ -42,6 +45,7 @@ class Entry:
     plan: Plan | None = None
     generate: bool = False
     dependencies: tuple[str, ...] = ()
+    fulltext: bool = False
 
 
 @dataclass
@@ -57,6 +61,8 @@ class Pack:
     pending: list[Entry] = field(default_factory=list)
     links: dict[str, list[tuple[Entry, int]]] = field(default_factory=dict)
     hidden: set[str] = field(default_factory=set)
+    pipelines: list[tuple[Entry, Pipeline]] = field(default_factory=list)
+    incomplete: Counter[str] = field(default_factory=Counter)
 
     def resolve(self) -> None:
         for target in self.pending:
@@ -84,8 +90,8 @@ class Pack:
         try:
             if not isinstance(doc, dict) or not (doc.get("title") or doc.get("name")):
                 raise Unsupported("expected a named rule")
-            if doc.get("correlation_plan") or doc.get("fulltext") or ("aggregate" in doc and "filter" not in doc):
-                raise Unsupported("correlation or fulltext rule")
+            if "aggregate" in doc and "filter" not in doc:
+                raise Unsupported("aggregate requires Chainsaw filter")
             if doc.get("status") in ("deprecated", "unsupported") or doc.get("enabled") is False:
                 raise Unsupported("inactive rule")
             engine = "builtin" if builtin else "hayabusa_sigma"
@@ -93,8 +99,15 @@ class Pack:
             event_id = None
             matcher: Matcher
             plan = None
-            if "correlation" in doc:
-                plan = correlation(doc["correlation"])
+            pipeline = None
+            needs_text = False
+            if "correlation_plan" in doc or isinstance(doc.get("correlation"), dict) or doc.get("correlation"):
+                if "correlation_plan" in doc:
+                    engine = "zircolite"
+                    pipeline = Pipeline.parse(doc)
+                    needs_text = pipeline.fulltext
+                else:
+                    plan = correlation(doc["correlation"])
 
                 def never(event: dict[str, Any]) -> bool:
                     return False
@@ -109,11 +122,12 @@ class Pack:
                     event_id = doc["filter"].get("Event.System.EventID")
             elif "rule" in doc and "detection" not in doc:
                 engine = "zircolite"
-                if doc.get("schema_version", 1) not in (1, 2):
-                    raise Unsupported("unsupported Zircolite schema")
+                needs_text = keyword(doc)
                 queries = doc["rule"]
                 if not isinstance(queries, list) or not queries or not all(isinstance(q, str) for q in queries):
                     raise Unsupported("expected rule array")
+                if not needs_text and any("_sigma_fulltext" in q.lower() for q in queries):
+                    raise Unsupported("missing fulltext requirement")
                 tests = [Parser(q).compile() for q in queries]
 
                 def check_queries(event: dict[str, Any]) -> bool:
@@ -148,8 +162,12 @@ class Pack:
             rule = Rule(data["id"], str(data["title"])[:300], data["level"], str(doc.get("status", "")),
                         {k: str(v).lower() for k, v in ls.items() if k in ("service", "category")},
                         [tag for tag in (doc.get("tags") or []) if isinstance(tag, str)], matcher, path)
-            entry = Entry(rule, engine, digest, plan)
+            entry = Entry(rule, engine, digest, plan, fulltext=needs_text)
             self.fingerprints.add(digest)
+            if pipeline:
+                self.pipelines.append((entry, pipeline))
+                self.counts[engine] += 1
+                return
             if plan and plan.refs:
                 entry.generate = doc["correlation"].get("generate") is True
                 self.pending.append(entry)
@@ -166,6 +184,24 @@ class Pack:
 
     def match(self, rows: Iterable[dict[str, Any]]) -> Iterator[Artifact]:
         self.resolve()
+        self.incomplete.clear()
+        with ExitStack() as stack:
+            db = None
+            if self.pipelines:
+                columns = [k for _, p in self.pipelines for k in p.columns]
+                db = stack.enter_context(closing(Projection(columns)))
+            yield from self._stream(rows, db)
+            if db is not None:
+                for entry, pipeline in self.pipelines:
+                    if pipeline.fulltext and self.incomplete[entry.rule.path]:
+                        continue
+                    try:
+                        for row, info in db.run(pipeline):
+                            yield _artifact(entry, row, info)
+                    except (sqlite3.Error, ValueError, TypeError, OverflowError) as exc:
+                        raise ValueError(f"{entry.rule.path}: correlation failed: {exc}") from exc
+
+    def _stream(self, rows: Iterable[dict[str, Any]], db: Projection | None) -> Iterator[Artifact]:
         scans: dict[str, tuple[Entry, Scan]] = {}
         for row in rows:
             hits: dict[str, tuple[Entry, set[int]]] = {}
@@ -188,6 +224,21 @@ class Pack:
             for key, item in (d.get("system_fields") or {}).items():
                 fields[key] = item
             lower = None
+            if self.counts["zircolite"]:
+                lower = {k.lower(): v for k, v in fields.items()}
+                lower.pop("_sigma_fulltext", None)
+                lower["systemtime"] = timestamp(row["timestamp_ns"])
+                if isinstance(d.get("source_values_v1"), str):
+                    lower["_sigma_fulltext"] = d["source_values_v1"]
+                if db is not None:
+                    if "_sigma_fulltext" not in lower:
+                        for owner, pipeline in self.pipelines:
+                            if pipeline.fulltext:
+                                self.incomplete[owner.rule.path] += 1
+                    try:
+                        db.add(row, lower)
+                    except sqlite3.Error as exc:
+                        raise ValueError(f"Zircolite projection failed: {exc}") from exc
             for group in (self.indexed.get(str(d.get("event_id")), []), self.general):
                 for entry in group:
                     rule = entry.rule
@@ -197,8 +248,10 @@ class Pack:
                         continue
                     event = fields
                     if entry.engine == "zircolite":
-                        if lower is None:
-                            lower = {k.lower(): v for k, v in fields.items()}
+                        assert lower is not None
+                        if entry.fulltext and "_sigma_fulltext" not in lower:
+                            self.incomplete[rule.path] += 1
+                            continue
                         event = lower
                     if not rule.match(event):
                         continue

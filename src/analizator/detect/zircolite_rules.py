@@ -9,7 +9,7 @@ from analizator.detect.sigma_rule import Unsupported
 
 _ASCII = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 Predicate = Callable[[dict[str, Any]], bool | None]
-_TOKEN = re.compile(r"""\s*('(?:''|[^'])*'|"[a-zA-Z_]\w*"|[a-zA-Z_]\w*|-?[0-9]+(?:\.[0-9]+)?|!=|<>|==|<=|>=|[=<>(),])""")
+_TOKEN = re.compile(r"""\s*('(?:''|[^'])*'|"[a-zA-Z_]\w*"|`[a-zA-Z_]\w*`|[a-zA-Z_]\w*|-?[0-9]+(?:\.[0-9]+)?|!=|<>|==|<=|>=|[=<>(),])""")
 _HEADER = re.compile(r"\s*SELECT\s+\*\s+FROM\s+logs\s+WHERE\s+", re.I)
 
 
@@ -78,9 +78,20 @@ class Parser:
         if self.take("NOT"):
             inner = self.atom()
             return lambda event: None if (value := inner(event)) is None else not value
-        name = self.pop().strip('"').lower()
+        if self.take("COALESCE"):
+            if not self.take("("):
+                raise Unsupported("expected COALESCE expression")
+            operand = self.expr()
+            if not self.take(","):
+                raise Unsupported("expected COALESCE fallback")
+            default = self.pop()
+            if default not in ("0", "1") or not self.take(")"):
+                raise Unsupported("expected boolean COALESCE fallback")
+            return lambda event: default == "1" if (v := operand(event)) is None else v
+        name = self.pop().strip('"`').lower()
         if not name.isidentifier():
             raise Unsupported("invalid field")
+
         def collation() -> bool:
             if self.take("NOCASE"):
                 return True
@@ -136,8 +147,8 @@ class Parser:
                     values.add(self.literal())
                 if not self.take(")"):
                     raise Unsupported("invalid IN list")
-            elif self.pos < len(self.tokens) and self.tokens[self.pos].strip('"').isidentifier():
-                other = self.pop().strip('"').lower()
+            elif self.pos < len(self.tokens) and self.tokens[self.pos].strip('"`').isidentifier():
+                other = self.pop().strip('"`').lower()
                 if other in ("null", "true", "false"):
                     raise Unsupported("expected a column name")
 

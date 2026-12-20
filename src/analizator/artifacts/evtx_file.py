@@ -69,6 +69,29 @@ def _fields(el: Node | None) -> dict[str, Any]:
     return {k: (v[0] if isinstance(v, list) and len(v) == 1 else v) for k, v in out.items()}
 
 
+def source_values(root: Node) -> str | None:
+    """Collect scalar values before clipping or adding case and detection metadata."""
+    values: list[str] = []
+    remaining = 65536
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        scalars = [node.attrs[k] for k in sorted(node.attrs) if k != "Name" or node.name != "Data"]
+        scalars.extend(c for c in node.children if not isinstance(c, Node))
+        for value in scalars:
+            if value is None:
+                continue
+            text = _str(value)
+            remaining -= len(text.encode("utf-8")) + 1
+            if remaining < 0:
+                return None
+            values.append(text)
+        children = [c for c in node.children if isinstance(c, Node)]
+        stack.extend(reversed(sorted(children, key=lambda n: str(n.attrs.get("Name", n.name))
+                                     if n.name == "Data" else n.name)))
+    return "\n".join(values)
+
+
 def to_event(root: Node) -> dict[str, Any] | None:
     sys_el = next((c for c in root.children if isinstance(c, Node) and c.name == "System"), None)
     if sys_el is None:
@@ -94,6 +117,7 @@ def to_event(root: Node) -> dict[str, Any] | None:
         ev["process_id"] = _str(s["Execution"].attrs.get("ProcessID"))
     data = next((c for c in root.children if isinstance(c, Node) and c.name in ("EventData", "UserData")), None)
     ev["user_data"] = data is not None and data.name == "UserData"
+    ev["source_values_v1"] = source_values(root)
     ev["fields"] = _fields(data)
     return ev
 
