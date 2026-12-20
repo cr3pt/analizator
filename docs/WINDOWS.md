@@ -20,7 +20,7 @@ Po skanie opcja `--evtx-rules` sprawdza **wszystkie zapisane EVTX w sprawie**, r
 |---|---|
 | [Hayabusa i Sigma](https://github.com/Yamato-Security/hayabusa-rules) | YAML z warunkami Sigma, porównywaniem pól (fieldref, equalsfield, endswithfield), base64offset, wide, utf16le/be, expand i korelacjami. Pola systemowe i nazwane pola zdarzenia. Wybrane aliasy, m.in. ProviderName, ComputerName i RecordID. |
 | [Chainsaw](https://github.com/WithSecureOpenSource/chainsaw) | YAML `kind: evtx`. Filtry, porównania liczbowe, grupy z and/or/not, nawiasy, all i of dla list map oraz aggregate.count z fields. Mapy oznaczają koniunkcję, listy alternatywę. Dopasowania dokładne, gwiazdka na brzegach tekstu, prefiksy i oraz ? dla dopasowania bez rozróżniania wielkości liter i regex. |
-| [Zircolite](https://github.com/wagga40/Zircolite) | Tablica JSON z listą `rule` w schemacie 1 lub 2. Własny parser prostych warunków SELECT * FROM logs WHERE. Obsługuje równość, nierówność, IN, LIKE z ESCAPE, IS NULL, REGEXP, BETWEEN, NOT IN, NOT LIKE, porównania liczb i pól, COLLATE BINARY i NOCASE, nawiasy i logikę AND/OR/NOT. Tekst SQL nie jest przekazywany do bazy sprawy. |
+| [Zircolite](https://github.com/wagga40/Zircolite) | Tablica JSON z listą `rule` w schemacie 1, 2 lub 3 albo planem `correlation_plan` w wersji 2 lub 3. Własny parser prostych warunków SELECT * FROM logs WHERE. Obsługuje równość, nierówność, IN, LIKE z ESCAPE, IS NULL, COALESCE z wartością 0 lub 1, REGEXP, BETWEEN, NOT IN, NOT LIKE, porównania liczb i pól, COLLATE BINARY i NOCASE, nawiasy i logikę AND/OR/NOT. Tekst SQL nie jest przekazywany do bazy sprawy. |
 
 ### Korelacje i listy lokalne
 
@@ -33,7 +33,17 @@ Reguły Hayabusa i Sigma mogą odwoływać się do innych definicji przez nazwę
 - Dla `Name|expand: '%hosts%'` przygotuj `config/expand/hosts.txt` w katalogu zestawu lub obok wybranego pliku reguł. Wpisz po jednej wartości w wierszu. Puste wiersze i komentarze zaczynające się od # są pomijane. Brak listy powoduje pominięcie reguły. Dopuszczalny jest jeden rodzaj znacznika na wartość.
 - Nowe skany zapisują dodatkowe pola systemowe, m.in. numeryczne Level, Version, Keywords i ExecutionThreadID. Starsze sprawy mogą wymagać ponownego skanowania, jeśli reguły zależą od tych pól.
 
-Formaty tych narzędzi mają szerszą semantykę. Nie ma pełnej interpretacji Tau, zagnieżdżonych korelacji, planów correlation_plan i fulltext Zircolite, funkcji SQL, przekształceń i mapowań wszystkich pól ani pełnej zgodności dialektów regex. Obsługiwane są wartości widoczne w znormalizowanym rekordzie EVTX. Brak pola, inny alias lub typ danych może zmienić wynik. Przed wnioskowaniem o braku zdarzenia sprawdź źródło, liczbę wczytanych reguł oraz przyczyny pominięć. Limit pliku YAML wynosi 1 MiB, JSON 64 MiB. Używaj zaufanych reguł, ponieważ wyrażenia regularne mogą być kosztowne.
+### Zircolite i wyszukiwanie pełnotekstowe
+
+Uruchom `analizator evtx-rules --case sprawa.noindex --rules zestaw.json --show-skipped`. W przypadku planu program sprawdza jego etapy na pustej bazie, a następnie analizuje zdarzenia w prywatnej bazie SQLite w pamięci. Przyjmuje jedno źródło `logs` z identyfikatorem `row_id`. Ogranicza odczyt do zadeklarowanych kolumn i wyników wcześniejszych etapów. Tworzeniem tabel i indeksów zarządza Analizator. Polecenia z pól cleanup i diagnostics są ignorowane. Alert zawiera identyfikatory źródłowych artefaktów, grupę, metrykę i granice okna. Rekordem głównym jest ostatnie zdarzenie.
+
+Nowy skan EVTX zapisuje tekst wartości BinXML przed skróceniem pól. Plan lub reguła w schemacie 3 musi deklarować `source-values-v1` dla `logs._sigma_fulltext`. Kolejność i reprezentacja wartości BinXML mogą różnić się od danych po konwersji do JSON w innych parserach. Limit tekstu jednego zdarzenia wynosi 64 KiB. Zapis tekstu zwiększa rozmiar sprawy.
+
+W starszych sprawach lub po przekroczeniu limitu tekstu raport `missing_source_values` wskazuje liczbę niekompletnych rekordów dla danej reguły. Reguła pojedynczego zdarzenia pomija taki rekord. Plan pełnotekstowy pomija wtedy całą korelację, aby nie wyciągać wniosków z niepełnego okna. Dla starszych danych wykonaj nowy skan EVTX w osobnej sprawie.
+
+Limity obejmują 64 etapy, 256 kolumn na plan, 512 kolumn łącznie, 10 000 dowodów na alert i 65 536 stron bazy w pamięci. Limit stron nie obejmuje całej pamięci procesu. Po przekroczeniu budżetu instrukcji SQLite analiza przerywa się i transakcja wyników jest wycofywana. Używaj zaufanych zestawów. Plany wymagające dodatkowych źródeł lub funkcji spoza dozwolonej listy, w tym REGEXP wewnątrz planu, są pomijane.
+
+Formaty tych narzędzi mają szerszą semantykę. Nie ma pełnej interpretacji Tau, zagnieżdżonych korelacji, wszystkich planów Zircolite, funkcji SQL, przekształceń i mapowań wszystkich pól ani pełnej zgodności dialektów regex. Obsługiwane są wartości widoczne w znormalizowanym rekordzie EVTX. Brak pola, inny alias lub typ danych może zmienić wynik. Przed wnioskowaniem o braku zdarzenia sprawdź źródło, liczbę wczytanych reguł oraz przyczyny pominięć. Limit pliku YAML wynosi 1 MiB, JSON 64 MiB. Używaj zaufanych reguł, ponieważ wyrażenia regularne mogą być kosztowne.
 
 ## Aktywność na osi czasu
 

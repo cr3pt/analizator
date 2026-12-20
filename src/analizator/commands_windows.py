@@ -30,6 +30,8 @@ def apply_rules(case: Any, pack: Any, root: str) -> dict[str, Any]:
     stats = case.db.store_evtx_rules(pack.match(case.db.iter_evtx())) if pack.counts else {}
     summary = {"rules": dict(pack.counts), "skipped": len(pack.skipped), "stored": sum(stats.values()),
                "by_severity": dict(stats), "rules_sha256": digest}
+    if pack.incomplete:
+        summary["missing_source_values"] = dict(pack.incomplete)
     case.audit.append(case.examiner, "evtx_rules", root, sha256=digest, details=summary)
     return summary
 
