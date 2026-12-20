@@ -9,6 +9,12 @@ event data, plus EventID, Provider_Name, Channel and Computer as Sigma's Windows
 from typing import Any
 
 SERVICES = {
+    "microsoft-windows-ntfs/operational": "ntfs",
+    "microsoft-windows-dfsn-server/admin": "dfsn-server",
+    "microsoft-windows-vhdmp-operational": "vhdmp",
+    "powershellcore/operational": "powershell",
+    "microsoft-windows-terminalservices-gateway/operational": "terminalservices-gateway",
+    "microsoft-windows-terminalservices-rdpclient/operational": "terminalservices-rdpclient",
     "security": "security", "system": "system", "application": "application",
     "windows powershell": "powershell-classic", "microsoft-windows-powershell/operational": "powershell",
     "microsoft-windows-sysmon/operational": "sysmon", "microsoft-windows-taskscheduler/operational": "taskscheduler",
@@ -56,7 +62,7 @@ def _categories(eid: int | None, provider: str, channel: str) -> set[str]:
         return cats
     if channel == "security" and eid == 4688:
         return {"process_creation"}
-    if channel == "microsoft-windows-powershell/operational":
+    if channel in ("microsoft-windows-powershell/operational", "powershellcore/operational"):
         return {4103: {"ps_module"}, 4104: {"ps_script"}}.get(eid or 0, set())
     if channel == "windows powershell":
         return {400: {"ps_classic_start"}, 600: {"ps_classic_provider_start"}, 800: {"ps_classic_script"}}.get(eid or 0, set())

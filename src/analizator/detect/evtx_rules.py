@@ -1,4 +1,5 @@
 """Local EVTX rules. Consume the case event stream without opening a host EVTX."""
+import csv
 import hashlib
 import json
 import re
@@ -21,6 +22,7 @@ from analizator.detect.chainsaw_rules import (
     required_event_ids,
     tau_fields,
 )
+from analizator.detect.hayabusa_fields import DEFAULTS, read_aliases, render, view
 from analizator.detect.sigma_match import SEVERITY
 from analizator.detect.sigma_rule import Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
@@ -53,6 +55,7 @@ class Entry:
     generate: bool = False
     dependencies: tuple[str, ...] = ()
     fulltext: bool = False
+    details: str = ""
     columns: list[tuple[str, Read]] = field(default_factory=list)
 
 
@@ -64,6 +67,8 @@ class Pack:
     counts: Counter[str] = field(default_factory=Counter)
     fingerprints: set[str] = field(default_factory=set)
 
+    aliases: dict[str, str] = field(default_factory=lambda: dict(DEFAULTS))
+    alias_digest: str = ""
     expansions: dict[str, list[str]] = field(default_factory=dict)
     symbols: dict[str, list[Entry]] = field(default_factory=dict)
     pending: list[Entry] = field(default_factory=list)
@@ -104,6 +109,8 @@ class Pack:
                 raise Unsupported("inactive rule")
             engine = "builtin" if builtin else "hayabusa_sigma"
             data = dict(doc)
+            native = str(doc.get("ruletype", "")).lower() == "hayabusa"
+            explicit_channel = False
             event_ids: set[str] = set()
             matcher: Matcher
             plan = None
@@ -148,12 +155,17 @@ class Pack:
                 if "|expand" in str(det):
                     det = expand(det, self.expansions)
                     doc = dict(doc, detection=det)
+                if native and "condition" not in det and len(det) == 1:
+                    det = dict(det, condition=next(iter(det)))
                 det, plan = legacy(det)
                 sel = det.get(det["condition"]) if isinstance(det.get("condition"), str) else None
+                explicit_channel = native and isinstance(sel, dict) and isinstance(sel.get("Channel"), str)
                 if isinstance(sel, dict) and str(sel.get("EventID")).isdecimal():
                     event_ids.add(str(sel["EventID"]))
                 matcher = compile_windows(det)
             digest = hashlib.sha256(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()
+            if engine == "hayabusa_sigma" and self.alias_digest:
+                digest = hashlib.sha256((digest + self.alias_digest).encode()).hexdigest()
             if digest in self.fingerprints:
                 raise Unsupported("duplicate rule")
             data.setdefault("title", doc.get("name"))
@@ -169,7 +181,11 @@ class Pack:
             rule = Rule(data["id"], str(data["title"])[:300], data["level"], str(doc.get("status", "")),
                         {k: str(v).lower() for k, v in ls.items() if k in ("service", "category")},
                         [tag for tag in (doc.get("tags") or []) if isinstance(tag, str)], matcher, path)
+            if explicit_channel:
+                rule.logsource.pop("service", None)
             entry = Entry(rule, engine, digest, plan, fulltext=needs_text)
+            if engine == "hayabusa_sigma" and isinstance(doc.get("details"), str):
+                entry.details = doc["details"][:8192]
             if engine == "chainsaw":
                 entry.columns = output_columns(doc.get("fields"))
             self.fingerprints.add(digest)
@@ -224,7 +240,7 @@ class Pack:
             for alias, original in ALIASES.items():
                 if original in fields:
                     fields.setdefault(alias, fields[original])
-            if d.get("user_data"):
+            if d.get("user_data") and "user_paths" not in d:
                 for key, value in (d.get("fields") or {}).items():
                     fields.setdefault("UserData" + key, value)
                     if key in ("Channel", "SubjectUserName"):
@@ -234,6 +250,7 @@ class Pack:
             for key, item in (d.get("system_fields") or {}).items():
                 fields[key] = item
             tau = tau_fields(d, fields) if self.counts["chainsaw"] else {}
+            hay = view(d, fields, self.aliases) if self.counts["hayabusa_sigma"] else fields
             lower = None
             if self.counts["zircolite"]:
                 lower = {k.lower(): v for k, v in fields.items()}
@@ -258,6 +275,8 @@ class Pack:
                             "category" in ls and ls["category"] not in categories):
                         continue
                     event = tau if entry.engine == "chainsaw" else fields
+                    if entry.engine == "hayabusa_sigma":
+                        event = hay
                     if entry.engine == "zircolite":
                         assert lower is not None
                         if entry.fulltext and "_sigma_fulltext" not in lower:
@@ -274,6 +293,8 @@ class Pack:
                         hits[entry.digest] = (entry, {0})
                     elif entry.digest not in self.hidden:
                         hit = _artifact(entry, row, {})
+                        if entry.details:
+                            hit.data["details"] = render(entry.details, event)
                         if entry.columns:
                             hit.data["display_fields"] = display_values(entry.columns, event)
                         yield hit
@@ -281,7 +302,7 @@ class Pack:
                 if digest not in scans:
                     assert target.plan is not None
                     scans[digest] = target, Scan(target.plan)
-                info = scans[digest][1].add(row, tau if target.engine == "chainsaw" else fields, matched)
+                info = scans[digest][1].add(row, tau if target.engine == "chainsaw" else hay, matched)
                 if info:
                     yield _artifact(target, row, info)
         for target, scan in scans.values():
@@ -295,7 +316,11 @@ def _artifact(entry: Entry, row: dict[str, Any], extra: dict[str, Any]) -> Artif
     if extra:
         if entry.dependencies:
             extra["source_rule_sha256"] = entry.dependencies
-        key += ":" + hashlib.sha256(json.dumps(extra, sort_keys=True).encode()).hexdigest()
+        identity = extra
+        if "first_artifact_id" in extra:
+            # Adding navigation metadata must not duplicate alerts from an earlier scan.
+            identity = {k: v for k, v in extra.items() if k not in ("artifact_ids", "omitted_artifact_ids")}
+        key += ":" + hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     return Artifact(MODULE, KIND, row["source_path"], row["timestamp_ns"], {
         "engine": entry.engine, "title": rule.title, "severity": SEVERITY[rule.level],
         "rule_id": rule.id, "rule_file": rule.path, "rule_sha256": entry.digest,
@@ -319,6 +344,14 @@ def load(root: str) -> Pack:
     if not base.exists():
         raise ValueError(f"rules not found: {root}")
     folder = (base if base.is_dir() else base.parent) / "config" / "expand"
+    alias_file = folder.parent / "eventkey_alias.txt"
+    try:
+        configured = read_aliases(alias_file)
+    except (OSError, ValueError, csv.Error) as exc:
+        raise ValueError(f"{alias_file}: {exc}") from exc
+    if configured:
+        pack.aliases.update(configured)
+        pack.alias_digest = hashlib.sha256(json.dumps(configured, sort_keys=True).encode()).hexdigest()
     if not folder.is_symlink() and not folder.parent.is_symlink():
         for item in sorted(folder.glob("*.txt")):
             try:
