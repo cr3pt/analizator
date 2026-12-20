@@ -189,8 +189,14 @@ def _field(key: str, value: Any, resolve: Resolver | None = None, *, native: boo
         mods.remove("neq")
         positive = _field("|".join([name, *mods]), value, resolve, native=native)
         return lambda e: not positive(e)
+    if native and "exists" in mods:
+        if not name or mods != ["exists"] or str(value).lower() not in ("true", "false"):
+            raise Unsupported("expected a boolean for exists")
+        want = str(value).lower() == "true"
+        return lambda e: (e.get(name) is not None) == want
     if name and not mods and isinstance(value, dict) and value:
-        checks = [_special(name, k, v, resolve) for k, v in value.items()]
+        checks = [_field(name, v, resolve, native=True) if native and k == "value" and not isinstance(v, (dict, list))
+                  else _special(name, k, v, resolve) for k, v in value.items()]
         return lambda e: all(check(e) for check in checks)
     if name and not mods and isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
         alternatives = [_field(name, v, resolve, native=native) for v in value]
@@ -198,6 +204,12 @@ def _field(key: str, value: Any, resolve: Resolver | None = None, *, native: boo
     vals = value if isinstance(value, list) else [value]
     if not vals or any(isinstance(v, (dict, list)) for v in vals):
         raise Unsupported("empty or nested value")
+    if native and name and not mods and None in vals:
+        others = [v for v in vals if v is not None]
+        if not others:
+            return lambda e: e.get(name) is None
+        check_other = selection({name: others})
+        return lambda e: e.get(name) is None or check_other(e)
     if native and "windash" in mods:
         return _windash(name, mods, vals)
     if {"fieldref", "equalsfield", "endswithfield"}.intersection(mods):

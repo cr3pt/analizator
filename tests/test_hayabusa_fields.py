@@ -107,6 +107,55 @@ class HayabusaFields(TestCase):
 
 
 class HayabusaConditions(TestCase):
+    def test_exists_empty_and_absent(self):
+        def event(i, present):
+            system = [Node("EventID", children=[1])]
+            if present:
+                system.extend([Node("Channel"), Node("Computer"), Node("Provider", attrs={"Name": ""})])
+            data = [Node("Data", attrs={"Name": "Note"})] if present else []
+            root = Node("Event", children=[Node("System", children=system), Node("EventData", children=data)])
+            return dict(row(i), data=json.loads(json.dumps(to_event(root))))
+
+        rows = [event(1, True), event(2, False)]
+        for field in ("Channel", "ComputerName", "ProviderName", "CustomChannel", "Note", "CustomNote"):
+            for suffix, value, expected in [("|exists", True, [1]), ("|exists", "FALSE", [2]),
+                                            ("|exists|neq", False, [1]), ("", None, [2]),
+                                            ("", [None, "other"], [2]), ("", {"value": None}, [2])]:
+                with self.subTest(field=field, suffix=suffix, value=value):
+                    pack = Pack()
+                    pack.aliases.update(CustomChannel="Event.System.Channel", CustomNote="Event.EventData.Note")
+                    pack.add({"title": "presence", "ruletype": "Hayabusa",
+                              "detection": {"s": {field + suffix: value}}}, "presence")
+                    self.assertFalse(pack.skipped)
+                    self.assertEqual([h.data["artifact_id"] for h in pack.match(rows)], expected)
+
+    def test_exists_values_and_sigma_isolation(self):
+        pack = Pack()
+        pack.add({"title": "native", "ruletype": "Hayabusa",
+                  "detection": {"s": {"Note|exists": True}}}, "native")
+        sigma(pack, "sigma", {"Note|exists": True})
+        rows = [row(i, Note=v) for i, v in enumerate(["", 0, False, None], 1)]
+        rows.append(row(5))
+        self.assertCountEqual([(h.data["title"], h.data["artifact_id"]) for h in pack.match(rows)],
+                              [("native", 1), ("native", 2), ("native", 3), ("sigma", 2), ("sigma", 3)])
+
+    def test_legacy_empty_system_defaults(self):
+        pack = Pack()
+        pack.add({"title": "absent", "ruletype": "Hayabusa",
+                  "detection": {"s": {"Channel|exists": False, "SecurityUserID": None}}}, "absent")
+        legacy = row(1)
+        legacy["data"].update(channel="", user_sid="")
+        self.assertEqual(len(list(pack.match([legacy]))), 1)
+        legacy["data"]["tau_system"] = {"Security_attributes.UserID": ""}
+        self.assertFalse(list(pack.match([legacy])))
+
+    def test_invalid_exists(self):
+        for value in ("yes", 1, None):
+            pack = Pack()
+            pack.add({"title": "bad", "ruletype": "Hayabusa",
+                      "detection": {"s": {"Note|exists": value}}}, "bad")
+            self.assertIn("bad", pack.skipped)
+
     def test_unsigned_comparisons(self):
         # Hayabusa numeric.rs uses usize for both operands on 64-bit targets.
         n = 2**53

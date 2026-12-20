@@ -331,6 +331,7 @@ class Pack:
         if db is not None:
             need_ecs |= any(k.startswith("process.") for k in db.cols)
         ordinary = {k: v for k, v in self.aliases.items() if not v.startswith("Event.UserData.")}
+        system_aliases = {k: v for k, v in ordinary.items() if v.startswith("Event.System.")}
         for row in rows:
             d = row["data"]
             eid = str(d.get("event_id"))
@@ -393,7 +394,7 @@ class Pack:
                         event = hay
                         if entry.native:
                             if native_fields is None:
-                                native_fields = native_view(d, hay)
+                                native_fields = native_view(d, hay, system_aliases)
                             event = native_fields
                     elif entry.engine == "zircolite":
                         assert lower is not None
