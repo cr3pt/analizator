@@ -72,3 +72,33 @@ class HayabusaFields(TestCase):
         self.assertEqual(hit.data["artifact_ids"], [*range(1, 128), 130])
         self.assertEqual(hit.data["omitted_artifact_ids"], 2)
         self.assertEqual(hit.data["count"], 130)
+
+
+class HayabusaConditions(TestCase):
+    def test_negate_after_comparison(self):
+        for key, value in [("Channel|neq", "sec*"), ("Channel|re|i|neq", "^SEC"),
+                           ("EventID|gt|neq", 4624), ("Channel|contains|neq", "CUR"),
+                           ("IpAddress|cidr|neq", "192.0.2.0/24"),
+                           ("Channel|fieldref|contains|neq", "Part")]:
+            with self.subTest(key=key):
+                pack = Pack()
+                sigma(pack, "test", {key: value})
+                self.assertFalse(pack.skipped)
+                self.assertFalse(list(pack.match([row(1, ip="192.0.2.1", Part="cur")])))
+                event = row(2, 4624)
+                event["data"]["channel"] = "System"
+                self.assertEqual(len(list(pack.match([event]))), 1)
+
+    def test_min_length_bytes(self):
+        pack = Pack()
+        pack.add({"title": "length", "ruletype": "Hayabusa",
+                  "detection": {"s": {"CommandLine": {"min_length": 4}}}}, "length")
+        hits = list(pack.match([row(1), row(2, CommandLine="aą"), row(3, CommandLine=["x", "łó"])]))
+        self.assertEqual([hit.data["artifact_id"] for hit in hits], [3])
+
+    def test_reject_ambiguous_conditions(self):
+        for key, value in [("A|neq", ["a", "b"]), ("|neq", "a"), ("A|neq|neq", "a"),
+                           ("A", {"min_length": True}), ("A", {"min_length": -1})]:
+            pack = Pack()
+            sigma(pack, "bad", {key: value})
+            self.assertIn("bad", pack.skipped)
