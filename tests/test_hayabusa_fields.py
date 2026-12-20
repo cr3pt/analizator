@@ -12,6 +12,38 @@ from tests.test_windows_rule_compatibility import row, sigma
 
 
 class HayabusaFields(TestCase):
+    def test_windash_option_prefixes(self):
+        # Hayabusa matchers/tests.rs and the default windash_characters.txt.
+        for mods, pattern, command, expected in [
+            ("contains", " /accepteula", "tool /c app -accepteula", True),
+            ("contains", "-a -b -c -d -e -f", "tool /a –b —c ―d -e /f", True),
+            ("contains", " -param-name", "tool /param-name", True),
+            ("contains", " -param-name", "tool /param/name", False),
+            ("contains", " -?", "tool /f", False),
+            ("startswith", "tool -", "tool /f", False),
+            ("endswith", " -f?", "tool /fx", True),
+            ("contains|cased", " -Foo", "tool /foo", False),
+            ("contains|cased", " -Foo", "tool /Foo", True),
+            ("contains|all", ["–addstore", "—test-test"], "tool /test-test -addstore", True),
+            ("contains|all", ["–addstore", "—test-test"], "tool /test/test -addstore", False),
+            ("", "tool -Ö", "tool /ö", True),
+            ("", "tool -Ö", "tool /ö extra", False),
+        ]:
+            with self.subTest(pattern=pattern, command=command):
+                pack = Pack()
+                key = "CommandLine|windash" + ("|" + mods if mods else "")
+                pack.add({"title": "options", "ruletype": "Hayabusa",
+                          "detection": {"s": {key: pattern}}}, "options")
+                self.assertFalse(pack.skipped)
+                self.assertEqual(len(list(pack.match([row(1, CommandLine=command)]))), int(expected))
+
+    def test_windash_sigma_unchanged(self):
+        pack = Pack()
+        sigma(pack, "sigma", {"CommandLine|contains|windash": " -flag"})
+        self.assertFalse(pack.skipped)
+        hits = list(pack.match([row(1, CommandLine="tool /flag"), row(2, CommandLine="tool -flag")]))
+        self.assertEqual([h.data["artifact_id"] for h in hits], [2])
+
     def test_gateway_alias_and_details(self):
         pack = Pack()
         pack.add({"title": "test", "ruletype": "Hayabusa", "details": "%RdsGtwUsername% %RdsGtwErrorCode%",

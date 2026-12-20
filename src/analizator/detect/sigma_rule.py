@@ -44,8 +44,11 @@ class Rule:
                      if re.fullmatch(r"attack\.t\d{4}(\.\d{3})?", t, re.I))
 
 
-def _wild(v: str, cased: bool) -> re.Pattern[str]:
+def _wild(v: str, cased: bool, *, option_prefixes: str = "") -> re.Pattern[str]:
     """Sigma wildcard string (* ? with \\ escapes) as an anchored regex."""
+    def word(c: str) -> bool:
+        return c.isalnum() or c == "_"
+
     out, i = [], 0
     while i < len(v):
         c = v[i]
@@ -53,7 +56,11 @@ def _wild(v: str, cased: bool) -> re.Pattern[str]:
             out.append(re.escape(v[i + 1]))
             i += 2
             continue
-        out.append(".*" if c == "*" else "." if c == "?" else re.escape(c))
+        if (c in option_prefixes and (i == 0 or not word(v[i - 1]))
+                and i + 1 < len(v) and word(v[i + 1])):
+            out.append("[" + re.escape(option_prefixes) + "]")
+        else:
+            out.append(".*" if c == "*" else "." if c == "?" else re.escape(c))
         i += 1
     return re.compile("".join(out), re.S | (0 if cased else re.I))
 
