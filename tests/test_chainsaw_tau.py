@@ -114,3 +114,39 @@ class NestedTau(TestCase):
         for expression in ("1.5 > int(X)", "1 == str(X)", "1.5 < flt(X) trailing"):
             with self.assertRaises(Unsupported):
                 compile_tau({"condition": expression})
+
+
+class TauCastTests(TestCase):
+    def test_rounding_and_i64_limits(self):
+        for value, expected in [(0.49999999999999994, 0), (0.5, 1), (-0.5, -1), (2.5, 3),
+                                (-2.5, -3), (2.9, 3), (1e30, 2**63 - 1), (-1e30, -(2**63))]:
+            with self.subTest(value=value):
+                for body in ({"int(N)": expected}, {"condition": f"int(N) == {expected}"},
+                             {"condition": f"{expected} == int(N)"}):
+                    self.assertTrue(compile_tau(body)({"N": value}))
+        self.assertFalse(compile_tau({"int(N)": 3})({"N": "2.5"}))
+        self.assertTrue(compile_tau({"int(N)": True})({"N": "1"}))
+
+    def test_invalid_is_false_and_missing_is_unknown(self):
+        compare = compile_tau({"condition": "not (int(X) == int(Y))"})
+        self.assertFalse(compare({"Y": "bad"}))
+        self.assertTrue(compare({"X": "bad"}))
+        self.assertFalse(compare({"X": 1}))
+        self.assertTrue(compare({"X": 1, "Y": None}))
+        self.assertFalse(compare({"X": 1, "Y": 0.5}))
+        check = compile_tau({"condition": "not A", "A": {"flt(N)": 1.0}})
+        self.assertFalse(check({}))
+        for invalid in (" 1", "1_0e-1", "１", None, "bad"):
+            self.assertTrue(check({"N": invalid}))
+        self.assertFalse(check({"N": "1e0"}))
+
+    def test_evtx_numeric_negation(self):
+        pack = pack_for({"condition": "not (int(Event.EventData.N) == 1)"})
+        events = [row(1), row(2, N="bad"), row(3, N="1"), row(4, N="2")]
+        self.assertEqual([x.data["artifact_id"] for x in pack.match(events)], [2, 4])
+
+    def test_incompatible_literals_and_nested_cast(self):
+        for body in ({"condition": "flt(N) == 1"}, {"int(N)": 1.5},
+                     {"condition": "A", "A": {"flt(foo)": {"bar": 1.0}}}):
+            with self.assertRaises(Unsupported):
+                compile_tau(body)

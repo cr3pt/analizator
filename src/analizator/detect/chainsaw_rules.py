@@ -91,6 +91,7 @@ def _value(value: Any) -> Callable[[Any], bool]:
 
 
 _MISSING = object()
+_INVALID = object()
 Test = Callable[[Event], bool | None]
 Read = Callable[[Event], Any]
 _CAST = r"(int|flt|str)\(\s*([^()]+?)\s*\)"
@@ -166,20 +167,31 @@ def _reader(path: str, evtx: bool) -> Read:
 
 
 def _cast(kind: str, value: Any) -> Any:
-    if value is _MISSING or value is None or isinstance(value, (dict, list)):
+    if value is _MISSING:
         return _MISSING
+    if value is None or isinstance(value, (dict, list)):
+        return _INVALID
     if kind == "str":
         return str(value).lower() if isinstance(value, bool) else str(value)
     try:
         if kind == "int":
             if isinstance(value, str) and not re.fullmatch(r"[+-]?[0-9]+", value):
-                return _MISSING
+                return _INVALID
+            if isinstance(value, float):
+                if not math.isfinite(value):
+                    return _INVALID
+                # Tau uses Rust's round() as i64: ties away from zero, then saturation.
+                fraction, whole = math.modf(value)
+                number = int(whole) + (fraction >= 0.5) - (fraction <= -0.5)
+                return max(-(2**63), min(number, 2**63 - 1))
             number = int(value)
-            return number if -(2**63) <= number < 2**63 else _MISSING
+            return number if -(2**63) <= number < 2**63 else _INVALID
+        if isinstance(value, str) and ("_" in value or not value.isascii() or value != value.strip()):
+            return _INVALID
         real = float(value)
-        return real if math.isfinite(real) else _MISSING
+        return real if math.isfinite(real) else _INVALID
     except (ValueError, TypeError, OverflowError):
-        return _MISSING
+        return _INVALID
 
 
 def _comparison(m: re.Match[str], evtx: bool) -> Test:
@@ -189,14 +201,17 @@ def _comparison(m: re.Match[str], evtx: bool) -> Test:
     left = _reader(lhs, evtx)
     right = _reader(rhs, evtx) if other else None
     expected = _cast(kind, literal)
-    if not other and expected is _MISSING:
+    if not other and (expected is _INVALID or (kind == "flt") != ("." in literal)):
         raise Unsupported("invalid Tau literal")
 
     def test(event: Event) -> bool | None:
         x = _cast(kind, left(event))
+        # Tau evaluates operands in order. Only absent fields propagate Missing.
+        if x is _MISSING or x is _INVALID:
+            return None if x is _MISSING else False
         y = _cast(kind, right(event)) if right else expected
-        if x is _MISSING or y is _MISSING:
-            return None
+        if y is _MISSING or y is _INVALID:
+            return None if y is _MISSING else False
         return COMPARE[op](x, y)
 
     return test
@@ -237,7 +252,9 @@ def _field(key: str, value: Any, evtx: bool, prefix: str) -> Test:
     vals = value if isinstance(value, list) else [value]
     if not vals or (op in ("all", "of") and len({type(v) for v in vals}) != 1):
         raise Unsupported("empty or mixed Tau quantifier")
-    tests = [_value(v) for v in vals]
+    if op == "int" and any(isinstance(v, float) for v in vals):
+        raise Unsupported("float literal in Tau integer comparison")
+    tests = [_value(int(v) if op == "int" and isinstance(v, bool) else v) for v in vals]
 
     def check(event: Event) -> bool | None:
         raw = read(event)
@@ -245,9 +262,9 @@ def _field(key: str, value: Any, evtx: bool, prefix: str) -> Test:
             return False if op == "not" else None
         items = raw if isinstance(raw, list) else [raw]
         if op in ("int", "flt", "str"):
-            items = [x for v in items if (x := _cast(op, v)) is not _MISSING]
+            items = [x for v in items if (x := _cast(op, v)) is not _INVALID]
             if not items:
-                return None
+                return False
         result = _combine((any(test(item) for item in items) for test in tests), threshold)
         return result is False if op == "not" else result
 
