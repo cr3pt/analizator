@@ -37,6 +37,8 @@ Reguły Hayabusa i Sigma mogą odwoływać się do innych definicji przez nazwę
 
 Dla reguł oznaczonych `ruletype: Hayabusa` pojedyncza selekcja może występować bez `condition`. Gdy reguła wprost wymaga konkretnego kanału Windows w jedynej wskazanej selekcji, warunek Channel ma pierwszeństwo przed opisem service. Dla pozostałych reguł nadal stosowane są filtry źródła. Rozpoznawane są m.in. kanały PowerShell Core, NTFS, DFSN, VHDMP i Terminal Services Gateway.
 
+Modyfikator `neq` odwraca wynik porównania pojedynczej wartości, np. `Channel|contains|neq: PowerShell`. Brak pola spełnia negację zwykłego porównania z tekstem. Listy wartości z `neq` są pomijane. Zapis `CommandLine: {min_length: 100}` wymaga co najmniej 100 bajtów UTF-8 w jednej wartości pola.
+
 Wbudowane aliasy UserData rozróżniają gałęzie XML na podstawie ścieżek z nowych skanów. Przy wczytywaniu katalogu reguł lub pliku program szuka obok niego konfiguracji `config/eventkey_alias.txt` względem katalogu zestawu lub katalogu zawierającego plik. Format CSV ma nagłówek `Alias,EventKey`. Nieprawidłowy plik przerywa ładowanie. Zmiana mapowania wpływa na skrót użyty do deduplikacji trafień Hayabusa i Sigma. Wybierz katalog główny zestawu, aby wczytać wspólną konfigurację.
 
 Pojedyncze trafienia zachowują opis `details` po podstawieniu pól zdarzenia. W szablonach Hayabusy `%Data[1]%` oznacza pierwszy element. Brak wartości jest oznaczony jako `n/a`. W widoku rekordów źródłowych dla korelacji można przejść do zapisanych zdarzeń. Dla nowych liczników z oknem czasowym zapisujemy do 128 identyfikatorów, w tym pierwszy i ostatni. Pole `omitted_artifact_ids` podaje liczbę pominiętych identyfikatorów. Limit nie zmienia wyniku zliczania.

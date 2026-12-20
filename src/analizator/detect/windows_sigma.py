@@ -70,6 +70,17 @@ def _encoded(name: str, mods: list[str], value: Any) -> Matcher:
 
 def _field(key: str, value: Any) -> Matcher:
     name, *mods = key.split("|")
+    if "neq" in mods:
+        if not name or mods.count("neq") != 1 or isinstance(value, (list, dict)):
+            raise Unsupported("neq requires one named field and one scalar")
+        mods.remove("neq")
+        positive = _field("|".join([name, *mods]), value)
+        return lambda e: not positive(e)
+    if name and not mods and isinstance(value, dict) and set(value) == {"min_length"}:
+        limit = value["min_length"]
+        if type(limit) is not int or not 0 <= limit < 2**63:
+            raise Unsupported("expected nonnegative integer min_length")
+        return lambda e: any(len(item.encode("utf-8")) >= limit for item in _items(e.get(name)))
     vals = value if isinstance(value, list) else [value]
     if not vals or any(isinstance(v, (dict, list)) for v in vals):
         raise Unsupported("empty or nested value")
