@@ -37,6 +37,8 @@ Reguły Hayabusa i Sigma mogą odwoływać się do innych definicji przez nazwę
 
 Dla reguł oznaczonych `ruletype: Hayabusa` pojedyncza selekcja może występować bez `condition`. Gdy reguła wprost wymaga konkretnego kanału Windows w jedynej wskazanej selekcji, warunek Channel ma pierwszeństwo przed opisem service. Dla pozostałych reguł nadal stosowane są filtry źródła. Rozpoznawane są m.in. kanały PowerShell Core, NTFS, DFSN, VHDMP i Terminal Services Gateway.
 
+W regułach Hayabusy `EventData` wskazuje na `Event.EventData.Data`, także dla listy nienazwanych elementów XML. Nie pobiera wartości z `UserData`. Porównania całych pól przez `equalsfield` i `fieldref` rozróżniają wielkość liter. Porównania fragmentów przez `endswithfield` lub `fieldref` z `startswith`, `endswith` albo `contains` domyślnie zamieniają tekst na małe litery. Zwykłe reguły Sigma zachowują dotychczasowe porównania.
+
 Modyfikator `neq` odwraca wynik porównania pojedynczej wartości, np. `Channel|contains|neq: PowerShell`. Brak pola spełnia negację zwykłego porównania z tekstem. Listy wartości z `neq` są pomijane. Zapis `CommandLine: {min_length: 100}` wymaga co najmniej 100 bajtów UTF-8 w jednej wartości pola.
 
 W katalogu wybranego zestawu utwórz `config/regex/` i umieść w nim pliki TXT z jednym wyrażeniem regularnym na wiersz. Przykład reguły Hayabusa z filtrem wykluczeń

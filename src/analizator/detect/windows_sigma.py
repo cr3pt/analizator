@@ -24,7 +24,7 @@ def _items(x: Any) -> list[str]:
     return [str(v) for v in (x if isinstance(x, list) else [x]) if v is not None]
 
 
-def _reference(name: str, mods: list[str], values: list[Any]) -> Matcher:
+def _reference(name: str, mods: list[str], values: list[Any], native: bool) -> Matcher:
     ops = [m for m in mods if m not in ("all", "cased", "fieldref", "equalsfield")]
     if ops not in ([], ["contains"], ["startswith"], ["endswith"], ["endswithfield"]):
         raise Unsupported("invalid fieldref modifiers")
@@ -32,8 +32,10 @@ def _reference(name: str, mods: list[str], values: list[Any]) -> Matcher:
         raise Unsupported("expected field names")
 
     def compare(x: str, y: str) -> bool:
+        if native and not ops:
+            return x == y
         if "cased" not in mods:
-            x, y = x.casefold(), y.casefold()
+            x, y = (x.lower(), y.lower()) if native else (x.casefold(), y.casefold())
         if not ops:
             return x == y
         if ops[0] == "contains":
@@ -116,25 +118,25 @@ def _special(name: str, kind: str, value: Any, resolve: Resolver | None) -> Matc
     return match
 
 
-def _field(key: str, value: Any, resolve: Resolver | None = None) -> Matcher:
+def _field(key: str, value: Any, resolve: Resolver | None = None, *, native: bool = False) -> Matcher:
     name, *mods = key.split("|")
     if "neq" in mods:
         if not name or mods.count("neq") != 1 or isinstance(value, (list, dict)):
             raise Unsupported("neq requires one named field and one scalar")
         mods.remove("neq")
-        positive = _field("|".join([name, *mods]), value, resolve)
+        positive = _field("|".join([name, *mods]), value, resolve, native=native)
         return lambda e: not positive(e)
     if name and not mods and isinstance(value, dict) and value:
         checks = [_special(name, k, v, resolve) for k, v in value.items()]
         return lambda e: all(check(e) for check in checks)
     if name and not mods and isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
-        alternatives = [_field(name, v, resolve) for v in value]
+        alternatives = [_field(name, v, resolve, native=native) for v in value]
         return lambda e: any(check(e) for check in alternatives)
     vals = value if isinstance(value, list) else [value]
     if not vals or any(isinstance(v, (dict, list)) for v in vals):
         raise Unsupported("empty or nested value")
     if {"fieldref", "equalsfield", "endswithfield"}.intersection(mods):
-        return _reference(name, mods, vals)
+        return _reference(name, mods, vals, native)
     if "base64offset" in mods or set(mods).intersection(CODECS):
         checks = [_encoded(name, mods, v) for v in vals]
         combine = all if "all" in mods else any
@@ -150,25 +152,25 @@ def _field(key: str, value: Any, resolve: Resolver | None = None) -> Matcher:
     return selection({key: value})
 
 
-def _selection(body: Any, resolve: Resolver | None) -> Matcher:
+def _selection(body: Any, resolve: Resolver | None, native: bool) -> Matcher:
     if isinstance(body, dict):
         if not body:
             raise Unsupported("empty selection")
-        parts = [_field(str(k), v, resolve) for k, v in body.items()]
+        parts = [_field(str(k), v, resolve, native=native) for k, v in body.items()]
         return lambda e: all(p(e) for p in parts)
     if isinstance(body, list) and body and all(isinstance(p, dict) for p in body):
-        alternatives = [_selection(p, resolve) for p in body]
+        alternatives = [_selection(p, resolve, native) for p in body]
         return lambda e: any(p(e) for p in alternatives)
     return selection(body)
 
 
-def compile_windows(det: dict[str, Any], resolve: Resolver | None = None) -> Matcher:
+def compile_windows(det: dict[str, Any], resolve: Resolver | None = None, *, native: bool = False) -> Matcher:
     expr = det.get("condition")
     if isinstance(expr, list) and all(isinstance(c, str) for c in expr):
         expr = " or ".join(f"({c})" for c in expr)
     if not isinstance(expr, str):
         raise Unsupported("missing condition")
-    return condition(expr, {str(k): _selection(v, resolve) for k, v in det.items() if k != "condition"})
+    return condition(expr, {str(k): _selection(v, resolve, native) for k, v in det.items() if k != "condition"})
 
 
 def expand(body: Any, lists: dict[str, list[str]]) -> Any:

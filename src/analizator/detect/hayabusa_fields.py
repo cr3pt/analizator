@@ -102,6 +102,17 @@ def view(data: Event, fields: Event, aliases: dict[str, str]) -> Event:
     return result
 
 
+def native_view(data: Event, fields: Event) -> Event:
+    """Pin the legacy EventData key to Event.EventData.Data only for Hayabusa."""
+    raw = data.get("fields") or {}
+    if not data.get("user_data") and "Data" in raw:
+        return dict(fields, EventData=raw["Data"])
+    if "EventData" in fields:
+        fields = dict(fields)
+        del fields["EventData"]
+    return fields
+
+
 def render(template: str, fields: Event) -> str:
     """Hayabusa detail indexes start at one. Never expand placeholders inside values."""
     remaining = 8192
