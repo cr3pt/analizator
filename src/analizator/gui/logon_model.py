@@ -94,7 +94,12 @@ def source_rows(selected: Row, rows: Iterable[Row]) -> list[Row]:
         return []
     ids = data.get("artifact_ids") if isinstance(data, dict) else None
     if isinstance(data, dict) and selected.get("kind") == "evtx_rule_match":
-        ids = [data.get("artifact_id")]
+        if not isinstance(ids, list) or not ids:
+            ids = [data.get("artifact_id")]
+            if type(data.get("first_artifact_id")) is int:
+                ids.insert(0, data["first_artifact_id"])
+        if all(type(i) is int for i in ids):
+            ids = list(dict.fromkeys(ids))
     if not isinstance(ids, list) or not all(type(i) is int for i in ids):
         return []
     wanted = set(ids)

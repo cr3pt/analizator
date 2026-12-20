@@ -33,6 +33,22 @@ Reguły Hayabusa i Sigma mogą odwoływać się do innych definicji przez nazwę
 - Dla `Name|expand: '%hosts%'` przygotuj `config/expand/hosts.txt` w katalogu zestawu lub obok wybranego pliku reguł. Wpisz po jednej wartości w wierszu. Puste wiersze i komentarze zaczynające się od # są pomijane. Brak listy powoduje pominięcie reguły. Dopuszczalny jest jeden rodzaj znacznika na wartość.
 - Nowe skany zapisują dodatkowe pola systemowe, m.in. numeryczne Level, Version, Keywords i ExecutionThreadID. Starsze sprawy mogą wymagać ponownego skanowania, jeśli reguły zależą od tych pól.
 
+### Hayabusa i przykłady zdarzeń
+
+Dla reguł oznaczonych `ruletype: Hayabusa` pojedyncza selekcja może występować bez `condition`. Gdy reguła wprost wymaga konkretnego kanału Windows w jedynej wskazanej selekcji, warunek Channel ma pierwszeństwo przed opisem service. Dla pozostałych reguł nadal stosowane są filtry źródła. Rozpoznawane są m.in. kanały PowerShell Core, NTFS, DFSN, VHDMP i Terminal Services Gateway.
+
+Wbudowane aliasy UserData rozróżniają gałęzie XML na podstawie ścieżek z nowych skanów. Przy wczytywaniu katalogu reguł lub pliku program szuka obok niego konfiguracji `config/eventkey_alias.txt` względem katalogu zestawu lub katalogu zawierającego plik. Format CSV ma nagłówek `Alias,EventKey`. Nieprawidłowy plik przerywa ładowanie. Zmiana mapowania wpływa na skrót użyty do deduplikacji trafień Hayabusa i Sigma. Wybierz katalog główny zestawu, aby wczytać wspólną konfigurację.
+
+Pojedyncze trafienia zachowują opis `details` po podstawieniu pól zdarzenia. W szablonach Hayabusy `%Data[1]%` oznacza pierwszy element. Brak wartości jest oznaczony jako `n/a`. W widoku rekordów źródłowych dla korelacji można przejść do zapisanych zdarzeń. Dla nowych liczników z oknem czasowym zapisujemy do 128 identyfikatorów, w tym pierwszy i ostatni. Pole `omitted_artifact_ids` podaje liczbę pominiętych identyfikatorów. Limit nie zmienia wyniku zliczania.
+
+Poniższy skrypt weryfikuje ładowanie lokalnego zestawu i sprawdza każdą regułę z osadzonym przykładem XML na jej własnym przykładzie.
+
+```sh
+python3 scripts/check_hayabusa.py /ścieżka/hayabusa-rules
+```
+
+Przykłady nie zawsze mają wywołać alarm. Raport rozdziela brak trafienia, błędny XML, brak osadzonego przykładu i reguły wymagające sekwencji. Kod zakończenia dotyczy wczytania reguł. Skrypt nie uruchamia zewnętrznego silnika.
+
 ### Chainsaw i Tau
 
 Wartości z EventData, System i UserData są rozdzielone. Nowe skany przechowują ścieżki liści UserData, dzięki czemu można odróżnić pola o tej samej nazwie w różnych gałęziach. W starszych sprawach dostępne są tylko spłaszczone nazwy. Dla starszych wpisów UserData zachowano mapowanie na EventXML. Reguły korzystające z innych gałęzi, np. LogFileCleared i RuleAndFileData, wymagają ponownego skanu. Indeksy tablic zaczynają się od zera.

@@ -4,6 +4,7 @@ import re
 from collections import Counter, OrderedDict, deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from itertools import islice
 from typing import Any
 
 from analizator.detect.chainsaw_rules import field_name
@@ -165,6 +166,11 @@ class Scan:
         info: Event = {"correlation": p.kind, "group": group, "count": n, "span_ns": p.span}
         if b.recent:
             info["first_artifact_id"] = b.recent[0][1]
+            ids = [entry[1] for entry in islice(b.recent, 128)]
+            if len(b.recent) > len(ids):
+                ids[-1] = b.recent[-1][1]
+                info["omitted_artifact_ids"] = len(b.recent) - len(ids)
+            info["artifact_ids"] = ids
         return info
 
     def finish(self) -> Iterator[tuple[Event, Event]]:
