@@ -29,6 +29,13 @@ p{line-height:2}small{color:#485b6d}</style><h1>Logowania sieciowe Windows</h1>"
             parts.append(f"<p>↳ <span>{escape(user)}</span> → <span>{escape(host)}</span> "
                          f"<small>typ {mode} · {eid} · {status} × {result.edges[edge]}</small></p>")
         parts.append("</details>")
+    if result.validations:
+        parts.append("<h2>Weryfikacja poświadczeń NTLM (4776)</h2>"
+                     "<p>Stacja → konto → komputer weryfikujący. Cel logowania jest nieznany.</p>")
+        for (station, account, validator, code), count in sorted(result.validations.items()):
+            outcome = "brak wyniku" if code == "?" else "sukces" if code == "0x00000000" else "błąd"
+            parts.append(f"<p>{escape(station)} → {escape(account)} → {escape(validator)} "
+                         f"<small>{outcome} · {escape(code)} × {count}</small></p>")
     if result.sessions:
         parts.append(f"<details><summary>Zakończone sesje ({len(result.sessions)})</summary>")
         for session in result.sessions:
@@ -63,6 +70,7 @@ def cmd_correlate(a: argparse.Namespace) -> int:
         summary: dict[str, object] = {
             "alerts": len(result.alerts), "stored": stored, "sessions": len(result.sessions),
             "sessions_stored": sessions_stored, "skipped": result.skipped, "edges": len(result.edges),
+            "ntlm_validations": sum(result.validations.values()),
             "audit_ok": res.ok, "threshold": a.threshold, "window_seconds": a.window,
         }
         if case:

@@ -72,7 +72,7 @@ class Logons(QWidget):
         imports.addStretch()
         box.addLayout(imports)
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("IP, account, host, event ID"))
+        self.search.setPlaceholderText(tr("IP, workstation, account, host, event ID"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _: self.delay.start(220))
         self.multi = QCheckBox(tr("Successful logons to multiple hosts"))
@@ -92,7 +92,7 @@ class Logons(QWidget):
         box.addWidget(self.info)
         split = QSplitter()
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels([tr("IP → account → host / KDC"), tr("Events")])
+        self.tree.setHeaderLabels([tr("IP or workstation → account → host"), tr("Events")])
         self.tree.setColumnWidth(0, 315)
         self.tree.setUniformRowHeights(True)
         self.tree.currentItemChanged.connect(lambda *_: self._select())
@@ -110,7 +110,7 @@ class Logons(QWidget):
         split.addWidget(self.members)
         split.setSizes([400, 640])
         box.addWidget(split, 1)
-        box.addWidget(QLabel(tr("Timeline dates apply. Kerberos shows the recording KDC, not a destination.")))
+        box.addWidget(QLabel(tr("Timeline dates apply. Kerberos shows the KDC and NTLM shows the validator.")))
         self.refresh()
 
     def refresh(self) -> None:
@@ -120,9 +120,9 @@ class Logons(QWidget):
         index = self.mode.currentIndex()
         self.multi.setVisible(index == 0)
         self.sources.setVisible(index != 0)
-        self.tree.setHeaderLabels([tr("Host → account → host") if index == 2 else tr("IP → account → host / KDC"),
+        self.tree.setHeaderLabels([tr("Host → account → host") if index == 2 else tr("IP or workstation → account → host"),
                                    tr("Events")])
-        self.search.setPlaceholderText(tr("IP, account, host, event ID") if not index else tr("Account or host"))
+        self.search.setPlaceholderText(tr("IP, workstation, account, host, event ID") if not index else tr("Account or host"))
         if index == 3:
             self.tree.setHeaderLabels([tr("Engine → rule → host"), tr("Events")])
             self.search.setPlaceholderText(tr("Rule, host, event ID"))
@@ -183,9 +183,13 @@ class Logons(QWidget):
         counts: dict[tuple[str, ...], int] = {}
         for route in self.filtered[start:start + PAGE]:
             ip, user, host, mode, eid = route
-            action = {-3: "Event ID", -1: tr("Completed sessions"), -2: tr("Target account"),
-                      4624: tr("Logon succeeded"), 4625: tr("Logon failed"), 4768: "TGT",
-                      4769: "TGS", 4771: tr("Pre-authentication failed")}[eid]
+            if eid == 4776:
+                action = (tr("Validation unknown") if mode == "?" else
+                          tr("Credentials validated") if mode == "0x00000000" else tr("Validation failed"))
+            else:
+                action = {-3: "Event ID", -1: tr("Completed sessions"), -2: tr("Target account"),
+                          4624: tr("Logon succeeded"), 4625: tr("Logon failed"), 4768: "TGT",
+                          4769: "TGS", 4771: tr("Pre-authentication failed")}[eid]
             labels = (ip, user, host, f"{mode} · {eid} · {action}" if eid > 0 else f"{action} · {mode}")
             for n in range(1, 5):
                 key = labels[:n]

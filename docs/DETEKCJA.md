@@ -14,6 +14,8 @@ W pliku HTML rozwiń adres IP, aby sprawdzić konta, hosty, typy logowania i lic
 
 Otwórz sprawę po skanie EVTX. Rozwiń adres IP, konto i komputer. Wybierz węzeł, a po prawej zobaczysz zdarzenia w kolejności czasu. Zaznacz rekord i kliknij **Pokaż na osi czasu**. Możesz dołączyć notatkę lub znacznik do zaznaczonego artefaktu. Zakres dat ustaw na osi czasu. Wyszukiwarka przyjmuje kilka słów, np. `alice 4624`. Przy ponad 500 ścieżkach drzewo, liczby przy węzłach i ich rekordy dotyczą bieżącej strony.
 
+Wpisz `NTLM 4776`, aby wyświetlić [weryfikacje poświadczeń](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4776). Ścieżka prowadzi od stacji źródłowej przez konto do komputera weryfikującego. Dla konta domenowego jest to kontroler domeny. Zdarzenie nie wskazuje docelowego serwera. Kod `0x00000000` oznacza poprawne poświadczenia, inny kod oznacza błąd, a `?` brak rozpoznanego wyniku. Raport HTML grupuje te próby osobno. Pole `ntlm_validations` w podsumowaniu JSON zlicza wszystkie przyjęte próby. Nie wpływają one na sesje, alerty ani filtr wielu hostów.
+
 Filtr **Udane logowania do wielu hostów** wybiera pary IP i konto, dla których istnieją udane logowania do co najmniej dwóch różnych hostów w widocznym okresie. Dla tych par pokazuje także odmowy i wpisy Kerberos. Zdarzenia 4768, 4769 i 4771 wskazują serwer KDC, który zarejestrował żądanie lub błąd. Nie liczymy go jako celu udanego logowania na podstawie samego biletu. Wspólne konto i adres IP nie przesądzają o tożsamości osoby ani ruchu bocznym.
 
 Przycisk **Koreluj całą sprawę** uruchamia w tle analizę wszystkich zapisanych zdarzeń, niezależnie od filtrów widoku. Ustaw próg i okno przed uruchomieniem. **Importuj detekcje** odczytuje wybrany eksport. Wyniki są dostępne w artefaktach. W zakładce korelacji grupa **Ta sama reguła i zdarzenie** łączy trafienia różnych silników, także wbudowanej Sigmy, przy zgodnym UUID i ID artefaktu. Waga grupy jest najwyższą wagą źródłową. Powtórzenie wyniku przez kolejny silnik samo w sobie nie podnosi wagi.
@@ -42,7 +44,7 @@ Domyślne okno przesuwne obejmuje 300 sekund, łącznie z granicą. Próg to 5. 
 
 Zweryfikuj alerty na podstawie `artifact_ids` w sprawie. Sprawdź m.in. wspólny NAT, konta usługowe i stare hasła w zadaniach. Przy jednakowym czasie kolejność wyznacza ID artefaktu. Nazwy kont obejmują dostępną domenę. Różnice nazw domen lub komputerów mogą rozdzielić serię, identyczne nazwy hostów mogą ją połączyć.
 
-Licznik `skipped` dotyczy tylko Security 4624/4625. Obejmuje inne typy logowania, rekordy odzyskane, brak czasu, konta lub hosta, niepoprawne, lokalne zwrotne i nieokreślone IP oraz duplikaty z tym samym czasem, grupą, kontem, zdarzeniem i numerem rekordu. IPv4 zapisany jako IPv6 mapped jest normalizowany.
+Licznik `skipped` dla Security 4776 obejmuje rekordy odzyskane, duplikaty oraz brak czasu, stacji, konta lub komputera weryfikującego. Dla 4624/4625 obejmuje inne typy logowania, rekordy odzyskane, brak czasu, konta lub hosta, niepoprawne, lokalne zwrotne i nieokreślone IP oraz duplikaty z tym samym czasem, grupą, kontem, zdarzeniem i numerem rekordu. IPv4 zapisany jako IPv6 mapped jest normalizowany.
 
 Przy poprawnym audycie polecenie dopisuje artefakty `logon_alert` i wpis audytu. Powtórzenie z tymi samymi ustawieniami nie dopisuje alertu dla tej samej reguły i zdarzenia wyzwalającego. Zmiana parametrów tworzy osobny zestaw. Przy uszkodzeniu audytu polecenie zwraca kod 3 i pomija zapis wyników w sprawie.
 
@@ -66,13 +68,13 @@ Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Po
 
 ### LogonTracer
 
-Punktem odniesienia jest [lista EVENT_ID](https://github.com/JPCERTCC/LogonTracer/blob/638c1a4e6095cbf530ada057e7403ff8636f601c/logontracer.py#L202) i [obsługa EVTX](https://github.com/JPCERTCC/LogonTracer/blob/638c1a4e6095cbf530ada057e7403ff8636f601c/logontracer.py#L4293-L4565). Spośród 18 identyfikatorów z listy cztery trafiają do widoku ścieżek, a dwa do krawędzi polecenia `correlate`. To porównanie zakresów wejścia. Nie mierzy skuteczności detekcji.
+Punktem odniesienia jest [lista EVENT_ID](https://github.com/JPCERTCC/LogonTracer/blob/638c1a4e6095cbf530ada057e7403ff8636f601c/logontracer.py#L202) i [obsługa EVTX](https://github.com/JPCERTCC/LogonTracer/blob/638c1a4e6095cbf530ada057e7403ff8636f601c/logontracer.py#L4293-L4565). Spośród 18 identyfikatorów z listy pięć trafia do widoku ścieżek. Polecenie `correlate` uwzględnia dwa w grafie logowań i jeden w osobnym zestawieniu NTLM. To porównanie zakresów wejścia. Nie mierzy skuteczności detekcji.
 
 | Zdarzenia Security | Pokrycie w Analizatorze |
 | --- | --- |
 | 4624, 4625 | Widok i krawędzie dla typów 3 i 10. Wymagane konto, host, czas i poprawny adres IP inny niż pętla zwrotna i adres nieokreślony. Typ 5 jest poza grafem. |
 | 4768, 4769 | Widok Kerberos, bez krawędzi udanego logowania. Widok dodatkowo przyjmuje 4771 spoza listy. |
-| 4776 | Brak ścieżki walidacji poświadczeń. LogonTracer czyta także Workstation. Sama nazwa stacji nie daje adresu IP. |
+| 4776 | Osobna ścieżka NTLM z pola Workstation. Nazwa stacji nie zastępuje adresu IP. |
 | 4672, 4720, 4726, 4728, 4729, 4732, 4733, 4756, 4757 | Uprawnienia, konta i członkostwa nie wzbogacają grafu. |
 | 4719, 4662, 5137, 5141 | Zmiany audytu i operacje katalogowe poza grafem. |
 | 1102 | Osobna obsługa w LogonTracer poza listą 18. W Analizatorze osobna reguła `builtin` dla wyczyszczenia dziennika. |

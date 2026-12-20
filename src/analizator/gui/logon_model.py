@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from analizator.detect.logons import identity
+from analizator.detect.logons import identity, validation
 
 Row = dict[str, Any]
 Route = tuple[str, str, str, str, int]
@@ -28,15 +28,26 @@ class Paths:
         if not isinstance(d, dict) or str(d.get("channel")).strip().casefold() != "security":
             return
         eid = d.get("event_id")
-        if eid not in (4624, 4625, 4768, 4769, 4771):
+        if eid not in (4624, 4625, 4768, 4769, 4771, 4776):
             return
-        principal = identity(d, kerberos=True)
         ts = row.get("ts_ns")
-        if principal is None or d.get("recovered") or type(ts) is not int:
+        if d.get("recovered") or type(ts) is not int:
             self.skipped += 1
             return
-        (ip, host, mode), user = principal
-        route = (ip, user, host, mode, eid)
+        if eid == 4776:
+            item = validation(d)
+            if item is None:
+                self.skipped += 1
+                return
+            station, user, validator, status = item
+            route = (f"NTLM · {station}", user, validator, status, eid)
+        else:
+            principal = identity(d, kerberos=True)
+            if principal is None:
+                self.skipped += 1
+                return
+            (ip, host, mode), user = principal
+            route = (ip, user, host, mode, eid)
         record = d.get("record_id")
         if type(record) is int:
             token = (route, ts, record)

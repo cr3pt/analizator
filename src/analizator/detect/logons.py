@@ -1,4 +1,5 @@
 """Correlate time-ordered Windows network logons, retaining original case IDs."""
+import re
 from collections import Counter, deque
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -11,6 +12,7 @@ from analizator.detect.windows_sessions import Sessions
 KIND = "logon_alert"
 Group = tuple[str, str, str]
 Edge = tuple[str, str, str, str, int]
+Validation = tuple[str, str, str, str]  # workstation, account, validator, NTSTATUS
 
 
 @dataclass
@@ -19,11 +21,32 @@ class Result:
     edges: Counter[Edge] = field(default_factory=Counter)
     skipped: int = 0
     sessions: list[Artifact] = field(default_factory=list)
+    validations: Counter[Validation] = field(default_factory=Counter)
 
 
 def _text(value: object) -> str:
     s = value.strip().casefold() if isinstance(value, str) else ""
     return "" if s in {"-", "?"} else s
+
+
+def validation(d: dict[str, Any]) -> Validation | None:
+    """4776 identifies the validator, never the destination of a network logon."""
+    fields = d.get("fields")
+    if d.get("event_id") != 4776 or not isinstance(fields, dict):
+        return None
+    source = _text(fields.get("Workstation"))
+    user = _text(fields.get("TargetUserName"))
+    validator = _text(d.get("computer"))
+    if not source or not user or not validator:
+        return None
+    raw = fields.get("Status")
+    value = str(raw) if type(raw) is int else _text(raw)
+    status = "?"
+    if re.fullmatch(r"0x[0-9a-f]{1,8}|[0-9]{1,10}", value):
+        code = int(value, 16 if value.startswith("0x") else 10)
+        if code <= 0xFFFFFFFF:
+            status = f"0x{code:08x}"
+    return source, user, validator, status
 
 
 def identity(d: dict[str, Any], *, kerberos: bool = False) -> tuple[Group, str] | None:
@@ -63,10 +86,29 @@ def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int 
     recent: deque[tuple[int, int, tuple[str, str], str]] = deque()
     last_ts: int | None = None
     seen: set[tuple[Group, str, int, int]] = set()
+    validation_ts: int | None = None
+    validated: set[tuple[Validation, int]] = set()
     for row in rows:
         d = row["data"]
         eid = d.get("event_id")
         if _text(d.get("channel")) != "security":
+            continue
+        if eid == 4776:
+            item = validation(d)
+            stamp = row["timestamp_ns"]
+            if item is None or d.get("recovered") or type(stamp) is not int:
+                result.skipped += 1
+                continue
+            if stamp != validation_ts:
+                validated.clear()
+                validation_ts = stamp
+            number = d.get("record_id")
+            if type(number) is int:
+                if (item, number) in validated:
+                    result.skipped += 1
+                    continue
+                validated.add((item, number))
+            result.validations[item] += 1
             continue
         if eid not in (4624, 4625):
             if eid in (4608, 4609, 4634, 4648):
