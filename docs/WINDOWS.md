@@ -109,6 +109,18 @@ python3 scripts/check_chainsaw_reference.py /ścieżka/chainsaw/tests/evtx
 
 Skrypt odczytuje testowy plik security_sample.evtx, wykonuje regułę Any Logon i porównuje wiersze z oczekiwanym wynikiem hunt oraz wartości pól ze wzorcem JSONL. Opcja `--chainsaw /ścieżka/do/chainsaw` pozwala dodatkowo wywołać zaufaną lokalną binarkę na tej samej próbce. Skrypt nie otwiera bazy sprawy. Kod wyjścia 0 oznacza zgodność tej próbki. Pole `live_chainsaw` wskazuje, czy uruchomiono binarkę.
 
+### Porównanie formatów na publicznym dzienniku
+
+Użyj pliku [security_sample.evtx i wzorca Any Logon](https://github.com/WithSecureOpenSource/chainsaw/tree/4a37bb184298fd55b626effa0f98d9d48e3cef06/tests/evtx) z tej samej wersji Chainsaw. Skrypt sprawdza SHA-256 próbki przed dekodowaniem.
+
+```sh
+python3 scripts/check_evtx_public.py /ścieżka/chainsaw/tests/evtx/security_sample.evtx
+```
+
+Wśród 10 rekordów wzorzec `clo_hunt_r_any_logon.txt` wskazuje dwa logowania 4624 o numerach 31794 i 31799. Oba dotyczą konta SYSTEM i typu 5. Skrypt sprawdza numery rekordów wraz z powtórzeniami dla samego 4624 oraz dla SYSTEM z typem 5 i 10 (brak trafień). Wykonuje selekcje Hayabusa, Sigma, Tau oraz Zircolite (schemat 1 dla samego ID, 5 dla nazwy i typu). Pominięta reguła oznacza błąd także w próbie negatywnej.
+
+Z czasu logowań wynika dodatkowy test Sigma. Para mieści się w oknie 5 s i nie mieści się w 3 s. Nadrzędna korelacja ma wskazać drugi rekord i zachować oba źródła. Te oczekiwania wyprowadzono z danych Chainsaw. Test obejmuje jeden dziennik i natywne implementacje, bez uruchamiania zewnętrznych silników i bez odczytu obrazu.
+
 ### Zircolite i wyszukiwanie pełnotekstowe
 
 Reguły mogą porównywać minutę, godzinę, dzień miesiąca, tydzień, miesiąc lub rok z liczbą całkowitą, np. `CAST(strftime('%H', SystemTime) AS INTEGER)>=12`. Obsługiwane są daty i znaczniki ISO z datą w formacie YYYY-MM-DD. SystemTime pochodzi z osi czasu zdarzenia. SQLite uwzględnia przesunięcie strefy i oblicza wynik w UTC. Format `%W` dopuszcza tydzień 00. Osobno rozpoznawany jest wzór pySigma dla tygodnia ISO. Brak lub nierozpoznany czas daje NULL. Do obliczeń służą dwa stałe wyrażenia w prywatnej bazie w pamięci, z wartościami przekazywanymi przez parametry.
