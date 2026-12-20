@@ -32,6 +32,21 @@ def _tokens(pattern: str) -> tuple[str | None, ...]:
     return tuple(parts)
 
 
+@lru_cache(maxsize=256)
+def _real_text(value: float) -> str:
+    # Let the linked SQLite version choose the precision and exponent format.
+    with closing(sqlite3.connect(":memory:")) as db:
+        return str(db.execute("SELECT CAST(? AS TEXT)", (value,)).fetchone()[0])
+
+
+def sqlite_text(value: Any) -> str:
+    if isinstance(value, float):
+        return _real_text(value)
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="surrogateescape")
+    return str(value)
+
+
 def unicode_like(value: Any, pattern: Any) -> bool | None:
     if value is None or pattern is None:
         return None
@@ -39,14 +54,11 @@ def unicode_like(value: Any, pattern: Any) -> bool | None:
         return False
     if len(pattern) > 16384 or len(str(value)) > 1 << 20:
         raise ValueError("oversized Unicode comparison")
-    if isinstance(value, float):
-        with closing(sqlite3.connect(":memory:")) as db:
-            value = db.execute("SELECT CAST(? AS TEXT)", (value,)).fetchone()[0]
     try:
         parts = _tokens(pattern)
     except StopIteration:
         return False
-    text = str(value)
+    text = sqlite_text(value)
     folded = text.casefold()
     # Wildcards can only start and end at source character boundaries.
     edges = None
