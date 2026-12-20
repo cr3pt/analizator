@@ -26,13 +26,16 @@ PL: dict[str, str] = {
     "Import detections": "Importuj detekcje",
     "Window (s)": "Okno (s)",
     "Threshold": "Próg",
-    "IP, account, host, event ID": "IP, konto, host, ID zdarzenia",
+    "IP, workstation, account, host, event ID": "IP, stacja, konto, host, ID zdarzenia",
     "Successful logons to multiple hosts": "Udane logowania do wielu hostów",
     "Page": "Strona",
-    "IP → account → host / KDC": "IP → konto → host / KDC",
+    "IP or workstation → account → host": "IP lub stacja → konto → host",
     "Events": "Zdarzenia",
-    "Timeline dates apply. Kerberos shows the recording KDC, not a destination.":
-        "Obowiązują daty z osi czasu. Dla Kerberos widoczny jest serwer KDC, który zapisał zdarzenie.",
+    "Timeline dates apply. Kerberos shows the KDC and NTLM shows the validator.":
+        "Obowiązują daty z osi czasu. Kerberos pokazuje KDC, a NTLM komputer weryfikujący.",
+    "Validation unknown": "Nieznany wynik weryfikacji",
+    "Credentials validated": "Poświadczenia poprawne",
+    "Validation failed": "Błąd weryfikacji",
     "Reading logons…": "Odczyt logowań…",
     "{} paths · page {}/{} · skipped {} · duplicates {}":
         "Ścieżki: {} · strona {}/{} · pominięte: {} · duplikaty: {}",
