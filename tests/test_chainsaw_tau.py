@@ -78,3 +78,39 @@ class TauTests(TestCase):
         f.update(condition="(A and B) or C")
         self.assertFalse(required_event_ids(f))
         self.assertTrue(list(pack_for(f).match([row(1, 3, Text="y")])))
+
+
+class NestedTau(TestCase):
+    def test_same_object_and_alternatives(self):
+        check = compile_tau({"items": [{"name": "a", "code": 2}, {"name": "b", "code": 3}]})
+        self.assertTrue(check({"items": {"name": "a", "code": 2}}))
+        self.assertTrue(check({"items": [None, {"name": "b", "code": 3}]}))
+        self.assertFalse(check({"items": [{"name": "a", "code": 3}, {"name": "b", "code": 2}]}))
+        self.assertFalse(check({"items": []}))
+        self.assertFalse(check({}))
+
+    def test_nested_missing_and_array(self):
+        check = compile_tau({"condition": "not A", "A": {"group": {"key": "value"}}})
+        self.assertFalse(check({}))
+        self.assertFalse(check({"group": {}}))
+        self.assertTrue(check({"group": []}))
+        self.assertFalse(check({"group": [{"key": "value"}]}))
+
+    def test_flat_and_structured_evtx(self):
+        check = compile_tau({"Event": {"EventData": {"Item": {"A": 1, "B": 2}}}}, evtx=True)
+        self.assertTrue(check({"Event.EventData.Item.A": 1, "Event.EventData.Item.B": 2}))
+        self.assertTrue(check({"Event.EventData.Item": [{"A": 1, "B": 2}]}))
+        self.assertFalse(check({"Event.EventData.Item": [{"A": 1}, {"B": 2}]}))
+        pack = pack_for({"Event": {"System": [{"EventID": 1}, {"EventID": 2}]}})
+        self.assertEqual(len(list(pack.match([row(1, 1), row(2, 2), row(3, 3)]))), 2)
+
+    def test_literal_before_cast(self):
+        for op, expected in [("<", [4]), ("<=", [3, 4]), ("==", [3]), (">=", [2, 3]), (">", [2])]:
+            match = compile_tau({"condition": f"3 {op} int(N)"})
+            self.assertEqual([n for n in (2, 3, 4) if match({"N": n})], expected)
+        match = compile_tau({"condition": "-1.5 < flt(X) and 2 >= int(Y)"})
+        self.assertTrue(match({"X": "-1.4", "Y": 2}))
+        self.assertFalse(match({"Y": 2}))
+        for expression in ("1.5 > int(X)", "1 == str(X)", "1.5 < flt(X) trailing"):
+            with self.assertRaises(Unsupported):
+                compile_tau({"condition": expression})

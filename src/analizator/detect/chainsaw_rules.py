@@ -95,6 +95,7 @@ Test = Callable[[Event], bool | None]
 Read = Callable[[Event], Any]
 _CAST = r"(int|flt|str)\(\s*([^()]+?)\s*\)"
 _COMPARE = re.compile(_CAST + r"\s*(==|>=|<=|>|<)\s*(?:" + _CAST + r"|(-?\d+(?:\.\d+)?))")
+_REVERSED = re.compile(r"(-?\d+(?:\.\d+)?)\s*(==|>=|<=|>|<)\s*" + _CAST)
 _FIELD = re.compile(r"(all|of|not|int|flt|str)\(\s*([^(),]+?)\s*(?:,\s*(\d+)\s*)?\)")
 
 
@@ -253,16 +254,40 @@ def _field(key: str, value: Any, evtx: bool, prefix: str) -> Test:
     return check
 
 
+def _nested(path: str, body: Any, evtx: bool) -> Test:
+    # Validate flattened XML paths even if some records supply an object instead.
+    flat = _group(body, True, path + ".") if evtx else None
+    if evtx and path in ("Event", "Event.System", "Event.UserData", "Event.EventData"):
+        assert flat is not None
+        return flat
+    read = _reader(path, evtx)
+    child = _group(body, False)
+
+    def test(event: Event) -> bool | None:
+        obj = read(event)
+        if obj is _MISSING:
+            return flat(event) if flat else None
+        if isinstance(obj, dict):
+            return child(obj)
+        if isinstance(obj, list):
+            # Conditions in a mapping must hold on the same member of the array.
+            return any(child(item) is True for item in obj if isinstance(item, dict))
+        return False
+
+    return test
+
+
 def _parts(body: Any, evtx: bool, prefix: str = "") -> tuple[list[Test], int | None]:
     if isinstance(body, list) and body:
         return [_group(v, evtx, prefix) for v in body], 1
     if isinstance(body, dict) and body:
         tests = []
         for key, value in body.items():
-            if isinstance(value, dict):
+            if isinstance(value, dict) or (isinstance(value, list) and value
+                                          and all(isinstance(item, dict) for item in value)):
                 if "(" in str(key):
                     raise Unsupported("nested Tau modifier")
-                tests.append(_group(value, evtx, prefix + str(key) + "."))
+                tests.append(_nested(prefix + str(key), value, evtx))
             else:
                 tests.append(_field(str(key), value, evtx, prefix))
         return tests, None
@@ -302,6 +327,16 @@ class _Expression:
         if self.take(r"not\b"):
             inner = self.atom()
             return lambda e: inner(e) is False
+        reverse = self.take(_REVERSED.pattern)
+        if reverse:
+            literal, op, kind, path = reverse.groups()
+            if kind != ("flt" if "." in literal else "int"):
+                raise Unsupported("incompatible Tau operands")
+            inverse = {"==": "==", ">": "<", "<": ">", ">=": "<=", "<=": ">="}
+            normalized = _COMPARE.fullmatch(f"{kind}({path}) {inverse[op]} {literal}")
+            if not normalized:
+                raise Unsupported("invalid reversed Tau comparison")
+            return _comparison(normalized, self.evtx)
         comparison = self.take(_COMPARE.pattern)
         if comparison:
             return _comparison(comparison, self.evtx)
