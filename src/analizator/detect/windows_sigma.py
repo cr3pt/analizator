@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from analizator.detect.sigma_rule import Event, Matcher, Unsupported, condition, selection
+from analizator.detect.sigma_rule import Event, Matcher, Unsupported, _wild, condition, selection
 
 ALIASES = {
     "CategoryName": "Category Name", "DetectionUser": "Detection User", "DomainName": "SubjectDomainName",
@@ -46,6 +46,33 @@ def _reference(name: str, mods: list[str], values: list[Any], native: bool) -> M
         left = _items(e.get(name))
         combine = all if "all" in mods else any
         return combine(any(compare(x, y) for x in left for y in _items(e.get(ref))) for ref in values)
+
+    return match
+
+
+def _windash(name: str, mods: list[str], values: list[Any]) -> Matcher:
+    # Hayabusa marks option prefixes before applying contains/startswith/endswith.
+    ops = [m for m in mods if m not in ("all", "cased", "windash")]
+    if ops not in ([], ["contains"], ["startswith"], ["endswith"]):
+        raise Unsupported("invalid windash modifiers")
+    checks: list[Callable[[str], re.Match[str] | None]] = []
+    for value in values:
+        if not isinstance(value, str):
+            raise Unsupported("windash requires text")
+        rx = _wild(value, "cased" in mods, option_prefixes="/-–—―")
+        if ops == ["endswith"]:
+            rx = re.compile(rx.pattern + r"\Z", rx.flags)
+        if not ops:
+            checks.append(rx.fullmatch)
+        elif ops == ["startswith"]:
+            checks.append(rx.match)
+        else:
+            checks.append(rx.search)
+
+    def match(event: Event) -> bool:
+        items = _items(event.get(name))
+        combine = all if "all" in mods else any
+        return combine(any(check(item) for item in items) for check in checks)
 
     return match
 
@@ -135,6 +162,8 @@ def _field(key: str, value: Any, resolve: Resolver | None = None, *, native: boo
     vals = value if isinstance(value, list) else [value]
     if not vals or any(isinstance(v, (dict, list)) for v in vals):
         raise Unsupported("empty or nested value")
+    if native and "windash" in mods:
+        return _windash(name, mods, vals)
     if {"fieldref", "equalsfield", "endswithfield"}.intersection(mods):
         return _reference(name, mods, vals, native)
     if "base64offset" in mods or set(mods).intersection(CODECS):
