@@ -113,23 +113,38 @@ def _windash(name: str, mods: list[str], values: list[Any]) -> Matcher:
     return match
 
 
-def _encoded(name: str, mods: list[str], value: Any) -> Matcher:
+def _offset_fragments(raw: bytes) -> list[str]:
+    # Drop both edge sextets that depend on bytes outside the search string.
+    fragments = []
+    for n in range(3):
+        encoded = base64.b64encode(bytes(n) + raw).decode("ascii")
+        fragment = encoded[(8 * n + 5) // 6:8 * (n + len(raw)) // 6]
+        if not fragment:
+            raise Unsupported("base64offset literal too short")
+        fragments.append(fragment)
+    return fragments
+
+
+def _encoded(name: str, mods: list[str], value: Any, native: bool) -> Matcher:
     if not isinstance(value, str) or not value or "*" in value or "?" in value:
         raise Unsupported("encoding requires literal text")
     ops = [m for m in mods if m not in ("all", "cased")]
+    # Hayabusa combines the encoding and contains modifiers independently of order.
+    hay_contains = native and "contains" in mods and "cased" not in mods and "all" not in mods
+    if hay_contains:
+        ops = sorted(ops, key=lambda m: 0 if m in CODECS else 2 if m == "contains" else 1)
     codec = ops.pop(0) if ops[0] in CODECS else ""
     raw = value.encode(CODECS.get(codec, "utf-8"))
-    if codec == "utf16":
+    both_orders = hay_contains and codec == "utf16" and ops == ["base64offset", "contains"]
+    if codec == "utf16" and not both_orders:
         raw = b"\xff\xfe" + raw
+    if hay_contains and ops == ["base64", "contains"]:
+        needle = base64.b64encode(raw).decode("ascii").rstrip("=").lower()
+        return lambda e: any(needle in x.lower() for x in _items(e.get(name)))
     if ops == ["base64offset", "contains"]:
-        # Drop both edge sextets that depend on bytes outside the search string.
-        fragments = []
-        for n in range(3):
-            encoded = base64.b64encode(bytes(n) + raw).decode("ascii")
-            fragment = encoded[(8 * n + 5) // 6:8 * (n + len(raw)) // 6]
-            if not fragment:
-                raise Unsupported("base64offset literal too short")
-            fragments.append(fragment)
+        fragments = _offset_fragments(raw)
+        if both_orders:
+            fragments.extend(_offset_fragments(value.encode("utf-16-be")))
         return lambda e: any(f in x for x in _items(e.get(name)) for f in fragments)
     if ops and ops[0] == "base64" and ops[1:] in ([], ["contains"], ["startswith"], ["endswith"]):
         return selection({"|".join([name, "cased", *ops[1:]]): base64.b64encode(raw).decode("ascii")})
@@ -214,8 +229,9 @@ def _field(key: str, value: Any, resolve: Resolver | None = None, *, native: boo
         return _windash(name, mods, vals)
     if {"fieldref", "equalsfield", "endswithfield"}.intersection(mods):
         return _reference(name, mods, vals, native)
-    if "base64offset" in mods or set(mods).intersection(CODECS):
-        checks = [_encoded(name, mods, v) for v in vals]
+    if ("base64offset" in mods or set(mods).intersection(CODECS)
+            or (native and "base64" in mods and "contains" in mods)):
+        checks = [_encoded(name, mods, v, native) for v in vals]
         combine = all if "all" in mods else any
         return lambda e: combine(check(e) for check in checks)
     if set(mods).intersection(("lt", "lte", "gt", "gte")):
