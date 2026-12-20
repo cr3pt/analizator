@@ -75,6 +75,8 @@ Wartości z EventData, System i UserData są rozdzielone. Nowe skany przechowuj�
 
 Porównania liczbowe obsługują również liczbę po lewej stronie, np. `3 <= int(Event.System.EventID)` czy `2.5 > flt(Event.EventData.Cost)`. Filtr zagnieżdżony może wskazywać obiekt lub tablicę obiektów. Warunki jednej mapy muszą pasować do tego samego elementu tablicy. Lista map oznacza alternatywy. W przypadku EVTX nadal można użyć spłaszczonych ścieżek XML. Program nie rekonstruuje tablic obiektów z osobnych list wartości ani nie rozpakowuje automatycznie tekstu JSON w polu.
 
+W warunkach Tau porównuj `flt(N)` z liczbą zmiennoprzecinkową, np. `1.0`, a `int(N)` z całkowitą, np. `1`. Przy konwersji liczby zmiennoprzecinkowej na `int` połówki są zaokrąglane od zera, a wynik ograniczany do zakresu i64. Tekst `"2.5"` nie jest poprawną liczbą całkowitą. Dla `not (int(N) == 1)` obecne pole z tekstem `"abc"` daje trafienie, a brak pola nie daje trafienia. Operandy są sprawdzane od lewej do prawej.
+
 Warunek `not A` wymaga, aby A zwróciło fałsz. Sam brak pola nie wystarcza do wywołania alertu. W Tau operator `or` ma wyższy priorytet niż `and`. Używaj nawiasów przy łączeniu obu operatorów. Funkcja `of(pole, 0)` wymaga braku dopasowań wśród sprawdzonych wartości. Indeks EventID ogranicza zestaw sprawdzanych reguł tylko wtedy, gdy identyfikator jest wymagany przez warunek.
 
 Po instalacji Analizatora z obsługą YAML uruchom w katalogu projektu poniższy test z lokalnymi kopiami obu repozytoriów.
