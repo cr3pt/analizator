@@ -1,3 +1,4 @@
+import re
 import sqlite3
 from contextlib import closing
 from unittest import TestCase
@@ -84,6 +85,28 @@ class StrictTests(TestCase):
         self.assertEqual(set(pack.skipped), {"bad", "mismatch"})
         hit, = pack.match([row(1, ip="Straße"), row(2, ip="STRASSE")])
         self.assertEqual(hit.data["artifact_ids"], [1, 2])
+
+    def test_plan_regexp_sqlite_values(self):
+        # pySigma SQLite test_strict_runtime.py, REAL spelling depends on SQLite.
+        with closing(sqlite3.connect(":memory:")) as db:
+            text, = db.execute("SELECT CAST(1e20 AS TEXT)").fetchone()
+        for expression, pattern, expected in [
+            ("CAST(IpAddress AS REAL)", "^" + re.escape(text) + "$", True),
+            ("CAST(IpAddress AS BLOB)", "^1e20$", True),
+            ("CAST(IpAddress AS BLOB)", "^b", False),
+            ("X'00616263FF'", "^.abc$", False),
+            ("X'00616263FF'", "^.abc.$", True),
+        ]:
+            with self.subTest(expression=expression, pattern=pattern):
+                doc = strict_plan("regexp")
+                doc["correlation_plan"]["prepare"][0]["select"] = (
+                    f"SELECT row_id AS id, IpAddress AS ip FROM logs WHERE {expression} REGEXP '{pattern}'"
+                )
+                pack = Pack()
+                pack.add(doc, "regex")
+                self.assertFalse(pack.skipped)
+                hits = list(pack.match([row(1, ip="1e20"), row(2, ip="1e20")]))
+                self.assertEqual([h.data["artifact_ids"] for h in hits], [[1, 2]] if expected else [])
 
     def test_exact_plan(self):
         doc = strict_plan("sigma_exact_sum", "sigma_numeric_cmp")
