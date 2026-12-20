@@ -27,7 +27,7 @@ from analizator.detect.sigma_match import SEVERITY
 from analizator.detect.sigma_rule import Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
 from analizator.detect.windows_correlation import Plan, Scan, chainsaw, correlation, legacy
-from analizator.detect.windows_sigma import ALIASES, compile_windows, expand, selection_ids
+from analizator.detect.windows_sigma import ALIASES, Patterns, compile_windows, expand, read_patterns, selection_ids
 from analizator.detect.zircolite_plan import CHANNELS, Pipeline, Projection, keyword, read_sources, timestamp
 from analizator.detect.zircolite_rules import Parser, TimeParts, event_columns
 
@@ -69,6 +69,8 @@ class Pack:
 
     aliases: dict[str, str] = field(default_factory=lambda: dict(DEFAULTS))
     alias_digest: str = ""
+    pattern_root: Path | None = None
+    pattern_cache: dict[str, tuple[str, Patterns]] = field(default_factory=dict)
     expansions: dict[str, list[str]] = field(default_factory=dict)
     symbols: dict[str, list[Entry]] = field(default_factory=dict)
     pending: list[Entry] = field(default_factory=list)
@@ -114,6 +116,7 @@ class Pack:
             engine = "builtin" if builtin else "hayabusa_sigma"
             data = dict(doc)
             native = str(doc.get("ruletype", "")).lower() == "hayabusa"
+            dependencies: dict[str, str] = {}
             explicit_channel = False
             event_ids: set[str] = set()
             matcher: Matcher
@@ -175,8 +178,25 @@ class Pack:
                 sel = det.get(det["condition"]) if isinstance(det.get("condition"), str) else None
                 explicit_channel = native and isinstance(sel, dict) and isinstance(sel.get("Channel"), str)
                 event_ids = selection_ids(det)
-                matcher = compile_windows(det)
+
+                def resolve_list(key: str) -> Patterns:
+                    if self.pattern_root is None:
+                        raise Unsupported("pattern list requires a local rule pack")
+                    if key not in self.pattern_cache:
+                        if len(self.pattern_cache) >= 128:
+                            raise Unsupported("too many pattern lists")
+                        try:
+                            self.pattern_cache[key] = read_patterns(self.pattern_root, key)
+                        except OSError as exc:
+                            raise Unsupported(f"cannot read {key}") from exc
+                    dependencies[key], patterns = self.pattern_cache[key]
+                    return patterns
+
+                matcher = compile_windows(det, resolve_list)
             digest = hashlib.sha256(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()
+            if dependencies:
+                payload = json.dumps(dependencies, sort_keys=True)
+                digest = hashlib.sha256((digest + payload).encode()).hexdigest()
             if engine == "hayabusa_sigma" and self.alias_digest:
                 digest = hashlib.sha256((digest + self.alias_digest).encode()).hexdigest()
             if pipeline and pipeline.routes:
@@ -387,6 +407,7 @@ def load(root: str) -> Pack:
     if not base.exists():
         raise ValueError(f"rules not found: {root}")
     folder = (base if base.is_dir() else base.parent) / "config" / "expand"
+    pack.pattern_root = folder.parent.parent
     pack.channels = read_sources(folder.parent / "zircolite_sources.json")
     alias_file = folder.parent / "eventkey_alias.txt"
     try:

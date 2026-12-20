@@ -102,3 +102,49 @@ class HayabusaConditions(TestCase):
             pack = Pack()
             sigma(pack, "bad", {key: value})
             self.assertIn("bad", pack.skipped)
+
+
+class HayabusaPatternFiles(TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.folder = self.root / "config" / "regex"
+        self.folder.mkdir(parents=True)
+        self.allow = self.folder / "allowed.txt"
+        self.allow.write_text("^safe$\n", encoding="utf-8")
+        (self.folder / "detect.txt").write_text(".*(?i)agent.*\n^safe$\n", encoding="utf-8")
+
+    def pack(self, field):
+        doc = {"title": "test", "ruletype": "Hayabusa",
+               "detection": {"s": {"EventID": 4625, "CommandLine": field}}}
+        (self.root / "rule.json").write_text(json.dumps(doc))
+        return load(str(self.root))
+
+    def test_combined_and_list_digest(self):
+        spec = {"regexes": "./rules/config/regex/detect.txt", "allowlist": "config/regex/allowed.txt",
+                "min_length": 4}
+        pack = self.pack(spec)
+        self.assertFalse(pack.skipped)
+        events = [row(1, CommandLine="safe"), row(2, CommandLine="aGENT"), row(3), row(4, CommandLine="other")]
+        self.assertEqual([x.data["artifact_id"] for x in pack.match(events)], [2])
+        self.allow.write_text("^aGENT$\n")
+        updated = self.pack(spec)
+        self.assertNotEqual(pack.fingerprints, updated.fingerprints)
+        self.assertEqual([x.data["artifact_id"] for x in updated.match(events)], [1])
+        self.assertEqual([x.data["artifact_id"] for x in pack.match(events)], [2])
+
+    def test_allowlist_missing_and_multiple_values(self):
+        pack = self.pack([{"allowlist": "config/regex/allowed.txt"}])
+        events = [row(1), row(2, CommandLine=["x", "safe"]), row(3, CommandLine="other")]
+        self.assertEqual([x.data["artifact_id"] for x in pack.match(events)], [1, 3])
+
+    def test_skip_invalid_dependencies(self):
+        for path in ("../allowed.txt", "/etc/passwd", "config/regex/../allowed.txt", "config/regex/missing.txt"):
+            self.assertTrue(self.pack({"allowlist": path}).skipped)
+        for text in ("", "[", "x" * 4097):
+            self.allow.write_text(text)
+            self.assertTrue(self.pack({"regexes": "config/regex/allowed.txt"}).skipped)
+        self.allow.unlink()
+        self.allow.symlink_to(self.folder / "detect.txt")
+        self.assertTrue(self.pack({"allowlist": "config/regex/allowed.txt"}).skipped)
