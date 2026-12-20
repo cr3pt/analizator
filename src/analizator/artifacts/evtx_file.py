@@ -14,6 +14,8 @@ from typing import Any
 from analizator.artifacts.evtx_binxml import (
     BinXmlError,
     FileTime,
+    GuidValue,
+    HexValue,
     Node,
     Parser,
     filetime,
@@ -42,7 +44,20 @@ def _str(v: Any) -> str:
     return "" if v is None else str(v)
 
 
-def _fields(el: Node | None, paths: dict[str, list[tuple[str, int]]] | None = None) -> dict[str, Any]:
+def _tau_scalar(value: Any) -> Any:
+    if isinstance(value, HexValue):
+        return hex(int(value, 16))
+    if isinstance(value, GuidValue):
+        return value.lower()
+    if isinstance(value, FileTime):
+        return str(value)[:-3] + "Z"
+    if isinstance(value, (int, bool)):
+        return value
+    return _str(value)[:MAX_VALUE]
+
+
+def _fields(el: Node | None, paths: dict[str, list[tuple[str, int]]] | None = None,
+            overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """EventData Data[@Name] (unnamed: Data_N) or the leaf elements of UserData."""
     out: dict[str, Any] = {}
     if el is None:
@@ -70,6 +85,10 @@ def _fields(el: Node | None, paths: dict[str, list[tuple[str, int]]] | None = No
         if paths is not None:
             paths.setdefault(path, []).append((name, 0))
         out[name] = _text(n)[:MAX_VALUE]
+        if overrides is not None and len(n.children) == 1:
+            scalar = _tau_scalar(n.children[0])
+            if scalar != out[name]:
+                overrides[name] = scalar
     return {k: (v[0] if isinstance(v, list) and len(v) == 1 else v) for k, v in out.items()}
 
 
@@ -122,7 +141,19 @@ def to_event(root: Node) -> dict[str, Any] | None:
     data = next((c for c in root.children if isinstance(c, Node) and c.name in ("EventData", "UserData")), None)
     ev["user_data"] = data is not None and data.name == "UserData"
     ev["source_values_v1"] = source_values(root)
-    ev["fields"] = _fields(data, ev.setdefault("user_paths", {}) if ev["user_data"] else None)
+    overrides: dict[str, Any] = {}
+    ev["fields"] = _fields(data, ev.setdefault("user_paths", {}) if ev["user_data"] else None, overrides)
+    if overrides:
+        ev["tau_data"] = overrides
+    attrs = {}
+    for key in ("Provider", "TimeCreated", "Execution", "Correlation", "Security", "EventID"):
+        if key in s:
+            for attr, item in s[key].attrs.items():
+                if attr in ("Guid", "SystemTime", "ProcessID", "ThreadID", "ActivityID",
+                            "RelatedActivityID", "UserID", "Qualifiers", "EventSourceName"):
+                    attrs[f"{key}_attributes.{attr}"] = _tau_scalar(item)
+    if attrs:
+        ev["tau_system"] = attrs
     return ev
 
 

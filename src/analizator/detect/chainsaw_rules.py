@@ -1,4 +1,5 @@
 """Chainsaw EVTX filter subset over normalized single events."""
+import json
 import math
 import operator
 import re
@@ -13,7 +14,11 @@ SYSTEM = {"Provider": "Provider_Name", "Provider_attributes.Name": "Provider_Nam
           "Channel": "Channel", "Level": "Level", "Version": "Version",
           "Security_attributes.UserID": "SecurityUserID", "Execution_attributes.ProcessID": "ExecutionProcessID",
           "Execution_attributes.ThreadID": "ExecutionThreadID", "Keywords": "Keywords", "Task": "Task",
-          "Opcode": "Opcode"}
+          "Opcode": "Opcode", "Provider_attributes.Guid": "ProviderGuid",
+          "Provider_attributes.EventSourceName": "EventSourceName",
+          "TimeCreated_attributes.SystemTime": "SystemTime", "TimeCreated": "SystemTime",
+          "EventID_attributes.Qualifiers": "Qualifiers", "Correlation_attributes.ActivityID": "ActivityID",
+          "Correlation_attributes.RelatedActivityID": "RelatedActivityID"}
 
 
 COMPARE = {"=": operator.eq, "==": operator.eq, ">": operator.gt, "<": operator.lt,
@@ -95,9 +100,16 @@ _FIELD = re.compile(r"(all|of|not|int|flt|str)\(\s*([^(),]+?)\s*(?:,\s*(\d+)\s*)
 
 def tau_fields(data: Event, fields: Event) -> Event:
     """Preserve XML namespaces even when data and system nodes share a name."""
-    result = {k: fields[k] for k in SYSTEM.values() if fields.get(k) is not None
-              and (k not in ("Keywords", "Version", "Task", "Opcode") or k in (data.get("system_fields") or {}))}
-    raw = data.get("fields") or {}
+    result = {k: fields[k] for k in ("EventID", "EventRecordID", "Provider_Name", "Computer", "Channel",
+                                     "SecurityUserID", "ExecutionProcessID", "ExecutionThreadID", "Level")
+              if fields.get(k) is not None}
+    for key, value in (data.get("system_fields") or {}).items():
+        numeric = key in ("Task", "Version", "Opcode") and re.fullmatch(r"[0-9]{1,10}", str(value))
+        result[key] = int(value) if numeric else value
+    for attr, item in (data.get("tau_system") or {}).items():
+        if attr in SYSTEM:
+            result[SYSTEM[attr]] = item
+    raw = {**(data.get("fields") or {}), **(data.get("tau_data") or {})}
     if data.get("user_data"):
         if "user_paths" in data:
             for path, names in data["user_paths"].items():
@@ -129,6 +141,8 @@ def _reader(path: str, evtx: bool) -> Read:
     path = suffix[1] if suffix else path
     if not path or any(c in path for c in "()[]"):
         raise Unsupported("invalid Tau field path")
+    if evtx and path == "Event.EventData.Data.#text":
+        path = "Event.EventData.Data"
     name = field_name(path) if evtx else path
     parts = [name] if evtx else name.split(".")
 
@@ -352,3 +366,60 @@ def required_event_ids(body: Any) -> set[str]:
     ids = body.get("Event.System.EventID")
     values = ids if isinstance(ids, list) else [ids]
     return {str(v) for v in values} if all(str(v).isdecimal() for v in values) else set()
+
+
+def _container(spec: Event, target: str) -> Read:
+    source = spec.get("field")
+    if not isinstance(source, str):
+        raise Unsupported("missing container field")
+    read = _reader(source, True)
+    lookup = _reader(target, False)
+    kind = spec.get("format")
+    delimiter, separator = spec.get("delimiter"), spec.get("separator")
+    if kind == "kv":
+        if not (isinstance(delimiter, str) and delimiter and isinstance(separator, str) and separator):
+            raise Unsupported("invalid key-value delimiters")
+    elif kind != "json":
+        raise Unsupported("unknown container format")
+
+    def get(event: Event) -> Any:
+        text = read(event)
+        if not isinstance(text, str):
+            return _MISSING
+        if kind == "json":
+            try:
+                obj = json.loads(text)
+            except (ValueError, RecursionError):
+                return _MISSING
+            value = lookup(obj) if isinstance(obj, dict) else _MISSING
+            return value if isinstance(value, (str, int, bool)) else _MISSING
+        for line in text.split(delimiter):
+            key, found, value = line.partition(separator)
+            if found and key.strip() == target:
+                return value
+        return _MISSING
+
+    return get
+
+
+def output_columns(spec: Any) -> list[tuple[str, Read]]:
+    """Compile optional Chainsaw display fields independently of the filter."""
+    columns: list[tuple[str, Read]] = []
+    if not isinstance(spec, list):
+        return columns
+    for field in spec[:64]:
+        if not isinstance(field, dict) or not isinstance(field.get("to"), str):
+            continue
+        try:
+            container = field.get("container")
+            if container is not None and not isinstance(container, dict):
+                continue
+            read = _container(container, field["to"]) if container is not None else _reader(field["to"], True)
+        except Unsupported:
+            continue
+        columns.append((str(field.get("name") or field["to"])[:128], read))
+    return columns
+
+
+def display_values(columns: list[tuple[str, Read]], event: Event) -> Event:
+    return {name: v for name, read in columns if (v := read(event)) is not _MISSING}

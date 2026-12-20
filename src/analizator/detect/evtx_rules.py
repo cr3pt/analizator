@@ -13,7 +13,14 @@ from typing import Any
 import yaml
 
 from analizator.contracts.types import Artifact
-from analizator.detect.chainsaw_rules import compile_filter, required_event_ids, tau_fields
+from analizator.detect.chainsaw_rules import (
+    Read,
+    compile_filter,
+    display_values,
+    output_columns,
+    required_event_ids,
+    tau_fields,
+)
 from analizator.detect.sigma_match import SEVERITY
 from analizator.detect.sigma_rule import Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
@@ -46,6 +53,7 @@ class Entry:
     generate: bool = False
     dependencies: tuple[str, ...] = ()
     fulltext: bool = False
+    columns: list[tuple[str, Read]] = field(default_factory=list)
 
 
 @dataclass
@@ -162,6 +170,8 @@ class Pack:
                         {k: str(v).lower() for k, v in ls.items() if k in ("service", "category")},
                         [tag for tag in (doc.get("tags") or []) if isinstance(tag, str)], matcher, path)
             entry = Entry(rule, engine, digest, plan, fulltext=needs_text)
+            if engine == "chainsaw":
+                entry.columns = output_columns(doc.get("fields"))
             self.fingerprints.add(digest)
             if pipeline:
                 self.pipelines.append((entry, pipeline))
@@ -263,7 +273,10 @@ class Pack:
                     if entry.plan:
                         hits[entry.digest] = (entry, {0})
                     elif entry.digest not in self.hidden:
-                        yield _artifact(entry, row, {})
+                        hit = _artifact(entry, row, {})
+                        if entry.columns:
+                            hit.data["display_fields"] = display_values(entry.columns, event)
+                        yield hit
             for digest, (target, matched) in hits.items():
                 if digest not in scans:
                     assert target.plan is not None
