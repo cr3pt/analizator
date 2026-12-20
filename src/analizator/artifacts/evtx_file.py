@@ -87,9 +87,13 @@ def to_event(root: Node) -> dict[str, Any] | None:
         "user_sid": _str(s["Security"].attrs.get("UserID")) if "Security" in s else "",
         "time_ns": t.ns if isinstance(t, FileTime) else None,
     }
+    ev["level_id"] = int(lvl) if lvl.isdigit() else None
+    ev["system_fields"] = {key: _text(s[key]) for key in ("Version", "Task", "Opcode", "Keywords") if key in s}
     if "Execution" in s:
+        ev["thread_id"] = _str(s["Execution"].attrs.get("ThreadID"))
         ev["process_id"] = _str(s["Execution"].attrs.get("ProcessID"))
     data = next((c for c in root.children if isinstance(c, Node) and c.name in ("EventData", "UserData")), None)
+    ev["user_data"] = data is not None and data.name == "UserData"
     ev["fields"] = _fields(data)
     return ev
 

@@ -13,8 +13,10 @@ import yaml
 from analizator.contracts.types import Artifact
 from analizator.detect.chainsaw_rules import compile_filter
 from analizator.detect.sigma_match import SEVERITY
-from analizator.detect.sigma_rule import Rule, Unsupported, compile_rule
+from analizator.detect.sigma_rule import Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
+from analizator.detect.windows_correlation import Plan, Scan, chainsaw, correlation, legacy
+from analizator.detect.windows_sigma import ALIASES, compile_windows, expand
 from analizator.detect.zircolite_rules import Parser
 
 MODULE = "detect.evtx_rules"
@@ -37,6 +39,9 @@ class Entry:
     rule: Rule
     engine: str
     digest: str
+    plan: Plan | None = None
+    generate: bool = False
+    dependencies: tuple[str, ...] = ()
 
 
 @dataclass
@@ -47,18 +52,57 @@ class Pack:
     counts: Counter[str] = field(default_factory=Counter)
     fingerprints: set[str] = field(default_factory=set)
 
+    expansions: dict[str, list[str]] = field(default_factory=dict)
+    symbols: dict[str, list[Entry]] = field(default_factory=dict)
+    pending: list[Entry] = field(default_factory=list)
+    links: dict[str, list[tuple[Entry, int]]] = field(default_factory=dict)
+    hidden: set[str] = field(default_factory=set)
+
+    def resolve(self) -> None:
+        for target in self.pending:
+            plan = target.plan
+            assert plan is not None
+            sources = [self.symbols.get(ref, []) for ref in plan.refs]
+            if any(len(group) != 1 or group[0].plan for group in sources):
+                self.skipped[target.rule.path] = "unknown, ambiguous or nested correlation reference"
+                self.fingerprints.discard(target.digest)
+                continue
+            if len({g[0].digest for g in sources}) != len(sources):
+                self.skipped[target.rule.path] = "multiple references to the same rule"
+                self.fingerprints.discard(target.digest)
+                continue
+            target.dependencies = tuple(g[0].digest for g in sources)
+            for index, group in enumerate(sources):
+                source = group[0]
+                self.links.setdefault(source.digest, []).append((target, index))
+                if not target.generate:
+                    self.hidden.add(source.digest)
+            self.counts[target.engine] += 1
+        self.pending.clear()
+
     def add(self, doc: Any, path: str, builtin: bool = False) -> None:
         try:
             if not isinstance(doc, dict) or not (doc.get("title") or doc.get("name")):
                 raise Unsupported("expected a named rule")
-            if any(k in doc for k in ("correlation", "aggregate")) or doc.get("correlation_plan") or doc.get("fulltext"):
+            if doc.get("correlation_plan") or doc.get("fulltext") or ("aggregate" in doc and "filter" not in doc):
                 raise Unsupported("correlation or fulltext rule")
             if doc.get("status") in ("deprecated", "unsupported") or doc.get("enabled") is False:
                 raise Unsupported("inactive rule")
             engine = "builtin" if builtin else "hayabusa_sigma"
             data = dict(doc)
             event_id = None
-            if "filter" in doc:
+            matcher: Matcher
+            plan = None
+            if "correlation" in doc:
+                plan = correlation(doc["correlation"])
+
+                def never(event: dict[str, Any]) -> bool:
+                    return False
+
+                matcher = never
+            elif "filter" in doc:
+                if "aggregate" in doc:
+                    plan = chainsaw(doc["aggregate"])
                 engine = "chainsaw"
                 matcher = compile_filter(doc)
                 if isinstance(doc["filter"], dict) and "condition" not in doc["filter"]:
@@ -78,20 +122,16 @@ class Pack:
                 matcher = check_queries
             else:
                 det = doc.get("detection")
-                if not isinstance(det, dict) or "timeframe" in det:
+                if not isinstance(det, dict):
                     raise Unsupported("expected single-event detection")
+                if "|expand" in str(det):
+                    det = expand(det, self.expansions)
+                    doc = dict(doc, detection=det)
+                det, plan = legacy(det)
                 sel = det.get(det["condition"]) if isinstance(det.get("condition"), str) else None
                 if isinstance(sel, dict):
                     event_id = sel.get("EventID")
-                for key, body in det.items():
-                    if key == "condition":
-                        continue
-                    for part in body if isinstance(body, list) else [body]:
-                        if isinstance(part, dict) and (not part or any(isinstance(v, dict) or
-                                isinstance(v, list) and any(isinstance(x, (list, dict)) for x in v)
-                                for v in part.values())):
-                            raise Unsupported("nested or empty selection")
-                matcher = compile_rule(doc, path).match
+                matcher = compile_windows(det)
             digest = hashlib.sha256(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()
             if digest in self.fingerprints:
                 raise Unsupported("duplicate rule")
@@ -107,9 +147,15 @@ class Pack:
                 raise Unsupported("not a Windows log source")
             rule = Rule(data["id"], str(data["title"])[:300], data["level"], str(doc.get("status", "")),
                         {k: str(v).lower() for k, v in ls.items() if k in ("service", "category")},
-                        [tag for tag in doc.get("tags", []) if isinstance(tag, str)], matcher, path)
-            entry = Entry(rule, engine, digest)
+                        [tag for tag in (doc.get("tags") or []) if isinstance(tag, str)], matcher, path)
+            entry = Entry(rule, engine, digest, plan)
             self.fingerprints.add(digest)
+            if plan and plan.refs:
+                entry.generate = doc["correlation"].get("generate") is True
+                self.pending.append(entry)
+                return
+            for ref in {data["id"], str(doc.get("name") or "")} - {""}:
+                self.symbols.setdefault(ref, []).append(entry)
             self.counts[engine] += 1
             if isinstance(event_id, (int, str)) and str(event_id).isdecimal():
                 self.indexed.setdefault(str(event_id), []).append(entry)
@@ -119,12 +165,28 @@ class Pack:
             self.skipped[path] = str(exc)[:180]
 
     def match(self, rows: Iterable[dict[str, Any]]) -> Iterator[Artifact]:
+        self.resolve()
+        scans: dict[str, tuple[Entry, Scan]] = {}
         for row in rows:
+            hits: dict[str, tuple[Entry, set[int]]] = {}
             d = row["data"]
             services, categories, fields = to_fields(d)
             fields.update(SecurityUserID=d.get("user_sid"), ExecutionProcessID=d.get("process_id"),
                           ProviderName=d.get("provider"), ComputerName=d.get("computer"),
-                          EventRecordID=d.get("record_id"), RecordID=d.get("record_id"), Level=d.get("level"))
+                          EventRecordID=d.get("record_id"), RecordID=d.get("record_id"), Level=d.get("level_id", d.get("level")),
+                          ExecutionThreadID=d.get("thread_id"))
+            for alias, original in ALIASES.items():
+                if original in fields:
+                    fields.setdefault(alias, fields[original])
+            if d.get("user_data"):
+                for key, value in (d.get("fields") or {}).items():
+                    fields.setdefault("UserData" + key, value)
+                    if key in ("Channel", "SubjectUserName"):
+                        fields["LogFileCleared" + key] = value
+                    if key == "PossibleCause":
+                        fields["OperationEssStartedPossibleCause"] = value
+            for key, item in (d.get("system_fields") or {}).items():
+                fields[key] = item
             lower = None
             for group in (self.indexed.get(str(d.get("event_id")), []), self.general):
                 for entry in group:
@@ -140,13 +202,41 @@ class Pack:
                         event = lower
                     if not rule.match(event):
                         continue
-                    yield Artifact(MODULE, KIND, row["source_path"], row["timestamp_ns"], {
-                        "engine": entry.engine, "title": rule.title, "severity": SEVERITY[rule.level],
-                        "rule_id": rule.id, "rule_file": rule.path, "rule_sha256": entry.digest,
-                        "artifact_id": row["id"], "event_id": d.get("event_id"), "computer": d.get("computer"),
-                        "record_id": d.get("record_id"), "recovered": bool(d.get("recovered")),
-                        "key": f"{entry.digest}:{row['id']}",
-                    }, rule.attack)
+                    for target, idx in self.links.get(entry.digest, []):
+                        if target.digest not in hits:
+                            hits[target.digest] = (target, set())
+                        hits[target.digest][1].add(idx)
+                    if entry.plan:
+                        hits[entry.digest] = (entry, {0})
+                    elif entry.digest not in self.hidden:
+                        yield _artifact(entry, row, {})
+            for digest, (target, matched) in hits.items():
+                if digest not in scans:
+                    assert target.plan is not None
+                    scans[digest] = target, Scan(target.plan)
+                info = scans[digest][1].add(row, fields, matched)
+                if info:
+                    yield _artifact(target, row, info)
+        for target, scan in scans.values():
+            for last, info in scan.finish():
+                yield _artifact(target, last, info)
+
+
+def _artifact(entry: Entry, row: dict[str, Any], extra: dict[str, Any]) -> Artifact:
+    rule, d = entry.rule, row["data"]
+    key = f"{entry.digest}:{row['id']}"
+    if extra:
+        if entry.dependencies:
+            extra["source_rule_sha256"] = entry.dependencies
+        key += ":" + hashlib.sha256(json.dumps(extra, sort_keys=True).encode()).hexdigest()
+    return Artifact(MODULE, KIND, row["source_path"], row["timestamp_ns"], {
+        "engine": entry.engine, "title": rule.title, "severity": SEVERITY[rule.level],
+        "rule_id": rule.id, "rule_file": rule.path, "rule_sha256": entry.digest,
+        "artifact_id": row["id"], "event_id": d.get("event_id"), "computer": d.get("computer"),
+        "record_id": d.get("record_id"), "recovered": bool(d.get("recovered")),
+        "key": key,
+        **extra}, rule.attack)
+
 
 
 def load(root: str) -> Pack:
@@ -161,6 +251,15 @@ def load(root: str) -> Pack:
     base = Path(root)
     if not base.exists():
         raise ValueError(f"rules not found: {root}")
+    folder = (base if base.is_dir() else base.parent) / "config" / "expand"
+    if not folder.is_symlink() and not folder.parent.is_symlink():
+        for item in sorted(folder.glob("*.txt")):
+            try:
+                if item.is_file() and not item.is_symlink() and item.stat().st_size <= 1 << 20:
+                    pack.expansions[item.stem] = [v.strip() for v in item.read_text(encoding="utf-8-sig").splitlines()
+                                                  if v.strip() and not v.lstrip().startswith("#")]
+            except (OSError, UnicodeError) as exc:
+                pack.skipped[str(item)] = str(exc)[:180]
     for path in sorted(base.rglob("*")) if base.is_dir() else [base]:
         ext = path.suffix.lower()
         if path.is_symlink() or ext not in (".yaml", ".yml", ".json") or not path.is_file():
@@ -177,4 +276,5 @@ def load(root: str) -> Pack:
                 pack.add(doc, f"{name}#{i}")
         except (ValueError, OSError, TypeError, RecursionError, yaml.YAMLError) as exc:
             pack.skipped[name] = str(exc)[:180]
+    pack.resolve()
     return pack

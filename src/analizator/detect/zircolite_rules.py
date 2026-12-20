@@ -4,10 +4,12 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from analizator.detect.chainsaw_rules import number_test
 from analizator.detect.sigma_rule import Unsupported
 
+_ASCII = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 Predicate = Callable[[dict[str, Any]], bool | None]
-_TOKEN = re.compile(r"""\s*('(?:''|[^'])*'|"[a-zA-Z_]\w*"|[a-zA-Z_]\w*|[0-9]+|!=|<>|==|[=(),])""")
+_TOKEN = re.compile(r"""\s*('(?:''|[^'])*'|"[a-zA-Z_]\w*"|[a-zA-Z_]\w*|-?[0-9]+(?:\.[0-9]+)?|!=|<>|==|<=|>=|[=<>(),])""")
 _HEADER = re.compile(r"\s*SELECT\s+\*\s+FROM\s+logs\s+WHERE\s+", re.I)
 
 
@@ -63,7 +65,7 @@ class Parser:
         value = self.pop()
         if value.startswith("'"):
             return value[1:-1].replace("''", "'")
-        if value.isdecimal():
+        if re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", value):
             return value
         raise Unsupported("expected a literal")
 
@@ -79,21 +81,52 @@ class Parser:
         name = self.pop().strip('"').lower()
         if not name.isidentifier():
             raise Unsupported("invalid field")
+        def collation() -> bool:
+            if self.take("NOCASE"):
+                return True
+            if self.take("BINARY"):
+                return False
+            raise Unsupported("unknown collation")
+
+        nocase = collation() if self.take("COLLATE") else True
         if self.take("IS"):
             neg = self.take("NOT")
             if not self.take("NULL"):
                 raise Unsupported("only IS NULL supported")
             return lambda event: (event.get(name) is None) != neg
+        negated = self.take("NOT")
         op = self.pop().upper()
+        if negated and op not in ("LIKE", "IN", "REGEXP", "BETWEEN"):
+            raise Unsupported("invalid NOT operator")
         if op == "LIKE":
             pattern = self.literal()
-            esc = self.literal() if self.take("ESCAPE") else ""
-            if len(esc) > 1:
+            escaped = self.take("ESCAPE")
+            esc = self.literal() if escaped else ""
+            if escaped and len(esc) != 1:
                 raise Unsupported("invalid escape")
             rx = _like(pattern, esc)
 
             def compare(x: str) -> bool:
                 return rx.fullmatch(x) is not None
+        elif op == "REGEXP":
+            rx = re.compile(self.literal())
+
+            def compare(x: str) -> bool:
+                return rx.search(x) is not None
+        elif op in ("<", ">", "<=", ">=", "BETWEEN"):
+            def bound(operator: str) -> Callable[[Any], bool]:
+                value = self.literal()
+                if not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", value):
+                    raise Unsupported("expected numeric bound")
+                return number_test(operator, value)
+
+            first = bound(">=" if op == "BETWEEN" else op)
+            if op == "BETWEEN" and not self.take("AND"):
+                raise Unsupported("missing BETWEEN upper bound")
+            last = bound("<=") if op == "BETWEEN" else None
+
+            def compare(x: str) -> bool:
+                return first(x) and (last is None or last(x))
         elif op in ("=", "==", "!=", "<>", "IN"):
             if op == "IN":
                 if not self.take("("):
@@ -103,17 +136,36 @@ class Parser:
                     values.add(self.literal())
                 if not self.take(")"):
                     raise Unsupported("invalid IN list")
+            elif self.pos < len(self.tokens) and self.tokens[self.pos].strip('"').isidentifier():
+                other = self.pop().strip('"').lower()
+                if other in ("null", "true", "false"):
+                    raise Unsupported("expected a column name")
+
+                def fields(event: dict[str, Any]) -> bool | None:
+                    left, right = event.get(name), event.get(other)
+                    if left is None or right is None:
+                        return None
+                    a, b = str(left), str(right)
+                    if nocase:
+                        a, b = a.translate(_ASCII), b.translate(_ASCII)
+                    return (a == b) != (op in ("!=", "<>"))
+
+                return fields
             else:
                 values = {self.literal()}
+                if self.take("COLLATE"):
+                    nocase = collation()
+            if nocase:
+                values = {v.translate(_ASCII) for v in values}
 
             def compare(x: str) -> bool:
-                return (x in values) != (op in ("!=", "<>"))
+                return ((x.translate(_ASCII) if nocase else x) in values) != (op in ("!=", "<>"))
         else:
             raise Unsupported(f"operator {op}")
 
         def predicate(event: dict[str, Any]) -> bool | None:
             value = event.get(name)
-            return compare(str(value)) if isinstance(value, (str, int)) else None
+            return (compare(str(value)) != negated) if isinstance(value, (str, int)) else None
 
         return predicate
 

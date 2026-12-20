@@ -1,0 +1,150 @@
+"""Windows-only extensions, keeping the generic Sigma matcher independent."""
+import base64
+import re
+from typing import Any
+
+from analizator.detect.sigma_rule import Event, Matcher, Unsupported, condition, selection
+
+ALIASES = {
+    "CategoryName": "Category Name", "DetectionUser": "Detection User", "DomainName": "SubjectDomainName",
+    "Feature_Name": "Feature Name", "image": "Image", "Imphash": "Hashes", "JobTitle": "name",
+    "New_Value": "New Value", "Old_Value": "Old Value", "OriginalFilename": "OriginalFileName",
+    "query": "Query", "SAMAccountName": "SamAccountName", "service": "Service", "SeverityID": "Severity ID",
+    "SeverityName": "Severity Name", "sha1": "Hashes_sha1", "Source_Name": "Source Name",
+    "SysmonVersion": "Version", "TaskDate": "TaskContent", "ThreatName": "Threat Name",
+    "Url": "url", "WindowsDefenderProcessName": "Process Name",
+}
+CODECS = {"wide": "utf-16-le", "utf16le": "utf-16-le", "utf16be": "utf-16-be", "utf16": "utf-16-le"}
+
+
+def _items(x: Any) -> list[str]:
+    return [str(v) for v in (x if isinstance(x, list) else [x]) if v is not None]
+
+
+def _reference(name: str, mods: list[str], values: list[Any]) -> Matcher:
+    ops = [m for m in mods if m not in ("all", "cased", "fieldref", "equalsfield")]
+    if ops not in ([], ["contains"], ["startswith"], ["endswith"], ["endswithfield"]):
+        raise Unsupported("invalid fieldref modifiers")
+    if not all(isinstance(v, str) and v for v in values):
+        raise Unsupported("expected field names")
+
+    def compare(x: str, y: str) -> bool:
+        if "cased" not in mods:
+            x, y = x.casefold(), y.casefold()
+        if not ops:
+            return x == y
+        if ops[0] == "contains":
+            return y in x
+        return x.startswith(y) if ops[0] == "startswith" else x.endswith(y)
+
+    def match(e: Event) -> bool:
+        left = _items(e.get(name))
+        combine = all if "all" in mods else any
+        return combine(any(compare(x, y) for x in left for y in _items(e.get(ref))) for ref in values)
+
+    return match
+
+
+def _encoded(name: str, mods: list[str], value: Any) -> Matcher:
+    if not isinstance(value, str) or not value or "*" in value or "?" in value:
+        raise Unsupported("encoding requires literal text")
+    ops = [m for m in mods if m not in ("all", "cased")]
+    codec = ops.pop(0) if ops[0] in CODECS else ""
+    raw = value.encode(CODECS.get(codec, "utf-8"))
+    if codec == "utf16":
+        raw = b"\xff\xfe" + raw
+    if ops == ["base64offset", "contains"]:
+        # Drop both edge sextets that depend on bytes outside the search string.
+        fragments = []
+        for n in range(3):
+            encoded = base64.b64encode(bytes(n) + raw).decode("ascii")
+            fragment = encoded[(8 * n + 5) // 6:8 * (n + len(raw)) // 6]
+            if not fragment:
+                raise Unsupported("base64offset literal too short")
+            fragments.append(fragment)
+        return lambda e: any(f in x for x in _items(e.get(name)) for f in fragments)
+    if ops and ops[0] == "base64" and ops[1:] in ([], ["contains"], ["startswith"], ["endswith"]):
+        return selection({"|".join([name, "cased", *ops[1:]]): base64.b64encode(raw).decode("ascii")})
+    raise Unsupported("unsupported encoding pipeline")
+
+
+def _field(key: str, value: Any) -> Matcher:
+    name, *mods = key.split("|")
+    vals = value if isinstance(value, list) else [value]
+    if not vals or any(isinstance(v, (dict, list)) for v in vals):
+        raise Unsupported("empty or nested value")
+    if {"fieldref", "equalsfield", "endswithfield"}.intersection(mods):
+        return _reference(name, mods, vals)
+    if "base64offset" in mods or set(mods).intersection(CODECS):
+        checks = [_encoded(name, mods, v) for v in vals]
+        combine = all if "all" in mods else any
+        return lambda e: combine(check(e) for check in checks)
+    if set(mods).intersection(("lt", "lte", "gt", "gte")):
+        check = selection({key: value})
+
+        def numeric(e: Event) -> bool:
+            return any(check({name: float(x)}) for x in _items(e.get(name))
+                       if re.fullmatch(r"[+-]?[0-9]+(?:\.[0-9]+)?", x))
+
+        return numeric
+    return selection({key: value})
+
+
+def _selection(body: Any) -> Matcher:
+    if isinstance(body, dict):
+        if not body:
+            raise Unsupported("empty selection")
+        parts = [_field(str(k), v) for k, v in body.items()]
+        return lambda e: all(p(e) for p in parts)
+    if isinstance(body, list) and body and all(isinstance(p, dict) for p in body):
+        alternatives = [_selection(p) for p in body]
+        return lambda e: any(p(e) for p in alternatives)
+    return selection(body)
+
+
+def compile_windows(det: dict[str, Any]) -> Matcher:
+    expr = det.get("condition")
+    if isinstance(expr, list) and all(isinstance(c, str) for c in expr):
+        expr = " or ".join(f"({c})" for c in expr)
+    if not isinstance(expr, str):
+        raise Unsupported("missing condition")
+    return condition(expr, {str(k): _selection(v) for k, v in det.items() if k != "condition"})
+
+
+def expand(body: Any, lists: dict[str, list[str]]) -> Any:
+    """Resolve local %names% without interpreting rule values as filesystem paths."""
+    if isinstance(body, list):
+        return [expand(item, lists) for item in body]
+    if not isinstance(body, dict):
+        return body
+    result: Event = {}
+    for key, raw in body.items():
+        parts = str(key).split("|")
+        if "expand" not in parts[1:]:
+            if key in result:
+                raise Unsupported("conflicting expanded fields")
+            result[key] = expand(raw, lists)
+            continue
+        name = "|".join([parts[0], *(m for m in parts[1:] if m != "expand")])
+        if name in result:
+            raise Unsupported("conflicting expanded fields")
+        out: list[str] = []
+        size = 0
+        for value in raw if isinstance(raw, list) else [raw]:
+            if not isinstance(value, str):
+                raise Unsupported("expected placeholder text")
+            tokens = set(re.findall(r"%([\w.-]+)%", value))
+            if len(tokens) != 1:
+                raise Unsupported("expected one expand placeholder per value")
+            token = tokens.pop()
+            if not lists.get(token):
+                raise Unsupported(f"missing or empty config/expand/{token}.txt")
+            marker = f"%{token}%"
+            count = value.count(marker)
+            for item in lists[token]:
+                size += len(value) + count * (len(item) - len(marker))
+                if size > 1 << 20 or len(out) >= 10000:
+                    raise Unsupported("expanded selection too large")
+                out.append(value.replace(marker, item))
+        result[name] = out
+    return result

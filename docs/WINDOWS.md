@@ -18,11 +18,22 @@ Po skanie opcja `--evtx-rules` sprawdza **wszystkie zapisane EVTX w sprawie**, r
 
 | Rodzina | Obsługiwany zakres |
 |---|---|
-| [Hayabusa i Sigma](https://github.com/Yamato-Security/hayabusa-rules) | YAML z pojedynczym zdarzeniem i składnią lokalnego silnika Sigma. Pola systemowe i nazwane pola zdarzenia. Wybrane aliasy, m.in. ProviderName, ComputerName i RecordID. |
-| [Chainsaw](https://github.com/WithSecureOpenSource/chainsaw) | YAML `kind: evtx`. Proste filtry i grupy z and/or/not oraz nawiasami. Mapy oznaczają koniunkcję, listy alternatywę. Dopasowania dokładne, gwiazdka na brzegach tekstu, prefiksy i oraz ? dla dopasowania bez rozróżniania wielkości liter i regex. |
-| [Zircolite](https://github.com/wagga40/Zircolite) | Tablica JSON z listą `rule` w schemacie 1 lub 2. Własny parser prostych warunków SELECT * FROM logs WHERE. Obsługuje równość, nierówność, IN, LIKE z ESCAPE, IS NULL, nawiasy i logikę AND/OR/NOT. Tekst SQL nie jest przekazywany do bazy sprawy. |
+| [Hayabusa i Sigma](https://github.com/Yamato-Security/hayabusa-rules) | YAML z warunkami Sigma, porównywaniem pól (fieldref, equalsfield, endswithfield), base64offset, wide, utf16le/be, expand i korelacjami. Pola systemowe i nazwane pola zdarzenia. Wybrane aliasy, m.in. ProviderName, ComputerName i RecordID. |
+| [Chainsaw](https://github.com/WithSecureOpenSource/chainsaw) | YAML `kind: evtx`. Filtry, porównania liczbowe, grupy z and/or/not, nawiasy, all i of dla list map oraz aggregate.count z fields. Mapy oznaczają koniunkcję, listy alternatywę. Dopasowania dokładne, gwiazdka na brzegach tekstu, prefiksy i oraz ? dla dopasowania bez rozróżniania wielkości liter i regex. |
+| [Zircolite](https://github.com/wagga40/Zircolite) | Tablica JSON z listą `rule` w schemacie 1 lub 2. Własny parser prostych warunków SELECT * FROM logs WHERE. Obsługuje równość, nierówność, IN, LIKE z ESCAPE, IS NULL, REGEXP, BETWEEN, NOT IN, NOT LIKE, porównania liczb i pól, COLLATE BINARY i NOCASE, nawiasy i logikę AND/OR/NOT. Tekst SQL nie jest przekazywany do bazy sprawy. |
 
-Formaty tych narzędzi mają szerszą semantykę. Nie ma pełnej interpretacji Tau, agregacji, funkcji SQL, przekształceń i mapowań wszystkich pól ani pełnej zgodności dialektów regex. Obsługiwane są wartości widoczne w znormalizowanym rekordzie EVTX. Brak pola, inny alias lub typ danych może zmienić wynik. Przed wnioskowaniem o braku zdarzenia sprawdź źródło, liczbę wczytanych reguł oraz przyczyny pominięć. Limit pliku YAML wynosi 1 MiB, JSON 64 MiB. Używaj zaufanych reguł, ponieważ wyrażenia regularne mogą być kosztowne.
+### Korelacje i listy lokalne
+
+Reguły Hayabusa i Sigma mogą odwoływać się do innych definicji przez nazwę lub ID w tym samym zestawie, także w kolejnych dokumentach YAML. Niejednoznaczne i brakujące odwołania trafiają do raportu pominięć. Domyślnie reguły bazowe służą tylko korelacji. Opcja `generate: true` pozwala zachować ich trafienia.
+
+- `event_count` zlicza zdarzenia, `value_count` różne wartości pola. Działa również składnia `count(User) by IpAddress > 3` z opcjonalnym `timeframe`.
+- `temporal` wymaga trafienia wszystkich reguł w oknie, a `temporal_ordered` dodatkowo zachowania kolejności. Wynik zawiera ID powiązanych rekordów.
+- Okna przesuwają się według czasu zapisanych zdarzeń i obejmują obie granice. Każde kolejne dopasowanie spełniające warunek może dać wynik. Zdarzenia bez czasu są pomijane w korelacjach czasowych. Brak wymaganego pola grupy wyklucza rekord. Grupowanie obejmuje całą sprawę, więc uwzględnij Computer w group-by, gdy chcesz rozdzielić hosty.
+- Agregacje Chainsaw oraz count bez okna dają jeden wynik na pasującą grupę po zakończeniu analizy. Wynik wskazuje ostatni rekord grupy. Zaktualizowana liczność lub zmieniona definicja bazowa pozwala zapisać nowy wynik. Poprzednie wyniki pozostają w sprawie.
+- Dla `Name|expand: '%hosts%'` przygotuj `config/expand/hosts.txt` w katalogu zestawu lub obok wybranego pliku reguł. Wpisz po jednej wartości w wierszu. Puste wiersze i komentarze zaczynające się od # są pomijane. Brak listy powoduje pominięcie reguły. Dopuszczalny jest jeden rodzaj znacznika na wartość.
+- Nowe skany zapisują dodatkowe pola systemowe, m.in. numeryczne Level, Version, Keywords i ExecutionThreadID. Starsze sprawy mogą wymagać ponownego skanowania, jeśli reguły zależą od tych pól.
+
+Formaty tych narzędzi mają szerszą semantykę. Nie ma pełnej interpretacji Tau, zagnieżdżonych korelacji, planów correlation_plan i fulltext Zircolite, funkcji SQL, przekształceń i mapowań wszystkich pól ani pełnej zgodności dialektów regex. Obsługiwane są wartości widoczne w znormalizowanym rekordzie EVTX. Brak pola, inny alias lub typ danych może zmienić wynik. Przed wnioskowaniem o braku zdarzenia sprawdź źródło, liczbę wczytanych reguł oraz przyczyny pominięć. Limit pliku YAML wynosi 1 MiB, JSON 64 MiB. Używaj zaufanych reguł, ponieważ wyrażenia regularne mogą być kosztowne.
 
 ## Aktywność na osi czasu
 
