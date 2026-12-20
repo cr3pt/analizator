@@ -27,7 +27,7 @@ from analizator.detect.sigma_match import SEVERITY
 from analizator.detect.sigma_rule import Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
 from analizator.detect.windows_correlation import Plan, Scan, chainsaw, correlation, legacy
-from analizator.detect.windows_sigma import ALIASES, compile_windows, expand
+from analizator.detect.windows_sigma import ALIASES, compile_windows, expand, selection_ids
 from analizator.detect.zircolite_plan import Pipeline, Projection, keyword, timestamp
 from analizator.detect.zircolite_rules import Parser, event_columns
 
@@ -76,6 +76,7 @@ class Pack:
     hidden: set[str] = field(default_factory=set)
     pipelines: list[tuple[Entry, Pipeline]] = field(default_factory=list)
     incomplete: Counter[str] = field(default_factory=Counter)
+    query_columns: set[str] = field(default_factory=set)
 
     def resolve(self) -> None:
         for target in self.pending:
@@ -144,11 +145,16 @@ class Pack:
                     raise Unsupported("missing fulltext requirement")
                 parsers = [Parser(q) for q in queries]
                 tests = [parser.compile() for parser in parsers]
+                for parser in parsers:
+                    self.query_columns.update(parser.columns)
                 if not needs_text and all(parser.event_ids for parser in parsers):
                     event_ids = {eid for parser in parsers for eid in parser.event_ids}
 
                 def check_queries(event: dict[str, Any]) -> bool:
-                    return any(test(event) is True for test in tests)
+                    for test in tests:
+                        if test(event) is True:
+                            return True
+                    return False
 
                 matcher = check_queries
             else:
@@ -163,8 +169,7 @@ class Pack:
                 det, plan = legacy(det)
                 sel = det.get(det["condition"]) if isinstance(det.get("condition"), str) else None
                 explicit_channel = native and isinstance(sel, dict) and isinstance(sel.get("Channel"), str)
-                if isinstance(sel, dict) and str(sel.get("EventID")).isdecimal():
-                    event_ids.add(str(sel["EventID"]))
+                event_ids = selection_ids(det)
                 matcher = compile_windows(det)
             digest = hashlib.sha256(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()
             if engine == "hayabusa_sigma" and self.alias_digest:
@@ -232,9 +237,21 @@ class Pack:
 
     def _stream(self, rows: Iterable[dict[str, Any]], db: Projection | None) -> Iterator[Artifact]:
         scans: dict[str, tuple[Entry, Scan]] = {}
+        # Compute requirements once per stream, including plans without scalar filters.
+        z_all = db is not None or any(e.engine == "zircolite" for e in self.general)
+        z_ids = {key for key, group in self.indexed.items() if any(e.engine == "zircolite" for e in group)}
+        need_clock = "systemtime" in self.query_columns
+        need_ecs = any(k.startswith("process.") for k in self.query_columns)
+        if db is not None:
+            need_ecs |= any(k.startswith("process.") for k in db.cols)
+        ordinary = {k: v for k, v in self.aliases.items() if not v.startswith("Event.UserData.")}
         for row in rows:
-            hits: dict[str, tuple[Entry, set[int]]] = {}
             d = row["data"]
+            eid = str(d.get("event_id"))
+            candidates = self.indexed.get(eid)
+            if not (candidates or self.general or db is not None):
+                continue
+            hits: dict[str, tuple[Entry, set[int]]] = {}
             services, categories, fields = to_fields(d)
             fields.update(SecurityUserID=d.get("user_sid"), ExecutionProcessID=d.get("process_id"),
                           ProviderName=d.get("provider"), ComputerName=d.get("computer"),
@@ -252,13 +269,12 @@ class Pack:
                         fields["OperationEssStartedPossibleCause"] = value
             for key, item in (d.get("system_fields") or {}).items():
                 fields[key] = item
-            tau = tau_fields(d, fields) if self.counts["chainsaw"] else {}
-            hay = view(d, fields, self.aliases) if self.counts["hayabusa_sigma"] else fields
-            lower = None
-            if self.counts["zircolite"]:
-                lower = event_columns(fields)
+            tau = hay = lower = None
+            if z_all or eid in z_ids:
+                lower = event_columns(fields, ecs=need_ecs)
                 lower.pop("_sigma_fulltext", None)
-                lower["systemtime"] = timestamp(row["timestamp_ns"])
+                if need_clock:
+                    lower["systemtime"] = timestamp(row["timestamp_ns"])
                 if isinstance(d.get("source_values_v1"), str):
                     lower["_sigma_fulltext"] = d["source_values_v1"]
                 if db is not None:
@@ -270,17 +286,24 @@ class Pack:
                         db.add(row, lower)
                     except sqlite3.Error as exc:
                         raise ValueError(f"Zircolite projection failed: {exc}") from exc
-            for group in (self.indexed.get(str(d.get("event_id")), []), self.general):
+            for group in (candidates or (), self.general):
                 for entry in group:
                     rule = entry.rule
                     ls = rule.logsource
                     if ("service" in ls and ls["service"] not in services or
                             "category" in ls and ls["category"] not in categories):
                         continue
-                    event = tau if entry.engine == "chainsaw" else fields
-                    if entry.engine == "hayabusa_sigma":
+                    event = fields
+                    if entry.engine == "chainsaw":
+                        if tau is None:
+                            tau = tau_fields(d, fields)
+                        event = tau
+                    elif entry.engine == "hayabusa_sigma":
+                        if hay is None:
+                            aliases = self.aliases if d.get("user_data") else ordinary
+                            hay = view(d, fields, aliases) if aliases else fields
                         event = hay
-                    if entry.engine == "zircolite":
+                    elif entry.engine == "zircolite":
                         assert lower is not None
                         if entry.fulltext and "_sigma_fulltext" not in lower:
                             self.incomplete[rule.path] += 1
@@ -305,7 +328,8 @@ class Pack:
                 if digest not in scans:
                     assert target.plan is not None
                     scans[digest] = target, Scan(target.plan)
-                info = scans[digest][1].add(row, tau if target.engine == "chainsaw" else hay, matched)
+                source = tau if target.engine == "chainsaw" else hay
+                info = scans[digest][1].add(row, fields if source is None else source, matched)
                 if info:
                     yield _artifact(target, row, info)
         for target, scan in scans.values():

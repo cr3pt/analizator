@@ -148,3 +148,22 @@ def expand(body: Any, lists: dict[str, list[str]]) -> Any:
                 out.append(value.replace(marker, item))
         result[name] = out
     return result
+
+
+def selection_ids(det: Event) -> set[str]:
+    """Index literal IDs from a required selection, never an optional or negated one."""
+    expr = det.get("condition")
+    if not isinstance(expr, str):
+        return set()
+    # Restrict the optimization to a flat conjunction with a positive first term.
+    match = re.fullmatch(r"\s*([\w.-]+)(?:\s+and\s+(?:not\s+)?[\w.-]+)*\s*", expr, re.I)
+    if not match:
+        return set()
+    first = det.get(match[1])
+    if not isinstance(first, dict):
+        return set()
+    raw = first.get("EventID")
+    values = raw if isinstance(raw, list) else [raw]
+    if not all(str(value).isdecimal() for value in values):
+        return set()
+    return {str(value) for value in values}
