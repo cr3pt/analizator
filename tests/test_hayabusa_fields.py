@@ -107,6 +107,45 @@ class HayabusaFields(TestCase):
 
 
 class HayabusaConditions(TestCase):
+    def test_unsigned_comparisons(self):
+        # Hayabusa numeric.rs uses usize for both operands on 64-bit targets.
+        n = 2**53
+        values = [str(n - 1), str(n), str(n + 1), str(2**64 - 1), str(2**64),
+                  "-1", "1.5", "+0001", " 1", "０", "9" * 5000, None]
+        for op, expected in [("gt", [3, 4]), ("gte", [2, 3, 4]), ("lt", [1, 8]), ("lte", [1, 2, 8])]:
+            with self.subTest(op=op):
+                pack = Pack()
+                pack.add({"title": op, "ruletype": "Hayabusa",
+                          "detection": {"s": {"Number|" + op: n}}}, op)
+                self.assertFalse(pack.skipped)
+                hits = pack.match([row(i, Number=v) for i, v in enumerate(values, 1)])
+                self.assertEqual([h.data["artifact_id"] for h in hits], expected)
+
+    def test_invalid_unsigned_thresholds(self):
+        for value in [-1, 1.5, True, None, " 1", "1e2", str(2**64), ["1", "-2"]]:
+            with self.subTest(value=value):
+                pack = Pack()
+                pack.add({"title": "test", "ruletype": "Hayabusa",
+                          "detection": {"s": {"Number|gte": value}}}, "test")
+                self.assertIn("test", pack.skipped)
+
+    def test_numeric_lists_negation_and_sigma(self):
+        for key, threshold, expected in [
+            ("Number|gt|all", [1, 3], [3]),
+            ("Number|gt", [1, 3], [2, 3]),
+            ("Number|gt|neq", 1, [1, 4, 5]),
+            ("Number|lte", "+0002", [1, 2]),
+        ]:
+            pack = Pack()
+            pack.add({"title": key, "ruletype": "Hayabusa", "detection": {"s": {key: threshold}}}, key)
+            self.assertFalse(pack.skipped)
+            hits = pack.match([row(1, Number="1"), row(2, Number="2"), row(3, Number=["bad", "4"]),
+                               row(4, Number="2.5"), row(5)])
+            self.assertEqual([h.data["artifact_id"] for h in hits], expected)
+        pack = Pack()
+        sigma(pack, "sigma", {"Number|gt": -1.5})
+        self.assertEqual(len(list(pack.match([row(1, Number="-1.25")]))), 1)
+
     def test_negate_after_comparison(self):
         for key, value in [("Channel|neq", "sec*"), ("Channel|re|i|neq", "^SEC"),
                            ("EventID|gt|neq", 4624), ("Channel|contains|neq", "CUR"),

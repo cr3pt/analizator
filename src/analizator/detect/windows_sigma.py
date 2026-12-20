@@ -1,6 +1,7 @@
 """Windows-only extensions, keeping the generic Sigma matcher independent."""
 import base64
 import hashlib
+import operator
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -46,6 +47,41 @@ def _reference(name: str, mods: list[str], values: list[Any], native: bool) -> M
         left = _items(e.get(name))
         combine = all if "all" in mods else any
         return combine(any(compare(x, y) for x in left for y in _items(e.get(ref))) for ref in values)
+
+    return match
+
+
+def _unsigned(text: str) -> int | None:
+    """Parse decimal usize as on 64-bit Hayabusa, without converting unbounded integers."""
+    digits = text.removeprefix("+")
+    if not digits.isascii() or not digits.isdecimal():
+        return None
+    digits = digits.lstrip("0") or "0"
+    if len(digits) > 20:
+        return None
+    number = int(digits)
+    return number if number < 1 << 64 else None
+
+
+def _hayabusa_numeric(name: str, mods: list[str], values: list[Any]) -> Matcher:
+    comparisons = {"lt": operator.lt, "lte": operator.le, "gt": operator.gt, "gte": operator.ge}
+    ops = [m for m in mods if m != "all"]
+    if len(ops) != 1 or ops[0] not in comparisons:
+        raise Unsupported("invalid numeric modifiers")
+    bounds = []
+    for value in values:
+        number = _unsigned(str(value))
+        if number is None:
+            raise Unsupported("expected unsigned 64-bit decimal threshold")
+        bounds.append(number)
+    compare = comparisons[ops[0]]
+    # For monotone comparisons the strictest bound covers all, the loosest covers any.
+    greater = ops[0] in ("gt", "gte")
+    limit = max(bounds) if greater == ("all" in mods) else min(bounds)
+
+    def match(event: Event) -> bool:
+        return any((n := _unsigned(text)) is not None and compare(n, limit)
+                   for text in _items(event.get(name)))
 
     return match
 
@@ -171,6 +207,8 @@ def _field(key: str, value: Any, resolve: Resolver | None = None, *, native: boo
         combine = all if "all" in mods else any
         return lambda e: combine(check(e) for check in checks)
     if set(mods).intersection(("lt", "lte", "gt", "gte")):
+        if native:
+            return _hayabusa_numeric(name, mods, vals)
         check = selection({key: value})
 
         def numeric(e: Event) -> bool:
