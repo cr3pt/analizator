@@ -29,7 +29,7 @@ from analizator.detect.sigma_windows import to_fields
 from analizator.detect.windows_correlation import Plan, Scan, chainsaw, correlation, legacy
 from analizator.detect.windows_sigma import ALIASES, compile_windows, expand, selection_ids
 from analizator.detect.zircolite_plan import CHANNELS, Pipeline, Projection, keyword, read_sources, timestamp
-from analizator.detect.zircolite_rules import Parser, event_columns
+from analizator.detect.zircolite_rules import Parser, TimeParts, event_columns
 
 MODULE = "detect.evtx_rules"
 KIND = "evtx_rule_match"
@@ -78,6 +78,7 @@ class Pack:
     diagnostics: dict[str, dict[str, int]] = field(default_factory=dict)
     incomplete: Counter[str] = field(default_factory=Counter)
     channels: dict[str, str] = field(default_factory=lambda: dict(CHANNELS))
+    clock: TimeParts = field(default_factory=TimeParts)
     query_columns: set[str] = field(default_factory=set)
 
     def resolve(self) -> None:
@@ -145,7 +146,7 @@ class Pack:
                     raise Unsupported("expected rule array")
                 if not needs_text and any("_sigma_fulltext" in q.lower() for q in queries):
                     raise Unsupported("missing fulltext requirement")
-                parsers = [Parser(q) for q in queries]
+                parsers = [Parser(q, self.clock) for q in queries]
                 tests = [parser.compile() for parser in parsers]
                 if any(parser.uses_cidr for parser in parsers) != (doc.get("schema_version") == 4):
                     raise Unsupported("CIDR function requires schema 4 and matching declaration")
@@ -229,6 +230,9 @@ class Pack:
         self.diagnostics.clear()
         with ExitStack() as stack:
             db = None
+            if self.clock.required:
+                self.clock.db = sqlite3.connect(":memory:")
+                stack.callback(self.clock.close)
             if self.pipelines:
                 db = stack.enter_context(closing(Projection([p for _, p in self.pipelines])))
             yield from self._stream(rows, db)

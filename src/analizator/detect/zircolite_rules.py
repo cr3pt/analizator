@@ -1,9 +1,12 @@
-"""Parse a bounded subset of Zircolite predicates. No SQL is executed."""
+"""Parse a bounded subset of Zircolite predicates. Rule SQL is never executed."""
 import fnmatch
 import ipaddress
 import ntpath
+import operator
 import re
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from functools import lru_cache
 from typing import Any
 
@@ -12,8 +15,41 @@ from analizator.detect.sigma_rule import Unsupported
 
 _ASCII = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 Predicate = Callable[[dict[str, Any]], bool | None]
-_TOKEN = re.compile(r"""\s*('(?:''|[^'])*'|"[a-zA-Z_][\w.]*"|`[a-zA-Z_][\w.]*`|\|\||[a-zA-Z_]\w*|-?[0-9]+(?:\.[0-9]+)?|!=|<>|==|<=|>=|[=<>(),])""")
+_TOKEN = re.compile(r"""\s*('(?:''|[^'])*'|"[a-zA-Z_][\w.]*"|`[a-zA-Z_][\w.]*`|\|\||[a-zA-Z_]\w*|-?[0-9]+(?:\.[0-9]+)?|!=|<>|==|<=|>=|[=<>(),+/-])""")
 _HEADER = re.compile(r"\s*SELECT\s+\*\s+FROM\s+logs\s+WHERE\s+", re.I)
+
+
+_TIME_OPERATORS = {"=": operator.eq, "==": operator.eq, "!=": operator.ne, "<>": operator.ne,
+                   ">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
+
+
+class TimeParts:
+    """Share one isolated clock per active scan. Standalone predicates close immediately."""
+
+    def __init__(self) -> None:
+        self.db: sqlite3.Connection | None = None
+        self.required = False
+
+    def close(self) -> None:
+        if self.db is not None:
+            self.db.close()
+            self.db = None
+
+    def read(self, fmt: str, value: Any) -> int | None:
+        if not isinstance(value, str) or not re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T]|$)", value):
+            return None
+        if self.db is None:
+            with closing(sqlite3.connect(":memory:")) as db:
+                return _time_part(db, fmt, value)
+        return _time_part(self.db, fmt, value)
+
+
+def _time_part(db: sqlite3.Connection, fmt: str, value: str) -> int | None:
+    # Let SQLite handle offsets and rounding. Neither expression contains rule SQL.
+    if fmt == "%j":
+        return db.execute("SELECT 1 + (CAST(strftime('%j', ?, '-3 days', 'weekday 4') AS INTEGER) - 1) / 7",
+                          (value,)).fetchone()[0]
+    return db.execute("SELECT CAST(strftime(?, ?) AS INTEGER)", (fmt, value)).fetchone()[0]
 
 
 CIDR_FUNCTION = "sigma_cidr_contains"
@@ -79,7 +115,8 @@ def _glob(value: str) -> re.Pattern[str]:
 
 
 class Parser:
-    def __init__(self, query: str):
+    def __init__(self, query: str, clock: TimeParts | None = None):
+        self.clock = clock or TimeParts()
         header = _HEADER.match(query)
         if not header:
             raise Unsupported("expected SELECT * FROM logs WHERE")
@@ -247,9 +284,46 @@ class Parser:
             raise Unsupported("expected CIDR fallback")
         return lambda event: guard(event) is True and check(event) is True
 
+    def _expect(self, *tokens: str) -> None:
+        for token in tokens:
+            if not self.take(token):
+                raise Unsupported("unexpected timestamp expression")
+
+    def _time_test(self, iso: bool) -> Predicate:
+        if iso:
+            self._expect("(", "1", "+", "(", "CAST")
+        self._expect("(", "STRFTIME", "(")
+        fmt = self.literal()
+        if fmt not in (("%j",) if iso else ("%M", "%H", "%d", "%W", "%m", "%Y")):
+            raise Unsupported("unsupported timestamp part")
+        self._expect(",")
+        name = self.column()
+        if iso:
+            self._expect(",", "'-3 DAYS'", ",", "'WEEKDAY 4'")
+        self._expect(")", "AS", "INTEGER", ")")
+        if iso:
+            self._expect("-", "1", ")", "/", "7", ")")
+        compare = _TIME_OPERATORS.get(self.pop())
+        raw = self.pop()
+        if compare is None or not re.fullmatch(r"-?[0-9]{1,9}", raw):
+            raise Unsupported("expected integer timestamp comparison")
+        expected = int(raw)
+        clock = self.clock
+        clock.required = True
+
+        def match(event: dict[str, Any]) -> bool | None:
+            value = clock.read(fmt, event.get(name))
+            return None if value is None else compare(value, expected)
+
+        return match
+
     def atom(self) -> Predicate:
         if self.pos in self.groups:
             return self._contains_any(self.groups[self.pos])
+        if self.tokens[self.pos:self.pos + 3] == ["(", "1", "+"]:
+            return self._time_test(True)
+        if self.take("CAST"):
+            return self._time_test(False)
         if self.take("("):
             inner = self.expr()
             if not self.take(")"):
