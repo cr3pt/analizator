@@ -121,6 +121,8 @@ Wśród 10 rekordów wzorzec `clo_hunt_r_any_logon.txt` wskazuje dwa logowania 4
 
 Z czasu logowań wynika dodatkowy test Sigma. Para mieści się w oknie 5 s i nie mieści się w 3 s. Nadrzędna korelacja ma wskazać drugi rekord i zachować oba źródła. Te oczekiwania wyprowadzono z danych Chainsaw. Test obejmuje jeden dziennik i natywne implementacje, bez uruchamiania zewnętrznych silników i bez odczytu obrazu.
 
+Drugą publiczną próbkę z projektu python-evtx sprawdza `python3 -m unittest tests.test_evtx_public` po instalacji projektu. W pliku `tests/data/evtx/security.evtx.gz` jest 2286 rekordów. Zdarzenie 4624 występuje 583 razy w aktywnej części dziennika i 11 razy w odzyskanych danych. Wszystkie 11 numerów występuje również wśród aktywnych logowań. Test porównuje identyfikatory artefaktów, numery rekordów i flagi odzyskania oraz sprawdza unikalność kluczy trafień. Dla konta SYSTEM oczekuje 40 logowań typu 0, 337 typu 5 i żadnego typu 10. Wzorzec powstaje przez bezpośrednie porównanie pól z tego samego parsera EVTX, więc test nie weryfikuje niezależnie dekodowania BinXML.
+
 ### Zircolite i wyszukiwanie pełnotekstowe
 
 Reguły mogą porównywać minutę, godzinę, dzień miesiąca, tydzień, miesiąc lub rok z liczbą całkowitą, np. `CAST(strftime('%H', SystemTime) AS INTEGER)>=12`. Obsługiwane są daty i znaczniki ISO z datą w formacie YYYY-MM-DD. SystemTime pochodzi z osi czasu zdarzenia. SQLite uwzględnia przesunięcie strefy i oblicza wynik w UTC. Format `%W` dopuszcza tydzień 00. Osobno rozpoznawany jest wzór pySigma dla tygodnia ISO. Brak lub nierozpoznany czas daje NULL. Do obliczeń służą dwa stałe wyrażenia w prywatnej bazie w pamięci, z wartościami przekazywanymi przez parametry.
