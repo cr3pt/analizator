@@ -45,7 +45,11 @@ Dla reguł oznaczonych `ruletype: Hayabusa` pojedyncza selekcja może występowa
 
 W regułach Hayabusy `EventData` wskazuje na `Event.EventData.Data`, także dla listy nienazwanych elementów XML. Nie pobiera wartości z `UserData`. Porównania całych pól przez `equalsfield` i `fieldref` rozróżniają wielkość liter. Porównania fragmentów przez `endswithfield` lub `fieldref` z `startswith`, `endswith` albo `contains` domyślnie zamieniają tekst na małe litery. Zwykłe reguły Sigma zachowują dotychczasowe porównania.
 
-Modyfikator `neq` odwraca wynik porównania pojedynczej wartości, np. `Channel|contains|neq: PowerShell`. Brak pola spełnia negację zwykłego porównania z tekstem. Listy wartości z `neq` są pomijane. Zapis `CommandLine: {min_length: 100}` wymaga co najmniej 100 bajtów UTF-8 w jednej wartości pola.
+Modyfikator `neq` odwraca wynik porównania pojedynczej wartości, np. `Channel|contains|neq: PowerShell`. Brak pola spełnia negację zwykłego porównania z tekstem. W regułach `ruletype: Hayabusa` zapis `Channel|neq: [Security, System]` wyklucza oba kanały. Warunek `Channel|contains|all|neq: [cur, ity]` pasuje, jeśli brakuje przynajmniej jednego fragmentu. Powtórzenie `neq` nadal oznacza jedną negację. Listy z `neq` w zwykłych regułach Sigma są pomijane.
+
+W Hayabusie `Payload|base64|contains` szuka tekstu zakodowanego bez końcowego dopełnienia. Dodanie `cased` lub `all` do tej kombinacji albo do `base64offset|contains` zmienia sposób dopasowania. [Kod Hayabusy](https://github.com/Yamato-Security/hayabusa/blob/6eb544bb2c1417e75a1a0d50e4bdd1671c87e28e/src/detections/rule/matchers/default_matcher.rs#L235-L252) przechodzi wtedy do porównania oryginalnego tekstu z obsługą symboli wieloznacznych. Na przykład `Payload|base64|contains|cased: Alpha` szuka ciągu `Alpha` z zachowaniem wielkości liter. Czwarty modyfikator tej kombinacji po usunięciu `neq` powoduje pominięcie reguły.
+
+Zapis `CommandLine: {min_length: 100}` wymaga co najmniej 100 bajtów UTF-8 w jednej wartości pola.
 
 W katalogu wybranego zestawu utwórz `config/regex/` i umieść w nim pliki TXT z jednym wyrażeniem regularnym na wiersz. Przykład reguły Hayabusa z filtrem wykluczeń
 
