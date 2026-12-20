@@ -88,7 +88,7 @@ Analizator używa [interfejsu Python YARA-X](https://github.com/VirusTotal/yara-
 | [Pliki](../src/analizator/detect/yara_scan.py) | Przydzielone, niepuste pliki. Domyślnie do 64 MiB włącznie. Większe są pomijane z komunikatem. Pierwsze 20 lokalizacji w kolejności wzorców na regułę, z flagą `matches_truncated` od 21. lokalizacji. |
 | [Pamięć](../src/analizator/memory/scan.py) | Bloki 16 MiB z zakładką 4096 B. Początki w końcowej zakładce przechodzą do następnego bloku. Ostatni blok obejmuje też końcówkę. Reguła bez lokalizacji może dać wynik w każdym bloku. |
 
-W pamięci lista `matches` zawiera do 20 najwcześniejszych adresów po posortowaniu wszystkich lokalizacji z danego bloku. Brakuje flagi skrócenia. Pole `phys` wyniku pochodzi z pierwszego napotkanego trafienia i może różnić się od najmniejszego adresu. Przy analizie sprawdź adresy w `matches`. Zakładka nie gwarantuje wykrycia warunków wymagających danych z oddalonych bloków.
+Dla każdej reguły i bloku pamięci lista `matches` zawiera do 20 lokalizacji o najniższych adresach. Pole `phys` wskazuje pierwszą z nich lub początek bloku dla reguły bez lokalizacji. Flaga `matches_truncated` jest prawdziwa, gdy po wyłączeniu trafień przekazanych do następnego bloku pozostaje ponad 20 lokalizacji. W starszych wynikach bez tej flagi nie wiadomo, czy lista 20 lokalizacji jest pełna. Zakładka nie gwarantuje wykrycia warunków wymagających danych z oddalonych bloków.
 
 ### Powtórzenie audytu
 

@@ -52,6 +52,10 @@ def rule(offsets):
                            patterns=[SimpleNamespace(identifier="$a", matches=matches)])
 
 
+def fixed_scanner(*rules):
+    return SimpleNamespace(scan=lambda _: SimpleNamespace(matching_rules=rules))
+
+
 class YaraCoverage(TestCase):
     def test_file_location_limit(self):
         entry = FileEntry("sample", 1, "file", 126)
@@ -72,6 +76,33 @@ class YaraCoverage(TestCase):
             {"pattern": "$a", "phys": 106, "file_offset": 206, "length": 6}])
 
     def test_memory_keeps_earliest_locations(self):
-        scanner = SimpleNamespace(scan=lambda _: SimpleNamespace(matching_rules=[rule(range(120, -1, -6))]))
+        scanner = fixed_scanner(rule(range(120, -1, -6)))
         hit, = _yara(scanner, 100, bytes(126), True, 200)
         self.assertEqual([m["phys"] for m in hit.data["matches"]], list(range(100, 220, 6)))
+        self.assertEqual(hit.data["phys"], 100)
+        self.assertTrue(hit.data["matches_truncated"])
+
+    def test_memory_limit_excludes_overlap(self):
+        for count in (20, 21):
+            current = rule(iter([*range(count), 21, 22]))
+            scanner = fixed_scanner(current)
+            hit, = _yara(scanner, 100, bytes(21 + OVERLAP), False, 200)
+            self.assertEqual(hit.data["matches_truncated"], count > 20)
+            self.assertEqual([m["file_offset"] for m in hit.data["matches"]], list(range(200, 220)))
+
+    def test_memory_condition_only_and_overlap_only(self):
+        scanner = fixed_scanner(rule(iter([8])), rule([]))
+        hit, = _yara(scanner, 100, bytes(8 + OVERLAP), False, 200)
+        self.assertEqual(hit.data["phys"], 100)
+        self.assertEqual(hit.data["matches"], [])
+        self.assertFalse(hit.data["matches_truncated"])
+
+    def test_memory_ties_preserve_pattern_order(self):
+        current = rule([7] * 19 + [15])
+        second = rule([7]).patterns[0]
+        second.identifier = "$b"
+        current.patterns.append(second)
+        scanner = fixed_scanner(current)
+        hit, = _yara(scanner, 0, bytes(32), True, 0)
+        self.assertEqual([m["pattern"] for m in hit.data["matches"]], ["$a"] * 19 + ["$b"])
+        self.assertTrue(hit.data["matches_truncated"])
