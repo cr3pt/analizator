@@ -102,15 +102,38 @@ def view(data: Event, fields: Event, aliases: dict[str, str]) -> Event:
     return result
 
 
-def native_view(data: Event, fields: Event) -> Event:
-    """Pin the legacy EventData key to Event.EventData.Data only for Hayabusa."""
+def native_view(data: Event, fields: Event, system_aliases: dict[str, str] | None = None) -> Event:
+    """Hide placeholder strings for absent System fields only in Hayabusa."""
+    empty = data.get("empty_system_fields", ())
+    attrs = data.get("tau_system") or {}
+    missing: set[str] = set()
+    if data.get("channel") == "" and "Channel" not in empty:
+        missing.add("Channel")
+    if data.get("computer") == "" and "Computer" not in empty:
+        missing.update(("Computer", "ComputerName"))
+    if data.get("provider") == "" and "Provider" not in empty:
+        missing.update(("Provider_Name", "ProviderName"))
+    for source, key in (("Security_attributes.UserID", "SecurityUserID"),
+                        ("Execution_attributes.ProcessID", "ExecutionProcessID"),
+                        ("Execution_attributes.ThreadID", "ExecutionThreadID")):
+        if fields.get(key) == "" and source not in attrs:
+            missing.add(key)
     raw = data.get("fields") or {}
-    if not data.get("user_data") and "Data" in raw:
-        return dict(fields, EventData=raw["Data"])
-    if "EventData" in fields:
-        fields = dict(fields)
-        del fields["EventData"]
-    return fields
+    has_data = not data.get("user_data") and "Data" in raw
+    if not missing and not has_data and "EventData" not in fields:
+        return fields
+    result = dict(fields)
+    for key in missing:
+        result.pop(key, None)
+    if missing and system_aliases:
+        for alias, source in system_aliases.items():
+            if SYSTEM[source[13:]] in missing:
+                result.pop(alias, None)
+    if has_data:
+        result["EventData"] = raw["Data"]
+    else:
+        result.pop("EventData", None)
+    return result
 
 
 def render(template: str, fields: Event) -> str:
