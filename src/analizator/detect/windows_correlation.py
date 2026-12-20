@@ -1,0 +1,175 @@
+"""Chronological EVTX correlations. Keep scan state separate from rule definitions."""
+import operator
+import re
+from collections import Counter, OrderedDict, deque
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import Any
+
+from analizator.detect.chainsaw_rules import field_name
+from analizator.detect.sigma_rule import Event, Unsupported
+
+OPS = {"eq": operator.eq, "gt": operator.gt, "gte": operator.ge, "lt": operator.lt,
+       "lte": operator.le, "neq": operator.ne}
+SYMBOLS = {"==": "eq", "=": "eq", ">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "!=": "neq"}
+UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+LEGACY = re.compile(r"(.+?)\s*\|\s*count\(\s*([\w.-]*)\s*\)\s*(?:by\s+([\w., -]+?))?\s*"
+                    r"(>=|<=|==|!=|=|<|>)\s*([0-9]+)\s*", re.S)
+
+
+def duration(text: Any) -> int:
+    m = re.fullmatch(r"([1-9][0-9]{0,8})([smhdw])", str(text))
+    if not m:
+        raise Unsupported("invalid timespan")
+    return int(m[1]) * UNITS[m[2]] * 1_000_000_000
+
+
+def names(items: Any) -> tuple[str, ...]:
+    if not isinstance(items, list) or not all(isinstance(v, str) and v for v in items):
+        raise Unsupported("expected list of field or rule names")
+    return tuple(items)
+
+
+@dataclass(frozen=True)
+class Plan:
+    kind: str
+    groups: tuple[str, ...]
+    span: int | None
+    op: str = "gte"
+    threshold: int = 1
+    distinct: str = ""
+    refs: tuple[str, ...] = ()
+
+
+def chainsaw(body: Any) -> Plan:
+    if not isinstance(body, dict) or set(body) != {"fields", "count"}:
+        raise Unsupported("expected aggregate fields and count")
+    m = re.fullmatch(r"(>=|<=|==|=|>|<)?\s*([0-9]+)", str(body["count"]))
+    if not m:
+        raise Unsupported("invalid Chainsaw count")
+    return Plan("event_count", tuple(field_name(v) for v in names(body["fields"])), None,
+                SYMBOLS[m[1] or "="], int(m[2]))
+
+
+def legacy(det: Event) -> tuple[Event, Plan | None]:
+    m = LEGACY.fullmatch(str(det.get("condition")))
+    if not m:
+        if "timeframe" in det:
+            raise Unsupported("timeframe requires count")
+        return det, None
+    normal = dict(det, condition=m[1])
+    span = duration(normal.pop("timeframe")) if "timeframe" in normal else None
+    groups = tuple(v.strip() for v in m[3].split(",")) if m[3] else ()
+    return normal, Plan("value_count" if m[2] else "event_count", groups, span, SYMBOLS[m[4]], int(m[5]), m[2])
+
+
+def correlation(body: Any) -> Plan:
+    if not isinstance(body, dict) or set(body) - {"type", "rules", "timespan", "group-by", "condition", "generate"}:
+        raise Unsupported("unsupported correlation options")
+    kind = body["type"]
+    refs = names(body["rules"])
+    if not refs or len(set(refs)) != len(refs):
+        raise Unsupported("missing or duplicate references")
+    groups = names(body.get("group-by", []))
+    span = duration(body["timespan"])
+    if kind in ("temporal", "temporal_ordered") and "condition" not in body:
+        return Plan(kind, groups, span, refs=refs)
+    if kind not in ("event_count", "value_count") or not isinstance(body.get("condition"), dict):
+        raise Unsupported("unsupported correlation type or condition")
+    cond = dict(body["condition"])
+    distinct = cond.pop("field", None) if kind == "value_count" else ""
+    if not isinstance(distinct, str) or (kind == "value_count" and not distinct) or len(cond) != 1:
+        raise Unsupported("invalid count condition")
+    op, n = next(iter(cond.items()))
+    if op not in OPS or type(n) is not int or n < 0:
+        raise Unsupported("invalid count comparison")
+    return Plan(kind, groups, span, op, n, distinct, refs)
+
+
+@dataclass
+class Bucket:
+    updated: int = 0
+    count: int = 0
+    values: Counter[str] = field(default_factory=Counter)
+    recent: deque[tuple[int, int, str]] = field(default_factory=deque)
+    sequence: dict[int, tuple[int, tuple[int, ...]]] = field(default_factory=dict)
+    last: Event = field(default_factory=dict)
+
+
+class Scan:
+    def __init__(self, plan: Plan):
+        self.plan = plan
+        self.buckets: OrderedDict[tuple[str, ...], Bucket] = OrderedDict()
+
+    def add(self, row: Event, event: Event, matched: set[int]) -> Event | None:
+        p = self.plan
+        ts = row["timestamp_ns"]
+        if p.span is not None and not isinstance(ts, int):
+            return None
+        if any(not isinstance(event.get(k), (str, int)) for k in p.groups):
+            return None
+        group = tuple(str(event[k]) for k in p.groups)
+        if p.distinct and not isinstance(event.get(p.distinct), (str, int)):
+            return None
+        if p.span is not None:
+            while self.buckets and next(iter(self.buckets.values())).updated < ts - p.span:
+                self.buckets.popitem(last=False)
+        if group not in self.buckets:
+            self.buckets[group] = Bucket()
+        b = self.buckets[group]
+        if p.span is not None:
+            b.updated = ts
+            self.buckets.move_to_end(group)
+        if p.kind.startswith("temporal"):
+            assert p.span is not None
+            if p.kind == "temporal_ordered":
+                complete = None
+                for i in sorted(matched, reverse=True):
+                    prev = b.sequence.get(i - 1) if i else (ts, ())
+                    if prev and ts - prev[0] <= p.span:
+                        b.sequence[i] = prev[0], (*prev[1], row["id"])
+                        if i == len(p.refs) - 1:
+                            complete = b.sequence[i]
+                if not complete:
+                    return None
+                ids = list(complete[1])
+            else:
+                for i in matched:
+                    b.sequence[i] = ts, (row["id"],)
+                if len(b.sequence) < len(p.refs) or any(ts - v[0] > p.span for v in b.sequence.values()):
+                    return None
+                ids = [b.sequence[i][1][0] for i in range(len(p.refs))]
+            return {"correlation": p.kind, "group": group, "artifact_ids": ids, "span_ns": p.span}
+        value = str(event[p.distinct]) if p.distinct else ""
+        b.count += 1
+        if p.distinct:
+            b.values[value] += 1
+        if p.span is None:
+            b.last = {**row, "data": {k: row["data"].get(k) for k in ("event_id", "computer", "record_id", "recovered")}}
+            return None
+        b.recent.append((ts, row["id"], value))
+        while b.recent[0][0] < ts - p.span:
+            _, _, old = b.recent.popleft()
+            b.count -= 1
+            if p.distinct:
+                b.values[old] -= 1
+                if not b.values[old]:
+                    del b.values[old]
+        return self.result(group, b)
+
+    def result(self, group: tuple[str, ...], b: Bucket) -> Event | None:
+        p = self.plan
+        n = len(b.values) if p.distinct else b.count
+        if not OPS[p.op](n, p.threshold):
+            return None
+        info: Event = {"correlation": p.kind, "group": group, "count": n, "span_ns": p.span}
+        if b.recent:
+            info["first_artifact_id"] = b.recent[0][1]
+        return info
+
+    def finish(self) -> Iterator[tuple[Event, Event]]:
+        if self.plan.span is None:
+            for group, bucket in self.buckets.items():
+                info = self.result(group, bucket)
+                if info:
+                    yield bucket.last, info

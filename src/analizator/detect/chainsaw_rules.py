@@ -1,13 +1,33 @@
 """Chainsaw EVTX filter subset over normalized single events."""
+import operator
 import re
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 
 from analizator.detect.sigma_rule import Matcher, Unsupported, condition
 
 SYSTEM = {"Provider": "Provider_Name", "Provider_attributes.Name": "Provider_Name",
           "Computer": "Computer", "EventRecordID": "EventRecordID", "EventID": "EventID",
-          "Channel": "Channel"}
+          "Channel": "Channel", "Level": "Level", "Version": "Version",
+          "Security_attributes.UserID": "SecurityUserID", "Execution_attributes.ProcessID": "ExecutionProcessID",
+          "Execution_attributes.ThreadID": "ExecutionThreadID", "Keywords": "Keywords", "Task": "Task",
+          "Opcode": "Opcode"}
+
+
+COMPARE = {"=": operator.eq, "==": operator.eq, ">": operator.gt, "<": operator.lt,
+           ">=": operator.ge, "<=": operator.le, "!=": operator.ne}
+
+
+def number_test(op: str, target: str) -> Callable[[Any], bool]:
+    compare = COMPARE[op]
+    number = Decimal(target)
+
+    def test(value: Any) -> bool:
+        raw = str(value)
+        return bool(re.fullmatch(r"[+-]?[0-9]+(?:\.[0-9]+)?", raw)) and compare(Decimal(raw), number)
+
+    return test
 
 
 def field_name(key: str) -> str:
@@ -20,10 +40,19 @@ def field_name(key: str) -> str:
 
 
 def _value(value: Any) -> Callable[[Any], bool]:
+    if value is None:
+        return lambda x: x is None
+    if isinstance(value, bool):
+        return lambda x: x is value or str(x).lower() == str(value).lower()
     if type(value) is int:
         return lambda x: str(x) == str(value)
     if not isinstance(value, str):
         raise Unsupported("expected text or integer")
+    numeric = re.fullmatch(r"(>=|<=|==|>|<|=)\s*([+-]?[0-9]+(?:\.[0-9]+)?)", value)
+    if numeric:
+        return number_test(numeric[1], numeric[2])
+    if len(value) >= 2 and value[0] in ("'", '"') and value[0] == value[-1]:
+        return lambda x: x is not None and str(x) == value[1:-1]
     folded = value.startswith("i")
     pattern = value[1:] if folded else value
     if pattern.startswith("?"):
@@ -78,10 +107,25 @@ def _group(body: Any) -> Matcher:
 
 
 def compile_filter(doc: dict[str, Any]) -> Matcher:
-    if doc.get("kind") != "evtx" or "aggregate" in doc:
-        raise Unsupported("only non-aggregate EVTX filters supported")
+    if doc.get("kind") != "evtx":
+        raise Unsupported("expected an EVTX filter")
     body = doc["filter"]
     if isinstance(body, dict) and "condition" in body:
         groups = {str(k): _group(v) for k, v in body.items() if k != "condition"}
-        return condition(str(body["condition"]), groups)
+        def sequence(m: re.Match[str]) -> str:
+            key = m[2]
+            if key not in groups or not isinstance(body[key], list):
+                raise Unsupported("expected a Tau sequence")
+            checks = [_group(part) for part in body[key]]
+            minimum = len(checks) if m[1] == "all" else int(m[3] or 0)
+            if not minimum or (m[1] == "all") == bool(m[3]):
+                raise Unsupported("invalid Tau quantifier")
+            label = f"__tau_{len(groups)}"
+            if label in groups:
+                raise Unsupported("reserved Tau identifier")
+            groups[label] = lambda e: sum(test(e) for test in checks) >= minimum
+            return label
+
+        expr = re.sub(r"\b(all|of)\(\s*([\w.-]+)\s*(?:,\s*([0-9]+)\s*)?\)", sequence, str(body["condition"]))
+        return condition(expr, groups)
     return _group(body)
