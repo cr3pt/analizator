@@ -75,3 +75,21 @@ class Coverage(TestCase):
         self.assertEqual(set(pack.indexed), {"2", "3"})
         rows = [row(1, 1, Name="z"), row(2, 2), row(3, 3)]
         self.assertEqual(sorted(x.data["artifact_id"] for x in pack.match(rows)), [1, 2, 2, 3])
+
+    def test_large_literal_groups(self):
+        terms = [f"Name LIKE '%item{i:04d}%' ESCAPE '\\'" for i in range(600)]
+        terms += ["Name LIKE '%🧑🏾‍💻%'", "Name LIKE '%a.b%'", "Name LIKE '%it''s%'"]
+        group = "(" + " OR ".join(terms) + ")"
+        parser = Parser(HEADER + "EventID=1 AND " + group)
+        match = parser.compile()
+        self.assertEqual(parser.event_ids, {"1"})
+        self.assertEqual(parser.columns, {"eventid", "name"})
+        for value in ("ITEM0599", "x🧑🏾‍💻y", "a.b", "it's"):
+            self.assertTrue(match({"eventid": 1, "name": value}))
+            self.assertFalse(match({"eventid": 2, "name": value}))
+        self.assertFalse(match({"eventid": 1, "name": "aab"}))
+        self.assertIsNone(match({"eventid": 1}))
+        self.assertIsNone(Parser(HEADER + "NOT " + group).compile()({}))
+        for invalid in (group[:-1], group + "; SELECT 1", group.replace("item0000", "item_000")):
+            with self.assertRaises(Unsupported):
+                Parser(HEADER + invalid).compile()
