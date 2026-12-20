@@ -15,8 +15,40 @@ FUNCTIONS = frozenset("""
     abs avg char coalesce count dense_rank first_value group_concat ifnull instr json json_array
     json_array_length json_extract json_group_array json_group_object json_object json_quote
     json_type json_valid julianday lag last_value lead length like lower ltrim max min nullif
-    rank replace round row_number rtrim strftime substr sum total trim typeof unixepoch upper
+    rank regexp replace round row_number rtrim strftime substr sum total trim typeof unixepoch upper
 """.split())
+
+
+_SQL_WORD = re.compile(r"""'(?:''|[^'])*'|"(?:""|[^"])*"|`[^`]*`|\[[^\]]*\]|[A-Za-z_]\w*|[^\s]""")
+_FIXED_REGEX = re.compile(r"""(?:\\[dDsSwWbB.\\^$*+?{}()\[\]|-]|\[(?:\\.|[^\]\\])+\]|[^\\(){}*+?|\[])+""")
+
+
+def patterns(sql: str) -> dict[str, re.Pattern[str]]:
+    """Only allow literal, fixed-width REGEXP tests in a plan.
+
+    The SQLite progress handler cannot interrupt a Python regex callback.
+    Exclude repetition, groups, alternation and backreferences here.
+    """
+    if not isinstance(sql, str) or len(sql) > 131072:
+        raise Unsupported("invalid plan SQL")
+    result: dict[str, re.Pattern[str]] = {}
+    if "regexp" not in sql.lower():
+        return result
+    tokens = iter(_SQL_WORD.findall(sql))
+    for token in tokens:
+        if token.lower() != "regexp":
+            continue
+        literal = next(tokens, "")
+        if len(literal) < 2 or not literal.startswith("'") or not literal.endswith("'"):
+            raise Unsupported("REGEXP requires a literal pattern")
+        pattern = literal[1:-1].replace("''", "'")
+        if len(pattern) > 256 or not _FIXED_REGEX.fullmatch(pattern):
+            raise Unsupported("unsupported or oversized plan REGEXP")
+        try:
+            result[pattern] = re.compile(pattern)
+        except re.error as exc:
+            raise Unsupported("invalid plan REGEXP") from exc
+    return result
 
 
 def keyword(doc: Event) -> bool:
@@ -119,7 +151,16 @@ class Projection:
         self.db.execute("CREATE TABLE origins (id INTEGER PRIMARY KEY, source TEXT, ts INTEGER, data TEXT)")
         self.tables = {"logs", "json_each"}
         self.steps = 0
+        self.regexes: dict[str, re.Pattern[str]] = {}
+        self.db.create_function("regexp", 2, self._regexp, deterministic=True)
         self.allowed_columns: set[str] = set()
+
+    def _regexp(self, pattern: str, value: Any) -> int | None:
+        if value is None:
+            return None
+        if pattern not in self.regexes or len(str(value)) > 65536:
+            raise ValueError("unapproved regex or oversized input")
+        return int(self.regexes[pattern].search(str(value)) is not None)
 
     def close(self) -> None:
         self.db.close()
@@ -145,7 +186,7 @@ class Projection:
         allowed = (action == sqlite3.SQLITE_SELECT or
                    (action == sqlite3.SQLITE_RECURSIVE and source == "path") or
                    (action == sqlite3.SQLITE_READ and name in self.tables) or
-                   (action == sqlite3.SQLITE_FUNCTION and arg in FUNCTIONS))
+                   (action == sqlite3.SQLITE_FUNCTION and arg in FUNCTIONS and (arg != "regexp" or bool(self.regexes))))
         return sqlite3.SQLITE_OK if allowed else sqlite3.SQLITE_DENY
 
     def _progress(self) -> int:
@@ -155,6 +196,7 @@ class Projection:
     def _select(self, sql: str) -> sqlite3.Cursor:
         if not isinstance(sql, str) or not re.match(r"\s*(SELECT|WITH)\b", sql, re.I):
             raise Unsupported("expected SELECT stage")
+        self.regexes = patterns(sql)
         self.db.set_authorizer(self._authorize)
         return self.db.execute(sql)
 

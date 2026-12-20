@@ -29,7 +29,7 @@ from analizator.detect.sigma_windows import to_fields
 from analizator.detect.windows_correlation import Plan, Scan, chainsaw, correlation, legacy
 from analizator.detect.windows_sigma import ALIASES, compile_windows, expand
 from analizator.detect.zircolite_plan import Pipeline, Projection, keyword, timestamp
-from analizator.detect.zircolite_rules import Parser
+from analizator.detect.zircolite_rules import Parser, event_columns
 
 MODULE = "detect.evtx_rules"
 KIND = "evtx_rule_match"
@@ -142,7 +142,10 @@ class Pack:
                     raise Unsupported("expected rule array")
                 if not needs_text and any("_sigma_fulltext" in q.lower() for q in queries):
                     raise Unsupported("missing fulltext requirement")
-                tests = [Parser(q).compile() for q in queries]
+                parsers = [Parser(q) for q in queries]
+                tests = [parser.compile() for parser in parsers]
+                if not needs_text and all(parser.event_ids for parser in parsers):
+                    event_ids = {eid for parser in parsers for eid in parser.event_ids}
 
                 def check_queries(event: dict[str, Any]) -> bool:
                     return any(test(event) is True for test in tests)
@@ -253,7 +256,7 @@ class Pack:
             hay = view(d, fields, self.aliases) if self.counts["hayabusa_sigma"] else fields
             lower = None
             if self.counts["zircolite"]:
-                lower = {k.lower(): v for k, v in fields.items()}
+                lower = event_columns(fields)
                 lower.pop("_sigma_fulltext", None)
                 lower["systemtime"] = timestamp(row["timestamp_ns"])
                 if isinstance(d.get("source_values_v1"), str):

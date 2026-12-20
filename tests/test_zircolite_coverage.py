@@ -1,0 +1,77 @@
+from unittest import TestCase
+
+from analizator.detect.evtx_rules import Pack
+from analizator.detect.sigma_rule import Unsupported
+from analizator.detect.zircolite_rules import Parser
+from tests.test_windows_rule_compatibility import row
+from tests.test_zircolite_plan import plan
+
+HEADER = "SELECT * FROM logs WHERE "
+
+
+class Coverage(TestCase):
+    def test_literal_regex_plan(self):
+        doc = plan()
+        doc["correlation_plan"]["prepare"][0]["select"] += " AND IpAddress REGEXP '[^$]$'"
+        pack = Pack()
+        pack.add(doc, "check")
+        self.assertFalse(pack.skipped)
+        rows = [row(1, ip="x$"), row(2, ip="x$"), row(3), row(4)]
+        hit, = pack.match(rows)
+        self.assertEqual(hit.data["artifact_ids"], [3, 4])
+
+    def test_reject_unbounded_or_dynamic_plan_patterns(self):
+        for value in ("IpAddress", "'(a+)+$'", "'['", "'a{2,}'", "'a.*b'", "'a|b'", "'a?'"):
+            with self.subTest(value=value):
+                doc = plan()
+                doc["correlation_plan"]["prepare"][0]["select"] += " AND IpAddress REGEXP " + value
+                pack = Pack()
+                pack.add(doc, "check")
+                self.assertIn("check", pack.skipped)
+
+    def test_field_reference(self):
+        ref = r"REPLACE(REPLACE(REPLACE(OriginalFileName, '\', '\\'), '%', '\%'), '_', '\_')"
+        sql = "Image LIKE '%' || " + ref + r" ESCAPE '\'"
+        match = Parser(HEADER + sql).compile()
+        self.assertTrue(match({"image": "dir/EX_%.exe", "originalfilename": "ex_%.exe"}))
+        self.assertFalse(match({"image": "dir/exAB.exe", "originalfilename": "ex_%.exe"}))
+        self.assertIsNone(match({"image": "dir/exAB.exe"}))
+        with self.assertRaises(Unsupported):
+            Parser(HEADER + sql.replace("REPLACE", "OTHER")).compile()
+
+    def test_quoted_fields(self):
+        pack = Pack()
+        pack.add({"title": "ecs", "rule": [HEADER + "`process.name`='a.exe' AND "
+                                           "`process.parent.command_line` LIKE '%run%'"]}, "ex")
+        rows = [row(1, Image=r"C:\Tools\a.exe", ParentCommandLine="run"),
+                row(2, Image=r"C:\Tools\a.exe", ParentCommandLine="run", **{"process.name": "b.exe"})]
+        self.assertEqual([x.data["artifact_id"] for x in pack.match(rows)], [1])
+
+    def test_long_list(self):
+        sql = " OR ".join(f"Name='item{n}'" for n in range(150))
+        self.assertTrue(Parser(HEADER + sql).compile()({"name": "item149"}))
+        with self.assertRaises(Unsupported):
+            Parser(HEADER + " OR ".join(["a=1"] * 600))
+
+    def test_index_only_for_required_positive_ids(self):
+        for condition, expected in [
+            ("EventID IN (1, 2) AND EventID=2", {"2"}),
+            ("(EventID=1 AND User='a') OR EventID=2", {"1", "2"}),
+            ("EventID=1 OR User='a'", set()),
+            ("NOT EventID=1", set()),
+            ("EventID NOT IN (1,2)", set()),
+            ("COALESCE((EventID=1),1)", set()),
+        ]:
+            with self.subTest(condition=condition):
+                parser = Parser(HEADER + condition)
+                parser.compile()
+                self.assertEqual(parser.event_ids, expected)
+
+    def test_alternative_queries(self):
+        pack = Pack()
+        pack.add({"title": "general", "rule": [HEADER + "EventID=2", HEADER + "Name='z'"]}, "gen")
+        pack.add({"title": "index", "rule": [HEADER + "EventID=2", HEADER + "EventID=3"]}, "idx")
+        self.assertEqual(len(pack.general), 1)
+        self.assertEqual(set(pack.indexed), {"2", "3"})
+        rows = [row(1, 1, Name="z"), row(2, 2), row(3, 3)]
+        self.assertEqual(sorted(x.data["artifact_id"] for x in pack.match(rows)), [1, 2, 2, 3])
