@@ -15,6 +15,36 @@ def pack_for(body):
 
 
 class TauTests(TestCase):
+    def test_literal_stars_and_quotes(self):
+        for pattern, hit, miss in [
+            ("a*b", "a*b", "axb"), ("*a*b*", "xa*by", "xaby"),
+            ("**bar", "foo*bar", "foobar"), ("foo**", "foo*bar", "foobar"),
+            ('i"*Foo*"', "*FOO*", "foo"), ("i'initial'", "INITIAL", "nitial"),
+            ("'iTest'", "iTest", "test"),
+        ]:
+            with self.subTest(pattern=pattern):
+                check = compile_tau({"Text": pattern})
+                self.assertTrue(check({"Text": hit}))
+                self.assertFalse(check({"Text": miss}))
+
+    def test_ascii_insensitive_search(self):
+        # Tau lowercases the pattern, then searches with ASCII case insensitivity.
+        for pattern in ("iStraße", "iStraße*", "i*Straße", "i*Straße*"):
+            with self.subTest(pattern=pattern):
+                check = compile_tau({"Text": pattern})
+                self.assertTrue(check({"Text": "STRAßE"}))
+                self.assertFalse(check({"Text": "STRASSE"}))
+        check = compile_tau({"Text": "iŁÓDŹ"})
+        self.assertTrue(check({"Text": "łóDź"}))
+        self.assertFalse(check({"Text": "ŁÓDŹ"}))
+        self.assertTrue(compile_tau({"Text": "i?^łódź$"})({"Text": "ŁÓDŹ"}))
+
+    def test_evtx_literal_list(self):
+        pack = pack_for({"Event.EventData.Name": ["i*straße*", "x*y"]})
+        self.assertFalse(pack.skipped)
+        rows = [row(i, Name=x) for i, x in enumerate(["STRASSE", "aStraßeb", "x*y", "xy"], 1)]
+        self.assertEqual([hit.data["artifact_id"] for hit in pack.match(rows)], [2, 3])
+
     def test_numeric_and_string_operands(self):
         match = compile_tau({"condition": "int(N) >= 12 and flt(Cost) < 2.5 and str(X) == str(Y)"})
         sample = {"N": "12", "Cost": 1.5, "X": "12", "Y": 12}
