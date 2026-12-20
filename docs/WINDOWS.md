@@ -47,6 +47,20 @@ python3 scripts/check_tau.py /ścieżka/tau-engine/tests/rules /ścieżka/chains
 
 Skrypt sprawdza oznaczone przypadki pozytywne i negatywne Tau oraz ładowanie plików Chainsaw. Rozpoznaje pięć celowo błędnych przykładów wymienionych w tests/invalid.rs. Po aktualizacji zestawu sprawdź, czy lista tych przykładów się zmieniła. Wynik nie porównuje alertów z uruchomionym programem Chainsaw.
 
+#### Pola wyników i test referencyjny
+
+Dla pojedynczego trafienia Chainsaw pole `display_fields` w danych artefaktu zawiera wartości określone przez sekcję `fields` reguły. Obsługiwane są ścieżki bezpośrednie, tablice Data, proste wartości z obiektów JSON i pary klucz–wartość w kontenerach `kv`. Brakująca wartość, błędny kontener lub nieobsługiwana ścieżka pomija daną kolumnę. Limit wynosi 64 kolumny na regułę. Dotychczas zapisane wyniki pozostają bez zmian.
+
+Nowy skan EVTX zapamiętuje dodatkowo wybrane atrybuty systemowe oraz różnice między standardową reprezentacją danych i reprezentacją używaną przez Chainsaw. Obejmuje to m.in. natywne liczby, szesnastkowe identyfikatory bez zer wiodących, GUID, czas z dokładnością do 100 ns oraz końcowe spacje w nazwanych polach. W starszych sprawach dostępność tych wartości zależy od wersji skanera. Pełne porównanie wymaga nowego skanu.
+
+Aby porównać wynik z plikami referencyjnymi dostarczonymi w [testach Chainsaw](https://github.com/WithSecureOpenSource/chainsaw/tree/master/tests/evtx), uruchom w katalogu projektu poniższe polecenie.
+
+```sh
+python3 scripts/check_chainsaw_reference.py /ścieżka/chainsaw/tests/evtx
+```
+
+Skrypt odczytuje testowy plik security_sample.evtx, wykonuje regułę Any Logon i porównuje wiersze z oczekiwanym wynikiem hunt oraz wartości pól ze wzorcem JSONL. Opcja `--chainsaw /ścieżka/do/chainsaw` pozwala dodatkowo wywołać zaufaną lokalną binarkę na tej samej próbce. Skrypt nie otwiera bazy sprawy. Kod wyjścia 0 oznacza zgodność tej próbki. Pole `live_chainsaw` wskazuje, czy uruchomiono binarkę.
+
 ### Zircolite i wyszukiwanie pełnotekstowe
 
 Uruchom `analizator evtx-rules --case sprawa.noindex --rules zestaw.json --show-skipped`. W przypadku planu program sprawdza jego etapy na pustej bazie, a następnie analizuje zdarzenia w prywatnej bazie SQLite w pamięci. Przyjmuje jedno źródło `logs` z identyfikatorem `row_id`. Ogranicza odczyt do zadeklarowanych kolumn i wyników wcześniejszych etapów. Tworzeniem tabel i indeksów zarządza Analizator. Polecenia z pól cleanup i diagnostics są ignorowane. Alert zawiera identyfikatory źródłowych artefaktów, grupę, metrykę i granice okna. Rekordem głównym jest ostatnie zdarzenie.

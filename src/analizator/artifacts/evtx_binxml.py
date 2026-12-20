@@ -16,6 +16,14 @@ MAX_NODES = 20_000
 FILETIME_EPOCH = 11_644_473_600
 
 
+class HexValue(str):
+    """Distinguish typed BinXML hexadecimal values from text with leading zeros."""
+
+
+class GuidValue(str):
+    """A typed BinXML GUID, preserving the original decoder's presentation."""
+
+
 class BinXmlError(ValueError):
     pass
 
@@ -83,11 +91,11 @@ def value(vtype: int, b: bytes) -> Any:
         if len(b) < size:
             raise BinXmlError("short value")
         v = struct.unpack_from(fmt, b)[0]
-        return f"0x{v:0{size * 2}x}" if vtype in (0x14, 0x15) else v
+        return HexValue(f"0x{v:0{size * 2}x}") if vtype in (0x14, 0x15) else v
     if vtype == 0x0D:
         return bool(int.from_bytes(b[:4], "little")) if b else None
     if vtype == 0x0F:
-        return "{" + str(uuid.UUID(bytes_le=b[:16])).upper() + "}" if len(b) >= 16 else b.hex()
+        return GuidValue("{" + str(uuid.UUID(bytes_le=b[:16])).upper() + "}") if len(b) >= 16 else b.hex()
     if vtype == 0x10:
         return f"0x{int.from_bytes(b, 'little'):0{len(b) * 2}x}"
     if vtype == 0x11:
