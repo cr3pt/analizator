@@ -1,10 +1,10 @@
 # FILE: src/analizator/rules/clamav.py
-"""ClamAV signatures (T-046b): install with the host's freshclam, check in the worker, resolve for scan.
+"""ClamAV signatures (T-046b): install with the selected freshclam, check in the worker, resolve for scan.
 
 `rules update clamav` runs freshclam (the official updater: mirrors, CDN etiquette, incremental
 .cdiff updates, signature checks) into a staging copy of the installed set, then has the sandboxed
 worker load the result with libclamav before it is swapped in. `scan --clamav` accepts:
-installed[:clamav] (this store), system (the host's freshclam directory) or a directory.
+installed[:clamav] (this store), system (the selected freshclam directory) or a directory.
 """
 import getpass
 import os
@@ -42,6 +42,10 @@ def system_db() -> str:
 
 
 def freshclam_path() -> str:
+    if sys.platform == "darwin":
+        from analizator.rules.clamav_runtime import locate, root
+
+        return str(locate(root()).updater)
     found = shutil.which("freshclam") or next((c for c in _FRESHCLAM if os.path.isfile(c)), None)
     if not found:
         raise RuntimeError("freshclam (part of ClamAV) is not installed; install ClamAV "
@@ -71,8 +75,10 @@ def check_in_worker(cfg: dict[str, Any], sandbox: bool = True) -> dict[str, Any]
                      read_dirs=read_dirs(cfg))
     info = next((a.data for a in res.artifacts if a.kind == "clamav_db"), None)
     if res.status != "ok" or info is None:
-        last = res.stderr_tail.strip().splitlines()[-1:] or [res.detail]
-        raise RuntimeError(f"ClamAV check worker {res.status}: {'; '.join([*res.errors[-3:], *last])}"[:600])
+        last = res.stderr_tail.strip().splitlines()[-6:] or [res.detail]
+        detail = "; ".join([*res.errors[-3:], *last])
+        clean = "".join(c if c.isprintable() else " " for c in detail)
+        raise RuntimeError(f"ClamAV check worker {res.status}: {clean[-1600:]}")
     sigs, engine = info.get("signatures"), info.get("engine")
     if type(sigs) is not int or sigs <= 0 or not isinstance(engine, str):
         raise RuntimeError("ClamAV loaded no signatures")
@@ -83,6 +89,8 @@ def check_in_worker(cfg: dict[str, Any], sandbox: bool = True) -> dict[str, Any]
 def _freshclam_conf(path: Path, datadir: Path) -> None:
     lines = ["DatabaseMirror database.clamav.net", f"DatabaseDirectory {datadir}", "Bytecode yes",
              "ConnectTimeout 60", "ReceiveTimeout 0"]
+    if sys.platform == "darwin":
+        lines.append(f"CVDCertsDirectory {certs_dir()}")
     if sys.platform != "win32":  # as root freshclam would switch to the "clamav" user
         lines.append(f"DatabaseOwner {getpass.getuser()}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -113,9 +121,29 @@ def run_freshclam(staged: Path, previous: Path | None, say: Callable[[str], None
 
 
 def build_clamav(staged: Path, previous: Path | None, sandbox: bool, say: Callable[[str], None]) -> dict[str, Any]:
+    if sys.platform == "darwin":
+        from analizator.rules.clamav_runtime import ensure
+
+        ensure(say)
     run_freshclam(staged, previous, say)
     db_files(str(staged))
-    checked = check_in_worker(config(find_library(), str(staged)), sandbox)
+    cfg = config(find_library(), str(staged))
+    try:
+        checked = check_in_worker(cfg, sandbox)
+    except RuntimeError as exc:
+        # Retry only a named, inherited database and only once. Never modify the live store.
+        candidates = [f for f in staged.iterdir() if f.name in {"daily.cvd", "daily.cld"}
+                      and str(f) in str(exc) and previous is not None and (previous / f.name).is_file()]
+        if "Broken or not a CVD file" not in str(exc) or len(candidates) != 1:
+            raise
+        bad = candidates[0]
+        say(f"clamav: re-fetching {bad.name} after failed validation")
+        bad.unlink()
+        (staged / (bad.name + ".sign")).unlink(missing_ok=True)
+        run_freshclam(staged, None, say)
+        if not any((staged / name).is_file() for name in ("daily.cvd", "daily.cld")):
+            raise RuntimeError("freshclam did not restore the daily database") from exc
+        checked = check_in_worker(cfg, sandbox)
     return {"version": version(checked["databases"]), **checked,
             "checked_in": "worker" if sandbox else "worker (no sandbox)"}
 

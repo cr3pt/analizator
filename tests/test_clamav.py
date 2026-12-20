@@ -73,6 +73,7 @@ def test_validate_and_severity():
 
 
 def test_missing_library_is_a_clear_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(clamav_lib.sys, "platform", "linux")
     monkeypatch.setenv(clamav_lib.LIB_ENV, str(tmp_path / "nope.so"))
     with pytest.raises(clamav_lib.ClamAVUnavailable, match="does not exist"):
         clamav_lib.find_library()

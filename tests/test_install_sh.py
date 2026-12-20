@@ -167,7 +167,7 @@ def test_clamav_package_planned_when_missing(tmp_path):
     mac = {"sw_vers": "echo 27.2", "xcode-select": "exit 0", "brew": "exit 0", "uv": "exit 0"}
     (tmp_path / "mac").mkdir()
     out = _run(tmp_path / "mac", mac, "--dry-run", uname="Darwin", arch="arm64")[0].stdout
-    assert "ClamAV z Homebrew" in out and "brew install clamav" in out
+    assert "prywatny pakiet macOS" in out and "brew install clamav" not in out
 
 
 @pytest.mark.parametrize("present", [False, True])

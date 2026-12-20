@@ -1,7 +1,7 @@
 # FILE: src/analizator/detect/clamav_lib.py
 """libclamav through ctypes (T-046a). No Python binding has wheels for 3.15; the C ABI is stable.
 
-The library is the HOST's ClamAV (Homebrew, apt, the Windows installer), never anything from the
+The library is the private macOS runtime or host ClamAV, never anything from the
 evidence. Engine is used only inside the sandboxed worker: signatures are loaded from a directory
 the sandbox may read, temporary files go to the worker's per-run directory, bytecode signatures
 run in the interpreter (no JIT: no executable memory), and every buffer is passed as an fmap.
@@ -48,7 +48,14 @@ class ScanOptions(ctypes.Structure):
 
 
 def find_library() -> str:
-    """Absolute path of the host's libclamav ($ANALIZATOR_LIBCLAMAV first). ClamAVUnavailable if none."""
+    """Private macOS engine or host library on other platforms."""
+    if sys.platform == "darwin":
+        from analizator.rules.clamav_runtime import locate, root
+
+        try:
+            return str(locate(root()).lib)
+        except RuntimeError as exc:
+            raise ClamAVUnavailable(str(exc)) from exc
     if env := os.environ.get(LIB_ENV):
         if not os.path.isfile(env):
             raise ClamAVUnavailable(f"{LIB_ENV}={env} does not exist")
@@ -66,7 +73,11 @@ def find_library() -> str:
 
 
 def certs_dir() -> str | None:
-    """ClamAV's CA directory for detached CVD signatures ($CVD_CERTS_DIR first), if present."""
+    """Use the same CA directory as the selected updater."""
+    if sys.platform == "darwin":
+        from analizator.rules.clamav_runtime import locate, root
+
+        return str(locate(root()).certs)
     for cand in (os.environ.get("CVD_CERTS_DIR", ""), *_CERTS):
         if cand and os.path.isdir(cand):
             return os.path.abspath(cand)
