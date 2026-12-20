@@ -2,7 +2,7 @@
 import operator
 import re
 from collections import Counter, OrderedDict, deque
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any
@@ -87,22 +87,51 @@ def correlation(body: Any) -> Plan:
     return Plan(kind, groups, span, op, n, distinct, refs)
 
 
+@dataclass(frozen=True, slots=True)
+class Evidence:
+    ids: tuple[int, ...]
+    truncated: bool = False
+
+    @classmethod
+    def merge(cls, parts: Iterable["Evidence"]) -> "Evidence":
+        seen: dict[int, None] = {}
+        truncated = False
+        for part in parts:
+            truncated |= part.truncated
+            for rid in part.ids:
+                if len(seen) < 128:
+                    seen[rid] = None
+                elif rid not in seen:
+                    truncated = True
+                    seen.popitem()
+                    seen[rid] = None
+        return cls(tuple(seen), truncated)
+
+    def attach(self, info: Event) -> Event:
+        info["artifact_ids"] = list(self.ids)
+        if self.truncated:
+            info["evidence_truncated"] = True
+        return info
+
+
 @dataclass
 class Bucket:
     updated: int = 0
     count: int = 0
     values: Counter[str] = field(default_factory=Counter)
-    recent: deque[tuple[int, int, str]] = field(default_factory=deque)
-    sequence: dict[int, tuple[int, tuple[int, ...]]] = field(default_factory=dict)
+    recent: deque[tuple[int, Evidence, str]] = field(default_factory=deque)
+    sequence: dict[int, tuple[int, int, Evidence]] = field(default_factory=dict)
+    previous: dict[int, tuple[int, int, Evidence]] = field(default_factory=dict)
     last: Event = field(default_factory=dict)
 
 
 class Scan:
-    def __init__(self, plan: Plan):
+    def __init__(self, plan: Plan, *, nested: bool = False):
+        self.nested = nested
         self.plan = plan
         self.buckets: OrderedDict[tuple[str, ...], Bucket] = OrderedDict()
 
-    def add(self, row: Event, event: Event, matched: set[int]) -> Event | None:
+    def add(self, row: Event, event: Event, matched: dict[int, Evidence]) -> Event | None:
         p = self.plan
         ts = row["timestamp_ns"]
         if p.span is not None and not isinstance(ts, int):
@@ -126,21 +155,26 @@ class Scan:
             if p.kind == "temporal_ordered":
                 complete = None
                 for i in sorted(matched, reverse=True):
-                    prev = b.sequence.get(i - 1) if i else (ts, ())
+                    prev = b.sequence.get(i - 1) if i else (ts, ts, Evidence(()))
+                    if i and prev and prev[1] == ts:
+                        prev = b.previous.get(i - 1)
                     if prev and ts - prev[0] <= p.span:
-                        b.sequence[i] = prev[0], (*prev[1], row["id"])
+                        old = b.sequence.get(i)
+                        if old and old[1] < ts:
+                            b.previous[i] = old
+                        b.sequence[i] = prev[0], ts, Evidence.merge((prev[2], matched[i]))
                         if i == len(p.refs) - 1:
                             complete = b.sequence[i]
                 if not complete:
                     return None
-                ids = list(complete[1])
+                evidence = complete[2]
             else:
-                for i in matched:
-                    b.sequence[i] = ts, (row["id"],)
+                for i, part in matched.items():
+                    b.sequence[i] = ts, ts, part
                 if len(b.sequence) < len(p.refs) or any(ts - v[0] > p.span for v in b.sequence.values()):
                     return None
-                ids = [b.sequence[i][1][0] for i in range(len(p.refs))]
-            return {"correlation": p.kind, "group": group, "artifact_ids": ids, "span_ns": p.span}
+                evidence = Evidence.merge(b.sequence[i][2] for i in range(len(p.refs)))
+            return evidence.attach({"correlation": p.kind, "group": group, "span_ns": p.span})
         value = str(event[p.distinct]) if p.distinct else ""
         b.count += 1
         if p.distinct:
@@ -148,7 +182,8 @@ class Scan:
         if p.span is None:
             b.last = {**row, "data": {k: row["data"].get(k) for k in ("event_id", "computer", "record_id", "recovered")}}
             return None
-        b.recent.append((ts, row["id"], value))
+        # Multiple base selectors matching one row count as one occurrence.
+        b.recent.append((ts, next(iter(matched.values())), value))
         while b.recent[0][0] < ts - p.span:
             _, _, old = b.recent.popleft()
             b.count -= 1
@@ -165,12 +200,18 @@ class Scan:
             return None
         info: Event = {"correlation": p.kind, "group": group, "count": n, "span_ns": p.span}
         if b.recent:
-            info["first_artifact_id"] = b.recent[0][1]
-            ids = [entry[1] for entry in islice(b.recent, 128)]
-            if len(b.recent) > len(ids):
-                ids[-1] = b.recent[-1][1]
-                info["omitted_artifact_ids"] = len(b.recent) - len(ids)
-            info["artifact_ids"] = ids
+            info["first_artifact_id"] = b.recent[0][1].ids[0]
+            parts = [entry[1] for entry in islice(b.recent, 128)]
+            if len(b.recent) > len(parts):
+                parts[-1] = b.recent[-1][1]
+                if self.nested:
+                    info["evidence_truncated"] = True
+                else:
+                    info["omitted_artifact_ids"] = len(b.recent) - len(parts)
+            if self.nested:
+                Evidence.merge(parts).attach(info)
+            else:
+                info["artifact_ids"] = [part.ids[0] for part in parts]
         return info
 
     def finish(self) -> Iterator[tuple[Event, Event]]:

@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, closing
 from dataclasses import dataclass, field
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ from analizator.detect.hayabusa_fields import DEFAULTS, native_view, read_aliase
 from analizator.detect.sigma_match import SEVERITY
 from analizator.detect.sigma_rule import Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
-from analizator.detect.windows_correlation import Plan, Scan, chainsaw, correlation, legacy
+from analizator.detect.windows_correlation import Evidence, Plan, Scan, chainsaw, correlation, legacy
 from analizator.detect.windows_sigma import ALIASES, Patterns, compile_windows, expand, read_patterns, selection_ids
 from analizator.detect.zircolite_plan import CHANNELS, Pipeline, Projection, keyword, read_sources, timestamp
 from analizator.detect.zircolite_rules import Parser, TimeParts, event_columns
@@ -54,10 +55,15 @@ class Entry:
     plan: Plan | None = None
     generate: bool = False
     dependencies: tuple[str, ...] = ()
+    depth: int = 0
+    lineage: str = ""
     fulltext: bool = False
     native: bool = False
     details: str = ""
     columns: list[tuple[str, Read]] = field(default_factory=list)
+
+
+Hits = dict[int, dict[str, tuple[Entry, dict[int, Evidence]]]]
 
 
 @dataclass
@@ -84,26 +90,71 @@ class Pack:
     clock: TimeParts = field(default_factory=TimeParts)
     query_columns: set[str] = field(default_factory=set)
 
+    def _bind(self, target: Entry, sources: list[Entry]) -> None:
+        plan = target.plan
+        assert plan is not None
+        if len({s.digest for s in sources}) != len(sources):
+            raise Unsupported("multiple references to the same rule")
+        depth = 1 + max(s.depth for s in sources)
+        if depth > 32:
+            raise Unsupported("correlation chain exceeds 32 levels")
+        for source in sources:
+            child = source.plan
+            if child is None:
+                continue
+            if not child.refs or not source.depth:
+                raise Unsupported("unresolved or non-Sigma aggregate")
+            if not set(plan.groups).issubset(child.groups) or (plan.distinct and plan.distinct not in child.groups):
+                raise Unsupported("parent field outside child group keys")
+            if plan.kind.endswith("_count") and len(sources) != 1:
+                raise Unsupported("nested count requires a single correlation source")
+        target.depth = depth
+        target.dependencies = tuple(s.digest for s in sources)
+        lineage = target.digest + "".join(s.lineage or s.digest for s in sources)
+        target.lineage = hashlib.sha256(lineage.encode()).hexdigest()
+        for index, source in enumerate(sources):
+            self.links.setdefault(source.digest, []).append((target, index))
+            if not target.generate:
+                self.hidden.add(source.digest)
+        self.counts[target.engine] += 1
+
     def resolve(self) -> None:
-        for target in self.pending:
-            plan = target.plan
-            assert plan is not None
-            sources = [self.symbols.get(ref, []) for ref in plan.refs]
-            if any(len(group) != 1 or group[0].plan for group in sources):
-                self.skipped[target.rule.path] = "unknown, ambiguous or nested correlation reference"
-                self.fingerprints.discard(target.digest)
-                continue
-            if len({g[0].digest for g in sources}) != len(sources):
-                self.skipped[target.rule.path] = "multiple references to the same rule"
-                self.fingerprints.discard(target.digest)
-                continue
-            target.dependencies = tuple(g[0].digest for g in sources)
-            for index, group in enumerate(sources):
-                source = group[0]
-                self.links.setdefault(source.digest, []).append((target, index))
-                if not target.generate:
-                    self.hidden.add(source.digest)
-            self.counts[target.engine] += 1
+        if not self.pending:
+            return
+        pending = {entry.digest: entry for entry in self.pending}
+        graph: TopologicalSorter[str] = TopologicalSorter()
+        inputs: dict[str, list[Entry]] = {}
+        for key, entry in pending.items():
+            assert entry.plan is not None
+            groups = [self.symbols.get(ref, []) for ref in entry.plan.refs]
+            inputs[key] = [g[0] for g in groups if len(g) == 1]
+            graph.add(key, *(s.digest for s in inputs[key] if s.digest in pending))
+        try:
+            graph.prepare()
+        except CycleError:
+            # Still bind independent components. Cycles and their dependents stay pending.
+            pass
+        while graph.is_active():
+            ready = graph.get_ready()
+            for key in ready:
+                target = pending.pop(key)
+                assert target.plan is not None
+                try:
+                    if len(inputs[key]) != len(target.plan.refs):
+                        raise Unsupported("unknown or ambiguous correlation reference")
+                    self._bind(target, inputs[key])
+                except Unsupported as exc:
+                    self.skipped[target.rule.path] = str(exc)
+                    self.fingerprints.discard(key)
+            graph.done(*ready)
+        for key, target in pending.items():
+            self.skipped[target.rule.path] = "cyclic correlation dependency"
+            self.fingerprints.discard(key)
+        # Rejected entries must not make a later retry ambiguous.
+        rejected = {entry.digest for entry in self.pending if not entry.depth}
+        if rejected:
+            for name, entries in self.symbols.items():
+                self.symbols[name] = [e for e in entries if e.digest not in rejected]
         self.pending.clear()
 
     def add(self, doc: Any, path: str, builtin: bool = False) -> None:
@@ -230,12 +281,12 @@ class Pack:
                 self.pipelines.append((entry, pipeline))
                 self.counts[engine] += 1
                 return
+            for ref in {data["id"], str(doc.get("name") or "")} - {""}:
+                self.symbols.setdefault(ref, []).append(entry)
             if plan and plan.refs:
                 entry.generate = doc["correlation"].get("generate") is True
                 self.pending.append(entry)
                 return
-            for ref in {data["id"], str(doc.get("name") or "")} - {""}:
-                self.symbols.setdefault(ref, []).append(entry)
             self.counts[engine] += 1
             if event_ids:
                 for event_id in sorted(event_ids):
@@ -286,7 +337,7 @@ class Pack:
             candidates = self.indexed.get(eid)
             if not (candidates or self.general or db is not None):
                 continue
-            hits: dict[str, tuple[Entry, set[int]]] = {}
+            hits: Hits = {}
             services, categories, fields = to_fields(d)
             fields.update(SecurityUserID=d.get("user_sid"), ExecutionProcessID=d.get("process_id"),
                           ProviderName=d.get("provider"), ComputerName=d.get("computer"),
@@ -352,12 +403,10 @@ class Pack:
                         event = lower
                     if not rule.match(event):
                         continue
-                    for target, idx in self.links.get(entry.digest, []):
-                        if target.digest not in hits:
-                            hits[target.digest] = (target, set())
-                        hits[target.digest][1].add(idx)
+                    if entry.digest in self.links:
+                        _forward(self.links[entry.digest], hits, Evidence((row["id"],)))
                     if entry.plan:
-                        hits[entry.digest] = (entry, {0})
+                        hits.setdefault(0, {})[entry.digest] = (entry, {0: Evidence((row["id"],))})
                     elif entry.digest not in self.hidden:
                         hit = _artifact(entry, row, {})
                         if entry.details:
@@ -365,17 +414,33 @@ class Pack:
                         if entry.columns:
                             hit.data["display_fields"] = display_values(entry.columns, event)
                         yield hit
-            for digest, (target, matched) in hits.items():
-                if digest not in scans:
-                    assert target.plan is not None
-                    scans[digest] = target, Scan(target.plan)
-                source = tau if target.engine == "chainsaw" else hay
-                info = scans[digest][1].add(row, fields if source is None else source, matched)
-                if info:
-                    yield _artifact(target, row, info)
+            # A parent can receive direct and derived matches for the same record.
+            # Wait for all lower levels before advancing its window exactly once.
+            while hits:
+                for digest, (target, matched) in hits.pop(min(hits)).items():
+                    if digest not in scans:
+                        assert target.plan is not None
+                        scans[digest] = target, Scan(target.plan, nested=target.depth > 1)
+                    source = tau if target.engine == "chainsaw" else hay
+                    info = scans[digest][1].add(row, fields if source is None else source, matched)
+                    if info:
+                        if digest in self.links:
+                            evidence = Evidence(tuple(info["artifact_ids"]), bool(
+                                info.get("omitted_artifact_ids") or info.get("evidence_truncated")))
+                            _forward(self.links[digest], hits, evidence)
+                        if digest not in self.hidden:
+                            yield _artifact(target, row, info)
         for target, scan in scans.values():
             for last, info in scan.finish():
                 yield _artifact(target, last, info)
+
+
+def _forward(links: list[tuple[Entry, int]], hits: Hits,
+             evidence: Evidence) -> None:
+    for target, index in links:
+        level = hits.setdefault(target.depth, {})
+        _, matched = level.setdefault(target.digest, (target, {}))
+        matched[index] = evidence
 
 
 def _artifact(entry: Entry, row: dict[str, Any], extra: dict[str, Any]) -> Artifact:
@@ -384,6 +449,8 @@ def _artifact(entry: Entry, row: dict[str, Any], extra: dict[str, Any]) -> Artif
     if extra:
         if entry.dependencies:
             extra["source_rule_sha256"] = entry.dependencies
+            if entry.depth > 1:
+                extra["correlation_chain_sha256"] = entry.lineage
         identity = extra
         if "first_artifact_id" in extra:
             # Adding navigation metadata must not duplicate alerts from an earlier scan.
