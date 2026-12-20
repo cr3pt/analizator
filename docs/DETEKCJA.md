@@ -62,6 +62,42 @@ Importer szuka jednego żywego rekordu o zgodnym komputerze, kanale, EventID i n
 
 Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Ponowny import identycznego pliku tym samym silnikiem pomija istniejące pozycje. Zmieniony eksport jest nowym źródłem. Wspólny UUID reguły i ID artefaktu dają wspólny group_key. Licznik shared_rule_event pokazuje kolejne trafienia w takiej grupie. Zachowujemy osobne artefakty external_detection. Import wykonaj po skanie EVTX, ponieważ ponowny import nie zmienia wcześniejszych powiązań.
 
+## Audyt pokrycia LogonTracer i YARA-X
+
+### LogonTracer
+
+Punktem odniesienia jest [lista EVENT_ID](https://github.com/JPCERTCC/LogonTracer/blob/638c1a4e6095cbf530ada057e7403ff8636f601c/logontracer.py#L202) i [obsługa EVTX](https://github.com/JPCERTCC/LogonTracer/blob/638c1a4e6095cbf530ada057e7403ff8636f601c/logontracer.py#L4293-L4565). Spośród 18 identyfikatorów z listy cztery trafiają do widoku ścieżek, a dwa do krawędzi polecenia `correlate`. To porównanie zakresów wejścia. Nie mierzy skuteczności detekcji.
+
+| Zdarzenia Security | Pokrycie w Analizatorze |
+| --- | --- |
+| 4624, 4625 | Widok i krawędzie dla typów 3 i 10. Wymagane konto, host, czas i poprawny adres IP inny niż pętla zwrotna i adres nieokreślony. Typ 5 jest poza grafem. |
+| 4768, 4769 | Widok Kerberos, bez krawędzi udanego logowania. Widok dodatkowo przyjmuje 4771 spoza listy. |
+| 4776 | Brak ścieżki walidacji poświadczeń. LogonTracer czyta także Workstation. Sama nazwa stacji nie daje adresu IP. |
+| 4672, 4720, 4726, 4728, 4729, 4732, 4733, 4756, 4757 | Uprawnienia, konta i członkostwa nie wzbogacają grafu. |
+| 4719, 4662, 5137, 5141 | Zmiany audytu i operacje katalogowe poza grafem. |
+| 1102 | Osobna obsługa w LogonTracer poza listą 18. W Analizatorze osobna reguła `builtin` dla wyczyszczenia dziennika. |
+
+[Model widoku](../src/analizator/gui/logon_model.py) i [korelator](../src/analizator/detect/logons.py) rozróżniają powtórzenia na podstawie ścieżki, czasu i numeru rekordu. Przy braku numeru nie usuwają powtórzeń tą metodą. Korelator wymaga uporządkowania po czasie. Reguły EVTX mogą niezależnie wykrywać zdarzenia poza grafem. Lokalne progi i sesje nie odtwarzają [rankingu PageRank i modelu HMM](https://github.com/JPCERTCC/LogonTracer/blob/638c1a4e6095cbf530ada057e7403ff8636f601c/logontracer.py#L2914-L3020).
+
+### YARA
+
+Analizator używa [interfejsu Python YARA-X](https://github.com/VirusTotal/yara-x/blob/0425d7e633c2435ca91b8c23ae584909e169b124/py/README.md). [API klasycznej YARA](https://github.com/VirusTotal/yara/blob/4d25502506a3681f85ca7f281324878654512484/libyara/include/yara/rules.h) obejmuje też skanowanie procesu. Poniższe ścieżki pracują na bajtach pliku lub zrzutu. Trafienie w pliku EVTX nie wskazuje automatycznie konkretnego zdarzenia.
+
+| Ścieżka | Zakres i ograniczenia |
+| --- | --- |
+| [Pliki](../src/analizator/detect/yara_scan.py) | Przydzielone, niepuste pliki. Domyślnie do 64 MiB włącznie. Większe są pomijane z komunikatem. Pierwsze 20 lokalizacji w kolejności wzorców na regułę, z flagą `matches_truncated` od 21. lokalizacji. |
+| [Pamięć](../src/analizator/memory/scan.py) | Bloki 16 MiB z zakładką 4096 B. Początki w końcowej zakładce przechodzą do następnego bloku. Ostatni blok obejmuje też końcówkę. Reguła bez lokalizacji może dać wynik w każdym bloku. |
+
+W pamięci lista `matches` zawiera do 20 najwcześniejszych adresów po posortowaniu wszystkich lokalizacji z danego bloku. Brakuje flagi skrócenia. Pole `phys` wyniku pochodzi z pierwszego napotkanego trafienia i może różnić się od najmniejszego adresu. Przy analizie sprawdź adresy w `matches`. Zakładka nie gwarantuje wykrycia warunków wymagających danych z oddalonych bloków.
+
+### Powtórzenie audytu
+
+```sh
+python3 -m unittest tests.test_native_coverage
+```
+
+[Test](../tests/test_native_coverage.py) używa syntetycznych rekordów i atrap wyników z przykładu `foobar`. Sprawdza granice list, przesunięcia, deduplikację i zakres widoków. Nie wymaga obrazu ani eksportu. Oddzielny test `tests/test_yara.py` wymaga zainstalowanego YARA-X do sprawdzenia kompilacji i skanowania. Do pełniejszego porównania pozostaje porównanie grafów z LogonTracer na tych samych dziennikach oraz sprawdzenie YARA-X na plikach i zrzutach z kontrolowanymi trafieniami.
+
 ## Plan rozbudowy detekcji
 
 1. **Korelacja** — dostępnych jest pięć reguł i rekonstrukcja zakończonych sesji. Dalej walidacja na wielohostowych sprawach. Sam typ 3 nie rozstrzyga protokołu.
