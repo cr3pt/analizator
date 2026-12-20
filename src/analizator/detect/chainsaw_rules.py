@@ -44,6 +44,9 @@ def field_name(key: str) -> str:
     raise Unsupported(f"unmapped EVTX field: {key}")
 
 
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
 def _value(value: Any) -> Callable[[Any], bool]:
     if value is None:
         return lambda x: x is None
@@ -58,8 +61,6 @@ def _value(value: Any) -> Callable[[Any], bool]:
     numeric = re.fullmatch(r"(>=|<=|==|>|<|=)\s*([+-]?[0-9]+(?:\.[0-9]+)?)", value)
     if numeric:
         return number_test(numeric[1], numeric[2])
-    if len(value) >= 2 and value[0] in ("'", '"') and value[0] == value[-1]:
-        return lambda x: x is not None and str(x) == value[1:-1]
     folded = value.startswith("i")
     pattern = value[1:] if folded else value
     if pattern.startswith("?"):
@@ -68,17 +69,26 @@ def _value(value: Any) -> Callable[[Any], bool]:
         except re.error as exc:
             raise Unsupported("invalid regex") from exc
         return lambda x: x is not None and rx.search(str(x)) is not None
-    if pattern.startswith((">", "<", "=", "!", "'", '"')) or "*" in pattern[1:-1]:
-        raise Unsupported("unsupported Tau matcher")
+    # Tau removes at most one star per edge. Quoted patterns are exact.
     left, right = pattern.startswith("*"), pattern.endswith("*")
-    word = pattern.strip("*")
+    if left or right:
+        word = pattern.removeprefix("*").removesuffix("*")
+    elif len(pattern) >= 2 and pattern[0] in ("'", '"') and pattern[0] == pattern[-1]:
+        word = pattern[1:-1]
+    elif pattern.startswith((">", "<", "=", "!", "'", '"')):
+        raise Unsupported("unsupported Tau matcher")
+    else:
+        word = pattern
     if folded:
-        word = word.casefold()
+        # identifier.rs lowercases the needle before the ASCII-only Aho-Corasick search.
+        word = word.lower()
 
     def compare(x: Any) -> bool:
         if x is None:
             return False
-        text = str(x).casefold() if folded else str(x)
+        text = str(x)
+        if folded:
+            text = text.lower() if text.isascii() else text.translate(_ASCII_LOWER)
         if left and right:
             return word in text
         if left:
