@@ -130,7 +130,7 @@ def _encoded(name: str, mods: list[str], value: Any, native: bool) -> Matcher:
         raise Unsupported("encoding requires literal text")
     ops = [m for m in mods if m not in ("all", "cased")]
     # Hayabusa combines the encoding and contains modifiers independently of order.
-    hay_contains = native and "contains" in mods and "cased" not in mods and "all" not in mods
+    hay_contains = native and "contains" in mods
     if hay_contains:
         ops = sorted(ops, key=lambda m: 0 if m in CODECS else 2 if m == "contains" else 1)
     codec = ops.pop(0) if ops[0] in CODECS else ""
@@ -199,9 +199,14 @@ def _special(name: str, kind: str, value: Any, resolve: Resolver | None) -> Matc
 def _field(key: str, value: Any, resolve: Resolver | None = None, *, native: bool = False) -> Matcher:
     name, *mods = key.split("|")
     if "neq" in mods:
-        if not name or mods.count("neq") != 1 or isinstance(value, (list, dict)):
+        if not name or isinstance(value, dict):
+            raise Unsupported("neq requires a named field and scalar values")
+        if not native and (mods.count("neq") != 1 or isinstance(value, list)):
             raise Unsupported("neq requires one named field and one scalar")
-        mods.remove("neq")
+        if isinstance(value, list) and any(v is None or isinstance(v, (list, dict)) for v in value):
+            raise Unsupported("expected non-null scalar values for neq")
+        # Hayabusa negates the combined selection once, including lists with all.
+        mods = [m for m in mods if m != "neq"]
         positive = _field("|".join([name, *mods]), value, resolve, native=native)
         return lambda e: not positive(e)
     if native and "exists" in mods:
@@ -225,6 +230,14 @@ def _field(key: str, value: Any, resolve: Resolver | None = None, *, native: boo
             return lambda e: e.get(name) is None
         check_other = selection({name: others})
         return lambda e: e.get(name) is None or check_other(e)
+    if native and "contains" in mods and ("base64" in mods or "base64offset" in mods):
+        if len(mods) > 3:
+            raise Unsupported("too many Hayabusa encoding modifiers")
+        if "cased" in mods or "all" in mods:
+            # MatchPlan falls back to wildcards. Encoding pipes do not transform
+            # the original pattern on this path (Hayabusa default_matcher.rs).
+            flag = "cased" if "cased" in mods else "all"
+            return selection({f"{name}|contains|{flag}": value})
     if native and "windash" in mods:
         return _windash(name, mods, vals)
     if {"fieldref", "equalsfield", "endswithfield"}.intersection(mods):
