@@ -147,6 +147,36 @@ class NestedTau(TestCase):
 
 
 class TauCastTests(TestCase):
+    def test_string_cast_display(self):
+        same = compile_tau({"condition": "str(X) == str(Y)"})
+        for value, text in [(1.0, "1"), (-0.0, "-0"), (1e-7, "0.0000001"), (1e20, "1" + "0" * 20),
+                            (5e-324, "0." + "0" * 323 + "5"), (True, "true"), (False, "false"),
+                            (2**50 + 0.25, "1125899906842624.3"), (-(2**50 + 0.25), "-1125899906842624.3")]:
+            with self.subTest(value=value):
+                self.assertTrue(same({"X": value, "Y": text}))
+                self.assertTrue(compile_tau({"str(N)": text})({"N": value}))
+                self.assertTrue(compile_tau({"str(N)": value})({"N": text}))
+                self.assertFalse(same({"X": value, "Y": str(value)}))
+        self.assertTrue(same({"X": 1.0, "Y": 1}))
+        self.assertFalse(same({"X": "01", "Y": 1}))
+
+    def test_string_cast_literal_types(self):
+        check = compile_tau({"str(N)": [1.0, True]})
+        for value in ("01", "+1", "1.0", "TRUE", "True", "1e0"):
+            self.assertFalse(check({"N": value}), value)
+        self.assertTrue(check({"N": ["other", 1.0]}))
+        self.assertTrue(check({"N": "true"}))
+        for pattern in (">1", "<=2", "=1.0"):
+            with self.assertRaises(Unsupported):
+                compile_tau({"str(N)": pattern})
+        self.assertTrue(compile_tau({"str(N)": "'>1'"})({"N": ">1"}))
+
+    def test_evtx_string_cast(self):
+        pack = pack_for({"str(Event.EventData.N)": 1.0})
+        self.assertFalse(pack.skipped)
+        rows = [row(i, N=v) for i, v in enumerate(["1", "1.0", "01", 1.0, None], 1)]
+        self.assertEqual([x.data["artifact_id"] for x in pack.match(rows)], [1, 4])
+
     def test_float_field_exponents(self):
         for number in (1e-7, -2.5e-14, 1e20, 5e-324):
             with self.subTest(number=number):
