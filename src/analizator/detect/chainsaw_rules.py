@@ -47,20 +47,38 @@ def field_name(key: str) -> str:
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
 
-def _value(value: Any) -> Callable[[Any], bool]:
+def _float_test(op: str, target: float) -> Callable[[Any], bool]:
+    # Tau compares two f64 operands. Re-parsing their display text loses exponents.
+    if not math.isfinite(target):
+        raise Unsupported("non-finite Tau threshold")
+    compare = COMPARE[op]
+    return lambda x: isinstance(x, float) and math.isfinite(x) and compare(x, target)
+
+
+def _value(value: Any, modifier: str) -> Callable[[Any], bool]:
     if value is None:
         return lambda x: x is None
     if isinstance(value, bool):
         return lambda x: x is value or str(x).lower() == str(value).lower()
-    if isinstance(value, float) and math.isfinite(value):
-        return number_test("==", str(value))
+    if isinstance(value, float):
+        if modifier == "str" and math.isfinite(value):
+            return number_test("==", str(value))
+        return _float_test("==", value)
     if type(value) is int:
         return lambda x: str(x) == str(value)
     if not isinstance(value, str):
         raise Unsupported("expected text or integer")
-    numeric = re.fullmatch(r"(>=|<=|==|>|<|=)\s*([+-]?[0-9]+(?:\.[0-9]+)?)", value)
-    if numeric:
-        return number_test(numeric[1], numeric[2])
+    real = re.fullmatch(
+        r"(>=|<=|==|>|<|=)\s*([+-]?(?:[0-9]+\.[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)", value
+    )
+    if real:
+        if modifier == "str":
+            raise Unsupported("numeric comparison on Tau string cast")
+        return _float_test(real[1], float(real[2]))
+    integer = re.fullmatch(r"(>=|<=|==|>|<|=)\s*([+-]?[0-9]+)", value)
+    if integer:
+        check = number_test(integer[1], integer[2])
+        return lambda x: not isinstance(x, float) and check(x)
     folded = value.startswith("i")
     pattern = value[1:] if folded else value
     if pattern.startswith("?"):
@@ -264,7 +282,7 @@ def _field(key: str, value: Any, evtx: bool, prefix: str) -> Test:
         raise Unsupported("empty or mixed Tau quantifier")
     if op == "int" and any(isinstance(v, float) for v in vals):
         raise Unsupported("float literal in Tau integer comparison")
-    tests = [_value(int(v) if op == "int" and isinstance(v, bool) else v) for v in vals]
+    tests = [_value(int(v) if op == "int" and isinstance(v, bool) else v, op) for v in vals]
 
     def check(event: Event) -> bool | None:
         raw = read(event)
