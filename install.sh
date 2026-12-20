@@ -260,12 +260,11 @@ plan_clamav() {  # libclamav + freshclam hosta (T-046); skan i tak idzie w worke
     add "ClamAV (apt): $packages (instalacja lub aktualizacja)" "$(pkg_install_cmd "$packages")" 1
     return 0
   fi
-  [ -n "$CLAMAV" ] && return 0
   if [ "$OS" = Darwin ]; then
-    if [ "$PKG" = brew ]; then add "ClamAV z Homebrew (libclamav + freshclam do sygnatur)" "$BREW_Q install clamav"
-    else warn "brak Homebrew: ClamAV pomijam (recznie: brew install clamav, potem analizator rules update clamav)"; WITHOUT="${WITHOUT:+$WITHOUT,}clamav"; fi
+    CLAMAV="prywatny pakiet macOS przy aktualizacji sygnatur"
     return 0
   fi
+  [ -n "$CLAMAV" ] && return 0
   local p; p="$(pkg_names clamav)"
   if [ -z "$PKG" ] || [ -z "$p" ] || [ "$NO_SYSTEM" = 1 ]; then
     warn "ClamAV pomijam (brak pakietu dla '${PKG:-?}' albo --no-system); zainstaluj recznie, potem: analizator rules update clamav"
