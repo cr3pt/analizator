@@ -37,21 +37,81 @@ def _like(value: str, escape: str) -> re.Pattern[str]:
 class Parser:
     def __init__(self, query: str):
         header = _HEADER.match(query)
-        if not header or len(query) > 16384:
+        if not header:
             raise Unsupported("expected SELECT * FROM logs WHERE")
+        if len(query) > 262144:
+            raise Unsupported("predicate exceeds 256K characters")
         text = query.rstrip().removesuffix(";").rstrip()
         pos = header.end()
         self.tokens: list[str] = []
         while pos < len(text):
             m = _TOKEN.match(text, pos)
-            if not m or len(self.tokens) >= 2048:
+            if not m or len(self.tokens) >= 32768:
                 raise Unsupported("unsupported or oversized predicate")
             self.tokens.append(m[1])
             pos = m.end()
+        self.groups: dict[int, list[str]] = {}
+        if len(query) > 16384 or len(self.tokens) > 2048:
+            self._compact()
+            if not self.groups or len(self.tokens) > 2048 or sum(map(len, self.tokens)) > 16384:
+                raise Unsupported("oversized predicate after grouping")
         self.pos = 0
         self.constraints: dict[Predicate, set[str]] = {}
         self.event_ids: set[str] = set()
         self.columns: set[str] = set()
+
+    def _compact(self) -> None:
+        """Only fold complete parenthesized disjunctions of literal substring tests."""
+        tokens = self.tokens
+        compact: list[str] = []
+        i = 0
+        while i < len(tokens):
+            if tokens[i] == "(" and i + 5 < len(tokens):
+                field = tokens[i + 1]
+                start = i
+                j = i + 1
+                words = []
+                while j + 3 < len(tokens) and tokens[j] == field and tokens[j + 1].upper() == "LIKE":
+                    literal = tokens[j + 2]
+                    if not (literal.startswith("'%") and literal.endswith("%'") and 4 < len(literal) <= 68):
+                        break
+                    word = literal[2:-2].replace("''", "'")
+                    if any(c in word for c in ("%", "_", "\\", "\0")):
+                        break
+                    j += 3
+                    if tokens[j].upper() == "ESCAPE":
+                        if j + 2 >= len(tokens) or tokens[j + 1] != "'\\'":
+                            break
+                        j += 2
+                    words.append(word)
+                    if tokens[j] == ")" and len(words) >= 8:
+                        self.groups[len(compact)] = words
+                        compact.extend([field, "#group"])
+                        i = j + 1
+                        break
+                    if tokens[j].upper() != "OR":
+                        break
+                    j += 1
+                if i != start:
+                    continue
+            compact.append(tokens[i])
+            i += 1
+        self.tokens = compact
+
+    def _contains_any(self, words: list[str]) -> Predicate:
+        name = self.column()
+        self.pos += 1  # synthetic operator, never accepted by the SQL lexer
+        non_ascii = all(not word.isascii() for word in words)
+        pattern = re.compile("|".join(map(re.escape, words)), re.ASCII | re.I)
+
+        def match(event: dict[str, Any]) -> bool | None:
+            value = event.get(name)
+            if not isinstance(value, (str, int)):
+                return None
+            text = str(value)
+            return not (non_ascii and text.isascii()) and pattern.search(text) is not None
+
+        return match
 
     def take(self, word: str) -> bool:
         if self.pos < len(self.tokens) and self.tokens[self.pos].upper() == word:
@@ -110,6 +170,8 @@ class Parser:
         return compare
 
     def atom(self) -> Predicate:
+        if self.pos in self.groups:
+            return self._contains_any(self.groups[self.pos])
         if self.take("("):
             inner = self.expr()
             if not self.take(")"):
