@@ -1,5 +1,5 @@
 # FILE: src/analizator/detect/clamav_scan.py
-"""ClamAV detector (T-046a): file contents scanned with the host's libclamav inside the worker.
+"""ClamAV detector (T-046a): file contents scanned with the libclamav inside the worker.
 
 Config (from the parent, validated here): {"lib": libclamav path, "db": signature directory,
 "max_size": bytes, "certs": ClamAV CA directory or absent}. Both directories are added to the worker sandbox's read list by the parent;
@@ -18,7 +18,7 @@ MAX_SIZE_CAP = 1 << 30
 # Bounds for what ClamAV unpacks from one file (archives, documents): its own defaults, explicit.
 ENGINE_LIMITS = {"max_filesize": MAX_SIZE, "max_scansize": 400 << 20, "max_recursion": 17,
                  "max_files": 10_000, "max_scantime": 120_000}
-TEMP_BYTES = 4 << 30  # RLIMIT_FSIZE for the worker: ClamAV unpacks into its per-run directory
+TEMP_BYTES = 4 << 30  # RLIMIT_FSIZE for the worker: ClamAV unpacks into a private RAM directory
 CONFIG_KEYS = frozenset({"lib", "db", "max_size", "certs"})
 
 
