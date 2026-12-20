@@ -108,6 +108,41 @@ class HayabusaFields(TestCase):
 
 
 class HayabusaConditions(TestCase):
+    def test_encoding_fallback(self):
+        # Hayabusa MatchPlan declines these chains. The wildcard path uses the original text.
+        rows = [row(1, Payload="prefix Alpha beta"), row(2, Payload="alpha"),
+                row(3, Payload="QWxwaGE= YmV0YQ=="), row(4, Payload=["ALPHA", "Beta"])]
+        for encoding in ("base64", "base64offset"):
+            for mods, value, expected in [
+                (f"{encoding}|contains|cased", "Alpha", [1]),
+                (f"cased|contains|{encoding}", "Al?ha", [1]),
+                (f"contains|{encoding}|all", ["Alpha", "beta"], [1, 4]),
+                (f"{encoding}|contains|all|neq", ["Alpha", "beta"], [2, 3]),
+            ]:
+                with self.subTest(mods=mods):
+                    pack = Pack()
+                    pack.add({"title": mods, "ruletype": "Hayabusa",
+                              "detection": {"s": {"Payload|" + mods: value}}}, mods)
+                    self.assertFalse(pack.skipped)
+                    self.assertEqual([h.data["artifact_id"] for h in pack.match(rows)], expected)
+
+    def test_negated_lists(self):
+        rows = [row(1, Data="curabc"), row(2, Data="curity"), row(3, Data=["cur", "ity"]), row(4)]
+        for key, expected in [("Data|neq", [1, 2, 4]), ("Data|contains|neq", [4]),
+                              ("Data|contains|all|neq", [1, 4]), ("Data|neq|neq", [1, 2, 4])]:
+            with self.subTest(key=key):
+                pack = Pack()
+                pack.add({"title": key, "ruletype": "Hayabusa",
+                          "detection": {"s": {key: ["cur", "ity"]}}}, key)
+                self.assertFalse(pack.skipped)
+                self.assertEqual([h.data["artifact_id"] for h in pack.match(rows)], expected)
+
+    def test_excess_encoding_modifiers(self):
+        pack = Pack()
+        pack.add({"title": "bad", "ruletype": "Hayabusa",
+                  "detection": {"s": {"Payload|utf16|base64|contains|cased": "Alpha"}}}, "bad")
+        self.assertIn("bad", pack.skipped)
+
     def test_base64_contains(self):
         # Hayabusa matchers/tests.rs uses unpadded payloads, including UTF-16LE with BOM.
         for mods, payload in [
