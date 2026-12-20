@@ -42,29 +42,33 @@ def _str(v: Any) -> str:
     return "" if v is None else str(v)
 
 
-def _fields(el: Node | None) -> dict[str, Any]:
+def _fields(el: Node | None, paths: dict[str, list[tuple[str, int]]] | None = None) -> dict[str, Any]:
     """EventData Data[@Name] (unnamed: Data_N) or the leaf elements of UserData."""
     out: dict[str, Any] = {}
     if el is None:
         return out
-    leaves: list[Node] = []
-    stack = list(reversed([c for c in el.children if isinstance(c, Node)]))
+    leaves: list[tuple[Node, str]] = []
+    stack = [(c, c.name) for c in reversed(el.children) if isinstance(c, Node)]
     while stack and len(leaves) < MAX_FIELDS:
-        n = stack.pop()
+        n, path = stack.pop()
         kids = [c for c in n.children if isinstance(c, Node)]
         if kids:
-            stack.extend(reversed(kids))
+            stack.extend((child, path + "." + child.name) for child in reversed(kids))
         else:
-            leaves.append(n)
-    for i, n in enumerate(leaves):
+            leaves.append((n, path))
+    for i, (n, path) in enumerate(leaves):
         name = _str(n.attrs.get("Name"))
         if not name:  # unnamed <Data> (classic events): one list, so Sigma matches any item
             items = out.setdefault(n.name, [])
             if isinstance(items, list):
+                if paths is not None:
+                    paths.setdefault(path, []).append((n.name, len(items)))
                 items.append(_text(n)[:MAX_VALUE])
             continue
         if name in out:
             name = f"{name}_{i}"
+        if paths is not None:
+            paths.setdefault(path, []).append((name, 0))
         out[name] = _text(n)[:MAX_VALUE]
     return {k: (v[0] if isinstance(v, list) and len(v) == 1 else v) for k, v in out.items()}
 
@@ -118,7 +122,7 @@ def to_event(root: Node) -> dict[str, Any] | None:
     data = next((c for c in root.children if isinstance(c, Node) and c.name in ("EventData", "UserData")), None)
     ev["user_data"] = data is not None and data.name == "UserData"
     ev["source_values_v1"] = source_values(root)
-    ev["fields"] = _fields(data)
+    ev["fields"] = _fields(data, ev.setdefault("user_paths", {}) if ev["user_data"] else None)
     return ev
 
 
