@@ -85,7 +85,23 @@ Nowy skan EVTX zapisuje tekst wartości BinXML przed skróceniem pól. Plan lub 
 
 W starszych sprawach lub po przekroczeniu limitu tekstu raport `missing_source_values` wskazuje liczbę niekompletnych rekordów dla danej reguły. Reguła pojedynczego zdarzenia pomija taki rekord. Plan pełnotekstowy pomija wtedy całą korelację, aby nie wyciągać wniosków z niepełnego okna. Dla starszych danych wykonaj nowy skan EVTX w osobnej sprawie.
 
-Limity obejmują 64 etapy, 256 kolumn na plan, 512 kolumn łącznie, 10 000 dowodów na alert i 65 536 stron bazy w pamięci. Limit stron nie obejmuje całej pamięci procesu. Po przekroczeniu budżetu instrukcji SQLite analiza przerywa się i transakcja wyników jest wycofywana. Używaj zaufanych zestawów. Plany wymagające dodatkowych źródeł lub funkcji spoza dozwolonej listy, w tym REGEXP wewnątrz planu, są pomijane.
+Limity obejmują 64 etapy, 256 kolumn na plan, 512 kolumn łącznie, 10 000 dowodów na alert i 65 536 stron bazy w pamięci. Limit stron nie obejmuje całej pamięci procesu. Po przekroczeniu budżetu instrukcji SQLite analiza przerywa się i transakcja wyników jest wycofywana. Używaj zaufanych zestawów. Plany wymagające dodatkowych źródeł lub funkcji spoza dozwolonej listy są pomijane.
+
+#### Warunki i indeksowanie
+
+W planach korelacji `REGEXP` przyjmuje wzorzec podany wprost, do 256 znaków. Dozwolone są m.in. zwykły tekst, klasy znaków i kotwice. Parser odrzuca m.in. powtórzenia, grupy, alternatywy i wzorce pobierane z pól zdarzenia. Wartość wejściowa może mieć do 65 536 znaków. Ograniczenia dotyczą funkcji SQLite używanej w planach. Proste reguły nadal korzystają z lokalnego parsera predykatów.
+
+Parser prostych reguł przyjmuje do 2048 tokenów i 16 384 znaków na zapytanie. Rozpoznaje porównania LIKE między polami z sekwencją trzech funkcji REPLACE generowaną przez pySigma. Znaki procentu i podkreślenia w wartości porównywanego pola są traktowane dosłownie. Obsługiwane są nazwy z kropkami w cudzysłowach lub znakach akcentu grawisowego. Pola procesu i procesu nadrzędnego mogą korzystać z nazw plików i linii poleceń zapisanych w zdarzeniu. Nazwa oryginalnego pliku PE wymaga odpowiednich metadanych.
+
+Indeks EventID ogranicza liczbę sprawdzanych reguł, jeżeli każda alternatywa wymaga konkretnego ID lub listy ID. Plany korelacji, warunki pełnotekstowe i reguły bez takiego ograniczenia są sprawdzane niezależnie od indeksu.
+
+Aby porównać wyniki obu trybów na testowym dzienniku Security z repozytorium, uruchom poniższe polecenie z katalogiem zawierającym wyłącznie zestawy Zircolite.
+
+```sh
+python3 scripts/check_zircolite.py /ścieżka/do/zestawów
+```
+
+Skrypt porównuje zawartość trafień wraz z liczbą powtórzeń. Informuje o duplikatach definicji, pominiętych regułach i niepełnym pokryciu. Podaje czas dopasowania bez wczytywania reguł i parsowania dziennika. Oba przebiegi korzystają z silnika Analizatora.
 
 Formaty tych narzędzi mają szerszą semantykę. Nie ma pełnej interpretacji Tau, zagnieżdżonych korelacji, wszystkich planów Zircolite, funkcji SQL, przekształceń i mapowań wszystkich pól ani pełnej zgodności dialektów regex. Obsługiwane są wartości widoczne w znormalizowanym rekordzie EVTX. Brak pola, inny alias lub typ danych może zmienić wynik. Przed wnioskowaniem o braku zdarzenia sprawdź źródło, liczbę wczytanych reguł oraz przyczyny pominięć. Limit pliku YAML wynosi 1 MiB, JSON 64 MiB. Używaj zaufanych reguł, ponieważ wyrażenia regularne mogą być kosztowne.
 

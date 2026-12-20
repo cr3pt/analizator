@@ -1,5 +1,6 @@
 """Parse a bounded subset of Zircolite predicates. No SQL is executed."""
 import fnmatch
+import ntpath
 import re
 from collections.abc import Callable
 from typing import Any
@@ -9,7 +10,7 @@ from analizator.detect.sigma_rule import Unsupported
 
 _ASCII = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 Predicate = Callable[[dict[str, Any]], bool | None]
-_TOKEN = re.compile(r"""\s*('(?:''|[^'])*'|"[a-zA-Z_]\w*"|`[a-zA-Z_]\w*`|[a-zA-Z_]\w*|-?[0-9]+(?:\.[0-9]+)?|!=|<>|==|<=|>=|[=<>(),])""")
+_TOKEN = re.compile(r"""\s*('(?:''|[^'])*'|"[a-zA-Z_][\w.]*"|`[a-zA-Z_][\w.]*`|\|\||[a-zA-Z_]\w*|-?[0-9]+(?:\.[0-9]+)?|!=|<>|==|<=|>=|[=<>(),])""")
 _HEADER = re.compile(r"\s*SELECT\s+\*\s+FROM\s+logs\s+WHERE\s+", re.I)
 
 
@@ -43,11 +44,13 @@ class Parser:
         self.tokens: list[str] = []
         while pos < len(text):
             m = _TOKEN.match(text, pos)
-            if not m or len(self.tokens) >= 512:
+            if not m or len(self.tokens) >= 2048:
                 raise Unsupported("unsupported or oversized predicate")
             self.tokens.append(m[1])
             pos = m.end()
         self.pos = 0
+        self.constraints: dict[Predicate, set[str]] = {}
+        self.event_ids: set[str] = set()
 
     def take(self, word: str) -> bool:
         if self.pos < len(self.tokens) and self.tokens[self.pos].upper() == word:
@@ -69,6 +72,41 @@ class Parser:
             return value
         raise Unsupported("expected a literal")
 
+    def column(self) -> str:
+        raw = self.pop()
+        name = raw.strip('"`').lower()
+        if not all(part.isidentifier() for part in name.split(".")):
+            raise Unsupported("invalid field")
+        return name
+
+    def reference_like(self, name: str, negate: bool, leading: bool) -> Predicate:
+        # pySigma escapes the right-hand field with exactly three nested REPLACE calls.
+        # Compare the source values directly so % and _ in a filename stay literal.
+        for _ in range(3):
+            if not self.take("REPLACE") or not self.take("("):
+                raise Unsupported("expected escaped field reference")
+        other = self.column()
+        for token in ("\\", "%", "_"):
+            if not (self.take(",") and self.literal() == token and self.take(",")
+                    and self.literal() == "\\" + token and self.take(")")):
+                raise Unsupported("unsupported field escape")
+        trailing = self.take("||")
+        if trailing and self.literal() != "%":
+            raise Unsupported("expected trailing wildcard")
+        if not self.take("ESCAPE") or self.literal() != "\\":
+            raise Unsupported("missing field escape")
+
+        def compare(event: dict[str, Any]) -> bool | None:
+            left, right = event.get(name), event.get(other)
+            if left is None or right is None:
+                return None
+            a, b = str(left).translate(_ASCII), str(right).translate(_ASCII)
+            if leading:
+                return ((b in a) if trailing else a.endswith(b)) != negate
+            return (a.startswith(b) if trailing else a == b) != negate
+
+        return compare
+
     def atom(self) -> Predicate:
         if self.take("("):
             inner = self.expr()
@@ -88,9 +126,7 @@ class Parser:
             if default not in ("0", "1") or not self.take(")"):
                 raise Unsupported("expected boolean COALESCE fallback")
             return lambda event: default == "1" if (v := operand(event)) is None else v
-        name = self.pop().strip('"`').lower()
-        if not name.isidentifier():
-            raise Unsupported("invalid field")
+        name = self.column()
 
         def collation() -> bool:
             if self.take("NOCASE"):
@@ -109,8 +145,15 @@ class Parser:
         op = self.pop().upper()
         if negated and op not in ("LIKE", "IN", "REGEXP", "BETWEEN"):
             raise Unsupported("invalid NOT operator")
+        ids: set[str] = set()
         if op == "LIKE":
+            if self.pos < len(self.tokens) and self.tokens[self.pos].upper() == "REPLACE":
+                return self.reference_like(name, negated, False)
             pattern = self.literal()
+            if self.take("||"):
+                if pattern != "%":
+                    raise Unsupported("expected leading wildcard")
+                return self.reference_like(name, negated, True)
             escaped = self.take("ESCAPE")
             esc = self.literal() if escaped else ""
             if escaped and len(esc) != 1:
@@ -147,8 +190,8 @@ class Parser:
                     values.add(self.literal())
                 if not self.take(")"):
                     raise Unsupported("invalid IN list")
-            elif self.pos < len(self.tokens) and self.tokens[self.pos].strip('"`').isidentifier():
-                other = self.pop().strip('"`').lower()
+            elif self.pos < len(self.tokens) and self.tokens[self.pos][0] not in "'-0123456789":
+                other = self.column()
                 if other in ("null", "true", "false"):
                     raise Unsupported("expected a column name")
 
@@ -166,6 +209,8 @@ class Parser:
                 values = {self.literal()}
                 if self.take("COLLATE"):
                     nocase = collation()
+            if name == "eventid" and not negated and op in ("=", "==", "IN") and all(v.isdecimal() for v in values):
+                ids = values
             if nocase:
                 values = {v.translate(_ASCII) for v in values}
 
@@ -178,6 +223,8 @@ class Parser:
             value = event.get(name)
             return (compare(str(value)) != negated) if isinstance(value, (str, int)) else None
 
+        if ids:
+            self.constraints[predicate] = ids
         return predicate
 
     def conjunction(self) -> Predicate:
@@ -194,7 +241,12 @@ class Parser:
                 if value is None:
                     result = None
             return result
-        return terms[0] if len(terms) == 1 else both
+        if len(terms) == 1:
+            return terms[0]
+        required = [self.constraints[t] for t in terms if t in self.constraints]
+        if required:
+            self.constraints[both] = set.intersection(*required)
+        return both
 
     def expr(self) -> Predicate:
         terms = [self.conjunction()]
@@ -210,10 +262,32 @@ class Parser:
                 if value is None:
                     result = None
             return result
-        return terms[0] if len(terms) == 1 else either
+        if len(terms) == 1:
+            return terms[0]
+        if all(t in self.constraints for t in terms):
+            self.constraints[either] = {v for t in terms for v in self.constraints[t]}
+        return either
 
     def compile(self) -> Predicate:
         result = self.expr()
         if self.pos != len(self.tokens):
             raise Unsupported("trailing SQL or unsupported clause")
+        self.event_ids = self.constraints.get(result, set())
         return result
+
+
+def event_columns(fields: dict[str, Any]) -> dict[str, Any]:
+    """Preserve explicit ECS keys and only supply aliases backed by the event."""
+    result = {k.lower(): v for k, v in fields.items()}
+    result["eventid"] = fields.get("EventID")
+    for key, source in (("process.parent.command_line", "parentcommandline"),
+                        ("process.parent.pe.original_file_name", "parentoriginalfilename"),
+                        ("process.pe.original_file_name", "originalfilename"),
+                        ("process.command_line", "commandline")):
+        if source in result:
+            result.setdefault(key, result[source])
+    for key, source in (("process.name", "image"), ("process.parent.name", "parentimage")):
+        path = result.get(source)
+        if isinstance(path, str) and path:
+            result.setdefault(key, ntpath.basename(path))
+    return result
