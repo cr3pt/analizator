@@ -107,7 +107,12 @@ Skrypt odczytuje testowy plik security_sample.evtx, wykonuje regułę Any Logon 
 
 Reguły mogą porównywać minutę, godzinę, dzień miesiąca, tydzień, miesiąc lub rok z liczbą całkowitą, np. `CAST(strftime('%H', SystemTime) AS INTEGER)>=12`. Obsługiwane są daty i znaczniki ISO z datą w formacie YYYY-MM-DD. SystemTime pochodzi z osi czasu zdarzenia. SQLite uwzględnia przesunięcie strefy i oblicza wynik w UTC. Format `%W` dopuszcza tydzień 00. Osobno rozpoznawany jest wzór pySigma dla tygodnia ISO. Brak lub nierozpoznany czas daje NULL. Do obliczeń służą dwa stałe wyrażenia w prywatnej bazie w pamięci, z wartościami przekazywanymi przez parametry.
 
-Schemat 4 wymaga `"required_sql_functions": ["sigma_cidr_contains"]` w regule, a przy korelacji także w planie. Analizator sprawdza adres IPv4 lub IPv6 względem sieci CIDR. Obsługuje generowane przez pySigma warunki wstępne LIKE, BETWEEN, instr oraz CASE dla CIDR. Dla pojedynczego hosta IPv4 rozpoznaje też porównanie IS z adresem. Błędne adresy i brak wartości dają wynik fałszywy funkcji. Inne wymagane funkcje oraz schemat 5 nie są obsługiwane.
+Schemat 4 wymaga `"required_sql_functions": ["sigma_cidr_contains"]` w regule, a przy korelacji także w planie. Analizator sprawdza adres IPv4 lub IPv6 względem sieci CIDR. Obsługuje generowane przez pySigma warunki wstępne LIKE, BETWEEN, instr oraz CASE dla CIDR. Dla pojedynczego hosta IPv4 rozpoznaje też porównanie IS z adresem. Błędne adresy i brak wartości dają wynik fałszywy funkcji.
+
+Schemat 5 backendu pySigma SQLite jest obsługiwany częściowo. W `required_sql_functions` podaj funkcje użyte w zapytaniach. Dla planu podaj ten sam zestaw w regule i w `correlation_plan`. Samo CIDR nadal wymaga schematu 4. Reguły z deklaracją `presence` są pomijane, ponieważ zapis EVTX nie odróżnia niezawodnie braku pola od jawnego null.
+
+- Parser reguł rozpoznaje generowane warunki CASE z `sigma_unicode_like` i porównaniami `sigma_casefold`, wyszukiwanie pełnotekstowe Unicode oraz zadeklarowany `regexp`. Wzorzec `Stra_e` pasuje do `Straße`, a `Stra__e` nie pasuje. Porównanie pomija wielkość liter bez normalizacji Unicode.
+- Plany mogą dodatkowo stosować `sigma_exact_sum` i `sigma_numeric_cmp`. Suma całkowita poza zakresem i64 jest zapisywana jako tekst dziesiętny. Obecność wartości REAL w oknie zmienia typ wyniku na REAL. Limit tekstu liczby i wzorca Unicode wynosi 16 384 znaki, a porównywanej wartości 1 048 576 znaków. Obowiązują też wcześniejsze ograniczenia zapytań i REGEXP.
 
 W zwykłych zapytaniach `GLOB` rozróżnia wielkość liter. Obsługuje `*`, `?`, literały pySigma `[*]`, `[?]`, `[[]`, zbiory znaków, pojedynczy zakres i negację przez `^`. Klasy zaczynające się od wykrzyknika, złożone zakresy i klauzula ESCAPE dla GLOB nie są obsługiwane.
 

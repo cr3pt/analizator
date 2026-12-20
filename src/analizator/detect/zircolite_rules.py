@@ -12,6 +12,7 @@ from typing import Any
 
 from analizator.detect.chainsaw_rules import number_test
 from analizator.detect.sigma_rule import Unsupported
+from analizator.detect.zircolite_strict import unicode_like
 
 _ASCII = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 Predicate = Callable[[dict[str, Any]], bool | None]
@@ -115,7 +116,7 @@ def _glob(value: str) -> re.Pattern[str]:
 
 
 class Parser:
-    def __init__(self, query: str, clock: TimeParts | None = None):
+    def __init__(self, query: str, clock: TimeParts | None = None, *, strict: bool = False):
         self.clock = clock or TimeParts()
         header = _HEADER.match(query)
         if not header:
@@ -140,7 +141,8 @@ class Parser:
         self.constraints: dict[Predicate, set[str]] = {}
         self.event_ids: set[str] = set()
         self.columns: set[str] = set()
-        self.uses_cidr = False
+        self.functions: set[str] = set()
+        self.strict = strict
 
     def _compact(self) -> None:
         """Only fold complete parenthesized disjunctions of literal substring tests."""
@@ -223,7 +225,7 @@ class Parser:
         self.columns.add(name)
         return name
 
-    def reference_like(self, name: str, negate: bool, leading: bool) -> Predicate:
+    def _escaped_reference(self) -> tuple[str, bool]:
         # pySigma escapes the right-hand field with exactly three nested REPLACE calls.
         # Compare the source values directly so % and _ in a filename stay literal.
         for _ in range(3):
@@ -237,6 +239,10 @@ class Parser:
         trailing = self.take("||")
         if trailing and self.literal() != "%":
             raise Unsupported("expected trailing wildcard")
+        return other, trailing
+
+    def reference_like(self, name: str, negate: bool, leading: bool) -> Predicate:
+        other, trailing = self._escaped_reference()
         if not self.take("ESCAPE") or self.literal() != "\\":
             raise Unsupported("missing field escape")
 
@@ -260,7 +266,7 @@ class Parser:
         network = self.literal()
         if not self.take(")"):
             raise Unsupported("invalid CIDR arguments")
-        self.uses_cidr = True
+        self.functions.add(CIDR_FUNCTION)
         return lambda event: cidr_contains(event.get(name), network)
 
     def _guarded_cidr(self) -> Predicate:
@@ -287,7 +293,7 @@ class Parser:
     def _expect(self, *tokens: str) -> None:
         for token in tokens:
             if not self.take(token):
-                raise Unsupported("unexpected timestamp expression")
+                raise Unsupported("unexpected SQL expression")
 
     def _time_test(self, iso: bool) -> Predicate:
         if iso:
@@ -317,6 +323,64 @@ class Parser:
 
         return match
 
+    def _unicode_case(self) -> Predicate:
+        self._expect("WHEN", "TYPEOF", "(")
+        name = self.column()
+        self._expect(")", "=", "'TEXT'")
+        other = None
+        if self.take("AND"):
+            self._expect("TYPEOF", "(")
+            other = self.column()
+            self._expect(")", "=", "'TEXT'")
+        self._expect("THEN")
+        if other is not None:
+            self._expect("SIGMA_CASEFOLD", "(")
+            left = self.column()
+            self._expect(")", "=", "SIGMA_CASEFOLD", "(")
+            if left != name or self.column() != other:
+                raise Unsupported("mismatched casefold fields")
+            self._expect(")")
+            self.functions.add("sigma_casefold")
+
+            def compare(event: dict[str, Any]) -> bool | None:
+                a, b = event.get(name), event.get(other)
+                if isinstance(a, str) and isinstance(b, str):
+                    return a.casefold() == b.casefold()
+                return fallback(event)
+        else:
+            self._expect("SIGMA_UNICODE_LIKE", "(")
+            if self.column() != name:
+                raise Unsupported("mismatched Unicode field")
+            self._expect(",")
+            reference = None
+            leading = trailing = False
+            pattern = ""
+            if self.tokens[self.pos:self.pos + 2] == ["'%'", "||"]:
+                self.pos += 2
+                leading = True
+            if leading or (self.pos < len(self.tokens) and self.tokens[self.pos].upper() == "REPLACE"):
+                reference, trailing = self._escaped_reference()
+            else:
+                pattern = self.literal()
+            self._expect(")")
+            self.functions.add("sigma_unicode_like")
+
+            def compare(event: dict[str, Any]) -> bool | None:
+                value = event.get(name)
+                if not isinstance(value, str):
+                    return fallback(event)
+                if reference is None:
+                    return unicode_like(value, pattern)
+                raw = event.get(reference)
+                if raw is None:
+                    return None
+                escaped = re.sub(r"([%_\\])", r"\\\1", str(raw))
+                return unicode_like(value, "%" * leading + escaped + "%" * trailing)
+        self._expect("ELSE")
+        fallback = self.expr()
+        self._expect("END")
+        return compare
+
     def atom(self) -> Predicate:
         if self.pos in self.groups:
             return self._contains_any(self.groups[self.pos])
@@ -332,9 +396,19 @@ class Parser:
         if self.take("NOT"):
             inner = self.atom()
             return lambda event: None if (value := inner(event)) is None else not value
+        if self.take("SIGMA_UNICODE_LIKE"):
+            self._expect("(")
+            column = self.column()
+            self._expect(",")
+            pattern = self.literal()
+            self._expect(")")
+            self.functions.add("sigma_unicode_like")
+            return lambda event: unicode_like(event.get(column), pattern)
         if self.take(CIDR_FUNCTION.upper()):
             return self._cidr()
         if self.take("CASE"):
+            if self.pos + 1 < len(self.tokens) and self.tokens[self.pos + 1].upper() == "TYPEOF":
+                return self._unicode_case()
             return self._guarded_cidr()
         if self.take("COALESCE"):
             if not self.take("("):
@@ -391,6 +465,8 @@ class Parser:
             def compare(x: str) -> bool:
                 return rx.fullmatch(x.partition("\0")[0]) is not None
         elif op == "REGEXP":
+            if self.strict:
+                self.functions.add("regexp")
             rx = re.compile(self.literal())
 
             def compare(x: str) -> bool:
@@ -460,6 +536,8 @@ class Parser:
 
         def predicate(event: dict[str, Any]) -> bool | None:
             value = event.get(name)
+            if self.strict and op == "REGEXP" and value is None:
+                return negated
             return (compare(str(value)) != negated) if isinstance(value, (str, int)) else None
 
         if ids:

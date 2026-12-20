@@ -150,10 +150,10 @@ class Pack:
                     raise Unsupported("expected rule array")
                 if not needs_text and any("_sigma_fulltext" in q.lower() for q in queries):
                     raise Unsupported("missing fulltext requirement")
-                parsers = [Parser(q, self.clock) for q in queries]
+                parsers = [Parser(q, self.clock, strict=doc.get("schema_version") == 5) for q in queries]
                 tests = [parser.compile() for parser in parsers]
-                if any(parser.uses_cidr for parser in parsers) != (doc.get("schema_version") == 4):
-                    raise Unsupported("CIDR function requires schema 4 and matching declaration")
+                if set().union(*(p.functions for p in parsers)) != set(doc.get("required_sql_functions", [])):
+                    raise Unsupported("SQL function declarations do not match predicates")
                 for parser in parsers:
                     self.query_columns.update(parser.columns)
                 if not needs_text and all(parser.event_ids for parser in parsers):
