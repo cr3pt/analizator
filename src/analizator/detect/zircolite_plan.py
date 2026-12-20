@@ -116,6 +116,7 @@ class Pipeline:
     text_tables: set[str]
     stages: list[Event]
     query: str
+    diagnostics: str | None
     fulltext: bool
 
     @classmethod
@@ -174,7 +175,8 @@ class Pipeline:
             ident(stage["name"])
             if not stage["name"].startswith("sigma_"):
                 raise Unsupported("reserved stage name")
-        result = cls(sources, fields, routes, text_tables, stages, plan["query"], bool(text_tables))
+        result = cls(sources, fields, routes, text_tables, stages, plan["query"],
+                     plan.get("diagnostics"), bool(text_tables))
         with closing(Projection([result])) as db:
             try:
                 list(db.run(result))
@@ -275,7 +277,22 @@ class Projection:
         self.db.set_authorizer(self._authorize)
         return self.db.execute(sql)
 
-    def run(self, plan: Pipeline) -> Iterator[tuple[Event, Event]]:
+    def _diagnose(self, sql: str) -> dict[str, int]:
+        result = self._select(sql)
+        if sorted(c[0] for c in result.description) != ["count", "reason"]:
+            raise Unsupported("expected diagnostic reason and count")
+        totals: dict[str, int] = {}
+        for index, row in enumerate(result):
+            reason, count = row["reason"], row["count"]
+            if index >= 128 or reason not in ("invalid_timestamp", "missing_group_key"):
+                raise Unsupported("unknown or oversized diagnostic result")
+            if not isinstance(count, int) or count < 0:
+                raise Unsupported("invalid diagnostic count")
+            if count:
+                totals[reason] = totals.get(reason, 0) + count
+        return totals
+
+    def run(self, plan: Pipeline, diagnostics: dict[str, int] | None = None) -> Iterator[tuple[Event, Event]]:
         self.steps = 0
         self.allowed_columns = plan.fields
         self.tables = {"json_each", *plan.fields}
@@ -305,6 +322,10 @@ class Projection:
                         raise Unsupported("invalid index")
                     keys = ",".join(ident(k) for k in index)
                     self.db.execute(f"CREATE INDEX idx_{i}_{j} ON {name} ({keys})")
+            if plan.diagnostics is not None:
+                totals = self._diagnose(plan.diagnostics)
+                if diagnostics is not None:
+                    diagnostics.update(totals)
             result = self._select(plan.query)
             required = {"event_ids", "metric_name", "metric_value", "group_keys", "window_start", "window_end"}
             if not required.issubset({c[0] for c in result.description}):

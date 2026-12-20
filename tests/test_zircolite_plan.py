@@ -100,3 +100,32 @@ class ZircolitePlans(TestCase):
                                    dict(plan(), schema_version=3, fulltext=FULLTEXT)]):
             pack.add(doc, str(idx))
         self.assertEqual(len(pack.skipped), 3)
+
+
+class PlanDiagnostics(TestCase):
+    def test_counts_without_alerts_and_reset(self):
+        pack = Pack()
+        doc = plan()
+        doc["correlation_plan"]["diagnostics"] = (
+            "SELECT 'missing_group_key' AS reason, COUNT(*) AS count FROM sigma_input WHERE ip IS NULL "
+            "UNION ALL SELECT 'invalid_timestamp', 0")
+        pack.add(doc, "d")
+        self.assertFalse(pack.skipped)
+        self.assertFalse(list(pack.match([row(1, ip=None)])))
+        self.assertEqual(pack.diagnostics, {"d": {"missing_group_key": 1}})
+        self.assertEqual(len(list(pack.match([row(1), row(2)]))), 1)
+        self.assertFalse(pack.diagnostics)
+
+    def test_diagnostics_isolation(self):
+        for sql in ("SELECT source AS reason, 1 AS count FROM origins",
+                    "SELECT Computer AS reason, 1 AS count FROM logs",
+                    "DELETE FROM logs", "SELECT 1", "SELECT 'unknown' AS reason, 1 AS count",
+                    "SELECT 'invalid_timestamp' AS reason, -1 AS count",
+                    "SELECT 'invalid_timestamp' AS reason, 'x' AS count",
+                    "SELECT 'invalid_timestamp' AS reason, 1 AS count FROM json_each('[" + "1," * 128 + "1]')"):
+            with self.subTest(sql=sql):
+                pack = Pack()
+                doc = plan()
+                doc["correlation_plan"]["diagnostics"] = sql
+                pack.add(doc, "d")
+                self.assertIn("d", pack.skipped)

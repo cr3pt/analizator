@@ -75,6 +75,7 @@ class Pack:
     links: dict[str, list[tuple[Entry, int]]] = field(default_factory=dict)
     hidden: set[str] = field(default_factory=set)
     pipelines: list[tuple[Entry, Pipeline]] = field(default_factory=list)
+    diagnostics: dict[str, dict[str, int]] = field(default_factory=dict)
     incomplete: Counter[str] = field(default_factory=Counter)
     channels: dict[str, str] = field(default_factory=lambda: dict(CHANNELS))
     query_columns: set[str] = field(default_factory=set)
@@ -223,6 +224,7 @@ class Pack:
     def match(self, rows: Iterable[dict[str, Any]]) -> Iterator[Artifact]:
         self.resolve()
         self.incomplete.clear()
+        self.diagnostics.clear()
         with ExitStack() as stack:
             db = None
             if self.pipelines:
@@ -233,8 +235,11 @@ class Pack:
                     if pipeline.fulltext and self.incomplete[entry.rule.path]:
                         continue
                     try:
-                        for row, info in db.run(pipeline):
+                        totals: dict[str, int] = {}
+                        for row, info in db.run(pipeline, totals):
                             yield _artifact(entry, row, info)
+                        if totals:
+                            self.diagnostics[entry.rule.path] = totals
                     except (sqlite3.Error, ValueError, TypeError, OverflowError) as exc:
                         raise ValueError(f"{entry.rule.path}: correlation failed: {exc}") from exc
 
