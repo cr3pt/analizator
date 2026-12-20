@@ -1,3 +1,5 @@
+import sqlite3
+from contextlib import closing
 from unittest import TestCase
 
 from analizator.detect.evtx_rules import Pack
@@ -93,3 +95,26 @@ class Coverage(TestCase):
         for invalid in (group[:-1], group + "; SELECT 1", group.replace("item0000", "item_000")):
             with self.assertRaises(Unsupported):
                 Parser(HEADER + invalid).compile()
+
+    def test_glob_against_sqlite(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            for pattern in ("*Ab?", "[A-Z]*", "[^A-Z]*", "[[][*][?]", "[]a]*", "*", "?",
+                            "*[ał]*", "a_b%", "*'*", "a*b*c", ""):
+                for op in ("GLOB", "NOT GLOB"):
+                    literal = pattern.replace("'", "''")
+                    match = Parser(HEADER + f"Name {op} '{literal}'").compile()
+                    for value in (None, "", "AbC", "abc", "[*?", "a_b%", "ł", "a'b", "]", "😀", "a\nbc", "a\0bc"):
+                        with self.subTest(pattern=pattern, value=value, op=op):
+                            expected, = db.execute(f"SELECT ? {op} ?", (value, pattern)).fetchone()
+                            result = match({"name": value})
+                            self.assertIs(result, None if expected is None else bool(expected))
+
+    def test_glob_reject_unsupported_and_preserve_index(self):
+        parser = Parser(HEADER + "EventID=1 AND Name NOT GLOB '*ABC'")
+        match = parser.compile()
+        self.assertEqual(parser.event_ids, {"1"})
+        self.assertTrue(match({"eventid": 1, "name": "abc"}))
+        self.assertIsNone(match({"eventid": 1}))
+        for expression in ("OtherField", "'[a-z0-9]'", "'[!x]'", "'[x'", "'*' ESCAPE 'x'"):
+            with self.assertRaises(Unsupported):
+                Parser(HEADER + "Name GLOB " + expression).compile()

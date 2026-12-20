@@ -34,6 +34,30 @@ def _like(value: str, escape: str) -> re.Pattern[str]:
     return re.compile(fnmatch.translate("".join(parts)), re.ASCII | re.I)
 
 
+def _glob(value: str) -> re.Pattern[str]:
+    """Translate SQLite character classes before using fnmatch's bounded star matching."""
+    parts = []
+    pos = 0
+    while pos < len(value):
+        if value[pos] != "[":
+            parts.append(value[pos])
+            pos += 1
+            continue
+        pos += 1
+        negate = value.startswith("^", pos)
+        pos += int(negate)
+        end = value.find("]", pos + int(value.startswith("]", pos)))
+        if end < 0:
+            raise Unsupported("unclosed GLOB class")
+        chars = value[pos:end]
+        if (not negate and chars.startswith("!")) or "-" in chars[1:-1] and not (
+                len(chars) == 3 and chars[0] <= chars[2]):
+            raise Unsupported("unsupported GLOB class")
+        parts.append("[" + ("!" if negate else "") + chars + "]")
+        pos = end + 1
+    return re.compile(fnmatch.translate("".join(parts)))
+
+
 class Parser:
     def __init__(self, query: str):
         header = _HEADER.match(query)
@@ -207,7 +231,7 @@ class Parser:
             return lambda event: (event.get(name) is None) != neg
         negated = self.take("NOT")
         op = self.pop().upper()
-        if negated and op not in ("LIKE", "IN", "REGEXP", "BETWEEN"):
+        if negated and op not in ("LIKE", "GLOB", "IN", "REGEXP", "BETWEEN"):
             raise Unsupported("invalid NOT operator")
         ids: set[str] = set()
         if op == "LIKE":
@@ -226,6 +250,11 @@ class Parser:
 
             def compare(x: str) -> bool:
                 return rx.fullmatch(x) is not None
+        elif op == "GLOB":
+            rx = _glob(self.literal().partition("\0")[0])
+
+            def compare(x: str) -> bool:
+                return rx.fullmatch(x.partition("\0")[0]) is not None
         elif op == "REGEXP":
             rx = re.compile(self.literal())
 
