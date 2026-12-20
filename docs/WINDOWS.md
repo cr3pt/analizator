@@ -85,6 +85,8 @@ Skrypt odczytuje testowy plik security_sample.evtx, wykonuje regułę Any Logon 
 
 ### Zircolite i wyszukiwanie pełnotekstowe
 
+Reguły mogą porównywać minutę, godzinę, dzień miesiąca, tydzień, miesiąc lub rok z liczbą całkowitą, np. `CAST(strftime('%H', SystemTime) AS INTEGER)>=12`. Obsługiwane są daty i znaczniki ISO z datą w formacie YYYY-MM-DD. SystemTime pochodzi z osi czasu zdarzenia. SQLite uwzględnia przesunięcie strefy i oblicza wynik w UTC. Format `%W` dopuszcza tydzień 00. Osobno rozpoznawany jest wzór pySigma dla tygodnia ISO. Brak lub nierozpoznany czas daje NULL. Do obliczeń służą dwa stałe wyrażenia w prywatnej bazie w pamięci, z wartościami przekazywanymi przez parametry.
+
 Schemat 4 wymaga `"required_sql_functions": ["sigma_cidr_contains"]` w regule, a przy korelacji także w planie. Analizator sprawdza adres IPv4 lub IPv6 względem sieci CIDR. Obsługuje generowane przez pySigma warunki wstępne LIKE, BETWEEN, instr oraz CASE dla CIDR. Dla pojedynczego hosta IPv4 rozpoznaje też porównanie IS z adresem. Błędne adresy i brak wartości dają wynik fałszywy funkcji. Inne wymagane funkcje oraz schemat 5 nie są obsługiwane.
 
 W zwykłych zapytaniach `GLOB` rozróżnia wielkość liter. Obsługuje `*`, `?`, literały pySigma `[*]`, `[?]`, `[[]`, zbiory znaków, pojedynczy zakres i negację przez `^`. Klasy zaczynające się od wykrzyknika, złożone zakresy i klauzula ESCAPE dla GLOB nie są obsługiwane.

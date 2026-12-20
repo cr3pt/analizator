@@ -175,3 +175,41 @@ class CidrCoverage(TestCase):
         self.assertNotIn("allowed", pack.skipped)
         hit, = pack.match([row(i, ip="192.0.2.1" if i < 3 else "192.0.3.1") for i in range(1, 5)])
         self.assertEqual(hit.data["artifact_ids"], [1, 2])
+
+
+class TimeParts(TestCase):
+    def test_calendar_and_offset(self):
+        for fmt, expected in [("%M", 45), ("%H", 22), ("%d", 31), ("%W", 52), ("%m", 12), ("%Y", 2023)]:
+            with self.subTest(fmt=fmt):
+                match = Parser(HEADER + f"CAST(strftime('{fmt}', SystemTime) AS INTEGER)={expected}").compile()
+                self.assertTrue(match({"systemtime": "2024-01-01T00:45:00+02:00"}))
+                self.assertFalse(match({"systemtime": "2024-01-01T00:00:00Z"}))
+                for bad in (None, "now", "2024-13-40", ""):
+                    self.assertIsNone(match({"systemtime": bad}))
+
+    def test_iso_week_and_week_zero(self):
+        sql = "(1 + (CAST(strftime('%j', ts, '-3 days', 'weekday 4') AS INTEGER) - 1) / 7)"
+        week53 = Parser(HEADER + sql + "=53").compile()
+        week0 = Parser(HEADER + "CAST(strftime('%W', ts) AS INTEGER)=0").compile()
+        self.assertTrue(week53({"ts": "2021-01-01"}))
+        self.assertTrue(week0({"ts": "2021-01-01"}))
+        self.assertFalse(week53({"ts": "2021-01-04"}))
+        self.assertIsNone(week53({}))
+
+    def test_evtx_clock_and_index(self):
+        pack = Pack()
+        query = HEADER + "EventID=4625 AND CAST(strftime('%H', SystemTime) AS INTEGER)>=12"
+        pack.add({"title": "clock", "rule": [query]}, "clock")
+        self.assertEqual(set(pack.indexed), {"4625"})
+        events = [row(1), row(43200), row(43201, 4624), dict(row(43202), timestamp_ns=None)]
+        self.assertEqual([x.data["artifact_id"] for x in pack.match(events)], [43200])
+        self.assertIsNone(pack.clock.db)
+        with closing(pack.match(events)) as matches:
+            next(matches)
+            self.assertIsNotNone(pack.clock.db)
+        self.assertIsNone(pack.clock.db)
+
+    def test_reject_arbitrary_expressions(self):
+        for part in ("'%s', ts", "'%j', ts", "'%H', ts, 'localtime'", "'%H', random()", "'%H', 'now'"):
+            with self.assertRaises(Unsupported):
+                Parser(HEADER + f"CAST(strftime({part}) AS INTEGER)=1").compile()
