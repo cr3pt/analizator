@@ -1,3 +1,4 @@
+import base64
 import json
 import tempfile
 from pathlib import Path
@@ -107,6 +108,49 @@ class HayabusaFields(TestCase):
 
 
 class HayabusaConditions(TestCase):
+    def test_base64_contains(self):
+        # Hayabusa matchers/tests.rs uses unpadded payloads, including UTF-16LE with BOM.
+        for mods, payload in [
+            ("base64|contains", "aHR0cDovLw"),
+            ("contains|base64", "aHR0cDovLw"),
+            ("utf16|base64|contains", "//5oAHQAdABwADoALwAvAA"),
+            ("base64|utf16|contains", "//5oAHQAdABwADoALwAvAA"),
+        ]:
+            with self.subTest(mods=mods):
+                pack = Pack()
+                pack.add({"title": mods, "ruletype": "Hayabusa",
+                          "detection": {"s": {"Payload|" + mods: ["http://"]}}}, mods)
+                self.assertFalse(pack.skipped)
+                rows = [row(i, Payload=v) for i, v in enumerate(
+                    [payload, "prefix" + payload + "==", payload.swapcase(), payload[:-1], "http://"], 1)]
+                self.assertEqual([h.data["artifact_id"] for h in pack.match(rows)], [1, 2, 3])
+        pack = Pack()
+        sigma(pack, "sigma", {"Payload|base64|contains": "http://"})
+        hits = pack.match([row(1, Payload="aHR0cDovLw"), row(2, Payload="aHR0cDovLw==")])
+        self.assertEqual([h.data["artifact_id"] for h in hits], [2])
+
+    def test_base64offset_byte_orders(self):
+        text = "Łódź📎"
+        rows = []
+        for codec in ("utf-16-le", "utf-16-be", "utf-8"):
+            for n in range(3):
+                raw = b"x" * n + text.encode(codec) + b"yz"
+                rows.append(row(len(rows) + 1, Payload=base64.b64encode(raw).decode("ascii")))
+        for mods, expected in [
+            ("utf16|base64offset|contains", [1, 2, 3, 4, 5, 6]),
+            ("contains|base64offset|utf16", [1, 2, 3, 4, 5, 6]),
+            ("utf16le|base64offset|contains", [1, 2, 3]),
+            ("wide|contains|base64offset", [1, 2, 3]),
+            ("base64offset|utf16be|contains", [4, 5, 6]),
+            ("contains|base64offset", [7, 8, 9]),
+        ]:
+            with self.subTest(mods=mods):
+                pack = Pack()
+                pack.add({"title": mods, "ruletype": "Hayabusa",
+                          "detection": {"s": {"Payload|" + mods: text}}}, mods)
+                self.assertFalse(pack.skipped)
+                self.assertEqual([h.data["artifact_id"] for h in pack.match(rows)], expected)
+
     def test_exists_empty_and_absent(self):
         def event(i, present):
             system = [Node("EventID", children=[1])]
