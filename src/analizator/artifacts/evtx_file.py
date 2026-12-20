@@ -133,6 +133,13 @@ def to_event(root: Node) -> dict[str, Any] | None:
         "user_sid": _str(s["Security"].attrs.get("UserID")) if "Security" in s else "",
         "time_ns": t.ns if isinstance(t, FileTime) else None,
     }
+    # Preserve explicit empty strings separately from the legacy "" defaults.
+    empty = [key for key, field in (("Channel", "channel"), ("Computer", "computer"))
+             if key in s and not ev[field]]
+    if "Provider" in s and "Name" in s["Provider"].attrs and not ev["provider"]:
+        empty.append("Provider")
+    if empty:
+        ev["empty_system_fields"] = empty
     ev["level_id"] = int(lvl) if lvl.isdigit() else None
     ev["system_fields"] = {key: _text(s[key]) for key in ("Version", "Task", "Opcode", "Keywords") if key in s}
     if "Execution" in s:
