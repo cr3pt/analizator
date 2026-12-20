@@ -225,7 +225,12 @@ def run_worker(
         return WorkerResult("sandbox", detail="Linux parser workers require an unprivileged user "
                             "and group. Run without sudo or root credentials.")
     read_dirs = [os.path.abspath(d) for d in read_dirs]
-    with _workdir([*extra_pythonpath, *read_dirs]) as (tmpdir, starter):
+    detectors = (params or {}).get("detectors")
+    volatile = (params or {}).get("clamav") is not None or (
+        isinstance(detectors, (tuple, list)) and "clamav" in detectors)
+    if volatile and not sandbox:
+        raise ValueError("ClamAV evidence scans require the worker sandbox")
+    with _workdir([*extra_pythonpath, *read_dirs], volatile=volatile) as (tmpdir, starter):
         for name, data in (files or {}).items():
             if not _FILE_NAME.fullmatch(name):
                 raise ValueError(f"invalid worker file name {name!r}")
@@ -253,8 +258,14 @@ def _popen(cmd: list[str], env: dict[str, str], cwd: str, limits: Limits) -> sub
 
 
 @contextmanager
-def _workdir(extra_pythonpath: Sequence[str]) -> Iterator[tuple[str, Starter]]:
+def _workdir(extra_pythonpath: Sequence[str], *, volatile: bool = False) -> Iterator[tuple[str, Starter]]:
     """Per-run directory and process starter. Windows: inside the AppContainer folder (T-012e3d)."""
+    if volatile:
+        from analizator.worker.clamav_ram import workspace
+
+        with workspace() as ram:
+            yield os.path.realpath(ram), _popen
+        return
     if sys.platform != "win32":
         with tempfile.TemporaryDirectory(prefix="analizator-w-") as d:
             # Seatbelt allows the resolved directory, not the /var alias in macOS TMPDIR.

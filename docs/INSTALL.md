@@ -153,3 +153,9 @@ ACE odczytu dla profilu `analizator.worker` do katalogow Pythona i venv. `--unsa
 - install.ps1: pwsh 7.5 na Linuksie z `AI_FORCE_WINDOWS=1` (plan, bledy, instalacja uv tool, uv z winget poza PATH).
   Windows 11 / PowerShell 5.1 (Marcin, 2026-12-13): krok 2 padal na „'uv' is not recognized” po winget; naprawione.
 - macOS: testy z atrapami (`tests/test_install_sh.py`); na prawdziwym Macu do sprawdzenia przez Marcina.
+
+## Izolacja danych przy skanowaniu ClamAV
+
+Skan wymaga piaskownicy. Pliki z obrazu trafiają do silnika jako bufory. Przy analizie archiwów silnik może rozpakowywać dane do prywatnego katalogu w pamięci. Na macOS Analizator tworzy dla procesu skanu dysk RAM o rozmiarze 1 GiB i odłącza go przy zamykaniu. Linux wymaga tmpfs pod `/dev/shm` z miejscem na pliki robocze i rozpakowanie sygnatur. Brak zweryfikowanego zasobu RAM blokuje skan z ClamAV. Dotyczy to także Windows, gdzie nie ma jeszcze obsługi takiego katalogu w AppContainer. Pozostałe skany można uruchomić bez detektora ClamAV.
+
+Wyniki analizy i audyt nadal trafiają do sprawy. Pobieranie i sprawdzanie sygnatur jest oddzielne od skanu. Mechanizm nie wyłącza systemowej pamięci wymiany, hibernacji ani zrzutów awaryjnych. Awaria całego procesu nadzorującego może pozostawić zasób RAM do ręcznego usunięcia. Brak miejsca lub błąd procesu wymaga sprawdzenia kompletności skanu.

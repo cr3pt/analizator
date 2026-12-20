@@ -1,7 +1,6 @@
 # FILE: src/analizator/worker/tasks/fs_scan.py
 """Detector dispatch of the fs task's `scan` op (split from fs.py): artifact detectors, YARA, ClamAV."""
 import os
-import tempfile
 from collections.abc import Iterator
 from typing import Any
 
@@ -119,9 +118,10 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         from analizator.detect.clamav_scan import scan_clamav
         from analizator.worker.bootstrap import TMP_ENV
 
-        # in-process backend (tests only) has no per-run directory: the system temp dir then
-        yield from scan_clamav(fs, t.walk(index.walk()), p["clamav"], errors,
-                               os.environ.get(TMP_ENV) or tempfile.gettempdir())
+        tmp = os.environ.get(TMP_ENV)
+        if not tmp:
+            raise RuntimeError("ClamAV requires an isolated worker with a RAM workspace")
+        yield from scan_clamav(fs, t.walk(index.walk()), p["clamav"], errors, tmp)
         complete("clamav")
     if "yara" in dets:
         from analizator.detect.yara_scan import scan_yara
