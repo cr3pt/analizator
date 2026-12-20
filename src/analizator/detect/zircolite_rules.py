@@ -51,6 +51,7 @@ class Parser:
         self.pos = 0
         self.constraints: dict[Predicate, set[str]] = {}
         self.event_ids: set[str] = set()
+        self.columns: set[str] = set()
 
     def take(self, word: str) -> bool:
         if self.pos < len(self.tokens) and self.tokens[self.pos].upper() == word:
@@ -77,6 +78,7 @@ class Parser:
         name = raw.strip('"`').lower()
         if not all(part.isidentifier() for part in name.split(".")):
             raise Unsupported("invalid field")
+        self.columns.add(name)
         return name
 
     def reference_like(self, name: str, negate: bool, leading: bool) -> Predicate:
@@ -215,7 +217,9 @@ class Parser:
                 values = {v.translate(_ASCII) for v in values}
 
             def compare(x: str) -> bool:
-                return ((x.translate(_ASCII) if nocase else x) in values) != (op in ("!=", "<>"))
+                if nocase:
+                    x = x.lower() if x.isascii() else x.translate(_ASCII)
+                return (x in values) != (op in ("!=", "<>"))
         else:
             raise Unsupported(f"operator {op}")
 
@@ -276,10 +280,12 @@ class Parser:
         return result
 
 
-def event_columns(fields: dict[str, Any]) -> dict[str, Any]:
+def event_columns(fields: dict[str, Any], *, ecs: bool = True) -> dict[str, Any]:
     """Preserve explicit ECS keys and only supply aliases backed by the event."""
     result = {k.lower(): v for k, v in fields.items()}
     result["eventid"] = fields.get("EventID")
+    if not ecs:
+        return result
     for key, source in (("process.parent.command_line", "parentcommandline"),
                         ("process.parent.pe.original_file_name", "parentoriginalfilename"),
                         ("process.pe.original_file_name", "originalfilename"),

@@ -124,3 +124,16 @@ analizator windows-records obraz.E01 --path /Windows/System32/winevt/Logs/Securi
 ```
 
 Wyszukiwanie ignoruje wielkość liter i sprawdza nazwy oraz wartości zdekodowanych pól. Domyślny limit wynosi 10 tys. trafień, maksymalny 100 tys. na wywołanie. Rekordy MFT zawierają wybrane metadane. Podgląd wartości binarnych REGF i ESE jest ograniczony do 2048 bajtów, tekstu do 4096 znaków. Wyszukiwanie obejmuje wyświetlaną część. W ESE odczyt obejmuje do 200 tys. wierszy na tabelę. Rekordy przekraczające 512 KiB po serializacji są pomijane z ostrzeżeniem. Wyniki konsoli mogą zawierać dane osobowe.
+
+## Wydajność dopasowania EVTX
+
+Silnik przygotowuje widok pól Chainsaw oraz Hayabusa dopiero po wyborze pasującej grupy reguł. Dla Zircolite konwersja czasu i tworzenie pól ECS zależą od potrzeb zapytań. Plany korelacji nadal otrzymują cały strumień zdarzeń. Indeks EventID dla Sigma obsługuje również listy identyfikatorów w pierwszej wymaganej selekcji prostej koniunkcji. Alternatywy i negacje bez obowiązkowego identyfikatora trafiają do zwykłego sprawdzania.
+
+Po instalacji z obsługą YAML uruchom w katalogu repozytorium test z regułami wbudowanymi lub własnym zestawem.
+
+```sh
+python3 scripts/benchmark_evtx_rules.py builtin --events 1000000
+python3 scripts/benchmark_evtx_rules.py /ścieżka/do/reguł --events 100000
+```
+
+Skrypt powtarza 2286 rekordów z testowego Security.evtx, przesuwając czas osi i przydzielając nowe identyfikatory artefaktów. Pola źródłowe pozostają niezmienione. Mierzy generowanie strumienia, analizę i obliczanie skrótu wyników. Odczyt obrazu, ładowanie reguł, dekodowanie EVTX i zapis do bazy sprawy są poza pomiarem. Do porównań stosuj te same pliki reguł w tym samym układzie katalogów. Porównaj liczbę zdarzeń, trafień, pominiętych reguł, braków danych oraz SHA-256 sekwencji wyników. Powtarzanie rekordów może sztucznie zwiększyć liczbę korelacji. Przy dużych planach Zircolite obowiązują limity bazy w pamięci.
