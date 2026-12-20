@@ -1,4 +1,4 @@
-"""Evaluate single-source Zircolite plans on a private, bounded SQLite projection."""
+"""Evaluate Zircolite plans on a private, bounded SQLite projection."""
 import datetime
 import json
 import re
@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from analizator.detect.sigma_rule import Event, Unsupported
@@ -77,37 +78,93 @@ def timestamp(ns: int | None) -> str | None:
     return datetime.datetime.fromtimestamp(secs, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S") + f".{frac:09d}Z"
 
 
+CHANNELS = {
+    "security": "security", "system": "system", "application": "application",
+    "sysmon": "microsoft-windows-sysmon/operational",
+    "powershell": "microsoft-windows-powershell/operational",
+    "defender": "microsoft-windows-windows defender/operational",
+}
+
+
+def read_sources(path: Path) -> dict[str, str]:
+    channels = dict(CHANNELS)
+    if not path.is_file() or path.is_symlink() or path.parent.is_symlink():
+        return channels
+    if path.stat().st_size > 65536:
+        raise Unsupported("source mapping exceeds 64 KiB")
+    entries = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(entries, dict) or len(entries) > 64:
+        raise Unsupported("expected up to 64 table to channel mappings")
+    for table, channel in entries.items():
+        ident(table)
+        key = table.lower()
+        if key in {"logs", "origins", "json_each"} or key.startswith(("sigma_", "sqlite_", "idx_")):
+            raise Unsupported(f"reserved source table: {table}")
+        if not isinstance(channel, str) or not channel.strip() or len(channel) > 256:
+            raise Unsupported(f"invalid channel for {table}")
+        if key in channels and channels[key] != channel.strip().casefold():
+            raise Unsupported(f"conflicting source mapping: {table}")
+        channels[key] = channel.strip().casefold()
+    return channels
+
+
 @dataclass
 class Pipeline:
-    columns: list[str]
+    sources: dict[str, str]
+    fields: dict[str, set[str]]
+    routes: dict[str, str]
+    text_tables: set[str]
     stages: list[Event]
     query: str
     fulltext: bool
 
     @classmethod
-    def parse(cls, doc: Event) -> Pipeline:
+    def parse(cls, doc: Event, channels: dict[str, str] | None = None) -> Pipeline:
         plan = doc["correlation_plan"]
-        needs_text = keyword(doc)
         if (not isinstance(plan, dict) or plan.get("version") not in (2, 3)
                 or plan["version"] != doc.get("schema_version")):
             raise Unsupported("invalid correlation plan version")
-        if plan.get("event_id_field") != "row_id" or plan.get("source_tables") != {"0": "logs"}:
-            raise Unsupported("expected single logs source with row_id")
-        if plan.get("fulltext", []) != (FULLTEXT if needs_text else []):
-            raise Unsupported("plan fulltext requirements mismatch")
         if tuple(map(int, str(plan["sqlite_min_version"]).split("."))) > sqlite3.sqlite_version_info:
             raise Unsupported("SQLite version too old")
-        if not isinstance(plan.get("required_fields"), dict) or set(plan["required_fields"]) != {"logs"}:
-            raise Unsupported("expected fields of logs only")
-        columns = plan["required_fields"]["logs"]
-        if not isinstance(columns, list) or "row_id" not in columns or len(columns) > 256:
-            raise Unsupported("invalid plan fields")
-        for col in columns:
-            ident(col)
-            if col.lower() == "_sigma_fulltext" and not needs_text:
-                raise Unsupported("missing fulltext requirement")
-        if needs_text and "_sigma_fulltext" not in columns:
-            raise Unsupported("plan missing keyword column")
+        mapping = plan.get("source_tables")
+        required = plan.get("required_fields")
+        if (plan.get("event_id_field") != "row_id" or not isinstance(mapping, dict)
+                or not 1 <= len(mapping) <= 16 or not isinstance(required, dict)):
+            raise Unsupported("expected 1..16 sources with row_id")
+        sources: dict[str, str] = {}
+        fields: dict[str, set[str]] = {}
+        routes: dict[str, str] = {}
+        known = CHANNELS if channels is None else channels
+        for slot, name in mapping.items():
+            ident(name)
+            table = name.lower()
+            if not isinstance(slot, str) or not re.fullmatch(r"0|[1-9][0-9]{0,5}", slot) or table in fields:
+                raise Unsupported("invalid source identifier or duplicate table")
+            if table != "logs":
+                if table not in known:
+                    raise Unsupported(f"unmapped EVTX table: {name}")
+                routes[table] = known[table]
+            cols = required.get(name)
+            if not isinstance(cols, list) or "row_id" not in cols or len(cols) > 256:
+                raise Unsupported("invalid plan fields")
+            for col in cols:
+                ident(col)
+            sources[slot] = table
+            fields[table] = {col.lower() for col in cols}
+        if sum(map(len, fields.values())) > 256:
+            raise Unsupported("more than 256 columns in plan")
+        if set(mapping.values()) != set(required):
+            raise Unsupported("required_fields does not match source_tables")
+        if len(set(routes.values())) != len(routes) or (routes and "logs" in fields):
+            raise Unsupported("overlapping EVTX sources")
+        text_tables = {table for table, cols in fields.items() if "_sigma_fulltext" in cols}
+        if (bool(text_tables) != (plan["version"] == 3)
+                or plan.get("fulltext", []) != doc.get("fulltext", [])):
+            raise Unsupported("plan fulltext requirements mismatch")
+        expected = [dict(FULLTEXT[0], table=t) for t in mapping.values() if t.lower() in text_tables]
+        declared = plan.get("fulltext", [])
+        if not isinstance(declared, list) or len(declared) != len(expected) or any(t not in declared for t in expected):
+            raise Unsupported("invalid source-values-v1 requirement")
         stages = plan["prepare"]
         if not isinstance(stages, list) or not 1 <= len(stages) <= 64:
             raise Unsupported("invalid stage count")
@@ -117,8 +174,8 @@ class Pipeline:
             ident(stage["name"])
             if not stage["name"].startswith("sigma_"):
                 raise Unsupported("reserved stage name")
-        result = cls(columns, stages, plan["query"], needs_text)
-        with closing(Projection(columns)) as db:
+        result = cls(sources, fields, routes, text_tables, stages, plan["query"], bool(text_tables))
+        with closing(Projection([result])) as db:
             try:
                 list(db.run(result))
             except sqlite3.Error as exc:
@@ -129,9 +186,15 @@ class Pipeline:
 class Projection:
     """Never receives the case connection or exposes source paths to plan SQL."""
 
-    def __init__(self, columns: list[str]):
-        self.cols = sorted({c.lower() for c in columns} | {"row_id"})
-        if len(self.cols) > 512:
+    def __init__(self, plans: list[Pipeline]):
+        schema_fields: dict[str, set[str]] = {}
+        self.routes: dict[str, str] = {}
+        for plan in plans:
+            self.routes.update(plan.routes)
+            for table, cols in plan.fields.items():
+                schema_fields.setdefault(table, set()).update(cols)
+        self.cols = {c for cols in schema_fields.values() for c in cols}
+        if sum(map(len, schema_fields.values())) > 512:
             raise Unsupported("more than 512 projected columns")
         self.db = sqlite3.connect(":memory:", cached_statements=64)
         self.db.row_factory = sqlite3.Row
@@ -144,16 +207,20 @@ class Projection:
         self.db.setlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH, 100)
         self.db.setlimit(sqlite3.SQLITE_LIMIT_COMPOUND_SELECT, 64)
         self.db.execute("SELECT value FROM json_each('[]')").fetchall()
-        schema = ", ".join(ident(c) + (" INTEGER PRIMARY KEY" if c == "row_id" else
-                                      " INTEGER" if c == "eventid" else " TEXT COLLATE NOCASE") for c in self.cols)
-        self.db.execute(f"CREATE TABLE logs ({schema})")
-        self.insert = "INSERT INTO logs VALUES (" + ",".join("?" for _ in self.cols) + ")"
-        self.db.execute("CREATE TABLE origins (id INTEGER PRIMARY KEY, source TEXT, ts INTEGER, data TEXT)")
-        self.tables = {"logs", "json_each"}
+        self.inserts: dict[str, tuple[str, list[str]]] = {}
+        for table, names in schema_fields.items():
+            columns = sorted(names)
+            schema = ", ".join(ident(c) + (" INTEGER PRIMARY KEY" if c == "row_id" else
+                                          " INTEGER" if c == "eventid" else " TEXT COLLATE NOCASE") for c in columns)
+            self.db.execute(f"CREATE TABLE {ident(table)} ({schema})")
+            insert = f"INSERT INTO {ident(table)} VALUES (" + ",".join("?" for _ in columns) + ")"
+            self.inserts[table] = insert, columns
+        self.db.execute("CREATE TABLE origins (id INTEGER PRIMARY KEY, source TEXT, ts INTEGER, data TEXT, channel TEXT)")
+        self.tables = {"json_each"}
         self.steps = 0
         self.regexes: dict[str, re.Pattern[str]] = {}
         self.db.create_function("regexp", 2, self._regexp, deterministic=True)
-        self.allowed_columns: set[str] = set()
+        self.allowed_columns: dict[str, set[str]] = {}
 
     def _regexp(self, pattern: str, value: Any) -> int | None:
         if value is None:
@@ -174,14 +241,22 @@ class Projection:
             v = fields.get(key)
             return json.dumps(v, ensure_ascii=False) if isinstance(v, list) else v
 
-        self.db.execute(self.insert, [value(k) for k in self.cols])
         d = row["data"]
+        channel = str(d.get("channel") or "").casefold()
+        included = False
+        for table, (insert, columns) in self.inserts.items():
+            if table == "logs" or self.routes[table] == channel:
+                self.db.execute(insert, [value(k) for k in columns])
+                included = True
+        if not included:
+            return
         data = {k: d.get(k) for k in ("event_id", "computer", "record_id", "recovered")}
-        self.db.execute("INSERT INTO origins VALUES (?,?,?,?)",
-                        (row["id"], row["source_path"], row["timestamp_ns"], json.dumps(data)))
+        self.db.execute("INSERT INTO origins VALUES (?,?,?,?,?)",
+                        (row["id"], row["source_path"], row["timestamp_ns"], json.dumps(data), channel))
 
     def _authorize(self, action: int, name: str | None, arg: str | None, db: str | None, source: str | None) -> int:
-        if action == sqlite3.SQLITE_READ and name == "logs" and arg and arg.lower() not in self.allowed_columns:
+        if (action == sqlite3.SQLITE_READ and name in self.inserts and arg
+                and arg.lower() not in self.allowed_columns.get(name, set())):
             return sqlite3.SQLITE_DENY
         allowed = (action == sqlite3.SQLITE_SELECT or
                    (action == sqlite3.SQLITE_RECURSIVE and source == "path") or
@@ -202,7 +277,8 @@ class Projection:
 
     def run(self, plan: Pipeline) -> Iterator[tuple[Event, Event]]:
         self.steps = 0
-        self.allowed_columns = {c.lower() for c in plan.columns}
+        self.allowed_columns = plan.fields
+        self.tables = {"json_each", *plan.fields}
         self.db.execute("SAVEPOINT stages")
         self.db.set_progress_handler(self._progress, 10000)
         try:
@@ -236,22 +312,34 @@ class Projection:
             for alert in result:
                 raw = json.loads(alert["event_ids"])
                 if not isinstance(raw, list) or not raw or len(raw) > 10000 or not all(
-                        isinstance(k, str) and re.fullmatch("0:[0-9]+", k) for k in raw):
+                        isinstance(k, str) and re.fullmatch("[0-9]{1,6}:[0-9]{1,19}", k) for k in raw):
                     raise Unsupported("invalid or oversized evidence list")
-                evidence = {int(k[2:]) for k in raw}
+                evidence: dict[int, str] = {}
+                for key in raw:
+                    slot, number = key.split(":")
+                    table = plan.sources.get(slot)
+                    rid = int(number)
+                    if table is None or evidence.get(rid, table) != table:
+                        raise Unsupported("invalid evidence source")
+                    evidence[rid] = table
                 self.db.set_authorizer(None)
-                records = self.db.execute("SELECT id,source,ts,data FROM origins WHERE id IN "
+                records = self.db.execute("SELECT id,source,ts,data,channel FROM origins WHERE id IN "
                                           "(SELECT value FROM json_each(?)) ORDER BY ts,id",
                                           (json.dumps(list(evidence)),)).fetchall()
                 self.db.set_authorizer(self._authorize)
                 if len(records) != len(evidence):
                     raise Unsupported("unknown evidence id")
+                for record in records:
+                    table = evidence[record["id"]]
+                    if table != "logs" and plan.routes[table] != record["channel"]:
+                        raise Unsupported("evidence does not belong to declared source")
                 last = records[-1]
                 ids = [r["id"] for r in records]
                 if not all(isinstance(alert[k], (str, int, float, type(None))) for k in required):
                     raise Unsupported("non-scalar plan result")
                 yield {"id": last["id"], "source_path": last["source"], "timestamp_ns": last["ts"],
                        "data": json.loads(last["data"])}, {
+                    **({"artifact_sources": [evidence[k] for k in ids]} if plan.routes else {}),
                     "correlation": alert["metric_name"], "count": alert["metric_value"],
                     "group": json.loads(alert["group_keys"]), "artifact_ids": ids,
                     "window_start": alert["window_start"], "window_end": alert["window_end"],
@@ -259,7 +347,7 @@ class Projection:
         finally:
             self.db.set_authorizer(None)
             self.db.set_progress_handler(None, 0)
-            self.tables = {"logs", "json_each"}
+            self.tables = {"json_each"}
             if self.db.in_transaction:
                 self.db.execute("ROLLBACK TO stages")
                 self.db.execute("RELEASE stages")
