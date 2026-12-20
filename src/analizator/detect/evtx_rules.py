@@ -22,7 +22,7 @@ from analizator.detect.chainsaw_rules import (
     required_event_ids,
     tau_fields,
 )
-from analizator.detect.hayabusa_fields import DEFAULTS, read_aliases, render, view
+from analizator.detect.hayabusa_fields import DEFAULTS, native_view, read_aliases, render, view
 from analizator.detect.sigma_match import SEVERITY
 from analizator.detect.sigma_rule import Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
@@ -55,6 +55,7 @@ class Entry:
     generate: bool = False
     dependencies: tuple[str, ...] = ()
     fulltext: bool = False
+    native: bool = False
     details: str = ""
     columns: list[tuple[str, Read]] = field(default_factory=list)
 
@@ -192,7 +193,7 @@ class Pack:
                     dependencies[key], patterns = self.pattern_cache[key]
                     return patterns
 
-                matcher = compile_windows(det, resolve_list)
+                matcher = compile_windows(det, resolve_list, native=native)
             digest = hashlib.sha256(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()
             if dependencies:
                 payload = json.dumps(dependencies, sort_keys=True)
@@ -219,7 +220,7 @@ class Pack:
                         [tag for tag in (doc.get("tags") or []) if isinstance(tag, str)], matcher, path)
             if explicit_channel:
                 rule.logsource.pop("service", None)
-            entry = Entry(rule, engine, digest, plan, fulltext=needs_text)
+            entry = Entry(rule, engine, digest, plan, fulltext=needs_text, native=native)
             if engine == "hayabusa_sigma" and isinstance(doc.get("details"), str):
                 entry.details = doc["details"][:8192]
             if engine == "chainsaw":
@@ -303,7 +304,7 @@ class Pack:
                         fields["OperationEssStartedPossibleCause"] = value
             for key, item in (d.get("system_fields") or {}).items():
                 fields[key] = item
-            tau = hay = lower = None
+            tau = hay = native_fields = lower = None
             if z_all or eid in z_ids:
                 lower = event_columns(fields, ecs=need_ecs)
                 lower.pop("_sigma_fulltext", None)
@@ -339,6 +340,10 @@ class Pack:
                             aliases = self.aliases if d.get("user_data") else ordinary
                             hay = view(d, fields, aliases) if aliases else fields
                         event = hay
+                        if entry.native:
+                            if native_fields is None:
+                                native_fields = native_view(d, hay)
+                            event = native_fields
                     elif entry.engine == "zircolite":
                         assert lower is not None
                         if entry.fulltext and "_sigma_fulltext" not in lower:

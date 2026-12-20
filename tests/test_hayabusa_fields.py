@@ -148,3 +148,42 @@ class HayabusaPatternFiles(TestCase):
         self.allow.unlink()
         self.allow.symlink_to(self.folder / "detect.txt")
         self.assertTrue(self.pack({"allowlist": "config/regex/allowed.txt"}).skipped)
+
+
+class HayabusaReferences(TestCase):
+    def test_exact_and_partial_references(self):
+        pack = Pack()
+        for mod in ("equalsfield", "fieldref", "fieldref|neq", "endswithfield", "fieldref|contains",
+                    "fieldref|startswith", "fieldref|endswith"):
+            pack.add({"title": mod, "ruletype": "Hayabusa",
+                      "detection": {"s": [{"Channel|" + mod: "ComputerName"}]}}, mod)
+        sigma(pack, "sigma", {"Channel|fieldref": "ComputerName"})
+        self.assertFalse(pack.skipped)
+
+        def titles(computer, channel="Security"):
+            event = row(1)
+            event["data"].update(computer=computer, channel=channel)
+            return {hit.data["title"] for hit in pack.match([event])}
+
+        partial = {"endswithfield", "fieldref|contains", "fieldref|startswith", "fieldref|endswith"}
+        self.assertEqual(titles("Security"), partial | {"fieldref", "equalsfield", "sigma"})
+        self.assertEqual(titles("SECURITY"), partial | {"fieldref|neq", "sigma"})
+        self.assertEqual(titles(None), {"fieldref|neq"})
+        self.assertEqual(titles("SS", "ß"), {"fieldref|neq", "sigma"})
+
+    def test_eventdata_alias_is_native_and_path_specific(self):
+        pack = Pack()
+        for key in ("EventData", "EventData|neq"):
+            pack.add({"title": key, "ruletype": "Hayabusa", "details": "%EventData[2]%",
+                      "detection": {"s": {key: "Y"}}}, key)
+        sigma(pack, "sigma", {"EventData": "Y"})
+        root = Node("Event", children=[Node("System", children=[Node("EventID", children=[4103])]),
+                                       Node("EventData", children=[Node("Data", children=["X"]),
+                                                                   Node("Data", children=["Y"])])])
+        hit, = pack.match([dict(row(1), data=to_event(root))])
+        self.assertEqual((hit.data["title"], hit.data["details"]), ("EventData", "Y"))
+        root.children[1].name = "UserData"
+        other, = pack.match([dict(row(2), data=to_event(root))])
+        self.assertEqual((other.data["title"], other.data["details"]), ("EventData|neq", "n/a"))
+        self.assertEqual({h.data["title"] for h in pack.match([row(3, EventData="Y")])},
+                         {"sigma", "EventData|neq"})
