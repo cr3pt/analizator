@@ -6,6 +6,7 @@ Runs only in the worker. Chunks of a memory run overlap by OVERLAP bytes; a hit 
 chunk in which it starts outside the overlap tail (or by the run's last chunk), so it is never
 reported twice. Addresses are physical; file offsets point into the dump file.
 """
+import heapq
 import io
 import re
 from collections.abc import Callable, Iterator
@@ -69,17 +70,22 @@ def _yara(scanner: Any, phys: int, buf: bytes, last: bool, fo: int) -> Iterator[
     from analizator.detect.yara_scan import severity
 
     for rule in scanner.scan(buf).matching_rules:
-        hits = [{"pattern": p.identifier, "phys": phys + m.offset, "file_offset": fo + m.offset, "length": m.length}
-                for p in rule.patterns for m in p.matches if _new_hit(m.offset, len(buf), last)]
-        if not hits and any(True for p in rule.patterns for _ in p.matches):
-            continue  # every string match lies in the overlap: the next chunk reports the rule
-        # a rule without string matches (condition only) is reported once per chunk
+        # Overlap starts form a suffix in offset order. Keep one extra to detect
+        # truncation without collecting all matches or traversing patterns twice.
+        locations = ((m.offset, p.identifier, m.length) for p in rule.patterns for m in p.matches)
+        first = heapq.nsmallest(MAX_YARA_OFFSETS + 1, locations, key=lambda loc: loc[0])
+        hits = [{"pattern": name, "phys": phys + offset, "file_offset": fo + offset, "length": length}
+                for offset, name, length in first if _new_hit(offset, len(buf), last)]
+        if first and not hits:
+            continue  # all matches belong to the next chunk
+        # A rule without string matches (condition only) is reported once per chunk.
         meta = {str(k)[:64]: v if isinstance(v, int | float | bool) else str(v)[:256]
                 for k, v in list(rule.metadata)[:32]}
         yield Artifact(f"{MODULE}.yara", "yara_match", "", None, {
             "rule": rule.identifier, "namespace": rule.namespace, "tags": list(rule.tags), "meta": meta,
             "severity": severity(meta), "phys": hits[0]["phys"] if hits else phys,
-            "chunk": [phys, len(buf)], "matches": sorted(hits, key=lambda h: h["phys"])[:MAX_YARA_OFFSETS]})
+            "chunk": [phys, len(buf)], "matches": hits[:MAX_YARA_OFFSETS],
+            "matches_truncated": len(hits) > MAX_YARA_OFFSETS})
 
 
 def _carve(tally: Tally, phys: int, buf: bytes, last: bool) -> Iterator[Artifact]:
