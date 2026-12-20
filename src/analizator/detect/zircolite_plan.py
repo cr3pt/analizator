@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from analizator.detect.sigma_rule import Event, Unsupported
+from analizator.detect.zircolite_rules import CIDR_FUNCTION, cidr_contains
 
 FULLTEXT = [{"table": "logs", "field": "_sigma_fulltext", "representation": "source-values-v1"}]
 FUNCTIONS = frozenset("""
@@ -52,16 +53,23 @@ def patterns(sql: str) -> dict[str, re.Pattern[str]]:
     return result
 
 
+def _requirements(doc: Event, version: int) -> None:
+    expected = [CIDR_FUNCTION] if version == 4 else []
+    if doc.get("required_sql_functions", []) != expected or doc.get("presence"):
+        raise Unsupported("unsupported Zircolite function requirements")
+
+
 def keyword(doc: Event) -> bool:
     version = doc.get("schema_version", 1)
-    if version not in (1, 2, 3):
+    if version not in (1, 2, 3, 4):
         raise Unsupported("unsupported Zircolite schema")
-    if version == 3:
+    _requirements(doc, version)
+    if version == 3 or (version == 4 and doc.get("fulltext")):
         if doc.get("fulltext") != FULLTEXT:
             raise Unsupported("expected source-values-v1 fulltext")
         return True
     if doc.get("fulltext"):
-        raise Unsupported("fulltext requires schema 3")
+        raise Unsupported("fulltext requires schema 3 or 4")
     return False
 
 
@@ -118,13 +126,16 @@ class Pipeline:
     query: str
     diagnostics: str | None
     fulltext: bool
+    cidr: bool
 
     @classmethod
     def parse(cls, doc: Event, channels: dict[str, str] | None = None) -> Pipeline:
         plan = doc["correlation_plan"]
-        if (not isinstance(plan, dict) or plan.get("version") not in (2, 3)
+        if (not isinstance(plan, dict) or plan.get("version") not in (2, 3, 4)
                 or plan["version"] != doc.get("schema_version")):
             raise Unsupported("invalid correlation plan version")
+        _requirements(doc, plan["version"])
+        _requirements(plan, plan["version"])
         if tuple(map(int, str(plan["sqlite_min_version"]).split("."))) > sqlite3.sqlite_version_info:
             raise Unsupported("SQLite version too old")
         mapping = plan.get("source_tables")
@@ -159,7 +170,7 @@ class Pipeline:
         if len(set(routes.values())) != len(routes) or (routes and "logs" in fields):
             raise Unsupported("overlapping EVTX sources")
         text_tables = {table for table, cols in fields.items() if "_sigma_fulltext" in cols}
-        if (bool(text_tables) != (plan["version"] == 3)
+        if ((plan["version"] != 4 and bool(text_tables) != (plan["version"] == 3))
                 or plan.get("fulltext", []) != doc.get("fulltext", [])):
             raise Unsupported("plan fulltext requirements mismatch")
         expected = [dict(FULLTEXT[0], table=t) for t in mapping.values() if t.lower() in text_tables]
@@ -176,7 +187,7 @@ class Pipeline:
             if not stage["name"].startswith("sigma_"):
                 raise Unsupported("reserved stage name")
         result = cls(sources, fields, routes, text_tables, stages, plan["query"],
-                     plan.get("diagnostics"), bool(text_tables))
+                     plan.get("diagnostics"), bool(text_tables), plan["version"] == 4)
         with closing(Projection([result])) as db:
             try:
                 list(db.run(result))
@@ -221,6 +232,8 @@ class Projection:
         self.tables = {"json_each"}
         self.steps = 0
         self.regexes: dict[str, re.Pattern[str]] = {}
+        self.cidr = False
+        self.db.create_function(CIDR_FUNCTION, 2, cidr_contains, deterministic=True)
         self.db.create_function("regexp", 2, self._regexp, deterministic=True)
         self.allowed_columns: dict[str, set[str]] = {}
 
@@ -260,6 +273,8 @@ class Projection:
         if (action == sqlite3.SQLITE_READ and name in self.inserts and arg
                 and arg.lower() not in self.allowed_columns.get(name, set())):
             return sqlite3.SQLITE_DENY
+        if action == sqlite3.SQLITE_FUNCTION and arg == CIDR_FUNCTION:
+            return sqlite3.SQLITE_OK if self.cidr else sqlite3.SQLITE_DENY
         allowed = (action == sqlite3.SQLITE_SELECT or
                    (action == sqlite3.SQLITE_RECURSIVE and source == "path") or
                    (action == sqlite3.SQLITE_READ and name in self.tables) or
@@ -294,6 +309,7 @@ class Projection:
 
     def run(self, plan: Pipeline, diagnostics: dict[str, int] | None = None) -> Iterator[tuple[Event, Event]]:
         self.steps = 0
+        self.cidr = plan.cidr
         self.allowed_columns = plan.fields
         self.tables = {"json_each", *plan.fields}
         self.db.execute("SAVEPOINT stages")

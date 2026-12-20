@@ -147,6 +147,8 @@ class Pack:
                     raise Unsupported("missing fulltext requirement")
                 parsers = [Parser(q) for q in queries]
                 tests = [parser.compile() for parser in parsers]
+                if any(parser.uses_cidr for parser in parsers) != (doc.get("schema_version") == 4):
+                    raise Unsupported("CIDR function requires schema 4 and matching declaration")
                 for parser in parsers:
                     self.query_columns.update(parser.columns)
                 if not needs_text and all(parser.event_ids for parser in parsers):
