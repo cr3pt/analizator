@@ -4,7 +4,7 @@ import math
 import operator
 import re
 from collections.abc import Callable, Iterable
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any
 
 from analizator.detect.sigma_rule import Event, Matcher, Unsupported
@@ -55,14 +55,39 @@ def _float_test(op: str, target: float) -> Callable[[Any], bool]:
     return lambda x: isinstance(x, float) and math.isfinite(x) and compare(x, target)
 
 
+def _tau_string(value: Any) -> str:
+    """Rust Display for the scalar values accepted by Tau str()."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if not isinstance(value, float):
+        return str(value)
+    if not math.isfinite(value):
+        return "NaN" if math.isnan(value) else str(value)
+    text = repr(value)
+    if "e" in text:
+        return format(Decimal(text), "f")
+    if text.endswith(".0"):
+        return text[:-2]
+    # At k decimal places a reduced fraction is exactly halfway only if its
+    # denominator is 2**(k+1). Rust breaks such ties away from zero.
+    places = len(text.partition(".")[2])
+    if value.as_integer_ratio()[1] == 1 << (places + 1):
+        ctx = Context(prec=20, rounding=ROUND_HALF_UP)
+        rounded = Decimal.from_float(value).quantize(Decimal(text), context=ctx)
+        if float(rounded) == value:
+            return format(rounded, "f")
+    return text
+
+
 def _value(value: Any, modifier: str) -> Callable[[Any], bool]:
     if value is None:
         return lambda x: x is None
+    if modifier == "str" and isinstance(value, (bool, int, float)):
+        expected = _tau_string(value)
+        return lambda x: x == expected
     if isinstance(value, bool):
         return lambda x: x is value or str(x).lower() == str(value).lower()
     if isinstance(value, float):
-        if modifier == "str" and math.isfinite(value):
-            return number_test("==", str(value))
         return _float_test("==", value)
     if type(value) is int:
         return lambda x: str(x) == str(value)
@@ -77,6 +102,8 @@ def _value(value: Any, modifier: str) -> Callable[[Any], bool]:
         return _float_test(real[1], float(real[2]))
     integer = re.fullmatch(r"(>=|<=|==|>|<|=)\s*([+-]?[0-9]+)", value)
     if integer:
+        if modifier == "str":
+            raise Unsupported("numeric comparison on Tau string cast")
         check = number_test(integer[1], integer[2])
         return lambda x: not isinstance(x, float) and check(x)
     folded = value.startswith("i")
@@ -200,7 +227,7 @@ def _cast(kind: str, value: Any) -> Any:
     if value is None or isinstance(value, (dict, list)):
         return _INVALID
     if kind == "str":
-        return str(value).lower() if isinstance(value, bool) else str(value)
+        return _tau_string(value)
     try:
         if kind == "int":
             if isinstance(value, str) and not re.fullmatch(r"[+-]?[0-9]+", value):
