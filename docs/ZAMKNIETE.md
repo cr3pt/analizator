@@ -6,9 +6,9 @@ Poniższe pozycje zamknięto 18 grudnia 2026 r. W [planie](PLAN.md) mają status
 
 Część pierwotnego zakresu zrealizowano w osobnych zadaniach. T-052b i T-052c obejmują rekordy NTFS `$MFT` i dziennik zmian `$UsnJrnl:$J`. T-056 obejmuje zdarzenia Windows EVTX. Zobacz [parser MFT](../src/analizator/artifacts/ntfs_mft.py), [parser USN](../src/analizator/artifacts/ntfs_usn.py) i [obsługę EVTX](../src/analizator/artifacts/windows_evtx.py).
 
-Zamknięty zakres obejmuje pozostałe dedykowane parsery rejestru Windows, Prefetch, skrótów LNK, Jump Lists i Amcache. Samo rozpoznanie pliku lub nagłówka w pamięci nie zapewnia pełnej interpretacji wpisów. Brak wyniku dla tych źródeł nie świadczy o braku aktywności użytkownika.
+Późniejsze prace rozszerzyły pokrycie. [Czytnik REGF](../src/analizator/artifacts/regf.py) obsługuje ule rejestru. [Skan aktywności](../src/analizator/artifacts/windows_activity.py) czyta Amcache (InventoryApplicationFile i wybrane Root/File), Shimcache i SRUM. Obejmuje też [Prefetch](../src/analizator/artifacts/windows_prefetch.py) oraz [LNK i wpisy Jump Lists](../src/analizator/artifacts/windows_links.py). [Zakres i ograniczenia interpretacji](WINDOWS.md) opisują znaczenie czasów i obsługiwane warianty.
 
-Ewentualne wznowienie wymaga osobnego zakresu dla każdego formatu i próbek z oczekiwanymi wynikami. Decyzja dotyczy analizy artefaktów. Obsługa Windows jako systemu uruchomieniowego pozostaje w projekcie.
+Dostępne są również przeglądanie rekordów Windows, analiza Kosza, pliku stronicowania i minizrzutów oraz moduły NTFS dla metadanych, indeksów, `$LogFile` i `$Secure`. Szczegóły zawiera [wykaz formatów](FORMATY.md). Status T-035 pozostaje historyczny. Pełna walidacja usuniętych wpisów i `$I30` na obrazach referencyjnych jest nadal otwarta.
 
 ## T-068 — obrazy logiczne L01, Lx01 i AD1
 

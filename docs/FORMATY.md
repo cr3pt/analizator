@@ -92,7 +92,7 @@ W oknie skanowania zaznacz potrzebne detektory. Tabela obejmuje 39 pozycji stand
 | macOS, pliki | `dsstore`, `spotlight`, `trash`, `apfsmeta` | Wpisy .DS_Store, indeks Spotlight, pliki w Koszu i ich poprzednie lokalizacje, klony APFS, pliki rzadkie i firmlinki. |
 | macOS, komunikacja | `messages`, `notes` | iMessage i SMS z chat.db, powiązania z załącznikami oraz notatki z NoteStore.sqlite. |
 | Windows, NTFS | `mft`, `usnjrnl`, `logfile`, `ntfsindex` | Rekordy plików, dziennik zmian USN, operacje `$LogFile` i indeksy `$ObjId`, `$Reparse`, `$Quota`, `$Secure`. |
-| Windows, aktywność | `winactivity` | [Shimcache, Amcache, SRUM i sumy ruchu sieciowego](WINDOWS.md). |
+| Windows, aktywność | `winactivity` | [Prefetch, LNK, Jump Lists, Shimcache, Amcache, SRUM i sumy ruchu sieciowego](WINDOWS.md). |
 | Windows, zdarzenia i Kosz | `evtx`, `recyclebin` | Zdarzenia EVTX, w tym odzyskane wpisy, oraz informacje o plikach przeniesionych do Kosza. |
 | Windows, pamięć na dysku | `pagefile`, `minidump` | Ciągi tekstowe i nagłówki PE w plikach wymiany oraz zrzuty procesów MDMP. |
 | Linux i macOS, dostęp | `authlog`, `shellhistory`, `cron` | Próby logowania, SSH, sudo, su, historia poleceń powłok i zadania cykliczne. |
