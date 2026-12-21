@@ -140,6 +140,36 @@ class CaseDB:
                 raise ValueError("inconsistent AD1 scan")
             return eid, True
 
+    def ad1_streams(self, eid: int) -> Iterator[dict[str, Any]]:
+        rows = self._db.execute(
+            "SELECT data, source_path FROM artifacts WHERE module='imageio.ad1' AND kind='ad1_stream'"
+            " AND source_path GLOB ? ORDER BY id", (f"ad1://{eid}/*",))
+        for row in rows:
+            data = json.loads(row[0])
+            if not isinstance(data, dict) or row[1] != f"ad1://{eid}/{data.get('item_id')}":
+                raise ValueError("inconsistent AD1 source")
+            yield data
+
+    def append_ad1_hits(self, eid: int, hits: Iterable[dict[str, Any]]) -> int:
+        """Serialize concurrent comparisons and retain previously annotated findings."""
+        added = 0
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            seen = {row[0] for row in self._db.execute(
+                "SELECT data FROM artifacts WHERE module='detect.hashlist' AND kind='ad1_hash_match'"
+                " AND source_path GLOB ?", (f"ad1://{eid}/*",))}
+            for hit in hits:
+                data = json.dumps(hit, sort_keys=True)
+                if data in seen:
+                    continue
+                self._db.execute(
+                    "INSERT INTO artifacts (module,kind,source_path,data,attack)"
+                    " VALUES ('detect.hashlist','ad1_hash_match',?,?,'[]')",
+                    (f"ad1://{eid}/{hit['item_id']}", data))
+                seen.add(data)
+                added += 1
+        return added
+
     def list_evidence(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self._db.execute("SELECT * FROM evidence ORDER BY id")]
 
