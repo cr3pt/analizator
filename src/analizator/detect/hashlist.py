@@ -4,6 +4,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -205,6 +206,40 @@ them into the query is inert.
 
     def lookup_digests(self, d: Digests) -> list[Match]:
         return [m for h in (d.sha256, d.sha1, d.md5) for m in self.lookup(h)]
+
+
+_RANK = {"bad": 0, "info": 1, "good": 2}
+
+
+def compare_streams(path: str, digests: dict[int, Digests],
+                    check: Callable[[], None] | None = None) -> dict[int, list[Match]]:
+    """Compare already computed hashes without reopening the evidence."""
+    hits: dict[int, list[Match]] = {}
+    remaining = 100_000
+    text_budget = 16 << 20
+    with closing(HashDB(path, readonly=True)) as db:
+        for key, digest in digests.items():
+            if check:
+                check()
+            matches: list[Match] = []
+            for value in (digest.sha256, digest.sha1, digest.md5):
+                for match in db.iter_lookup(value):
+                    if check:
+                        check()
+                    if (
+                        match.disposition not in _RANK
+                        or not isinstance(match.list, str)
+                        or (match.label is not None and not isinstance(match.label, str))
+                    ):
+                        raise ValueError("Invalid hash database")
+                    remaining -= 1
+                    text_budget -= len(match.list) + len(match.label or "")
+                    if remaining < 0 or text_budget < 0:
+                        raise ValueError("Too many hash matches")
+                    matches.append(match)
+            if matches:
+                hits[key] = sorted(matches, key=lambda m: _RANK[m.disposition])
+    return dict(sorted(hits.items(), key=lambda pair: _RANK[pair[1][0].disposition]))
 
 
 def file_chunks(fs: FileSystem, e: FileEntry) -> Iterator[bytes]:
