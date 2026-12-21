@@ -3,7 +3,6 @@
 import sqlite3
 from collections import defaultdict
 from collections.abc import Callable
-from contextlib import closing
 from functools import partial
 
 from PySide6.QtCore import Qt
@@ -22,7 +21,8 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.cli_output import printable
-from analizator.detect.hashlist import HashDB, Match
+from analizator.detect import hashlist
+from analizator.detect.hashlist import Match
 from analizator.gui.dialogs import pick_open
 from analizator.gui.i18n import tr
 from analizator.gui.model import hexdump
@@ -35,38 +35,17 @@ _KEY = Qt.ItemDataRole.UserRole
 _PAGE = 16384
 
 
-_RANK = {"bad": 0, "info": 1, "good": 2}
-
-
 def compare_streams(path: str, digests: dict[int, Digests]) -> dict[int, list[Match]]:
-    """Compare already computed hashes without reopening the evidence."""
     progress = current_progress()
-    hits: dict[int, list[Match]] = {}
-    remaining = 100_000
-    text_budget = 16 << 20
-    with closing(HashDB(path, readonly=True)) as db:
-        for key, digest in digests.items():
-            if progress and progress.cancelled():
-                raise OpenCancelled(tr("cancelled"))
-            matches: list[Match] = []
-            for value in (digest.sha256, digest.sha1, digest.md5):
-                for match in db.iter_lookup(value):
-                    if progress and progress.cancelled():
-                        raise OpenCancelled(tr("cancelled"))
-                    if (
-                        match.disposition not in _RANK
-                        or not isinstance(match.list, str)
-                        or (match.label is not None and not isinstance(match.label, str))
-                    ):
-                        raise ValueError(tr("Invalid hash database"))
-                    remaining -= 1
-                    text_budget -= len(match.list) + len(match.label or "")
-                    if remaining < 0 or text_budget < 0:
-                        raise ValueError(tr("Too many hash matches"))
-                    matches.append(match)
-            if matches:
-                hits[key] = sorted(matches, key=lambda m: _RANK[m.disposition])
-    return dict(sorted(hits.items(), key=lambda pair: _RANK[pair[1][0].disposition]))
+
+    def check() -> None:
+        if progress and progress.cancelled():
+            raise OpenCancelled(tr("cancelled"))
+
+    try:
+        return hashlist.compare_streams(path, digests, check)
+    except ValueError as exc:
+        raise ValueError(tr(str(exc))) from exc
 
 
 class AD1Files(QDialog):
