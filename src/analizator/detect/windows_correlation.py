@@ -40,6 +40,10 @@ class Plan:
     threshold: int = 1
     distinct: str = ""
     refs: tuple[str, ...] = ()
+    projections: tuple[tuple[str, ...], ...] = ()
+
+    def group_fields(self, index: int) -> tuple[str, ...]:
+        return self.projections[index] if self.projections else self.groups
 
 
 def chainsaw(body: Any) -> Plan:
@@ -65,26 +69,41 @@ def legacy(det: Event) -> tuple[Event, Plan | None]:
 
 
 def correlation(body: Any) -> Plan:
-    if not isinstance(body, dict) or set(body) - {"type", "rules", "timespan", "group-by", "condition", "generate"}:
+    options = {"type", "rules", "timespan", "group-by", "condition", "generate", "aliases"}
+    if not isinstance(body, dict) or set(body) - options:
         raise Unsupported("unsupported correlation options")
     kind = body["type"]
     refs = names(body["rules"])
     if not refs or len(set(refs)) != len(refs):
         raise Unsupported("missing or duplicate references")
     groups = names(body.get("group-by", []))
+    aliases = body.get("aliases", {})
+    if not isinstance(aliases, dict) or set(aliases) - set(groups):
+        raise Unsupported("expected aliases for group-by fields")
+    projections: tuple[tuple[str, ...], ...] = ()
+    if aliases:
+        if len(groups) * len(refs) > 4096:
+            raise Unsupported("correlation alias projection limit")
+        for mapping in aliases.values():
+            if (not isinstance(mapping, dict) or set(mapping) != set(refs)
+                    or not all(isinstance(v, str) and v for v in mapping.values())):
+                raise Unsupported("expected one field per referenced rule in alias")
+        projections = tuple(tuple(aliases[g][ref] if g in aliases else g for g in groups) for ref in refs)
     span = duration(body["timespan"])
     if kind in ("temporal", "temporal_ordered") and "condition" not in body:
-        return Plan(kind, groups, span, refs=refs)
+        return Plan(kind, groups, span, refs=refs, projections=projections)
     if kind not in ("event_count", "value_count") or not isinstance(body.get("condition"), dict):
         raise Unsupported("unsupported correlation type or condition")
     cond = dict(body["condition"])
     distinct = cond.pop("field", None) if kind == "value_count" else ""
+    if isinstance(distinct, str) and distinct in aliases:
+        raise Unsupported("aliases apply only to group-by")
     if not isinstance(distinct, str) or (kind == "value_count" and not distinct) or len(cond) != 1:
         raise Unsupported("invalid count condition")
     op, n = next(iter(cond.items()))
     if op not in OPS or type(n) is not int or n < 0:
         raise Unsupported("invalid count comparison")
-    return Plan(kind, groups, span, op, n, distinct, refs)
+    return Plan(kind, groups, span, op, n, distinct, refs, projections)
 
 
 @dataclass(frozen=True, slots=True)

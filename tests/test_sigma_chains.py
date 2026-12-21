@@ -98,3 +98,70 @@ class SigmaChains(TestCase):
         hit, = pack.match([row(1, User="a")])
         self.assertEqual(hit.data["title"], "32")
         self.assertEqual(set(pack.skipped), {"33", "34"})
+
+    def test_aliases_reverse_endpoints_and_forward_group(self):
+        # SigmaHQ correlation specification, Field Name Aliases Example.
+        pack = Pack()
+        add(pack, "again", ["connection"], groups=("internal_ip",), gte=2)
+        spec = {"type": "temporal", "timespan": "10s", "rules": ["error", "network"],
+                "group-by": ["internal_ip", "remote_ip"], "aliases": {
+                    "internal_ip": {"error": "destination.ip", "network": "source.ip"},
+                    "remote_ip": {"error": "source.ip", "network": "destination.ip"}}}
+        pack.add({"title": "connection", "name": "connection", "correlation": spec}, "connection")
+        sigma(pack, "error", {"EventID": 1})
+        sigma(pack, "network", {"EventID": 2})
+
+        def event(i, eid, src, dst):
+            return row(i, eid, **{"source.ip": src, "destination.ip": dst, "internal_ip": str(i)})
+
+        rows = [event(1, 1, "b", "a"), event(2, 2, "b", "a"), event(3, 2, "a", "b"),
+                event(4, 1, "c", "a"), event(5, 2, "a", "c")]
+        hits = list(pack.match(rows))
+        self.assertFalse(pack.skipped)
+        hit, = hits
+        self.assertEqual(hit.data["group"], ("a",))
+        self.assertEqual(hit.data["artifact_ids"], [1, 3, 4, 5])
+
+    def test_aliases_on_nested_sources_and_overlapping_selectors(self):
+        pack = Pack()
+        add(pack, "child", ["first"], groups=("Src",))
+        spec = {"type": "temporal", "timespan": "10s", "rules": ["child", "second"],
+                "group-by": ["host"], "aliases": {"host": {"child": "Src", "second": "Dst"}}}
+        pack.add({"title": "pair", "name": "pair", "correlation": spec}, "pair")
+        add(pack, "both", ["pair"], groups=(), generate=True, gte=2)
+        sigma(pack, "first", {"EventID": 1})
+        sigma(pack, "second", {"EventID": 1})
+        hits = list(pack.match([row(1, 1, Src="a", Dst="b"), row(2, 1, Src="b", Dst="a"),
+                                row(3, 1, host="a")]))
+        self.assertFalse(pack.skipped)
+        total, = [h for h in hits if h.data["title"] == "both"]
+        self.assertEqual(total.data["count"], 2)
+        hits = [h for h in hits if h.data["title"] == "pair"]
+        self.assertEqual({h.data["group"] for h in hits}, {("a",), ("b",)})
+        self.assertEqual(len(hits), 2)
+        self.assertTrue(all(h.data["artifact_id"] == 2 for h in hits))
+
+    def test_invalid_aliases_are_isolated(self):
+        pack = Pack()
+        sigma(pack, "base", {"EventID": 1})
+        add(pack, "child", ["base"], groups=("Src",))
+        for i, aliases in enumerate([{"host": {}}, {"host": {"other": "Src"}}, {"host": {"child": []}},
+                                     {"host": {"child": "Dst"}}, {"unused": {"child": "Src"}}]):
+            spec = {"type": "temporal", "timespan": "10s", "rules": ["child"],
+                    "group-by": ["host"], "aliases": aliases}
+            pack.add({"title": str(i), "correlation": spec}, str(i))
+        hit, = pack.match([row(1, 1, Src="a")])
+        self.assertEqual(hit.data["title"], "child")
+        self.assertEqual(set(pack.skipped), set("01234"))
+
+    def test_count_alias_deduplicates_same_group_per_record(self):
+        pack = Pack()
+        sigma(pack, "a", {"EventID": 1})
+        sigma(pack, "b", {"EventID": 1})
+        spec = {"type": "event_count", "timespan": "10s", "rules": ["a", "b"],
+                "group-by": ["host"], "aliases": {"host": {"a": "Src", "b": "Dst"}},
+                "condition": {"gte": 2}}
+        pack.add({"title": "count", "correlation": spec}, "count")
+        hit, = pack.match([row(1, 1, Src="x", Dst="x"), row(2, 1, Dst="x")])
+        self.assertEqual(hit.data["artifact_ids"], [1, 2])
+        self.assertEqual(hit.data["count"], 2)
