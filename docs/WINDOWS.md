@@ -176,6 +176,18 @@ Skrypt porównuje zawartość trafień wraz z liczbą powtórzeń. Informuje o d
 
 Formaty tych narzędzi mają szerszą semantykę. Nie ma pełnej interpretacji Tau, wszystkich wariantów korelacji Sigma, wszystkich planów Zircolite, funkcji SQL, przekształceń i mapowań wszystkich pól ani pełnej zgodności dialektów regex. Obsługiwane są wartości widoczne w znormalizowanym rekordzie EVTX. Brak pola, inny alias lub typ danych może zmienić wynik. Przed wnioskowaniem o braku zdarzenia sprawdź źródło, liczbę wczytanych reguł oraz przyczyny pominięć. Limit pliku YAML wynosi 1 MiB, JSON 64 MiB. Używaj zaufanych reguł, ponieważ wyrażenia regularne mogą być kosztowne.
 
+## Prefetch, skróty i Jump Lists
+
+Skan `winactivity` czyta przydzielone pliki na woluminie. Nie otwiera celów skrótów, nie łączy się z udziałami sieciowymi i nie uruchamia zapisanych poleceń.
+
+- **Prefetch** (`prefetch`) podaje nazwę programu, skrót Prefetch, licznik uruchomień i zachowane czasy FILETIME. Na oś trafia pierwszy czas z nagłówka, pozostałe są w `previous_runs_ns`. Obsługiwane pary wersji SCCA i przesunięcia metryk to 17/152, 23/240, 26/304, 30/304, 30/296 i 31/296. Czytnik przyjmuje dane nieskompresowane oraz MAM04 z XPRESS Huffman. Nie odtwarza listy zależności ani użytkownika.
+- **LNK** (`lnk`) zwraca dostępne pola LinkInfo i StringData, w tym ścieżki, katalog roboczy i argumenty. Czasy w nagłówku opisują cel skrótu. Nie przypisujemy ich do chwili otwarcia. Dla tekstu ANSI stosujemy CP1252. Nie interpretujemy PIDL ani zawartości ExtraData.
+- **Jump Lists** (`jump_list_link`) raportują osadzone LNK. Dla AutomaticDestinations wymagany jest kontener OLE z DestList i strumieniami o nazwach szesnastkowych. Dla CustomDestinations v2 wynik zawiera kategorię i przesunięcie. Pole `app_id` pochodzi z nazwy pliku. Czytnik nie rekonstruuje kolejności MRU ani czasów DestList. Przy błędzie zachowuje już odczytane wpisy i zgłasza ostrzeżenie.
+
+Limity na plik wynoszą 1 MiB dla LNK, 4 MiB dla Prefetch przed i po dekompresji oraz 8 MiB dla Jump List z maksymalnie 4096 skrótami. Łącznie dla tych źródeł na wolumin obowiązuje 256 MiB odczytu i dekompresji, 10 000 plików i 50 000 wyników. Skan zachowuje do 50 szczegółowych ostrzeżeń. Brak wyniku przy nieobsługiwanym wariancie lub przekroczeniu limitu nie wyklucza aktywności.
+
+Podstawy implementacji obejmują [MS-SHLLINK](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-shllink/747629b3-b5be-452a-8101-b9a2ec49978c), MS-XCA, [opis Prefetch w libscca](https://github.com/libyal/libscca/tree/main/documentation) i [opis Jump Lists w dtformats](https://github.com/libyal/dtformats/tree/main/documentation). [Testy syntetyczne](../tests/test_windows_recent.py) sprawdzają układy pól, kompresję i kontenery. Pełna walidacja na obrazach z różnych wersji Windows pozostaje otwarta.
+
 ## Aktywność na osi czasu
 
 - **Shimcache** pochodzi z klucza AppCompatCache w SYSTEM. Obsługiwane są rekordy 10ts z offsetem w nagłówku, m.in. Windows 10 i 11. Pozycja w pamięci podręcznej i czas modyfikacji pliku pomagają ustalić jego obecność. Sam wpis nie potwierdza uruchomienia. [Przewodnik Microsoft](https://cdn-dynmedia-1.microsoft.com/is/content/microsoftcorp/microsoft/final/en-us/microsoft-brand/documents/IR-Guidebook-Final.pdf).
