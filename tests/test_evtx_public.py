@@ -1,6 +1,7 @@
 """Cross-check native selections and ordered correlations against the public python-evtx fixture in tests/data."""
 import gzip
 import hashlib
+import json
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,8 @@ from xml.etree import ElementTree
 
 from analizator.artifacts.evtx_file import iter_file
 from analizator.detect.evtx_rules import Pack
+from analizator.detect.logons import correlate
+from analizator.gui.logon_model import Paths
 from scripts.check_evtx_public import selections
 
 SAMPLE = Path(__file__).parent / "data" / "evtx" / "security.evtx.gz"
@@ -23,6 +26,8 @@ LIVE_DIGESTS: dict[int | None, str] = {
     10: hashlib.sha256(b"").hexdigest(),
 }
 
+
+STATION_LOGONS = [(755, "2", "WIN-03DLIIOFRRA", "fsir"), (756, "2", "WIN-03DLIIOFRRA", "fsir")]
 
 # (count, SHA-256 of sorted login:privilege record pairs), by window in seconds.
 PAIR_RESULTS = {
@@ -50,6 +55,7 @@ class PublicLogons(TestCase):
         ids: dict[int | None, list[int]] = {kind: [] for kind in LIVE_DIGESTS}
         filetime = import_module("Evtx.Nodes").FiletimeTypeNode
         events = []
+        workstation_only = []
         for chunk in import_module("Evtx.Evtx").FileHeader(data, 0).chunks():
             for record in chunk.records():
                 root = ElementTree.fromstring(record.xml())
@@ -67,11 +73,15 @@ class PublicLogons(TestCase):
                 if eid != "4624":
                     continue
                 ids[None].append(rid)
+                if fields["IpAddress"] == "-" and fields.get("WorkstationName") not in (None, "", "-"):
+                    workstation_only.append((rid, fields["LogonType"], fields["WorkstationName"], fields["TargetUserName"]))
                 if fields["TargetUserName"] == "SYSTEM":
                     for kind in (0, 5, 10):
                         if fields["LogonType"] == str(kind):
                             ids[kind].append(rid)
         self.assertEqual({k: digest(v) for k, v in ids.items()}, LIVE_DIGESTS)
+
+        self.assertEqual(workstation_only, STATION_LOGONS)
 
         # Exhaustive reference join, independent of the scanner's sliding window.
         for seconds, expected in PAIR_RESULTS.items():
@@ -97,6 +107,32 @@ class PublicLogons(TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(rows), 2286)
         return rows
+
+    def test_live_network_graph_scope(self) -> None:
+        # JPCERTCC/LogonTracer 638c1a4, logontracer.py:4440-4510 accepts a
+        # workstation instead of an IP. Check this fixture's subset of that path.
+        rows = [r for r in self.native_rows() if not r["data"]["recovered"]]
+        rows.sort(key=lambda r: r["timestamp_ns"])
+        paths = Paths()
+        workstation_only = []
+        network = []
+        for row in rows:
+            d = row["data"]
+            if d["event_id"] != 4624:
+                continue
+            fields = d["fields"]
+            if fields["LogonType"] in ("3", "10"):
+                network.append(fields["IpAddress"])
+            station = fields.get("WorkstationName")
+            if fields["IpAddress"] == "-" and station not in (None, "", "-"):
+                workstation_only.append((d["record_id"], fields["LogonType"], station, fields["TargetUserName"]))
+            paths.add({"module": "windows.evtx", "kind": "evtx_event",
+                       "ts_ns": row["timestamp_ns"], "detail": json.dumps(d)})
+        self.assertEqual(workstation_only, STATION_LOGONS)
+        self.assertEqual(network, ["-"] * 39)
+        self.assertEqual(paths.skipped, 583)
+        self.assertFalse(paths.routes)
+        self.assertFalse(correlate(rows).edges)
 
     def test_live_ordered_aliases(self) -> None:
         rows = [r for r in self.native_rows() if not r["data"]["recovered"]]
