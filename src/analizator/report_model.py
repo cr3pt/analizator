@@ -30,6 +30,23 @@ def audit_line(v: VerifyResult) -> tuple[str, str]:
     return "bad", f"AUDIT CHAIN BROKEN at line {v.line}: {v.error} ({v.entries} valid entries before it)"
 
 
+def _ad1_blocks(arts: list[dict[str, Any]], max_rows: int) -> list[Block]:
+    hits = [a for a in arts if a["module"] == "detect.hashlist" and a["kind"] == "ad1_hash_match"]
+    if hits:
+        hits.sort(key=lambda a: a["data"].get("disposition") != "bad")
+        rows = []
+        for hit in hits[:max_rows]:
+            d = hit["data"]
+            rows.append([hit["source_path"], d.get("name"), d.get("disposition"), d.get("algo"),
+                         d.get("digest"), d.get("list"), d.get("label"), d.get("database")])
+        return [
+            ("h2", f"AD1 hash matches ({len(rows)} of {len(hits)})"),
+            ("table", ["Stream", "Name", "Disposition", "Algorithm", "Digest", "List", "Label", "Database"],
+             rows, []),
+        ]
+    return []
+
+
 def blocks(*, case_name: str, examiner: str, generated_ns: int, evidence: list[dict[str, Any]],
            artifacts: list[dict[str, Any]], notes: list[dict[str, Any]], bookmarks: list[dict[str, Any]],
            audit: list[dict[str, Any]], verify: VerifyResult, tz: str | None = None,
@@ -56,6 +73,7 @@ def blocks(*, case_name: str, examiner: str, generated_ns: int, evidence: list[d
         ("table", ["Technique", "Name", "Tactics", "Findings", "Max severity", "Examples"],
          [[r["id"], r["name"], ", ".join(r["tactics"]), r["count"], r["max_severity"], "; ".join(r["examples"])]
           for r in summarize(artifacts)], []),
+        *_ad1_blocks(arts, max_rows),
         ("h2", f"Artifacts ({len(shown)} of {len(arts)}, by time)"),
         ("table", ["Time", "Severity", "Module", "Kind", "Source", "ATT&CK", "Details"],
          [[_ts(a["timestamp_ns"], tz), a["data"].get("severity", ""), a["module"], a["kind"], a["source_path"],
