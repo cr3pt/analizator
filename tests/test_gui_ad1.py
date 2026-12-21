@@ -131,3 +131,82 @@ def test_hashes_follow_selection_and_clear_on_failure(qt, monkeypatch):
     assert not dialog.hash_text.toPlainText()
     dialog.close()
     parent.close()
+
+
+def test_compare_db(qt, tmp_path, monkeypatch):
+    from analizator.detect.hashlist import HashDB
+    from analizator.hashing import hash_chunks
+
+    first = hash_chunks([b"first"])
+    second = hash_chunks([b"second"])
+
+    class Hashed(Image):
+        def hash_streams(self):
+            return {102: first, 103: second, 104: hash_chunks([])}
+
+    path = tmp_path / "test #1.sqlite"
+    db = HashDB(str(path))
+    try:
+        db.import_lines("NSRL", "good", [first.md5, second.sha1])
+        db.import_lines("IOC", "bad", [second.sha256 + " <sample>"])
+        db.import_lines("Other", "info", [second.md5])
+    finally:
+        db.close()
+    original = path.read_bytes()
+    parent = QWidget()
+    dialog = ad1_view.AD1Files(parent, Hashed(), lambda _: None)
+    assert not dialog.compare.isEnabled()
+    monkeypatch.setattr(ad1_view, "pick_open", lambda *_: str(path))
+    dialog.scan.click()
+    dialog.compare.click()
+    assert dialog.selected.key == 103
+    assert [m.disposition for m in dialog.hits[103]] == ["bad", "info", "good"]
+    assert "bad · sha256 · IOC · <sample>" in dialog.hash_text.toPlainText()
+    assert "2 / 3" in dialog.status.text()
+    dialog.next_hit.click()
+    assert dialog.selected.key == 102
+    assert "IOC" not in dialog.hash_text.toPlainText()
+    assert path.read_bytes() == original
+    dialog.scan.click()
+    assert not dialog.hits and not dialog.next_hit.isEnabled()
+    assert "NSRL" not in dialog.hash_text.toPlainText()
+    dialog.compare.click()
+    monkeypatch.setattr(ad1_view, "pick_open", lambda *_: str(tmp_path / "missing.db"))
+    dialog.compare.click()
+    assert not dialog.hits and dialog.status.text()
+    assert not (tmp_path / "missing.db").exists()
+    dialog.close()
+    parent.close()
+
+
+def test_no_schema_initialization(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "unrelated.db"
+    path.touch()
+    with pytest.raises(sqlite3.Error):
+        ad1_view.compare_streams(str(path), {})
+    assert path.read_bytes() == b""
+
+
+def test_readonly_and_cancel(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    from analizator.detect.hashlist import HashDB
+    from analizator.hashing import hash_chunks
+    from analizator.worker.open_progress import OpenProgress
+
+    path = str(tmp_path / "index.sqlite")
+    digest = hash_chunks([b"abc"])
+    with closing(HashDB(path)) as db:
+        db.import_lines("source", "info", [digest.sha1])
+    with closing(HashDB(path, readonly=True)) as db:
+        assert db.lookup("bad-input") == []
+        assert db.lookup_digests(digest)[0].list == "source"
+        with pytest.raises(sqlite3.OperationalError):
+            db.import_lines("forbidden", "bad", [digest.sha256])
+    progress = OpenProgress()
+    with progress.track(), pytest.raises(ad1_view.OpenCancelled):
+        progress.cancel()
+        ad1_view.compare_streams(path, {1: digest})
