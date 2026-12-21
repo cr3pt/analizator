@@ -7,6 +7,7 @@ parser worker it is the same file served over IPC (T-037b), so the decoder can r
 """
 import os
 import re
+import stat
 import threading
 from typing import Protocol
 
@@ -36,16 +37,25 @@ class BlobDir(Protocol):
 
 
 class FileBlob:
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, *, regular_only: bool = False) -> None:
         self.name = path
-        self._fd = os.open(path, _FLAGS)
+        flags = _FLAGS
+        if regular_only:
+            flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        self._fd = os.open(path, flags)
         self._lock = threading.Lock()  # Windows has no os.pread: seek + read under a lock
         self.closed = False
         try:
-            self.size = os.fstat(self._fd).st_size
+            info = os.fstat(self._fd)
+            if regular_only and not stat.S_ISREG(info.st_mode):
+                raise OSError("expected regular file")
+            self.size = info.st_size
         except OSError:
             self.close()
             raise
+
+    def stat(self) -> os.stat_result:
+        return os.fstat(self._fd)
 
     def pread(self, n: int, offset: int) -> bytes:
         if self.closed:
