@@ -522,3 +522,185 @@ def test_compare_saved_ad1_bad_database(tmp_path):
         assert not index.exists() and not case.db.artifacts("ad1_hash_match")
         log = folder / "audit.jsonl"
         assert "ad1_compare_failed" in log.read_text() and verify(str(log)).ok
+
+
+def _split_sample(folder, payload=192):
+    data = sample()
+    parts = []
+    blocks = [data[i : i + payload] for i in range(512, len(data), payload)]
+    for number, block in enumerate(blocks, 1):
+        header = bytearray(data[:512])
+        struct.pack_into("<IIQ", header, 24, number, len(blocks), 512 + payload)
+        part = folder / f"case.ad{number}"
+        part.write_bytes(header + block)
+        parts.append(part)
+    return parts
+
+
+@pytest.mark.parametrize("payload", [53, 109, 172, 192, 260])
+def test_segment_boundaries(tmp_path, monkeypatch, payload):
+    parts = _split_sample(tmp_path, payload)
+    raw = b"".join(p.read_bytes() for p in parts)
+    monkeypatch.setattr(session, "run_worker", _loopback)
+    with session.IsolatedAD1(str(parts[0])) as image:
+        assert image.segment_sizes == [p.stat().st_size for p in parts]
+        assert image.read_at(92, 65535, 4) == b"AXYZ"
+        assert image.hash_streams()[92].sha256 == hashlib.sha256(b"A" * 65536 + b"XYZ").hexdigest()
+        assert image.container_digests().sha256 == hashlib.sha256(raw).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "failure", ["missing", "order", "count", "short", "signature", "link", "limit"]
+)
+def test_bad_segment_sets(tmp_path, monkeypatch, failure):
+    parts = _split_sample(tmp_path, 109)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("invalid segment set sent to worker")
+
+    monkeypatch.setattr(session, "run_worker", unexpected)
+    if failure == "missing":
+        parts[1].unlink()
+    elif failure == "link":
+        parts[1].unlink()
+        try:
+            parts[1].symlink_to(parts[0])
+        except OSError:
+            pytest.skip("symlinks unavailable")
+    else:
+        path = parts[0] if failure == "limit" else parts[1]
+        data = bytearray(path.read_bytes())
+        if failure == "short":
+            data.pop()
+        else:
+            at, value = {
+                "order": (24, 3),
+                "count": (28, 2),
+                "signature": (0, 0),
+                "limit": (28, 129),
+            }[failure]
+            struct.pack_into("<I", data, at, value)
+        path.write_bytes(data)
+    with pytest.raises((OSError, ValueError)):
+        session.IsolatedAD1(str(parts[0]))
+
+
+def test_segment_replacement(tmp_path, monkeypatch):
+    parts = _split_sample(tmp_path)
+    monkeypatch.setattr(session, "run_worker", _loopback)
+    with session.IsolatedAD1(str(parts[0])) as image:
+        with parts[-1].open("ab") as out:
+            out.write(b"changed")
+        with pytest.raises(OSError, match="changed"):
+            image.container_digests()
+
+
+def _window_loopback(module, limits, on_read, *, params, sandbox, on_artifact=None):
+    """Serve the real worker's window requests over framed in-memory IPC."""
+    assert sandbox and module == task.TASK
+    out = BytesIO()
+    results = []
+
+    def receive():
+        frame = read_frame(out)
+        assert frame is not None
+        return decode(frame, WORKER_TO_PARENT)
+
+    class Replies(BytesIO):
+        cursor = 0
+
+        def read(self, n=-1):
+            if self.tell() == len(self.getvalue()):
+                out.seek(self.cursor)
+                message = receive()
+                if isinstance(message, Hello):
+                    message = receive()
+                while isinstance(message, ArtifactMsg):
+                    assert on_artifact
+                    on_artifact(message.artifact)
+                    message = receive()
+                assert isinstance(message, ReadRequest)
+                self.cursor = out.tell()
+                self.seek(0)
+                self.truncate()
+                write_frame(self, encode(ReadResult(message.id, on_read(message))))
+                self.seek(0)
+            return super().read(n)
+
+    inp = Replies()
+    assert task.main(inp, out, params) == 0
+    out.seek(inp.cursor)
+    msg = receive()
+    while isinstance(msg, ArtifactMsg):
+        if on_artifact:
+            on_artifact(msg.artifact)
+        else:
+            results.append(msg.artifact)
+        msg = receive()
+    assert isinstance(msg, Done)
+    return WorkerResult("ok", tuple(results))
+
+
+def test_ftk_four_segments(tmp_path, monkeypatch):
+    import json
+    from contextlib import closing
+
+    from analizator.audit import verify
+    from analizator.cli import main
+    from analizator.commands import Case
+
+    path = os.environ.get("ANALIZATOR_TEST_AD1_SET")
+    if not path:
+        pytest.skip("Set ANALIZATOR_TEST_AD1_SET to lean-src-c0-1mb.ad1")
+    expected = {
+        "exact-64k.bin": "c72f261fdd29e101464103851a1098318e2ce2da",
+        "café-ñ.txt": "e66dcf2d47fee24b92c18d3af4cc85bf4d27cad5",
+        "noise-1100k.bin": "3ad75510e4f36da09ad93740e2962d0b99c34a18",
+        "pattern-2300k.bin": "782e99f3ab876d89e56a3c9946683334b27729f4",
+        "empty.bin": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+        "hidden.txt": "c15cef0711ebb0136ebe443e74dc6900e62a6b57",
+        "readme.txt": "f33c13f71befe11ce5f2f828b3a0ca5ecad9a811",
+        "readonly.txt": "bd1fab7a2d65afc13d20451302ea70230e735fa4",
+    }
+    sizes = [1048576] * 3 + [410936]
+    total = "d4621edc4a890b31bce0a4c68dc8e1d05c4aff72831df2954a5d161d35588f87"
+    physical = hashlib.sha256()
+    for number, size in enumerate(sizes, 1):
+        segment = Path(path).with_suffix(f".ad{number}")
+        assert segment.stat().st_size == size
+        physical.update(segment.read_bytes())
+    assert physical.hexdigest() == total
+    monkeypatch.setattr(session, "run_worker", _window_loopback)
+    with session.IsolatedAD1(path) as image:
+        assert image.segment_sizes == sizes and len(image.items) == 11
+        assert image.container_digests().sha256 == total
+        item = next(i for i in image.items if i.name == "noise-1100k.bin")
+        assert len(image.read_at(item.key, 950000, 100000)) == 100000
+    folder = tmp_path / "case.noindex"
+    with closing(Case(str(folder), "Examiner", False)) as case:
+        assert main(["add-ad1", "--case", str(folder), path]) == 0
+        (evidence,) = case.db.list_evidence()
+        assert evidence["sha256"] == total and evidence["size"] == sum(sizes)
+        assert {
+            a["data"]["name"]: a["data"]["sha1"] for a in case.db.artifacts("ad1_stream")
+        } == expected
+        log = folder / "audit.jsonl"
+        assert verify(str(log)).ok
+        assert (
+            json.loads(log.read_text().splitlines()[-1])["event"]["details"]["segment_sizes"]
+            == sizes
+        )
+
+
+def test_worker_rechecks_segment_order(tmp_path):
+    parts = _split_sample(tmp_path, 109)
+    swapped = b"".join(parts[i].read_bytes() for i in (0, 2, 1))
+    with pytest.raises(ValueError, match="segment header"):
+        AD1(Memory(swapped))
+
+
+def test_truncated_last_segment(tmp_path):
+    parts = _split_sample(tmp_path)
+    truncated = b"".join(p.read_bytes() for p in parts)[:-1]
+    with pytest.raises(ValueError, match="chunk table"):
+        AD1(Memory(truncated))
