@@ -12,7 +12,7 @@ Dostępne są również przeglądanie rekordów Windows, analiza Kosza, pliku st
 
 ## T-068 — obrazy logiczne L01, Lx01 i AD1
 
-Zamknięto oba warianty z powodu braku reprezentatywnych próbek do sprawdzenia poprawności odczytu.
+Pierwotnie oba warianty zamknięto z powodu braku próbek. Rozpoznawanie nagłówków sprawdzono na [publicznych próbkach ewfprobe](https://github.com/abrignoni/ewfprobe/tree/d4d263dc060bf42424eaa5bfa376746bd4673f8b/tests/fixtures) — `ad1/lean-multi-ntfs-c9.ad1` z FTK Imager oraz `lx01-encase-imager-710.Lx01` i `lx01-encase-imager-710-nocomp.Lx01` z EnCase. Dla L01 test używa syntetycznego nagłówka. Sygnatura [ADSEGMENTEDFILE](https://pronom.nationalarchives.gov.uk/fmt/842) identyfikuje segment, ale nie potwierdza kompletności ani poprawności kontenera.
 
 | Wariant | Zakres pozostawiony poza produktem |
 |---|---|
