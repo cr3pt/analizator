@@ -346,3 +346,101 @@ def test_no_partial_hash_results(tmp_path, monkeypatch, failure):
         monkeypatch.setattr(session, "run_worker", invalid)
         with pytest.raises((ProtocolError, OSError)):
             image.hash_streams()
+
+
+def test_ad1_case_job(tmp_path, monkeypatch):
+    import json
+    from contextlib import closing
+
+    from analizator.audit import verify
+    from analizator.cli import main
+    from analizator.commands import Case
+    from analizator.gui.jobs import ad1_job
+
+    folder = tmp_path / "case.noindex"
+    path = tmp_path / "synthetic.ad1"
+    path.write_bytes(sample())
+    args = list(ad1_job(str(folder), str(path), "Examiner").args)
+    monkeypatch.setattr(session, "run_worker", _loopback)
+    with closing(Case(str(folder), "Examiner", False)) as case:
+        assert main(args) == 0
+        assert main(args) == 0
+        (evidence,) = case.db.list_evidence()
+        assert evidence["format"] == "ad1"
+        assert evidence["sha256"] == hashlib.sha256(sample()).hexdigest()
+        (row,) = case.db.artifacts("ad1_stream")
+        assert row["source_path"] == "ad1://1/92"
+        assert row["data"]["name"] == "../label"
+        assert row["data"]["sha256"] == hashlib.sha256(b"A" * 65536 + b"XYZ").hexdigest()
+        assert row["data"]["evidence_id"] == evidence["id"]
+        log = folder / "audit.jsonl"
+        events = [json.loads(line)["event"] for line in log.read_text().splitlines()]
+        assert [e["action"] for e in events] == [
+            "ad1_start",
+            "ad1_added",
+            "ad1_start",
+            "ad1_duplicate",
+        ]
+        assert verify(str(log)).ok
+        log.write_text("invalid\n")
+        assert main(args) == 1
+        assert len(case.db.list_evidence()) == 1
+
+
+def test_ad1_failed_session(tmp_path, monkeypatch):
+    from contextlib import closing
+
+    from analizator.audit import verify
+    from analizator.cli import main
+    from analizator.commands import Case
+
+    folder = tmp_path / "case.noindex"
+    path = tmp_path / "sample.ad1"
+    path.write_bytes(sample())
+    monkeypatch.setattr(session, "run_worker", lambda *a, **kw: WorkerResult("sandbox"))
+    with closing(Case(str(folder), "Examiner", False)) as case:
+        assert main(["add-ad1", "--case", str(folder), str(path)]) == 1
+        assert not case.db.list_evidence() and not case.db.artifacts()
+        log = folder / "audit.jsonl"
+        assert "ad1_failed" in log.read_text()
+        assert verify(str(log)).ok
+
+
+def test_ad1_atomic_rollback():
+    from contextlib import closing
+
+    from analizator.casedb import CaseDB
+    from analizator.hashing import hash_chunks
+
+    with closing(CaseDB(":memory:")) as db:
+        items = [
+            session.LogicalItem(1, 0, "folder", 5, 0),
+            session.LogicalItem(2, 1, "child", 0, 1),
+        ]
+        with pytest.raises(ValueError):
+            db.store_ad1("image", hash_chunks([sample()]), items, {})
+        assert not db.list_evidence() and not db.artifacts()
+
+
+def test_changed_segment_not_registered(tmp_path, monkeypatch):
+    from contextlib import closing
+
+    from analizator.cli import main
+    from analizator.commands import Case
+
+    folder = tmp_path / "case.noindex"
+    path = tmp_path / "changed.ad1"
+    path.write_bytes(sample())
+    monkeypatch.setattr(session, "run_worker", _loopback)
+    original = session.IsolatedAD1.container_digests
+
+    def changed(image):
+        result = original(image)
+        with path.open("ab") as fh:
+            fh.write(b"x")
+        return result
+
+    monkeypatch.setattr(session.IsolatedAD1, "container_digests", changed)
+    with closing(Case(str(folder), "Examiner", False)) as case:
+        assert main(["add-ad1", "--case", str(folder), str(path)]) == 1
+        assert not case.db.list_evidence() and not case.db.artifacts()
