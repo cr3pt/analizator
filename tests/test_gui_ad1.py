@@ -210,3 +210,61 @@ def test_readonly_and_cancel(tmp_path):
     with progress.track(), pytest.raises(ad1_view.OpenCancelled):
         progress.cancel()
         ad1_view.compare_streams(path, {1: digest})
+
+
+def test_case_ad1_offline(qt, tmp_path, monkeypatch):
+    from contextlib import closing
+
+    from analizator.commands import Case
+    from analizator.hashing import hash_chunks
+
+    folder = tmp_path / "case.noindex"
+    path = tmp_path / "offline.ad1"
+    with closing(Case(str(folder), "Examiner", False)) as case:
+        case.db.store_ad1(
+            str(path),
+            hash_chunks([b"container"]),
+            Image.items,
+            {item.key: hash_chunks([bytes(item.size)]) for item in Image.items if item.kind != 5},
+        )
+    win = app.MainWindow()
+    monkeypatch.setattr(win, "load_image", lambda *_: pytest.fail("disk fallback"))
+    assert win.open_case(str(folder))
+    assert win.evidence.count() == 1
+    assert win.session is None and win.image is None
+    assert not win.actions_by_name["scan"].isEnabled()
+    assert not win.actions_by_name["rescan"].isEnabled()
+    assert len(win.artifacts.all_rows) == 4
+    assert win.tabs.currentWidget() is win.artifacts
+    win.close()
+
+
+def test_add_ad1_selects_artifacts(qt, tmp_path, monkeypatch):
+    from contextlib import closing
+
+    from analizator.commands import Case
+    from analizator.hashing import hash_chunks
+
+    folder = tmp_path / "case.noindex"
+    path = tmp_path / "logical.bin"
+    path.write_bytes(b"ADSEGMENTEDFILE" + bytes(500))
+    with closing(Case(str(folder), "Examiner", False)) as case:
+        win = app.MainWindow()
+        assert win.open_case(str(folder))
+
+        def run(job):
+            assert job.args[0] == "add-ad1"
+            case.db.store_ad1(
+                str(path.resolve()),
+                hash_chunks([path.read_bytes()]),
+                Image.items,
+                {i.key: hash_chunks([bytes(i.size)]) for i in Image.items if i.kind != 5},
+            )
+            return 0
+
+        monkeypatch.setattr(win, "run", run)
+        monkeypatch.setattr(win, "load_image", lambda *_: pytest.fail("disk fallback"))
+        assert win.add_image(str(path))
+        assert win.tabs.currentWidget() is win.artifacts
+        assert len(win.artifacts.all_rows) == 4
+        win.close()

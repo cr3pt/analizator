@@ -1,6 +1,8 @@
 # FILE: src/analizator/commands_case.py
 """Case annotations (T-034): notes, tags and bookmarks; every change goes to the audit log."""
 import argparse
+import sqlite3
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +53,45 @@ def _text(s: str, what: str, limit: int) -> str:
     if not s or len(s) > limit or any(ord(c) < 32 and c not in "\t\n" for c in s):
         raise ValueError(f"{what} must be 1..{limit} printable characters")
     return s
+
+
+def cmd_add_ad1(a: argparse.Namespace) -> int:
+    """Register a single AD1 segment without routing it through disk parsers."""
+    from analizator.isolated_ad1 import IsolatedAD1
+    from analizator.worker.gate import require_worker_sandbox
+
+    require_worker_sandbox()
+    case = _open(a)
+    try:
+        path = Path(a.image).resolve(strict=True)
+        before = path.stat()
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError("AD1 requires a regular file")
+        case.audit.append(case.examiner, "ad1_start", str(path), details={"size": before.st_size})
+        try:
+            with IsolatedAD1(str(path)) as image:
+                streams = image.hash_streams()
+                items = image.items
+                container = image.container_digests()
+                after = path.stat()
+                if (before.st_ino != after.st_ino or before.st_dev != after.st_dev
+                        or before.st_mtime_ns != after.st_mtime_ns or before.st_ctime_ns != after.st_ctime_ns
+                        or before.st_size != after.st_size or after.st_size != container.size):
+                    raise OSError("AD1 source changed during scan")
+            eid, added = case.db.store_ad1(str(path), container, items, streams)
+        except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
+            case.audit.append(case.examiner, "ad1_failed", str(path),
+                              details={"error": type(exc).__name__})
+            if isinstance(exc, sqlite3.Error):
+                raise ValueError("AD1 database write failed") from exc
+            raise
+        case.audit.append(case.examiner, "ad1_added" if added else "ad1_duplicate", str(path),
+                          container.sha256, {"evidence_id": eid, "items": len(items),
+                                             "streams": len(streams), "size": container.size})
+        print(f"evidence={eid} streams={len(streams)} added={int(added)}")
+        return EXIT_OK
+    finally:
+        case.close()
 
 
 def cmd_note(a: argparse.Namespace) -> int:
@@ -138,6 +179,10 @@ def add_parsers(sub: Any, case: argparse.ArgumentParser) -> None:
         g.add_argument("--artifact", type=int, metavar="ID", help="artifact id (see report / GUI)")
         g.add_argument("--evidence", type=int, metavar="ID", help="evidence id (with --file: a file in it)")
         p.add_argument("--file", metavar="PATH", help="absolute path inside the evidence (needs --evidence)")
+
+    ad1 = sub.add_parser("add-ad1", parents=[case], help="register AD1 and stream hashes in an existing case")
+    ad1.add_argument("image")
+    ad1.set_defaults(func=cmd_add_ad1)
 
     no = sub.add_parser("note", parents=[case], help="attach a note to an artifact, file or evidence")
     target_opts(no)

@@ -64,6 +64,7 @@ ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module")
                     ("path", "Path"), ("time", "Time"), ("attack", "ATT&CK"), ("tags", "Tags"),
                     ("detail", "Detail")]
 EVIDENCE_ROLE = Qt.ItemDataRole.UserRole
+FORMAT_ROLE = EVIDENCE_ROLE + 1
 
 
 class MainWindow(QMainWindow):
@@ -151,7 +152,9 @@ class MainWindow(QMainWindow):
         for name in ("scan", "timeline", "correlate", "export", "hashlist", "convert"):
             self.actions_by_name[name].setEnabled(self.case is not None and self.session is not None)
         can_rescan = self.case is not None and not self.scanning
-        self.actions_by_name["rescan"].setEnabled(can_rescan)
+        current = self.evidence.currentItem()
+        logical = current is not None and current.data(FORMAT_ROLE) == "ad1"
+        self.actions_by_name["rescan"].setEnabled(can_rescan and not logical)
         self.actions_by_name["rescan_memory"].setEnabled(can_rescan)
         if self.scanning:
             self.actions_by_name["scan"].setEnabled(False)
@@ -215,6 +218,7 @@ class MainWindow(QMainWindow):
             item = QListWidgetItem(printable(ev.label))
             item.setToolTip(evidence_tooltip(printable(f"{ev.path}\nsize {ev.size}\nsha256 {ev.sha256}")))
             item.setData(EVIDENCE_ROLE, ev.path)
+            item.setData(FORMAT_ROLE, ev.format)
             self.evidence.addItem(item)
         self.evidence.blockSignals(False)
         self.panel.show_case(view.name, self.examiner)
@@ -229,7 +233,15 @@ class MainWindow(QMainWindow):
                     if self.evidence.item(i).data(EVIDENCE_ROLE) == source[0]:
                         selected = i
                         break
-            if Path(self.evidence.item(selected).data(EVIDENCE_ROLE)).exists():
+            preferred = getattr(self, "_adding_ad1", None)
+            if preferred:
+                for i in reversed(range(self.evidence.count())):
+                    candidate = self.evidence.item(i)
+                    if candidate.data(FORMAT_ROLE) == "ad1" and candidate.data(EVIDENCE_ROLE) == preferred:
+                        selected = i
+                        break
+            chosen = self.evidence.item(selected)
+            if chosen.data(FORMAT_ROLE) == "ad1" or Path(chosen.data(EVIDENCE_ROLE)).exists():
                 self.evidence.setCurrentRow(selected)
             else:
                 self.status.setText(tr("Image offline · open Case index"))
@@ -243,6 +255,8 @@ class MainWindow(QMainWindow):
                     self.snapshot.setCurrentIndex(pos)
         self._update_actions()
         view_state.restore(self, state)
+        if getattr(self, "_adding_ad1", None):
+            self.tabs.setCurrentWidget(self.artifacts)
         return True
 
     def add_image_dialog(self) -> None:
@@ -282,14 +296,17 @@ class MainWindow(QMainWindow):
         if kind == "encrypted-dmg" and path not in self.unlocks:
             if not self._ask_unlock(path, "Encrypted disk image: the password is needed to hash it."):
                 return False
-        job = jobs.hash_job(str(self.case.dir), path, self.examiner, self.unlocks.get(path))
+        job = (jobs.ad1_job(str(self.case.dir), path, self.examiner) if kind == "ad1" else
+               jobs.hash_job(str(self.case.dir), path, self.examiner, self.unlocks.get(path)))
         if self.run(job) != 0:
             return False
+        self._adding_ad1 = str(Path(path).resolve()) if kind == "ad1" else None
         self._adding = True
         try:
             return self.open_case(str(self.case.dir))
         finally:
             self._adding = False
+            self._adding_ad1 = None
 
     def open_wizard(self) -> bool:
         """Step-by-step case, evidence, unlock, partition, time zone and scan (gui/wizard.py)."""
@@ -336,8 +353,23 @@ class MainWindow(QMainWindow):
 
     # -- image --------------------------------------------------------------------------------
     def _evidence_changed(self, item: QListWidgetItem | None, _prev: QListWidgetItem | None = None) -> None:
-        if item is not None:
+        if item is None:
+            return
+        if item.data(FORMAT_ROLE) != "ad1":
             self.load_image(item.data(EVIDENCE_ROLE))
+            return
+        # Logical evidence has no disk target. Saved records remain available offline.
+        self.documents.reset()
+        if self.session:
+            self.session.close()
+        self.session = None
+        self.image = None
+        self.files.clear()
+        self.mail.image_changed()
+        self.parts.clear()
+        self._update_actions()
+        self.tabs.setCurrentWidget(self.artifacts)
+        self.status.setText("AD1 · " + tr("Artifacts"))
 
     def browse_image(self) -> None:
         path = pick_open(self, tr("Browse image (read-only, nothing is recorded)"))

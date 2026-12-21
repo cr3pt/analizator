@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 
 from analizator.contracts.types import Artifact
-from analizator.hashing import Digests
+from analizator.hashing import CHUNK, Digests, hash_chunks
 from analizator.imageio.blob import FileBlob
 from analizator.ipc.messages import MAX_ID, ProtocolError
 from analizator.worker.evidence import EvidenceReadHandler
@@ -105,6 +105,18 @@ class IsolatedAD1:
     @property
     def items(self) -> tuple[LogicalItem, ...]:
         return tuple(self._items.values())
+
+    def container_digests(self) -> Digests:
+        """Hash the complete physical segment through the same read-only handle as IPC."""
+        if self._file.closed:
+            raise ValueError("closed AD1 session")
+        result = hash_chunks(
+            self._file.pread(min(CHUNK, self._file.size - offset), offset)
+            for offset in range(0, self._file.size, CHUNK)
+        )
+        if result.size != self._file.size:
+            raise OSError("short AD1 segment read")
+        return result
 
     def hash_streams(self) -> dict[int, Digests]:
         """Accept only a complete scan of the same logical entries as the open tree."""
