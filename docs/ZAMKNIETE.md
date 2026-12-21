@@ -31,6 +31,14 @@ W zakładce **Artefakty** znajdziesz wpisy `ad1_folder` i `ad1_stream`. Adres `a
 
 Baza zapisuje dowód i drzewo w jednej transakcji. Ponowny import tej samej ścieżki z tą samą sumą SHA-256 nie powiela wpisów. Dziennik audytu rejestruje rozpoczęcie i wynik operacji oddzielnie od transakcji SQLite. Po przerwaniu procesu sprawdź stan bazy oraz dziennika.
 
+### Porównanie sum zapisanych w sprawie
+
+Zaznacz dowód AD1 i wybierz **Analiza → Porównaj zapisane sumy AD1**. Wskaż bazę SQLite utworzoną przez `hashdb-import`. W terminalu użyj `analizator match-ad1 --case KATALOG --evidence ID --hashdb BAZA`. Oryginalny obraz może być odłączony. Program korzysta z sum zarejestrowanych wcześniej w sprawie. Nie sprawdza ponownie zawartości obrazu.
+
+Każde dopasowanie tworzy artefakt `ad1_hash_match`. Ponowne porównanie z tą samą bazą zachowuje identyczne wyniki i ich adnotacje. Zmienione dopasowania trafiają do historii obok wcześniejszych. Usunięcie wpisu z listy nie usuwa wyniku ze sprawy. Dziennik audytu podaje liczbę sprawdzonych strumieni, trafień i dodanych rekordów. Sekcja **AD1 hash matches** w HTML i PDF pokazuje historyczne trafienia, zaczynając od list `bad`. Obowiązuje osobny limit wierszy o wartości `--max-rows`. Raport zawiera ścieżkę bazy oraz etykiety list.
+
+### Walidacja
+
 Do testu użyto [próbki FTK Imager 4.7.3.61 i manifestu](https://github.com/abrignoni/ewfprobe/tree/d4d263dc060bf42424eaa5bfa376746bd4673f8b/tests/fixtures/ad1). Ustaw `ANALIZATOR_TEST_AD1` na ścieżkę do `lean-multi-ntfs-c9.ad1` i uruchom `python -m pytest tests/test_ad1.py`. Test porównuje 7 rozmiarów i sum SHA-1 z manifestem. Dla strumienia alternatywnego i usuniętego wpisu sprawdza strukturę oraz odczyt bez niezależnej sumy. Bez zmiennej środowiskowej uruchamiają się tylko testy syntetyczne.
 
 Test IPC w pamięci korzysta z tej samej próbki. Aby sprawdzić pełną ścieżkę z izolacją systemową, ustaw `ANALIZATOR_TEST_AD1_SANDBOX` na ścieżkę do próbki i uruchom `python -m pytest tests/test_ad1.py -k multi_sandbox` na hoście z działającą izolacją. Test wymaga odczytu przez proces roboczy i nie wyłącza ochrony.
