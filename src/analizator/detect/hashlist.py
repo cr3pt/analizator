@@ -57,7 +57,19 @@ def normalize(value: str) -> bytes | None:
 
 
 class HashDB:
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, *, readonly: bool = False) -> None:
+        if readonly:
+            # One snapshot across all lookups. Never initialize a selected file.
+            self._db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+            try:
+                self._db.execute("PRAGMA trusted_schema = OFF")
+                self._db.execute("BEGIN")
+                self._db.execute("SELECT e.hash, e.label, l.disposition FROM entries e "
+                                 "JOIN lists l ON e.list = l.name LIMIT 0")
+            except sqlite3.Error:
+                self.close()
+                raise
+            return
         self._db = sqlite3.connect(path)
         self._db.executescript(_SCHEMA)
         self._db.execute("PRAGMA foreign_keys = ON")
@@ -177,15 +189,19 @@ them into the query is inert.
             src.close()
 
     def lookup(self, hex_digest: str) -> list[Match]:
+        return list(self.iter_lookup(hex_digest))
+
+    def iter_lookup(self, hex_digest: str) -> Iterator[Match]:
         h = normalize(hex_digest)
         if h is None:
-            return []
+            return
         q = (
             "SELECT e.list, l.disposition, e.label FROM entries e"
             " JOIN lists l ON l.name = e.list WHERE e.hash = ? ORDER BY e.list"
         )
         algo = _ALGO_BY_LEN[len(h) * 2]
-        return [Match(n, d, algo, lb) for n, d, lb in self._db.execute(q, (h,))]
+        for n, d, lb in self._db.execute(q, (h,)):
+            yield Match(n, d, algo, lb)
 
     def lookup_digests(self, d: Digests) -> list[Match]:
         return [m for h in (d.sha256, d.sha1, d.md5) for m in self.lookup(h)]
