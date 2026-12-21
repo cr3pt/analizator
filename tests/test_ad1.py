@@ -444,3 +444,81 @@ def test_changed_segment_not_registered(tmp_path, monkeypatch):
     with closing(Case(str(folder), "Examiner", False)) as case:
         assert main(["add-ad1", "--case", str(folder), str(path)]) == 1
         assert not case.db.list_evidence() and not case.db.artifacts()
+
+
+def test_compare_saved_ad1_offline_and_report(tmp_path):
+    import json
+    from contextlib import closing
+
+    from analizator.audit import verify
+    from analizator.cli import main
+    from analizator.commands import Case
+    from analizator.detect.hashlist import HashDB
+    from analizator.gui.jobs import match_ad1_job
+    from analizator.hashing import hash_chunks
+
+    folder = tmp_path / "offline.noindex"
+    index = str(tmp_path / "labels.db")
+    digest = hash_chunks([b"abc"])
+    with closing(HashDB(index)) as db:
+        db.import_lines("NSRL", "good", [digest.md5])
+        db.import_lines("IOC", "bad", [digest.sha256 + " <label>"])
+        db.import_lines("Review", "info", [digest.sha1])
+
+    item = session.LogicalItem(11, 0, "test<script>", 0, 3)
+    with closing(Case(str(folder), "Examiner", False)) as case:
+        for i in (1, 2):
+            case.db.store_ad1(
+                str(tmp_path / f"offline-{i}.ad1"), hash_chunks([bytes(i)]), [item], {11: digest}
+            )
+        args = list(match_ad1_job(str(folder), 2, index, "Examiner").args)
+        assert main(args) == 0
+        hits = case.db.artifacts("ad1_hash_match")
+        assert [h["data"]["disposition"] for h in hits] == ["bad", "info", "good"]
+        assert all(h["source_path"] == "ad1://2/11" for h in hits)
+        assert hits[0]["data"]["severity"] == "high"
+        assert hits[0]["data"]["digest"] == digest.sha256
+        case.db.tag("artifact", str(hits[0]["id"]), "reviewed")
+        assert main(args) == 0
+        assert case.db.artifacts("ad1_hash_match") == hits
+        assert case.db.tags_for("artifact", str(hits[0]["id"])) == ["reviewed"]
+        log = folder / "audit.jsonl"
+        events = [json.loads(line)["event"] for line in log.read_text().splitlines()]
+        assert [e["details"]["added"] for e in events if e["action"] == "ad1_compared"] == [3, 0]
+        for fmt in ("html", "pdf"):
+            out = tmp_path / f"report.{fmt}"
+            assert (
+                main(["report", "--case", str(folder), "--out", str(out), "--max-rows", "1"]) == 0
+            )
+            if fmt == "html":
+                text = out.read_text()
+                assert "AD1 hash matches (1 of 3)" in text and digest.sha256 in text
+                assert "&lt;label&gt;" in text and "<script>" not in text
+            else:
+                assert out.read_bytes().startswith(b"%PDF")
+        assert verify(str(log)).ok
+
+
+def test_compare_saved_ad1_bad_database(tmp_path):
+    from contextlib import closing
+
+    from analizator.audit import verify
+    from analizator.cli import main
+    from analizator.commands import Case
+    from analizator.hashing import hash_chunks
+
+    folder = tmp_path / "case.noindex"
+    index = tmp_path / "missing.db"
+    with closing(Case(str(folder), "Examiner", False)) as case:
+        case.db.store_ad1(
+            "offline",
+            hash_chunks([b"x"]),
+            [session.LogicalItem(1, 0, "empty", 0, 0)],
+            {1: hash_chunks([])},
+        )
+        args = ["match-ad1", "--case", str(folder), "--hashdb", str(index), "--evidence"]
+        assert main(args + ["2"]) == 1
+        assert main(args + ["1"]) == 1
+        assert not index.exists() and not case.db.artifacts("ad1_hash_match")
+        log = folder / "audit.jsonl"
+        assert "ad1_compare_failed" in log.read_text() and verify(str(log)).ok
