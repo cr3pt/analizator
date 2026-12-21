@@ -81,6 +81,12 @@ Punktem odniesienia jest [lista EVENT_ID](https://github.com/JPCERTCC/LogonTrace
 
 [Model widoku](../src/analizator/gui/logon_model.py) i [korelator](../src/analizator/detect/logons.py) rozróżniają powtórzenia na podstawie ścieżki, czasu i numeru rekordu. Przy braku numeru nie usuwają powtórzeń tą metodą. Korelator wymaga uporządkowania po czasie. Reguły EVTX mogą niezależnie wykrywać zdarzenia poza grafem. Lokalne progi i sesje nie odtwarzają [rankingu PageRank i modelu HMM](https://github.com/JPCERTCC/LogonTracer/blob/638c1a4e6095cbf530ada057e7403ff8636f601c/logontracer.py#L2914-L3020).
 
+#### Porównanie wejść grafu na publicznym dzienniku
+
+[Test na security.evtx z python-evtx](../tests/test_evtx_public.py) sprawdza 583 aktywne logowania 4624. Wszystkie 39 zdarzeń typu 3 mają w polu IP znak `-`. Brak zdarzeń typu 10. Graf i widok ścieżek Analizatora nie tworzą z tych logowań żadnej krawędzi.
+
+W rekordach 755 i 756 (typ 2) występują konto i nazwa stacji przy braku IP. [Kod LogonTracer](https://github.com/JPCERTCC/LogonTracer/blob/638c1a4e6095cbf530ada057e7403ff8636f601c/logontracer.py#L4440-L4510) dopuszcza wtedy nazwę stacji jako źródło. Analizator pomija oba rekordy w grafie sieciowym. Opcjonalny dekoder python-evtx sprawdza pola tych rekordów w XML. To porównanie kryteriów wejściowych z kodem, bez uruchamiania Neo4j, rankingu ani modelu LogonTracer.
+
 ### YARA
 
 Analizator używa [interfejsu Python YARA-X](https://github.com/VirusTotal/yara-x/blob/0425d7e633c2435ca91b8c23ae584909e169b124/py/README.md). [API klasycznej YARA](https://github.com/VirusTotal/yara/blob/4d25502506a3681f85ca7f281324878654512484/libyara/include/yara/rules.h) obejmuje też skanowanie procesu. Poniższe ścieżki pracują na bajtach pliku lub zrzutu. Trafienie w pliku EVTX nie wskazuje automatycznie konkretnego zdarzenia.
@@ -95,10 +101,13 @@ Dla każdej reguły i bloku pamięci lista `matches` zawiera do 20 lokalizacji o
 ### Powtórzenie audytu
 
 ```sh
-python3 -m unittest tests.test_native_coverage
+python3 -m unittest tests.test_native_coverage tests.test_evtx_public
+python3 -m pytest -q tests/test_yara.py
 ```
 
-[Test](../tests/test_native_coverage.py) używa syntetycznych rekordów i atrap wyników z przykładu `foobar`. Sprawdza granice list, przesunięcia, deduplikację i zakres widoków. Nie wymaga obrazu ani eksportu. Oddzielny test `tests/test_yara.py` wymaga zainstalowanego YARA-X do sprawdzenia kompilacji i skanowania. Do pełniejszego porównania pozostaje porównanie grafów z LogonTracer na tych samych dziennikach oraz sprawdzenie YARA-X na plikach i zrzutach z kontrolowanymi trafieniami.
+[Test](../tests/test_native_coverage.py) używa syntetycznych rekordów i atrap wyników z przykładu `foobar`. Sprawdza granice list, przesunięcia, deduplikację i zakres widoków. Nie wymaga obrazu ani eksportu. Test XML wymaga opcjonalnego `python-evtx==0.8.1`. Testy [YARA-X](../tests/test_yara.py) wymagają pakietu `yara-x` i pytest. Bez tych opcjonalnych silników odpowiednie testy zostaną pominięte.
+
+Na YARA-X 1.25.0 sprawdzono skompilowaną regułę `foobar` na tym samym ciągu bajtów w pliku i w warstwie pamięci z przesunięciem plikowym 512 B i bazą fizyczną 4 GiB. Cztery lokalizacje obejmują początek zakładki i wzorzec przecinający granicę 16 MiB. Test porównuje dokładne przesunięcia, jednokrotne zgłoszenie trafień i wynik po wznowieniu skanu. Osobne przypadki dla 20 i 21 wystąpień sprawdzają flagę skrócenia w obu skanerach.
 
 ## Plan rozbudowy detekcji
 
@@ -106,6 +115,6 @@ python3 -m unittest tests.test_native_coverage
 2. **Graf logowań** — dostępne drzewo w GUI, filtr dat, zdarzenia Kerberos i przejście do osi czasu. Widoki sesji i możliwych przejść prowadzą do rekordów źródłowych.
 3. **Sigma** — dodano `cidr` dla IPv4 i IPv6 oraz `base64` dla tekstu UTF-8 z rozróżnianiem wielkości liter. Dalej agregacje i korelacje czasowe z testami zgodności. Polecenie correlate działa niezależnie od Sigma.
 4. **Hayabusa i Chainsaw** — działają lokalne podzbiory filtrów i import podstawowych profili. Dalej testy na rzeczywistych eksportach, obsługa agregatów i porównanie czasu.
-5. **YARA-X** — skaner dyskowy zapisuje do 20 lokalizacji na regułę i oznacza skróconą listę polem `matches_truncated`. Dalej sprawdzić duże pliki, archiwa z limitami zasobów i przestrzeń nieprzydzieloną. Zweryfikować trafienia na granicy bloków przed zmianą limitów.
+5. **YARA-X** — skaner dyskowy zapisuje do 20 lokalizacji na regułę i oznacza skróconą listę polem `matches_truncated`. Dalej sprawdzić duże pliki, archiwa z limitami zasobów i przestrzeń nieprzydzieloną.
 6. **Zircolite** — działa lokalny parser wybranych predykatów oraz import pojedynczych trafień. Dalej obsługa alertów korelacyjnych i wersjonowanie profili.
 7. **Scalanie wyników** — dostępne grupy w GUI dla wspólnej reguły i zdarzenia. Dalej analiza równoważnych reguł z różnymi identyfikatorami.
