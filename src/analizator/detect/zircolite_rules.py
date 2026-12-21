@@ -24,6 +24,11 @@ _TIME_OPERATORS = {"=": operator.eq, "==": operator.eq, "!=": operator.ne, "<>":
                    ">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
 
 
+def _identifier(name: str) -> str:
+    """SQLite ignores ASCII case in column names, even for quoted identifiers."""
+    return name.lower() if name.isascii() else name.translate(_ASCII)
+
+
 class TimeParts:
     """Share one isolated clock per active scan. Standalone predicates close immediately."""
 
@@ -219,7 +224,7 @@ class Parser:
 
     def column(self) -> str:
         raw = self.pop()
-        name = raw.strip('"`').lower()
+        name = _identifier(raw.strip('"`'))
         if not all(part.isidentifier() for part in name.split(".")):
             raise Unsupported("invalid field")
         self.columns.add(name)
@@ -595,7 +600,7 @@ class Parser:
 
 def event_columns(fields: dict[str, Any], *, ecs: bool = True) -> dict[str, Any]:
     """Preserve explicit ECS keys and only supply aliases backed by the event."""
-    result = {k.lower(): v for k, v in fields.items()}
+    result = {_identifier(k): v for k, v in fields.items()}
     result["eventid"] = fields.get("EventID")
     if not ecs:
         return result
