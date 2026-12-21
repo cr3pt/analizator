@@ -57,7 +57,7 @@ def _text(s: str, what: str, limit: int) -> str:
 
 
 def cmd_add_ad1(a: argparse.Namespace) -> int:
-    """Register a single AD1 segment without routing it through disk parsers."""
+    """Register an AD1 segment set without routing it through disk parsers."""
     from analizator.isolated_ad1 import IsolatedAD1
     from analizator.worker.gate import require_worker_sandbox
 
@@ -73,11 +73,12 @@ def cmd_add_ad1(a: argparse.Namespace) -> int:
             with IsolatedAD1(str(path)) as image:
                 streams = image.hash_streams()
                 items = image.items
+                sizes = image.segment_sizes
                 container = image.container_digests()
                 after = path.stat()
                 if (before.st_ino != after.st_ino or before.st_dev != after.st_dev
                         or before.st_mtime_ns != after.st_mtime_ns or before.st_ctime_ns != after.st_ctime_ns
-                        or before.st_size != after.st_size or after.st_size != container.size):
+                        or before.st_size != after.st_size or after.st_size != sizes[0] or sum(sizes) != container.size):
                     raise OSError("AD1 source changed during scan")
             eid, added = case.db.store_ad1(str(path), container, items, streams)
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
@@ -88,7 +89,8 @@ def cmd_add_ad1(a: argparse.Namespace) -> int:
             raise
         case.audit.append(case.examiner, "ad1_added" if added else "ad1_duplicate", str(path),
                           container.sha256, {"evidence_id": eid, "items": len(items),
-                                             "streams": len(streams), "size": container.size})
+                                             "streams": len(streams), "size": container.size,
+                                             "segment_sizes": sizes})
         print(f"evidence={eid} streams={len(streams)} added={int(added)}")
         return EXIT_OK
     finally:
