@@ -98,3 +98,32 @@ class TestWindowsSessions(TestCase):
         step = use(2)
         results = correlate([event(1, 4624), step, dict(step, id=22), target(3)])
         self.assertEqual(results.alerts[0].data["artifact_ids"], [1, 2, 3])
+
+    def test_inactive_source_does_not_mask_live_use_on_another_host(self):
+        for stop in (event(3, 4634), event(3, 4608), event(3, 4609),
+                     event(3, 4624, LogonType=2), event(3, 4624, TargetUserName="other")):
+            with self.subTest(stop=stop):
+                fresh = use(5)
+                fresh["data"]["computer"] = "jump2"
+                rows = [event(1, 4624), use(2), stop, event(4, 4624, "jump2"), fresh, target(6)]
+                hit, = correlate(rows, window=5).alerts
+                self.assertEqual(hit.data["source_computer"], "jump2")
+                self.assertEqual(hit.data["artifact_ids"], [4, 5, 6])
+                # Expiring the removed use must not remove the newer one or raise.
+                later, = correlate([*rows[:-1], target(8)], window=5).alerts
+                self.assertEqual(later.data["artifact_ids"], [4, 5, 8])
+
+    def test_two_live_sources_remain_ambiguous(self):
+        other = use(4)
+        other["data"]["computer"] = "jump2"
+        rows = [event(1, 4624), use(2), event(3, 4624, "jump2"), other, target(5)]
+        self.assertFalse(correlate(rows, window=5).alerts)
+
+    def test_logoff_removes_only_its_own_pending_uses(self):
+        other = use(5)
+        other["data"]["computer"] = "jump2"
+        rows = [event(1, 4624), use(2), use(3), event(4, 4624, "jump2"), other,
+                event(6, 4634), target(7), target(12)]
+        result = correlate(rows, window=5)
+        self.assertEqual([a.data["artifact_ids"] for a in result.alerts], [[4, 5, 7]])
+        self.assertEqual([s.data["artifact_ids"] for s in result.sessions], [[1, 6]])
