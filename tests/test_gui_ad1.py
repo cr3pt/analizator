@@ -268,3 +268,33 @@ def test_add_ad1_selects_artifacts(qt, tmp_path, monkeypatch):
         assert win.tabs.currentWidget() is win.artifacts
         assert len(win.artifacts.all_rows) == 4
         win.close()
+
+
+def test_match_case_action_offline(qt, tmp_path, monkeypatch):
+    from contextlib import closing
+
+    from analizator.cli import main
+    from analizator.commands import Case
+    from analizator.detect.hashlist import HashDB
+    from analizator.hashing import hash_chunks
+
+    folder = tmp_path / "case.noindex"
+    index = str(tmp_path / "local.db")
+    digest = hash_chunks([b"abc"])
+    with closing(HashDB(index)) as db:
+        db.import_lines("Test", "bad", [digest.sha256])
+    with closing(Case(str(folder), "Examiner", False)) as case:
+        case.db.store_ad1(
+            "offline", hash_chunks([b"segment"]), [LogicalItem(1, 0, "item", 0, 3)], {1: digest}
+        )
+    win = app.MainWindow()
+    assert not win.actions_by_name["match_ad1"].isEnabled()
+    assert win.open_case(str(folder))
+    assert win.actions_by_name["match_ad1"].isEnabled()
+    monkeypatch.setattr(app, "pick_open", lambda *_: index)
+    monkeypatch.setattr(win, "run", lambda job: main(list(job.args)))
+    win.actions_by_name["match_ad1"].trigger()
+    assert win.tabs.currentWidget() is win.artifacts
+    assert win.artifacts.all_rows[0]["kind"] == "ad1_hash_match"
+    assert win.artifacts.all_rows[0]["severity"] == "high"
+    win.close()
