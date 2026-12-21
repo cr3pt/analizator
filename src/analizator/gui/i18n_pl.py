@@ -2,6 +2,11 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "Compare with hash database": "Porównaj z bazą sum",
+    "Next match": "Następne trafienie",
+    "Matched streams": "Strumienie z trafieniami",
+    "Too many hash matches": "Zbyt wiele trafień w bazie sum",
+    "Invalid hash database": "Niepoprawna baza sum",
     "Hash all streams": "Oblicz sumy wszystkich strumieni",
     "Outside the case. File hashes do not verify the entire image.":
         "Poza sprawą. Sumy plików nie potwierdzają integralności całego obrazu.",
