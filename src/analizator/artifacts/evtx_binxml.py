@@ -96,6 +96,8 @@ def value(vtype: int, b: bytes) -> Any:
     if vtype == 0x00:
         return None
     if vtype == 0x01:
+        if _NATIVE is not None and type(b) is bytes and hasattr(_NATIVE, "utf16"):
+            return _NATIVE.utf16(b)
         return b.decode("utf-16-le", "replace").rstrip("\0")
     if vtype == 0x02:
         return b.decode("latin-1").rstrip("\0")
@@ -253,7 +255,10 @@ class Parser:
         tpl = self._definition(def_off, depth)
         count, = self._u("<I", pos)
         pos += 4
-        descs = [self._u("<HBB", pos + 4 * i)[:2] for i in range(min(count, 10_000))]
+        end = pos + 4 * min(count, 10_000)
+        if end > len(self.c):
+            raise BinXmlError("substitution descriptors out of bounds")
+        descs = struct.iter_unpack("<HBx", self.c[pos:end])
         pos += 4 * count
         values: list[Any] = []
         for size, vt in descs:
@@ -305,6 +310,9 @@ def instantiate(item: Any, values: list[Any] | None = None) -> list[Any]:
                 return []  # optional element without a value is left out (as libevtx does)
             if isinstance(v, list) and not any(isinstance(x, (Node, tuple)) for x in v):
                 return [Node(item.name, dict(attrs), [x]) for x in v]  # array: one element per item
+            if not isinstance(v, list):
+                children = [] if v is None or v == "" else [v]
+                return [Node(item.name, attrs, children)]
         children = [c for ch in item.children for c in instantiate(ch, values)]
         return [Node(item.name, attrs, children)]
     return [item]
