@@ -1,11 +1,14 @@
 """Windows inventory, compatibility cache and resource usage inside the image worker."""
 import re
+import struct
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from analizator.artifacts.regf import Hive, display, num, timestamp
+from analizator.artifacts.windows_links import MAX_LINK, Cursor, automatic, custom, shell_link
+from analizator.artifacts.windows_prefetch import MAX_PF, prefetch
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.preview.ese_db import catalog, rows
@@ -144,21 +147,79 @@ def srum(src: Source) -> Iterator[Artifact]:
                 "records": count, "table": table.name, "dirty": header.state != 3})
 
 
+_SIZES = {"lnk": MAX_LINK, "pf": MAX_PF, "automaticdestinations-ms": 8 << 20,
+          "customdestinations-ms": 8 << 20}
+
+
+def _recent(src: Source, ext: str, data: bytes) -> Iterator[Artifact]:
+    if ext == "pf":
+        details = prefetch(data)
+        yield Artifact(MODULE, "prefetch", src.name, details["last_run_ns"], {"severity": "info", **details})
+        return
+    if ext == "lnk":
+        yield Artifact(MODULE, "lnk", src.name, None, {"severity": "info", **shell_link(Cursor(data))})
+        return
+    auto = ext == "automaticdestinations-ms"
+    app = src.name.replace(chr(92), "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    for entry in automatic(data) if auto else custom(data):
+        yield Artifact(MODULE, "jump_list_link", src.name, None, {
+            "severity": "info", "app_id": app[:128], "format": "automatic" if auto else "custom", **entry})
+
+
 def scan_activity(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
     sources = []
+    hive_limit = False
+    remaining = 256 << 20
+    files_left = 10000
+    links_left = 50000
+    warnings = 0
     for e in entries:
-        if e.kind != "file" or not e.allocated or e.size < 4096:
+        if e.kind != "file" or not e.allocated or e.size <= 0:
             continue
         path = e.path.replace("\\", "/").casefold()
         name = path.rsplit("/", 1)[-1]
-        if name in ("amcache.hve", "srudb.dat", "system"):
+        ext = name.rpartition(".")[2] if "." in name else ""
+        if ext in _SIZES:
+            if files_left <= 0 or links_left <= 0:
+                continue
+            files_left -= 1
+            try:
+                if e.size > _SIZES[ext] or e.size > remaining:
+                    raise ValueError("Windows activity file or volume byte limit")
+                remaining -= e.size
+                src = Source(fs, e.path, e.size)
+                data = src.read(0, src.size)
+                if len(data) != src.size:
+                    raise ValueError("short Windows activity read")
+                if ext == "pf" and data.startswith(b"MAM\x04"):
+                    output = int.from_bytes(data[4:8], "little")
+                    if output > min(MAX_PF, remaining):
+                        raise ValueError("Prefetch output byte limit")
+                    remaining -= output
+                for item in _recent(src, ext, data):
+                    yield item
+                    links_left -= 1
+                    if not links_left:
+                        break
+            except (ValueError, OSError, LookupError, OverflowError, TypeError, RecursionError, struct.error) as exc:
+                warnings += 1
+                if warnings <= 50:
+                    errors.append(f"{e.path}: {exc}"[:480])
+            if not files_left or not links_left:
+                errors.append("Windows activity: Prefetch/shortcut limit reached")
+            continue
+        if e.size >= 4096 and name in ("amcache.hve", "srudb.dat", "system"):
             if name == "system" and not path.endswith("/config/system") and path != "/system":
                 continue
             if len(sources) >= 128:
-                errors.append("Windows activity: hive/database limit")
-                break
+                if not hive_limit:
+                    errors.append("Windows activity: hive/database limit")
+                    hive_limit = True
+                continue
             sources.append((name, e.path, e.size))
     index: dict[str, list[tuple[str, int, str]]] = {}
+    if warnings > 50:
+        errors.append(f"Windows activity: {warnings - 50} additional warnings")
     for name, path, size in sorted(sources):
         src = Source(fs, path, size)
         try:
