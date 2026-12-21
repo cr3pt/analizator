@@ -341,7 +341,20 @@ class MainWindow(QMainWindow):
 
     def browse_image(self) -> None:
         path = pick_open(self, tr("Browse image (read-only, nothing is recorded)"))
-        if path and (path := self._unpacked(path) or "") and self.memory.take_evidence(path) is None:
+        if not path or not (path := self._unpacked(path) or ""):
+            return
+        try:
+            if sniff(path) == "ad1":
+                from analizator.gui.ad1_view import browse
+
+                browse(self, path, self._log)
+                return
+        except OpenCancelled:
+            return
+        except ERRORS as exc:
+            self._error(printable(str(exc)))
+            return
+        if self.memory.take_evidence(path) is None:
             self.load_image(path)
 
     def load_image(self, path: str) -> None:
