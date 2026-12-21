@@ -1,10 +1,12 @@
-"""AD1 tree and bounded preview requests. No evidence paths cross IPC."""
+"""AD1 tree, stream digests and bounded preview requests. No evidence paths cross IPC."""
 
 import base64
+from dataclasses import asdict
 from typing import Any, BinaryIO
 
 from analizator import __version__
 from analizator.contracts.types import Artifact
+from analizator.hashing import CHUNK, hash_chunks
 from analizator.ipc.messages import MAX_ID
 from analizator.worker.client import Channel, RemoteImage
 
@@ -31,9 +33,9 @@ class _Segment:
 
 
 def validate(p: Any) -> None:
-    if not isinstance(p, dict) or p.get("op") not in ("tree", "read"):
+    if not isinstance(p, dict) or p.get("op") not in ("tree", "read", "hash"):
         raise ValueError("invalid AD1 operation")
-    keys = {"size"} if p["op"] == "tree" else {"size", "key", "offset", "length"}
+    keys = {"size"} if p["op"] != "read" else {"size", "key", "offset", "length"}
     if set(p) != keys | {"op"} or any(
         type(p[k]) is not int or not 0 <= p[k] <= MAX_ID for k in keys
     ):
@@ -69,6 +71,31 @@ def main(inp: BinaryIO, out: BinaryIO, params: Any) -> int:
                     )
                 )
             ch.artifact(Artifact(TASK, "total", "/", None, {"count": len(items)}))
+        elif params["op"] == "hash":
+            for item in image.items:
+                if item.kind == 5:
+                    continue
+                digest = hash_chunks(
+                    image.read_at(item.key, offset, min(CHUNK, item.size - offset))
+                    for offset in range(0, item.size, CHUNK)
+                )
+                if digest.size != item.size:
+                    raise OSError("short AD1 stream")
+                ch.artifact(
+                    Artifact(
+                        TASK,
+                        "digest",
+                        "/",
+                        None,
+                        {
+                            "key": item.key,
+                            "parent": item.parent,
+                            "name": item.name,
+                            "kind": item.kind,
+                            **asdict(digest),
+                        },
+                    )
+                )
         else:
             raw = image.read_at(params["key"], params["offset"], params["length"])
             ch.artifact(

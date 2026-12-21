@@ -23,6 +23,7 @@ from analizator.cli_output import printable
 from analizator.gui.i18n import tr
 from analizator.gui.model import hexdump
 from analizator.gui.open_task import OpenCancelled, run_open
+from analizator.hashing import Digests
 from analizator.isolated_ad1 import IsolatedAD1, LogicalItem
 
 _KEY = Qt.ItemDataRole.UserRole
@@ -56,14 +57,25 @@ class AD1Files(QDialog):
         split.addWidget(self.hex)
         split.setSizes([440, 680])
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(tr("PREVIEW_NOTICE")))
+        layout.addWidget(
+            QLabel(tr("Outside the case. File hashes do not verify the entire image."))
+        )
         layout.addWidget(split)
+        self.digests: dict[int, Digests] = {}
+        self.hash_text = QPlainTextEdit()
+        self.hash_text.setReadOnly(True)
+        self.hash_text.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        self.hash_text.setMaximumHeight(96)
+        self.hash_text.hide()
+        layout.addWidget(self.hash_text)
         row = QHBoxLayout()
         layout.addLayout(row)
         self.preview = QPushButton(tr("Preview"))
         self.previous = QPushButton(tr("Previous"))
         self.next_page = QPushButton(tr("Next"))
-        for button in (self.preview, self.previous, self.next_page):
+        self.scan = QPushButton(tr("Hash all streams"))
+        self.scan.clicked.connect(self._scan)
+        for button in (self.preview, self.previous, self.next_page, self.scan):
             button.setAutoDefault(False)
             row.addWidget(button)
         self.selected: LogicalItem | None = None
@@ -92,8 +104,33 @@ class AD1Files(QDialog):
         self.preview.setEnabled(
             self.selected is not None and self.selected.kind != 5 and self.selected.size > 0
         )
+        self._show_hashes()
         self.previous.setEnabled(False)
         self.next_page.setEnabled(False)
+
+    def _show_hashes(self) -> None:
+        digest = self.digests.get(self.selected.key) if self.selected else None
+        self.hash_text.setVisible(digest is not None)
+        self.hash_text.setPlainText(
+            f"MD5     {digest.md5}\nSHA-1   {digest.sha1}\nSHA-256 {digest.sha256}"
+            if digest
+            else ""
+        )
+
+    def _scan(self) -> None:
+        self.digests.clear()
+        self._show_hashes()
+        self.scan.setText(tr("Hash all streams"))
+        try:
+            self.digests = run_open(self, tr("Hash all streams"), self.image.hash_streams, self.log)
+        except OpenCancelled:
+            return
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.hash_text.setPlainText(printable(str(exc)))
+            self.hash_text.show()
+            return
+        self.scan.setText(f"{tr('Hash all streams')} ({len(self.digests)})")
+        self._show_hashes()
 
     def _read(self, start: int) -> None:
         item = self.selected

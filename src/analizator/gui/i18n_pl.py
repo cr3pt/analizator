@@ -2,6 +2,9 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "Hash all streams": "Oblicz sumy wszystkich strumieni",
+    "Outside the case. File hashes do not verify the entire image.":
+        "Poza sprawą. Sumy plików nie potwierdzają integralności całego obrazu.",
     "Same rule and event": "Ta sama reguła i zdarzenie",
     "Logon succeeded": "Udane logowanie",
     "Logon failed": "Odmowa logowania",

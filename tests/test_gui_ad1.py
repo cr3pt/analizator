@@ -101,3 +101,33 @@ def test_disk_still_uses_normal_session(qt, tmp_path, monkeypatch):
     win.browse_image()
     assert opened == [str(path)]
     win.close()
+
+
+def test_hashes_follow_selection_and_clear_on_failure(qt, monkeypatch):
+    class Hashed(Image):
+        def hash_streams(self):
+            return {
+                102: ad1_view.Digests(16385, "0" * 32, "1" * 40, "2" * 64),
+                104: ad1_view.Digests(0, "3" * 32, "4" * 40, "5" * 64),
+            }
+
+    parent = QWidget()
+    dialog = ad1_view.AD1Files(parent, Hashed(), lambda _: None)
+    root = dialog.tree.topLevelItem(0)
+    root.setExpanded(True)
+    dialog.tree.setCurrentItem(root.child(0))
+    dialog.scan.click()
+    assert "2" * 64 in dialog.hash_text.toPlainText()
+    dialog.tree.setCurrentItem(root.child(1))
+    assert "5" * 64 in dialog.hash_text.toPlainText()
+
+    def fail(*args):
+        raise OSError("timeout")
+
+    monkeypatch.setattr(ad1_view, "run_open", fail)
+    dialog.scan.click()
+    assert dialog.hash_text.toPlainText() == "timeout"
+    dialog.tree.setCurrentItem(root.child(0))
+    assert not dialog.hash_text.toPlainText()
+    dialog.close()
+    parent.close()
