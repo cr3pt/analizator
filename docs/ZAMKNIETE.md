@@ -21,6 +21,8 @@ Pierwotnie oba warianty zamknięto z powodu braku próbek. Rozpoznawanie nagłó
 
 ### T-068b — walidacja czytnika wewnętrznego
 
-[Moduł AD1](../src/analizator/imageio/ad1.py) odczytuje drzewo i zakresy danych przez Blob. Obsługuje pojedynczy nieszyfrowany segment v4 z blokami zlib 64 KiB. Limity wynoszą 100 000 wpisów, 16 MiB nazw łącznie i 4 MiB na odczyt. Nazwy pozostają etykietami. Moduł nie weryfikuje integralności całego obrazu ani metadanych. Integracja z izolowanym procesem, widokiem Pliki i skanowaniem pozostaje otwarta.
+[Moduł AD1](../src/analizator/imageio/ad1.py) odczytuje drzewo i zakresy danych przez Blob. Obsługuje pojedynczy nieszyfrowany segment v4 z blokami zlib 64 KiB. Limity wynoszą 100 000 wpisów, 16 MiB nazw łącznie i 4 MiB na odczyt. Nazwy pozostają etykietami. Moduł nie weryfikuje integralności całego obrazu ani metadanych. [Sesja AD1](../src/analizator/isolated_ad1.py) zleca odczyt drzewa i podglądu izolowanemu procesowi. Każdy podgląd do 512 KiB uruchamia osobny proces i ponownie indeksuje drzewo. Brak izolacji blokuje odczyt. Widok Pliki i skanowanie pozostają poza zakresem.
 
 Do testu użyto [próbki FTK Imager 4.7.3.61 i manifestu](https://github.com/abrignoni/ewfprobe/tree/d4d263dc060bf42424eaa5bfa376746bd4673f8b/tests/fixtures/ad1). Ustaw `ANALIZATOR_TEST_AD1` na ścieżkę do `lean-multi-ntfs-c9.ad1` i uruchom `python -m pytest tests/test_ad1.py`. Test porównuje 7 rozmiarów i sum SHA-1 z manifestem. Dla strumienia alternatywnego i usuniętego wpisu sprawdza strukturę oraz odczyt bez niezależnej sumy. Bez zmiennej środowiskowej uruchamiają się tylko testy syntetyczne.
+
+Test IPC w pamięci korzysta z tej samej próbki. Aby sprawdzić pełną ścieżkę z izolacją systemową, ustaw `ANALIZATOR_TEST_AD1_SANDBOX` na ścieżkę do próbki i uruchom `python -m pytest tests/test_ad1.py -k multi_sandbox` na hoście z działającą izolacją. Test wymaga odczytu przez proces roboczy i nie wyłącza ochrony.

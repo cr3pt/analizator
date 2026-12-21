@@ -2,11 +2,28 @@ import hashlib
 import os
 import struct
 import zlib
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 
+from analizator import isolated_ad1 as session
+from analizator.contracts.types import Artifact
 from analizator.imageio.ad1 import AD1
+from analizator.ipc.frames import read_frame, write_frame
+from analizator.ipc.messages import (
+    WORKER_TO_PARENT,
+    ArtifactMsg,
+    Done,
+    Hello,
+    ProtocolError,
+    ReadRequest,
+    ReadResult,
+    decode,
+    encode,
+)
+from analizator.worker.supervisor import WorkerResult
+from analizator.worker.tasks import ad1 as task
 
 
 class Memory:
@@ -141,3 +158,131 @@ def test_short_read():
     reader = AD1(blob)
     with pytest.raises(ValueError, match="truncated"):
         reader.read_at(92, 65536, 1)
+
+
+def _loopback(module, limits, on_read, *, params, sandbox, on_artifact=None):
+    """Replay the single cached window of a tiny fixture through the real wire codec."""
+    assert sandbox is True and module == task.TASK
+    assert set(params) <= {"size", "op", "key", "offset", "length"}
+    inp, out = BytesIO(), BytesIO()
+    request = ReadRequest(1, 0, params["size"])
+    write_frame(inp, encode(ReadResult(1, on_read(request))))
+    inp.seek(0)
+    assert task.main(inp, out, params) == 0
+    out.seek(0)
+    messages = []
+    while (frame := read_frame(out)) is not None:
+        messages.append(decode(frame, WORKER_TO_PARENT))
+    assert isinstance(messages[0], Hello)
+    assert messages[1] == request
+    assert isinstance(messages[-1], Done)
+    results = []
+    for msg in messages[2:-1]:
+        assert isinstance(msg, ArtifactMsg)
+        if on_artifact:
+            on_artifact(msg.artifact)
+        else:
+            results.append(msg.artifact)
+    return WorkerResult("ok", tuple(results))
+
+
+def test_session_ipc(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.ad1"
+    path.write_bytes(sample())
+    monkeypatch.setattr(session, "run_worker", _loopback)
+    with session.IsolatedAD1(str(path)) as image:
+        assert image.items == (session.LogicalItem(92, 0, "../label", 0, 65539),)
+        assert image.read_at(92, 65535, 99) == b"AXYZ"
+        assert image.read_at(92, 65539, 1) == b""
+        with pytest.raises(ValueError):
+            image.read_at(92, 0, 524289)
+        with pytest.raises(KeyError):
+            image.read_at(88, 0, 1)
+        monkeypatch.setattr(
+            session,
+            "run_worker",
+            lambda *a, **kw: WorkerResult(
+                "ok", (Artifact(task.TASK, "data", "/", None, {"bytes": "YQ=="}),)
+            ),
+        )
+        with pytest.raises(ProtocolError):
+            image.read_at(92, 0, 3)
+    with pytest.raises(ValueError):
+        image.read_at(92, 0, 1)
+
+
+@pytest.mark.parametrize("failure", ["sandbox", "partial", "duplicate", "orphan", "count"])
+def test_failed_tree_closes_blob(monkeypatch, failure):
+    blob = Memory(sample())
+    monkeypatch.setattr(session, "FileBlob", lambda _: blob)
+
+    def invalid(*args, on_artifact, sandbox, **kwargs):
+        assert sandbox
+        if failure == "sandbox":
+            return WorkerResult("sandbox")
+        item = Artifact(
+            task.TASK,
+            "item",
+            "/",
+            None,
+            {
+                "key": 92,
+                "parent": 55 if failure == "orphan" else 0,
+                "kind": 0,
+                "size": 65539,
+                "name": "x",
+            },
+        )
+        on_artifact(item)
+        if failure == "duplicate":
+            on_artifact(item)
+        if failure == "count":
+            on_artifact(Artifact(task.TASK, "total", "/", None, {"count": 2}))
+        return WorkerResult("ok")
+
+    monkeypatch.setattr(session, "run_worker", invalid)
+    with pytest.raises((OSError, ProtocolError)):
+        session.IsolatedAD1("synthetic.ad1")
+    assert blob.closed
+
+
+@pytest.mark.parametrize(
+    "patch", [{"length": True}, {"offset": -1}, {"length": 524289}, {"path": "host"}]
+)
+def test_bad_request(patch):
+    with pytest.raises(ValueError):
+        task.validate({"op": "read", "size": 800, "key": 92, "offset": 0, "length": 1, **patch})
+
+
+def _check_multi_session(path: str):
+    with session.IsolatedAD1(path) as image:
+        assert len(image.items) == 15
+        by_name = {item.name: item for item in image.items}
+        assert by_name["extra"].parent == by_name["readme.txt"].key
+        key = by_name["pattern-100k.bin"].key
+        data = image.read_at(key, 0, 102400)
+        assert (
+            hashlib.sha1(data, usedforsecurity=False).hexdigest()
+            == "7e273ecc3a5e329add28f1a9220f3359cc9c3b21"
+        )
+        assert image.read_at(key, 65530, 20) == data[65530:65550]
+
+
+def test_multi_ipc(monkeypatch):
+    path = os.environ.get("ANALIZATOR_TEST_AD1")
+    if not path:
+        pytest.skip("Set ANALIZATOR_TEST_AD1 to lean-multi-ntfs-c9.ad1")
+    assert Path(path).stat().st_size == 35556
+    assert (
+        hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        == "793d0a2e9e50c06ffab827de51db4a42d3bb22e22e4e4470484aa10b4a311415"
+    )
+    monkeypatch.setattr(session, "run_worker", _loopback)
+    _check_multi_session(path)
+
+
+def test_multi_sandbox():
+    path = os.environ.get("ANALIZATOR_TEST_AD1_SANDBOX")
+    if not path:
+        pytest.skip("Set ANALIZATOR_TEST_AD1_SANDBOX on a sandbox-capable host")
+    _check_multi_session(path)
