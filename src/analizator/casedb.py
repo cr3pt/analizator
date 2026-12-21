@@ -12,6 +12,7 @@ from analizator.private_output import private_file
 if TYPE_CHECKING:
     from analizator.contracts.types import Artifact, ImageInfo
     from analizator.hashing import Digests
+    from analizator.isolated_ad1 import LogicalItem
 
 MIGRATIONS = [
     """
@@ -94,6 +95,50 @@ class CaseDB:
                  d and d.sha256, time.time_ns()),
             )
         return int(cur.lastrowid or 0)
+
+    def store_ad1(self, path: str, container: Digests, items: Iterable[LogicalItem],
+                  streams: dict[int, Digests]) -> tuple[int, bool]:
+        """Commit the evidence and its entire logical tree together, once per path and SHA-256."""
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            existing = self._db.execute(
+                "SELECT id FROM evidence WHERE format='ad1' AND path=? AND sha256=?",
+                (path, container.sha256),
+            ).fetchone()
+            if existing:
+                return int(existing[0]), False
+            cur = self._db.execute(
+                "INSERT INTO evidence (path, format, size, md5, sha1, sha256, added_ns)"
+                " VALUES (?, 'ad1', ?, ?, ?, ?, ?)",
+                (path, container.size, container.md5, container.sha1, container.sha256, time.time_ns()),
+            )
+            eid = int(cur.lastrowid or 0)
+            remaining = set(streams)
+            seen: set[int] = set()
+            for item in items:
+                if item.key in seen or (item.parent and item.parent not in seen):
+                    raise ValueError("invalid AD1 tree")
+                seen.add(item.key)
+                data: dict[str, object] = {
+                    "evidence_id": eid, "item_id": item.key, "parent_id": item.parent,
+                    "name": item.name, "item_type": item.kind, "size": item.size,
+                }
+                kind = "ad1_folder"
+                if item.kind != 5:
+                    d = streams.get(item.key)
+                    if d is None or d.size != item.size:
+                        raise ValueError("incomplete AD1 stream hashes")
+                    remaining.remove(item.key)
+                    data.update(md5=d.md5, sha1=d.sha1, sha256=d.sha256)
+                    kind = "ad1_stream"
+                self._db.execute(
+                    "INSERT INTO artifacts (module,kind,source_path,data,attack)"
+                    " VALUES ('imageio.ad1',?,?,?,'[]')",
+                    (kind, f"ad1://{eid}/{item.key}", json.dumps(data, sort_keys=True)),
+                )
+            if remaining or not seen:
+                raise ValueError("inconsistent AD1 scan")
+            return eid, True
 
     def list_evidence(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self._db.execute("SELECT * FROM evidence ORDER BY id")]
