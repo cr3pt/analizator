@@ -1,0 +1,36 @@
+use pyo3::prelude::*;
+use std::fmt::Write;
+
+#[pyfunction]
+fn sid(data: &[u8]) -> String {
+    if data.len() < 8 {
+        return data.iter().map(|b| format!("{b:02x}")).collect();
+    }
+    let authority = data[2..8].iter().fold(0u64, |v, &b| (v << 8) | u64::from(b));
+    let mut result = format!("S-{}-{authority}", data[0]);
+    for part in data[8..].chunks_exact(4).take(usize::from(data[1])) {
+        let value = u32::from_le_bytes([part[0], part[1], part[2], part[3]]);
+        let _ = write!(result, "-{value}");
+    }
+    result
+}
+
+#[pyfunction]
+fn guid(data: &[u8]) -> PyResult<String> {
+    let Some(b) = data.first_chunk::<16>() else {
+        return Err(pyo3::exceptions::PyValueError::new_err("short GUID"));
+    };
+    Ok(format!(
+        "{{{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
+        b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6],
+        b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
+    ))
+}
+
+#[pymodule]
+fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("API_VERSION", 1)?;
+    m.add_function(wrap_pyfunction!(sid, m)?)?;
+    m.add_function(wrap_pyfunction!(guid, m)?)?;
+    Ok(())
+}

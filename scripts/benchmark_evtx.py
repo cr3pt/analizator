@@ -13,6 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from analizator.artifacts import evtx_binxml
 from analizator.artifacts.evtx_file import iter_file
 from analizator.detect.evtx_rules import Pack
 from scripts.check_evtx_public import selections
@@ -111,6 +112,7 @@ def benchmark(runs: int) -> dict[str, Any]:
         if pack.skipped or pack.incomplete:
             raise ValueError(f"incomplete {name} scan")
     return {
+        "binxml_scalars": "rust" if evtx_binxml._NATIVE is not None else "python",
         "python": platform.python_version(),
         "system": platform.system(),
         "machine": platform.machine(),

@@ -1,7 +1,7 @@
 # FILE: src/analizator/artifacts/evtx_binxml.py
 """Binary XML of Windows Event Logs (T-056a): tokens, templates, substitution values.
 
-Own pure-Python parser (libevtx-python has no wheels for the Python we ship). A record is a
+Python parser with optional Rust scalar decoding (libevtx-python has no wheels for the Python we ship). A record is a
 template instance: the template (element tree with substitution slots) is parsed once per chunk
 and cached, each record only decodes its substitution array. Everything is bounds-checked;
 offsets are chunk-relative (the evidence is hostile). Layout per libyal's libevtx documentation.
@@ -9,8 +9,21 @@ offsets are chunk-relative (the evidence is hostile). Layout per libyal's libevt
 import struct
 import uuid
 from dataclasses import dataclass, field
+from importlib import import_module
 from typing import Any
 
+
+def _load_native() -> Any:
+    try:
+        module = import_module("analizator_evtx")
+    except (ImportError, OSError):
+        return None
+    if getattr(module, "API_VERSION", None) != 1:
+        return None
+    return module if all(callable(getattr(module, fn, None)) for fn in ("sid", "guid")) else None
+
+
+_NATIVE = _load_native()
 MAX_DEPTH = 64
 MAX_NODES = 20_000
 FILETIME_EPOCH = 11_644_473_600
@@ -95,7 +108,11 @@ def value(vtype: int, b: bytes) -> Any:
     if vtype == 0x0D:
         return bool(int.from_bytes(b[:4], "little")) if b else None
     if vtype == 0x0F:
-        return GuidValue("{" + str(uuid.UUID(bytes_le=b[:16])).upper() + "}") if len(b) >= 16 else b.hex()
+        if len(b) < 16:
+            return b.hex()
+        if _NATIVE is not None and type(b) is bytes:
+            return GuidValue(_NATIVE.guid(b))
+        return GuidValue("{" + str(uuid.UUID(bytes_le=b[:16])).upper() + "}")
     if vtype == 0x10:
         return f"0x{int.from_bytes(b, 'little'):0{len(b) * 2}x}"
     if vtype == 0x11:
@@ -104,7 +121,7 @@ def value(vtype: int, b: bytes) -> Any:
         y, mo, _, d, h, mi, s, ms = struct.unpack_from("<8H", b)
         return f"{y:04d}-{mo:02d}-{d:02d}T{h:02d}:{mi:02d}:{s:02d}.{ms:03d}Z"
     if vtype == 0x13:
-        return _sid(b)
+        return _NATIVE.sid(b) if _NATIVE is not None and type(b) is bytes else _sid(b)
     return b.hex().upper()
 
 

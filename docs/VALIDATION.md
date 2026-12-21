@@ -103,3 +103,29 @@ do optymalizacji. W pierwszej kolejności warto zmierzyć przetwarzanie całego 
 EVTX z uwzględnieniem kosztu konwersji do obiektów Pythona. Zachowaj izolację procesu,
 limity i testy uszkodzonych danych. Przed włączeniem modułu natywnego porównaj
 wyniki z Pythonem także na innych próbkach i przetestuj ścieżkę bez rozszerzenia.
+
+## R2 — opcjonalny moduł Rust do SID i GUID w BinXML
+
+Podstawowa instalacja pozostaje przy Pythonie. Aby zbudować osobne rozszerzenie,
+zainstaluj Rust i Cargo na maszynie budującej. W aktywnym środowisku CPython 3.15
+z Analizatorem uruchom z katalogu repozytorium:
+
+```sh
+python -m pip install "maturin>=1.12,<2"
+maturin build --release --locked --manifest-path rust/evtx/Cargo.toml -i python
+```
+
+Zainstaluj konkretny wygenerowany plik poleceniem `python -m pip install ŚCIEŻKA_DO_WHEEL`.
+Użyj osobnych kompilacji dla systemu, architektury i wersji CPython (macOS, Windows, Linux).
+Instalacja gotowego pliku nie wymaga kompilatora. Uruchom aplikację ponownie.
+Brak modułu, błąd ładowania biblioteki lub niezgodne API pozostawiają dekoder Python.
+Powrót do niego umożliwia `python -m pip uninstall analizator-evtx`.
+Moduł przetwarza bajty w procesie dekodera. Nie otwiera plików ani nie zmienia izolacji.
+
+Uruchom `python -m scripts.benchmark_evtx --runs 10` przed instalacją i po niej.
+Sprawdź pole `binxml_scalars` i zgodność wyników. Testy `tests/test_evtx_rust.py`
+obejmują błędne długości, typy wyników i porównanie pełnych zdarzeń.
+W próbie lokalnej na Linux x86_64 (CPython 3.15.3, Rust 1.100.1, maturin 1.16.0)
+wykonano 10 par odczytów tej samej próbki R1 z pamięci, zmieniając kolejność wariantów.
+Mediana czasu dekodowania wyniosła 368,15 ms w Pythonie i 326,43 ms z rozszerzeniem.
+Wynik dotyczy tej próbki i hosta. Pozostałe etapy dekodera działają w Pythonie.
