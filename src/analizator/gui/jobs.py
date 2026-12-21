@@ -119,6 +119,10 @@ def _tz(tz: str | None) -> list[str]:
     return ["--tz", tz] if tz else []
 
 
+def ad1_job(case: str, image: str, examiner: str | None = None) -> Job:
+    return Job(f"Add AD1 {Path(image).name}", ("add-ad1", *_case(case, examiner), "--", image))
+
+
 def hash_job(case: str, image: str, examiner: str | None = None, unlock: Unlock | None = None) -> Job:
     """Adds the image to the case: hashes it and records it as evidence. Only a DMG password applies."""
     if unlock and unlock.kind != "password":
