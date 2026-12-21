@@ -1,4 +1,4 @@
-"""Cross-check native selections against the public python-evtx fixture in tests/data."""
+"""Cross-check native selections and ordered correlations against the public python-evtx fixture in tests/data."""
 import gzip
 import hashlib
 from importlib.util import find_spec
@@ -24,6 +24,18 @@ LIVE_DIGESTS: dict[int | None, str] = {
 }
 
 
+# (count, SHA-256 of sorted login:privilege record pairs), by window in seconds.
+PAIR_RESULTS = {
+    1: (147, "0333fa32dc4fc42d7681c9eb91b6fb0875e86ce389d07c6e50d0aa2840787f53"),
+    5: (253, "97a6152593e7834d0cc9afff300a685e4f05c56a3e0da7edcff06092704a0acd"),
+}
+
+
+def pair_result(pairs: list[tuple[int, int]]) -> tuple[int, str]:
+    text = ",".join(f"{a}:{b}" for a, b in sorted(pairs))
+    return len(pairs), hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
 def digest(ids: list[int]) -> str:
     return hashlib.sha256(",".join(map(str, sorted(ids))).encode("ascii")).hexdigest()
 
@@ -36,21 +48,44 @@ class PublicLogons(TestCase):
         data = gzip.decompress(SAMPLE.read_bytes())
         self.assertEqual(hashlib.sha256(data).hexdigest(), SHA256)
         ids: dict[int | None, list[int]] = {kind: [] for kind in LIVE_DIGESTS}
+        filetime = import_module("Evtx.Nodes").FiletimeTypeNode
+        events = []
         for chunk in import_module("Evtx.Evtx").FileHeader(data, 0).chunks():
             for record in chunk.records():
                 root = ElementTree.fromstring(record.xml())
-                if root.findtext("./{*}System/{*}EventID") != "4624":
+                eid = root.findtext("./{*}System/{*}EventID")
+                if eid not in ("4624", "4672"):
                     continue
                 rid = int(root.findtext("./{*}System/{*}EventRecordID") or "")
-                ids[None].append(rid)
                 fields = {d.get("Name"): d.text for d in root.findall("./{*}EventData/{*}Data")}
+                # These templates have one FILETIME. Avoid rounding via datetime or XML.
+                stamp, = (v.unpack_qword(0) for v in record.root().substitutions() if isinstance(v, filetime))
+                prefix = "Target" if eid == "4624" else "Subject"
+                group = (root.findtext("./{*}System/{*}Computer"), fields[prefix + "UserName"],
+                         fields[prefix + "LogonId"])
+                events.append((stamp, rid, eid, group))
+                if eid != "4624":
+                    continue
+                ids[None].append(rid)
                 if fields["TargetUserName"] == "SYSTEM":
                     for kind in (0, 5, 10):
                         if fields["LogonType"] == str(kind):
                             ids[kind].append(rid)
         self.assertEqual({k: digest(v) for k, v in ids.items()}, LIVE_DIGESTS)
 
-    def test_native_formats_preserve_recovered_records(self) -> None:
+        # Exhaustive reference join, independent of the scanner's sliding window.
+        for seconds, expected in PAIR_RESULTS.items():
+            pairs = []
+            for ts, end, kind_id, key in events:
+                if kind_id != "4672":
+                    continue
+                earlier = [(t, n) for t, n, k, g in events if k == "4624" and g == key
+                           and 0 < ts - t <= seconds * 10_000_000]
+                if earlier:
+                    pairs.append((max(earlier)[1], end))
+            self.assertEqual(pair_result(pairs), expected)
+
+    def native_rows(self) -> list[dict[str, Any]]:
         data = gzip.decompress(SAMPLE.read_bytes())
         self.assertEqual(hashlib.sha256(data).hexdigest(), SHA256)
         errors: list[str] = []
@@ -61,6 +96,34 @@ class PublicLogons(TestCase):
         ]
         self.assertEqual(errors, [])
         self.assertEqual(len(rows), 2286)
+        return rows
+
+    def test_live_ordered_aliases(self) -> None:
+        rows = [r for r in self.native_rows() if not r["data"]["recovered"]]
+        rows.sort(key=lambda r: (r["timestamp_ns"], r["data"]["record_id"]))
+        records = {r["id"]: r["data"]["record_id"] for r in rows}
+        for seconds, expected in PAIR_RESULTS.items():
+            with self.subTest(seconds=seconds):
+                pack = Pack()
+                for name, eid in (("login", 4624), ("privileges", 4672)):
+                    pack.add({"title": name, "name": name, "detection": {
+                        "s": {"EventID": eid}, "condition": "s"}}, name)
+                pack.add({"title": "pair", "correlation": {
+                    "type": "temporal_ordered", "rules": ["login", "privileges"],
+                    "timespan": f"{seconds}s", "group-by": ["Computer", "account", "session"],
+                    "aliases": {"account": {"login": "TargetUserName", "privileges": "SubjectUserName"},
+                                "session": {"login": "TargetLogonId", "privileges": "SubjectLogonId"}},
+                }}, "pair")
+                pairs = []
+                for hit in pack.match(rows):
+                    first, last = hit.data["artifact_ids"]
+                    self.assertEqual(last, hit.data["artifact_id"])
+                    pairs.append((records[first], records[last]))
+                self.assertFalse(pack.skipped)
+                self.assertEqual(pair_result(pairs), expected)
+
+    def test_native_formats_preserve_recovered_records(self) -> None:
+        rows = self.native_rows()
 
         # Record numbers alone cannot distinguish these 11 recovered logons from live ones.
         logons = [(r["id"], r["data"]) for r in rows if r["data"]["event_id"] == 4624]
