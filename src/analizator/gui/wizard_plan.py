@@ -16,7 +16,7 @@ from analizator.commands_fs import _check_tz
 from analizator.gui import jobs
 from analizator.gui import memory_open as mo
 from analizator.gui.i18n import tr
-from analizator.imageio import check_not_archive, sniff
+from analizator.imageio import check_not_archive, check_not_logical, sniff
 
 SOURCES = ("case", "image", "device")  # evidence already in the case | image file | device to acquire
 MEMORY = "memory"  # Plan.source when the evidence picked is a memory dump (T-059h): no disk steps
@@ -26,7 +26,7 @@ FORMAT_NAMES = {
     ENCRYPTED: "Apple DMG (encrypted)", "sparseimage": "Apple sparse image", "sparsebundle": "Apple sparse bundle",
     "vdi": "VirtualBox VDI", "hds": "Parallels HDS",
     "vmdk": "VMware VMDK", "vmdk-descriptor": "VMware VMDK (descriptor)", "vhd": "Microsoft VHD",
-    "vhdx": "Microsoft VHDX", "qcow2": "QEMU qcow2", "logical": "logical archive",
+    "vhdx": "Microsoft VHDX", "qcow2": "QEMU qcow2", "logical": "EnCase L01/Lx01", "ad1": "FTK AD1",
 }
 DEVICE_HINT = {
     "darwin": "macOS: /dev/rdiskN (diskutil list; Full Disk Access and sudo are needed)",
@@ -114,8 +114,7 @@ def check_image(path: str) -> str:
         raise ValueError(f"cannot read {p}: {exc}") from exc
     if kind == "archive":
         check_not_archive(str(p))
-    if kind == "logical":
-        raise ValueError("this is a logical archive (collect); open the files it lists instead")
+    check_not_logical(kind)
     return kind
 
 
