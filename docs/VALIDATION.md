@@ -45,6 +45,12 @@ Obrazy z log2timeline/dfvfs (Apache-2.0, tests/data/README.md): APFS i HFS+ zapi
 - .sparseimage z hdiutil (macOS 27, APFS, pasma 4 KiB, 3 dodatkowe naglowki indeksu): pliki APFS przez workera; SHA-256 losowe.bin zgodne z Makiem przed wyzerowaniem (tests/test_mac_samples.py)
 - BitLocker (T-058): 20 wolumenow z testow cryptsetup (Windows 10/11 i 7 To Go; AES-XTS/CBC 128/256, CBC + Elephant, sektory 4K, klucz startowy .BEK, clear key, dwa klucze odzyskiwania, haslo Unicode) odszyfrowane z SHA-256 zgodnym z cryptsetup; dfvfs bdetogo.raw (Windows 7 To Go, FAT): plik /passwords.txt czytany przez pytsk3. Obrazy poza repo: scripts/fetch_bitlocker_samples.sh
 
+## NTFS – indeks katalogu i usunięte rekordy
+
+`python -m pytest -q tests/test_ntfs_indexes.py -k directory_i30` wymaga pytsk3. Test wykorzystuje [obraz ntfs_idx.raw.gz](../tests/data/ntfs_idx.raw.gz) utworzony przez [skrypt ntfs-3g](../scripts/ntfs_index_fixture.sh). Skrypt tworzy 40 plików w katalogu `/d`, a następnie usuwa `f29` i `f30`.
+
+Na pytsk3 20261210 lista 38 aktywnych nazw i numerów rekordów zgadza się z odczytem jednego bloku INDX atrybutu `$I30` po korekcie sektorów. TSK zwraca też obie nazwy jako nieprzydzielone. Natywny skaner `$MFT` odnajduje ścieżki `/d/f29` i `/d/f30` w rekordach 93 i 94 z danymi rezydentnymi. Sama obecność nazwy w wyniku TSK nie potwierdza jej odzyskania z wolnej części indeksu.
+
 ## Nadal niezwalidowane
-NTFS (usuniete wpisy, $I30), XFS (pytsk3 nie otwiera xfs.raw), APFS w GPT z hdiutil i added time (tests/test_apfs_real.py na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle/.sparseimage z hdiutil na nowym macOS (T-008b), VHD stalego rozmiaru z Hyper-V.
+NTFS (wielopoziomowe drzewa $I30, odzyskiwanie nazw z wolnej części INDX i ponowne użycie usuniętych rekordów na rzeczywistych woluminach), XFS (pytsk3 nie otwiera xfs.raw), APFS w GPT z hdiutil i added time (tests/test_apfs_real.py na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle/.sparseimage z hdiutil na nowym macOS (T-008b), VHD stalego rozmiaru z Hyper-V.
 Obrazy do tych formatow trzeba przygotowac na maszynie z odpowiednimi narzedziami (mkntfs/ntfs-3g, mkfs.vfat+mtools, hdiutil); wklej wynik `pytest -m integration -v`, a dopisze testy.

@@ -141,3 +141,49 @@ def test_scan_through_worker(tmp_path, capsys):
     assert main(["scan", str(raw), "--case", case, "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["artifacts"]["ntfsindex"] == 1 + 28 + 3 + 2
+
+
+def test_directory_i30_and_deleted_mft_records(tmp_path):
+    """scripts/ntfs_index_fixture.sh creates f1..f40 and unlinks f29 and f30."""
+    from analizator.artifacts.ntfs_mft import scan_mft
+    from analizator.artifacts.ntfs_record import apply_fixup
+
+    fs, _ = _fs(tmp_path)
+    deleted = {"/d/f29": 93, "/d/f30": 94}
+    live = {f"/d/f{i}": 64 + i for i in range(1, 41) if i not in (29, 30)}
+    children = list(fs.direct_children("/d"))
+    assert {e.path: e.inode for e in children if e.allocated} == live
+    assert sorted(e.path for e in children if not e.allocated) == sorted(deleted)
+
+    # This fixture has a single INDX leaf. Its first eight entry bytes hold
+    # a file reference, unlike the generic view indexes tested above.
+    root = fs.read_attr("/d", 0x90, "$I30", 4096)
+    assert root and struct.unpack_from("<III", root) == (0x30, 1, 4096)
+    bitmap = fs.read_attr("/d", 0xB0, "$I30", 4096)
+    assert bitmap and int.from_bytes(bitmap, "little") == 1
+    raw = fs.read_attr("/d", 0xA0, "$I30", 8192)
+    assert raw and len(raw) == 4096
+    block = apply_fixup(raw, b"INDX")
+    first, used = struct.unpack_from("<II", block, 24)
+    pos, end = 24 + first, 24 + used
+    assert pos < end <= len(block)
+    indexed = []
+    while pos < end:
+        ref, size, key_size, flags = struct.unpack_from("<QHHH", block, pos)
+        assert 16 <= size <= end - pos
+        if flags & 2:
+            assert pos + size == end
+            break
+        assert 66 <= key_size <= size - 16
+        length = block[pos + 80] * 2
+        assert 66 + length == key_size
+        name = block[pos + 82:pos + 82 + length].decode("utf-16-le")
+        indexed.append(("/d/" + name, ref & ((1 << 48) - 1)))
+        pos += size
+    assert sorted(indexed) == sorted(live.items())
+
+    errors: list[str] = []
+    removed = [a for a in scan_mft(fs, [], errors) if a.kind == "mft_deleted"]
+    assert errors == []
+    assert sorted((a.source_path, a.data["record"]) for a in removed) == sorted(deleted.items())
+    assert all(not a.data["in_use"] and a.data["resident_data"] for a in removed)
