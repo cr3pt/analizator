@@ -11,11 +11,23 @@ Testy same sie pomijaja (skip), gdy brakuje pytsk3/pyewf/PySide6 albo mke2fs/deb
 - CLI end-to-end: ls -r, hash, scan, timeline, audit-verify na prawdziwym pytsk3
 - stan wzorcowy obrazu potwierdzony niezaleznie przez debugfs (test_fixture_ground_truth_via_debugfs)
 
-## T-008: tests/test_ewf_real.py (E01, opt-in)
-Potrzebny prawdziwy obraz E01 i SHA-256 jego danych (np. opublikowany hash dostawcy obrazu albo `ewfexport -f raw` + `sha256sum`):
-`ANALIZATOR_TEST_E01=/sciezka/obraz.E01 ANALIZATOR_TEST_E01_SHA256=<hex> pytest -m integration tests/test_ewf_real.py -v`
-Test sprawdza hash danych przez EwfImage i zgodnosc zapisanych w obrazie MD5/SHA-1 (jesli pyewf je zwraca).
-Niepotwierdzone bez tego testu: nazwy metod pyewf (seek_offset, read_buffer, get_hash_value, get_bytes_per_sector) i zachowanie na prawdziwych, wielosegmentowych obrazach oraz Ex01.
+## T-008 – E01, Ex01, VHD i VHDX
+
+Po instalacji dodatków `dev` i `e01` uruchom `python -m pytest -m integration tests/test_ewf_real.py -v -rs`. Dwa testy działają bez zewnętrznych obrazów.
+
+- Generator E01 zapisuje deterministyczne dane w co najmniej trzech segmentach. Test odczytuje całość przez ścieżkę i przez obiekty plikowe libewf. Sprawdza SHA-256 danych, zapisane MD5 i SHA-1, granice segmentów w odwrotnej kolejności oraz koniec nośnika. Nie uruchamia procesu roboczego.
+- Próbki `ext2.E01` i `ext2.vhdx.gz` z repozytorium zawierają ten sam wolumin 4 MiB. Test porównuje skróty z wzorcem qemu-img oraz odczyty z pozycji niewyrównanych do granicy sektora, również przy końcu nośnika.
+
+Dla niezależnych próbek podaj ścieżkę do obrazu lub pierwszego segmentu i znany SHA-256 logicznej zawartości nośnika. Skrót pliku kontenera nie jest właściwym wzorcem. Dla EWF można dodatkowo wymagać dokładnej liczby segmentów. Przykład dla trzech segmentów Ex01 w powłoce Bash, ze zmienną `SHA256` ustawioną na wartość od dostawcy próbki.
+
+```sh
+ANALIZATOR_TEST_EX01=/dane/dysk.Ex01 ANALIZATOR_TEST_EX01_SHA256="$SHA256" \
+ANALIZATOR_TEST_EX01_SEGMENTS=3 python -m pytest tests/test_ewf_real.py -k ex01 -v
+```
+
+Dostępne prefiksy to `ANALIZATOR_TEST_E01`, `ANALIZATOR_TEST_EX01`, `ANALIZATOR_TEST_VHD` i `ANALIZATOR_TEST_VHDX`. Do każdego dodaj zmienną z końcówką `_SHA256`. Test sprawdza format, odczyt po powrocie na początek, koniec dysku i pełny skrót. Dla EWF porównuje też dostępne skróty akwizycji. Używaj zaufanych próbek testowych, bo test wywołuje dekoder bezpośrednio.
+
+Na Pythonie 3.15.3 z libewf-python 20260924 sprawdzono wygenerowane segmenty E01 oraz próbki E01, VHD i VHDX z repozytorium. Pozostają do sprawdzenia niezależne zestawy wielosegmentowe E01 i Ex01 oraz dyski z Hyper-V.
 
 ## T-020c: tests/test_gui_qt.py (PySide6, tryb offscreen)
 `QT_QPA_PLATFORM=offscreen pytest tests/test_gui_qt.py -v`: leniwe rozwijanie drzewa, podglad hex/tekst/metadane, nazwy z sekwencjami sterujacymi, wszystkie QLabel w trybie PlainText, blad otwarcia obrazu bez awarii.
