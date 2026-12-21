@@ -1,8 +1,12 @@
 """Read-only logical AD1 session. Keep labels separate from host paths."""
 
 import base64
+import os
 import re
+import stat
+import struct
 from dataclasses import dataclass
+from pathlib import Path
 
 from analizator.contracts.types import Artifact
 from analizator.hashing import CHUNK, Digests, hash_chunks
@@ -37,16 +41,102 @@ def _hex(value: object, length: int) -> str:
     return value
 
 
-class IsolatedAD1:
-    def __init__(self, path: str):
-        require_worker_sandbox()
-        self._file = FileBlob(path)
-        self._items: dict[int, LogicalItem] = {}
+def _identity(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+class _Segments:
+    """Physical concatenation for IPC and hashing. Only fixed sibling names are allowed."""
+
+    def __init__(self, first: FileBlob, path: str, count: int, stride: int):
+        source = Path(path)
+        if (
+            source.suffix.lower() != ".ad1"
+            or not 2 <= count <= 128
+            or stride <= 512
+            or first.size != stride
+        ):
+            raise ValueError("AD1: invalid first segment or unsupported set size")
+        prefix = first.pread(44, 0)
+        self.parts = [first]
+        self.closed = False
+        self.stride = stride
+        self.snapshots = [_identity(first.stat())]
         try:
-            self._tree()
+            for number in range(2, count + 1):
+                sibling = source.with_suffix(source.suffix[:-1] + str(number))
+                info = sibling.lstat()
+                if not stat.S_ISREG(info.st_mode) or sibling.is_symlink() or sibling.is_junction():
+                    raise ValueError("AD1: unsafe segment path")
+                part = FileBlob(str(sibling), regular_only=True)
+                self.parts.append(part)
+                if _identity(info) != _identity(part.stat()):
+                    raise OSError("AD1 segment changed while opening")
+                expected = prefix[:24] + struct.pack("<I", number) + prefix[28:]
+                if part.pread(44, 0) != expected:
+                    raise ValueError("AD1: inconsistent segment header")
+                self.snapshots.append(_identity(info))
+                if not 512 < part.size <= stride or (number < count and part.size != stride):
+                    raise ValueError("AD1: invalid segment length")
+            self.size = sum(part.size for part in self.parts)
         except BaseException:
             self.close()
             raise
+
+    def check(self) -> None:
+        for part, before in zip(self.parts, self.snapshots, strict=True):
+            if before != _identity(part.stat()) or before != _identity(os.stat(part.name)):
+                raise OSError("AD1 segment changed during scan")
+
+    def pread(self, n: int, offset: int) -> bytes:
+        if offset < 0 or n < 0 or offset + n > self.size:
+            raise ValueError("AD1: physical range outside set")
+        result = bytearray()
+        while n:
+            index, within = divmod(offset, self.stride)
+            take = min(n, self.stride - within)
+            block = self.parts[index].pread(take, within)
+            if len(block) != take:
+                raise OSError("short AD1 segment read")
+            result.extend(block)
+            offset += take
+            n -= take
+        return bytes(result)
+
+    def close(self) -> None:
+        self.closed = True
+        for part in self.parts:
+            part.close()
+
+
+class IsolatedAD1:
+    def __init__(self, path: str):
+        require_worker_sandbox()
+        first = FileBlob(path)
+        self._file: FileBlob | _Segments = first
+        self._items: dict[int, LogicalItem] = {}
+        try:
+            # Probe only the fixed segment prefix. The worker validates the complete set.
+            prefix = first.pread(44, 0)
+            if len(prefix) == 44 and prefix[:16] == b"ADSEGMENTEDFILE\0":
+                number, count, stride, margin = struct.unpack_from("<IIQI", prefix, 24)
+                if number == 1 and count > 1 and margin == 512:
+                    self._file = _Segments(first, path, count, stride)
+            self._tree()
+            self._check_segments()
+        except BaseException:
+            self.close()
+            raise
+
+    @property
+    def segment_sizes(self) -> list[int]:
+        if isinstance(self._file, _Segments):
+            return [part.size for part in self._file.parts]
+        return [self._file.size]
+
+    def _check_segments(self) -> None:
+        if isinstance(self._file, _Segments):
+            self._file.check()
 
     def _handler(self) -> EvidenceReadHandler:
         return EvidenceReadHandler(self._file.size, lambda off, n: self._file.pread(n, off))
@@ -107,7 +197,7 @@ class IsolatedAD1:
         return tuple(self._items.values())
 
     def container_digests(self) -> Digests:
-        """Hash the complete physical segment through the same read-only handle as IPC."""
+        """Hash all physical segments in order, including their headers."""
         if self._file.closed:
             raise ValueError("closed AD1 session")
         result = hash_chunks(
@@ -116,6 +206,7 @@ class IsolatedAD1:
         )
         if result.size != self._file.size:
             raise OSError("short AD1 segment read")
+        self._check_segments()
         return result
 
     def hash_streams(self) -> dict[int, Digests]:
@@ -155,6 +246,7 @@ class IsolatedAD1:
         )
         if result.status != "ok" or result.errors or found.keys() != expected:
             raise OSError(f"AD1 scan incomplete ({result.status})")
+        self._check_segments()
         return found
 
     def read_at(self, key: int, offset: int, length: int) -> bytes:
@@ -198,6 +290,7 @@ class IsolatedAD1:
             raise ProtocolError("invalid AD1 encoding") from exc
         if len(raw) != expected:
             raise ProtocolError("invalid AD1 length")
+        self._check_segments()
         return raw
 
     def close(self) -> None:

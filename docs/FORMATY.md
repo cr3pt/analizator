@@ -21,7 +21,7 @@ W kreatorze **Otwórz dowód** wybierz obraz dysku lub zrzut RAM we właściwym 
 | Pamięć fizyczna | Płaski RAW, MEM, VMEM, LiME, nieskompresowany AVML v1, ELF core | Dla stanu VMware VMSS/VMSN wybierz odpowiadający mu VMEM. Skompresowany AVML wymaga wcześniejszej konwersji. |
 | Zrzuty awaryjne Windows | DMP pełny 32/64-bitowy, wybrane zrzuty 64-bitowe typu kernel i bitmap | Minidump MDMP zawiera pamięć wirtualną procesu. Nie obejmuje całego RAM. |
 
-**Granice obsługi.** [Obrazy logiczne L01, Lx01 i AD1](ZAMKNIETE.md) są rozpoznawane po sygnaturze. Kreator i czytnik dysków odrzucają je przed analizą partycji. Dla pojedynczego nieszyfrowanego segmentu AD1 v4 wybierz **Sprawa → Przeglądaj obraz (bez sprawy)**, aby zobaczyć drzewo plików i podgląd szesnastkowy. Dla RAM w E01 lub AFF4 przygotuj eksport RAW. Czytnik RAM nie dekompresuje `hiberfil.sys`.
+**Granice obsługi.** [Obrazy logiczne L01, Lx01 i AD1](ZAMKNIETE.md) są rozpoznawane po sygnaturze. Kreator i czytnik dysków odrzucają je przed analizą partycji. Dla nieszyfrowanego AD1 v4 (1–128 części) wskaż pierwszy plik `.ad1`. Wybierz **Sprawa → Przeglądaj obraz (bez sprawy)**, aby zobaczyć drzewo plików i podgląd szesnastkowy. Dla RAM w E01 lub AFF4 przygotuj eksport RAW. Czytnik RAM nie dekompresuje `hiberfil.sys`.
 
 ### Partycje i systemy plików
 

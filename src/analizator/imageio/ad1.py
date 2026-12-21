@@ -1,4 +1,4 @@
-"""Internal AD1 v4 reader for a single plain segment. Caller owns the Blob.
+"""Internal AD1 v4 reader for plain segments in physical order. Caller owns the Blob.
 
 Offsets are relative to the logical image. Names are labels only, including
 drive names and alternate streams. No path resolution or integrity verdict.
@@ -32,21 +32,40 @@ class AD1:
     def __init__(self, blob: Blob):
         self._blob = blob
         segment = blob.pread(44, 0)
-        if (
-            len(segment) != 44
-            or segment[:16] != b"ADSEGMENTEDFILE\0"
-            or struct.unpack_from("<II8xI", segment, 24) != (1, 1, _MARGIN)
-        ):
-            raise ValueError("AD1: expected a single segment")
+        if len(segment) != 44 or segment[:16] != b"ADSEGMENTEDFILE\0":
+            raise ValueError("AD1: invalid segment signature")
+        number, count, stride, margin = struct.unpack_from("<IIQI", segment, 24)
+        if number != 1 or margin != _MARGIN or not 1 <= count <= 128:
+            raise ValueError("AD1: invalid segment set")
+        self._payload = blob.size - _MARGIN
+        self._logical_size = blob.size - count * _MARGIN
+        if count > 1:
+            last = blob.size - (count - 1) * stride
+            if not _MARGIN < last <= stride:
+                raise ValueError("AD1: incomplete segment set")
+            self._payload = stride - _MARGIN
+            for index in range(1, count):
+                expected = segment[:24] + struct.pack("<I", index + 1) + segment[28:]
+                if blob.pread(44, index * stride) != expected:
+                    raise ValueError("AD1: inconsistent segment header")
         header = self._get(0, 92)
-        version, chunk, root, length = struct.unpack_from("<I4xI8xQI", header, 16)
+        version, chunk, metadata, root, length = struct.unpack_from("<I4xIQQI", header, 16)
         if (
             header[:16] != b"ADLOGICALIMAGE\0\0"
             or version != 4
             or chunk != _CHUNK
-            or root != 92 + length
+            or (metadata == 0 and root != 92 + length)
+            or (metadata != 0 and metadata != 92 + length)
         ):
             raise ValueError("AD1: unsupported logical header")
+        if metadata:
+            # Single-source FTK images may place a source-path record before the root.
+            size = struct.unpack_from("<I", self._get(metadata, 20), 16)[0]
+            if root != metadata + 20 + size:
+                raise ValueError("AD1: inconsistent source record")
+        footer = struct.unpack_from("<Q", header, 76)[0]
+        if footer and footer + 56 > self._logical_size:
+            raise ValueError("AD1: truncated image footer")
         self._items: dict[int, Item] = {}
         pending = [(root, 0)]
         budget = 16 << 20
@@ -66,7 +85,7 @@ class AD1:
                 table_end = start + 8 * (count + 2)
                 if (
                     start != key + 56 + n
-                    or not table_end < end <= blob.size - _MARGIN
+                    or not table_end < end <= self._logical_size
                     or struct.unpack("<QQ", self._get(start, 16)) != (count, table_end)
                     or int.from_bytes(self._get(table_end - 8, 8), "little") != end
                 ):
@@ -80,12 +99,19 @@ class AD1:
                 pending.append((child, key))
 
     def _get(self, pos: int, n: int) -> bytes:
-        if pos < 0 or pos + n > self._blob.size - _MARGIN:
-            raise ValueError("AD1: offset outside segment")
-        data = self._blob.pread(n, pos + _MARGIN)
-        if len(data) != n:
-            raise ValueError("AD1: truncated segment")
-        return data
+        if pos < 0 or pos + n > self._logical_size:
+            raise ValueError("AD1: offset outside image")
+        data = bytearray()
+        while n:
+            index, within = divmod(pos, self._payload)
+            take = min(n, self._payload - within)
+            block = self._blob.pread(take, pos + (index + 1) * _MARGIN)
+            if len(block) != take:
+                raise ValueError("AD1: truncated segment")
+            data.extend(block)
+            pos += take
+            n -= take
+        return bytes(data)
 
     @property
     def items(self) -> tuple[Item, ...]:
