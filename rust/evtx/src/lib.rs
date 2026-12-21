@@ -27,9 +27,27 @@ fn guid(data: &[u8]) -> PyResult<String> {
     ))
 }
 
+/// Scalar BinXML strings use UTF-16LE with replacement and trailing NUL removal.
+#[pyfunction]
+fn utf16(data: &[u8]) -> String {
+    let mut pairs = data.chunks_exact(2);
+    let units = pairs.by_ref().map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let mut text = String::with_capacity(data.len());
+    text.extend(char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)));
+    // CPython consumes an incomplete pair after a high surrogate as one error.
+    if !pairs.remainder().is_empty()
+        && !(data.len() >= 3 && (0xd8..=0xdb).contains(&data[data.len() - 2]))
+    {
+        text.push(char::REPLACEMENT_CHARACTER);
+    }
+    text.truncate(text.trim_end_matches('\0').len());
+    text
+}
+
 #[pymodule]
 fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 1)?;
+    m.add_function(wrap_pyfunction!(utf16, m)?)?;
     m.add_function(wrap_pyfunction!(sid, m)?)?;
     m.add_function(wrap_pyfunction!(guid, m)?)?;
     Ok(())
