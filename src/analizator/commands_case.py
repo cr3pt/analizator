@@ -3,6 +3,7 @@
 import argparse
 import sqlite3
 import stat
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +90,63 @@ def cmd_add_ad1(a: argparse.Namespace) -> int:
                           container.sha256, {"evidence_id": eid, "items": len(items),
                                              "streams": len(streams), "size": container.size})
         print(f"evidence={eid} streams={len(streams)} added={int(added)}")
+        return EXIT_OK
+    finally:
+        case.close()
+
+
+def cmd_match_ad1(a: argparse.Namespace) -> int:
+    """Compare recorded stream hashes without opening the original segment."""
+    from analizator.detect.hashlist import compare_streams
+    from analizator.hashing import Digests
+
+    case = _open(a)
+    try:
+        eid = a.evidence
+        if not any(e["id"] == eid and e["format"] == "ad1" for e in case.db.list_evidence()):
+            raise ValueError("expected an AD1 evidence ID")
+        database = str(Path(a.hashdb).resolve())
+        target = f"ad1://{eid}"
+        case.audit.append(case.examiner, "ad1_compare_start", target, details={"database": database})
+        try:
+            digests: dict[int, Digests] = {}
+            names: dict[int, str] = {}
+            for row in case.db.ad1_streams(eid):
+                key = row.get("item_id")
+                if (type(key) is not int or key in digests or row.get("evidence_id") != eid
+                        or not isinstance(row.get("name"), str)
+                        or type(row.get("size")) is not int or row["size"] < 0):
+                    raise ValueError("invalid AD1 record")
+                for algo, length in (("md5", 32), ("sha1", 40), ("sha256", 64)):
+                    value = row.get(algo)
+                    if type(value) is not str or len(value) != length or value.strip("0123456789abcdef"):
+                        raise ValueError("invalid AD1 digest")
+                digests[key] = Digests(row["size"], row["md5"], row["sha1"], row["sha256"])
+                names[key] = row["name"]
+            hits = compare_streams(database, digests)
+
+            def records() -> Iterator[dict[str, Any]]:
+                for item, matches in hits.items():
+                    for hit in matches:
+                        yield {
+                            "evidence_id": eid, "item_id": item, "name": names[item],
+                            "database": database, "list": hit.list, "label": hit.label,
+                            "disposition": hit.disposition, "algo": hit.algo,
+                            "digest": getattr(digests[item], hit.algo),
+                            "severity": "high" if hit.disposition == "bad" else "info",
+                        }
+
+            added = case.db.append_ad1_hits(eid, records())
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            case.audit.append(case.examiner, "ad1_compare_failed", target,
+                              details={"error": type(exc).__name__})
+            if isinstance(exc, sqlite3.Error):
+                raise ValueError("AD1 hash comparison failed") from exc
+            raise
+        case.audit.append(case.examiner, "ad1_compared", target, details={
+            "database": database, "streams": len(digests), "matched_streams": len(hits),
+            "matches": sum(map(len, hits.values())), "added": added})
+        print(f"streams={len(digests)} matched={len(hits)} added={added}")
         return EXIT_OK
     finally:
         case.close()
@@ -183,6 +241,11 @@ def add_parsers(sub: Any, case: argparse.ArgumentParser) -> None:
     ad1 = sub.add_parser("add-ad1", parents=[case], help="register AD1 and stream hashes in an existing case")
     ad1.add_argument("image")
     ad1.set_defaults(func=cmd_add_ad1)
+
+    match = sub.add_parser("match-ad1", parents=[case], help="compare saved AD1 hashes offline")
+    match.add_argument("--evidence", required=True, type=int, metavar="ID")
+    match.add_argument("--hashdb", required=True, metavar="FILE")
+    match.set_defaults(func=cmd_match_ad1)
 
     no = sub.add_parser("note", parents=[case], help="attach a note to an artifact, file or evidence")
     target_opts(no)
