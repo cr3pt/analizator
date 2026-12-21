@@ -25,8 +25,42 @@ def test_profile_denies_by_default_and_names_paths_only_as_parameters():
     assert "/Users" not in text and "/Volumes" not in text
     assert '"/opt"' not in text
     assert '(allow file-read-metadata (literal "/opt"))' in sm.profile(3, homebrew=True)
+    for count in (-1, 0, sm.MAX_READ_PARAMS + 1):
+        with pytest.raises(LandlockError):
+            sm.profile(count)
     with pytest.raises(LandlockError):
-        sm.profile(sm.MAX_READ_PARAMS + 1)
+        sm.profile(1, n_meta=sm.MAX_READ_PARAMS + 1)
+
+
+@pytest.mark.parametrize("role", ["scratch", "read"])
+def test_root_alias_is_rejected_before_loading_seatbelt(tmp_path, monkeypatch, role):
+    if os.name != "posix":
+        pytest.skip("POSIX root")
+    alias = tmp_path / "alias"
+    alias.symlink_to("/", target_is_directory=True)
+    monkeypatch.setattr(sm.ctypes.util, "find_library", lambda _: pytest.fail("unexpected library lookup"))
+    with pytest.raises(LandlockError, match="filesystem root"):
+        if role == "scratch":
+            sm.apply_sandbox(str(alias))
+        else:
+            sm.apply_sandbox(str(tmp_path), [str(alias)])
+
+
+def test_darwin_bootstrap_propagates_seatbelt_failure(tmp_path, monkeypatch):
+    from analizator.worker import bootstrap
+
+    def reject(scratch, reads):
+        assert scratch == str(tmp_path)
+        assert reads == [str(tmp_path / "rules")]
+        raise LandlockError("Seatbelt rejected policy")
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.delenv(bootstrap.NO_SANDBOX_ENV, raising=False)
+    monkeypatch.setenv(bootstrap.TMP_ENV, str(tmp_path))
+    monkeypatch.setenv(bootstrap.READ_ENV, str(tmp_path / "rules"))
+    monkeypatch.setattr(sm, "apply_sandbox", reject)
+    with pytest.raises(LandlockError, match="Seatbelt rejected policy"):
+        bootstrap._sandbox()
 
 
 def test_read_roots_are_resolved_directories(tmp_path):
@@ -109,12 +143,12 @@ def test_network_and_process_creation_denied(tmp_path):
         try:
             socket.create_connection(("127.0.0.1", 9), timeout=2)
             print("NET-ALLOWED")
-        except OSError as exc:
+        except PermissionError as exc:
             print("net", type(exc).__name__)
         try:
             subprocess.run(["/bin/echo", "x"], check=False)
             print("EXEC-ALLOWED")
-        except OSError as exc:
+        except PermissionError as exc:
             print("exec", type(exc).__name__)
         try:
             pid = os.fork()
@@ -122,12 +156,15 @@ def test_network_and_process_creation_denied(tmp_path):
                 os._exit(0)
             os.waitpid(pid, 0)
             print("FORK-ALLOWED")
-        except OSError as exc:
+        except PermissionError as exc:
             print("fork", type(exc).__name__)
         print("done")
     """)
-    assert "ALLOWED" not in res.stdout, (res.stdout, res.stderr)
-    assert res.stdout.rstrip().endswith("done"), (res.stdout, res.stderr)
+    # ConnectionRefusedError (a closed port) and unrelated OS errors must fail.
+    assert res.returncode == 0, (res.stdout, res.stderr)
+    assert res.stdout.splitlines() == [
+        "seatbelt", "net PermissionError", "exec PermissionError", "fork PermissionError", "done",
+    ], (res.stdout, res.stderr)
 
 
 @macos_only

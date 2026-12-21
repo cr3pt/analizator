@@ -27,6 +27,9 @@ MAX_READ_PARAMS = 64
 
 def profile(n_read: int, *, homebrew: bool = False, n_meta: int = 0) -> str:
     """SBPL text for n_read read-only roots named READ0..READ{n-1} and the writable TMP."""
+    # An empty set would emit an unfiltered file-read* / file-map-executable rule.
+    if n_read == 0:
+        raise LandlockError("Seatbelt requires at least one read directory")
     if not 0 <= n_read <= MAX_READ_PARAMS or not 0 <= n_meta <= MAX_READ_PARAMS:
         raise LandlockError("too many read paths for the Seatbelt profile")
     reads = " ".join(f'(subpath (param "READ{i}"))' for i in range(n_read))
@@ -48,12 +51,19 @@ def profile(n_read: int, *, homebrew: bool = False, n_meta: int = 0) -> str:
 """
 
 
+def _restricted_path(path: str) -> str:
+    resolved = os.path.realpath(path)
+    if resolved == "/":
+        raise LandlockError("Seatbelt directory cannot be the filesystem root")
+    return resolved
+
+
 def _real_dirs(paths: Iterable[str]) -> list[str]:
     """Seatbelt matches resolved paths (/var -> /private/var, /tmp -> /private/tmp)."""
     out: list[str] = []
     for p in paths:
         if os.path.isabs(p) and os.path.isdir(p):
-            r = os.path.realpath(p)
+            r = _restricted_path(p)
             if r not in out:
                 out.append(r)
     return out
@@ -67,13 +77,14 @@ def apply_sandbox(tmpdir: str, extra_read: Iterable[str] = ()) -> str:
     # This changes only the worker's lookup path, not its allowed read roots.
     import zoneinfo
 
-    zoneinfo.reset_tzpath(_real_dirs(("/usr/share/zoneinfo",)))
+    scratch = _restricted_path(tmpdir)
     extras = _real_dirs(extra_read)
     reads = _real_dirs((*SYSTEM_READ_PATHS, *python_read_paths(), *extras))
+    zoneinfo.reset_tzpath(_real_dirs(("/usr/share/zoneinfo",)))
     # ClamAV resolves the CA path one component at a time. Grant only stat on exact ancestors.
     parents = sorted({str(parent) for path in extras if os.path.isfile(os.path.join(path, "clamav.crt"))
                       for parent in Path(path).parents if str(parent) != "/" and str(parent) not in reads})
-    params: list[bytes | None] = [b"TMP", os.path.realpath(tmpdir).encode()]
+    params: list[bytes | None] = [b"TMP", scratch.encode()]
     for i, p in enumerate(reads):
         params += [f"READ{i}".encode(), p.encode()]
     for i, parent in enumerate(parents):
