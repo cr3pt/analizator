@@ -1,0 +1,136 @@
+"""Reproducible EVTX baseline on the repository's public fixture only."""
+
+import argparse
+import gc
+import gzip
+import hashlib
+import json
+import platform
+import statistics
+import time
+import tracemalloc
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from analizator.artifacts.evtx_file import iter_file
+from analizator.detect.evtx_rules import Pack
+from scripts.check_evtx_public import selections
+
+SAMPLE = Path(__file__).resolve().parents[1] / "tests/data/evtx/security.evtx.gz"
+INPUT_SHA = "5f29a03cf8c1b4bfbd82c4074ccc81ecfe85d7ee15375afc352ed5025c9a4d8d"
+EVENTS_SHA = "ac136e13a473aa0f7e7a95cacbc1cec4e1494eaae570763b8572cabe4458ef3c"
+EVENT_COUNT = 2286
+Row = dict[str, Any]
+
+
+def decode(data: bytes) -> list[Row]:
+    errors: list[str] = []
+    events = list(iter_file(lambda pos, n: data[pos : pos + n], len(data), errors, "security.evtx"))
+    if errors:
+        raise ValueError(f"EVTX decoder reported {len(errors)} errors")
+    return events
+
+
+def verify_events(events: list[Row]) -> None:
+    encoded = json.dumps(events, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    if len(events) != EVENT_COUNT or hashlib.sha256(encoded).hexdigest() != EVENTS_SHA:
+        raise ValueError(
+            "EVTX output differs from the reference, including order and recovered records"
+        )
+
+
+def measure[T](
+    operation: Callable[[], T], verify: Callable[[T], None], runs: int
+) -> dict[str, Any]:
+    """Warm up first. Keep verification and allocation tracing outside timed intervals."""
+    if runs < 1:
+        raise ValueError("runs must be positive")
+    verify(operation())
+    elapsed, cpu = [], []
+    for _ in range(runs):
+        gc.collect()
+        start_cpu = time.process_time_ns()
+        start = time.perf_counter_ns()
+        result = operation()
+        elapsed.append(time.perf_counter_ns() - start)
+        cpu.append(time.process_time_ns() - start_cpu)
+        verify(result)
+        del result
+    gc.collect()
+    if tracemalloc.is_tracing():
+        raise RuntimeError("run the benchmark without external tracemalloc tracing")
+    tracemalloc.start()
+    try:
+        result = operation()
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    verify(result)
+    median = max(1, statistics.median(elapsed))
+    return {
+        "wall_ms": [round(n / 1e6, 3) for n in elapsed],
+        "median_ms": round(median / 1e6, 3),
+        "median_cpu_ms": round(statistics.median(cpu) / 1e6, 3),
+        "events_per_second": round(EVENT_COUNT * 1e9 / median),
+        "python_peak_bytes": peak,
+    }
+
+
+def benchmark(runs: int) -> dict[str, Any]:
+    with gzip.open(SAMPLE, "rb") as stream:
+        data = stream.read(2166784 + 1)
+    if hashlib.sha256(data).hexdigest() != INPUT_SHA:
+        raise ValueError("unexpected public EVTX fixture")
+    stages = {"decode": measure(lambda: decode(data), verify_events, runs)}
+    events = decode(data)
+    verify_events(events)
+    rows = [
+        {"id": i, "data": e, "timestamp_ns": e["time_ns"], "source_path": "security.evtx"}
+        for i, e in enumerate(events, 1)
+    ]
+    expected = [
+        (i, e["record_id"], e["recovered"])
+        for i, e in enumerate(events, 1)
+        if e["event_id"] == 4624
+        and e["fields"].get("TargetUserName") == "SYSTEM"
+        and e["fields"].get("LogonType") == "5"
+    ]
+    if len(expected) != 337:
+        raise ValueError("unexpected logon reference")
+
+    def verify_hits(hits: list[Any]) -> None:
+        actual = [(h.data["artifact_id"], h.data["record_id"], h.data["recovered"]) for h in hits]
+        if sorted(actual) != expected:
+            raise ValueError("detection output differs from the reference")
+
+    for name, spec in selections(5).items():
+        pack = Pack()
+        pack.add({"title": name, **spec}, name)
+        stages[name] = measure(lambda pack=pack: list(pack.match(rows)), verify_hits, runs)
+        if pack.skipped or pack.incomplete:
+            raise ValueError(f"incomplete {name} scan")
+    return {
+        "python": platform.python_version(),
+        "system": platform.system(),
+        "machine": platform.machine(),
+        "input_sha256": INPUT_SHA,
+        "events_sha256": EVENTS_SHA,
+        "records": len(events),
+        "recovered": sum(e["recovered"] for e in events),
+        "hits_per_engine": len(expected),
+        "stages": stages,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", type=int, default=5)
+    args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be positive")
+    print(json.dumps(benchmark(args.runs), indent=2))
+
+
+if __name__ == "__main__":
+    main()

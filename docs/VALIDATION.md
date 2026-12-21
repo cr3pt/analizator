@@ -66,3 +66,40 @@ Na pytsk3 20261210 lista 38 aktywnych nazw i numerów rekordów zgadza się z od
 ## Nadal niezwalidowane
 NTFS (wielopoziomowe drzewa $I30, odzyskiwanie nazw z wolnej części INDX i ponowne użycie usuniętych rekordów na rzeczywistych woluminach), XFS (pytsk3 nie otwiera xfs.raw), APFS w GPT z hdiutil i added time (tests/test_apfs_real.py na macOS), snapshoty APFS (brak w libfsapfs-python 20261030), DMG/sparsebundle/.sparseimage z hdiutil na nowym macOS (T-008b), VHD stalego rozmiaru z Hyper-V.
 Obrazy do tych formatow trzeba przygotowac na maszynie z odpowiednimi narzedziami (mkntfs/ntfs-3g, mkfs.vfat+mtools, hdiutil); wklej wynik `pytest -m integration -v`, a dopisze testy.
+
+## R1 — punkt odniesienia dla dekodera EVTX
+
+Z katalogu repozytorium po instalacji w trybie edytowalnym uruchom
+`python -m scripts.benchmark_evtx --runs 7`. Skrypt korzysta wyłącznie z publicznej próbki
+`tests/data/evtx/security.evtx.gz`. Nie przyjmuje ścieżek do dowodów. Weryfikuje sumę wejścia,
+następnie porównuje SHA-256 wszystkich zdarzeń w ustalonej serializacji JSON z wynikiem
+dekodera Python z rewizji `1e5b984ab6ec442fd71343a692eef7749c773a47`.
+Zmiana kolejności, pól lub oznaczeń odzyskania przerywa pomiar. Testy
+`tests/test_evtx_public.py` pozwalają dodatkowo porównać aktywne rekordy z python-evtx 0.8.1.
+
+Dekodowanie obejmuje materializację 2286 rekordów w pamięci, w tym 25 odzyskanych.
+Każdy pomiar detekcji wykorzystuje już odczytane zdarzenia i jedną przygotowaną regułę
+dla logowań SYSTEM typu 5 (4624). Skrypt sprawdza 337 trafień według numeru wiersza,
+identyfikatora rekordu i flagi odzyskania. Nie mierzy odczytu dysku, IPC, bazy sprawy ani pełnych zestawów reguł.
+
+Przykładowy przebieg na Linux x86_64, CPython 3.15.3, procesor AMD EPYC 9V74.
+Po rozgrzewce wykonano siedem pomiarów. Alokacje mierzono osobno przez tracemalloc.
+
+| Etap | Mediana czasu (ms) | Mediana CPU (ms) | Zdarzenia/s | Szczyt alokacji Pythona (B) |
+|---|---:|---:|---:|---:|
+| Dekoder | 320,648 | 320,525 | 7 129 | 8 395 964 |
+| Hayabusa | 7,185 | 7,193 | 318 152 | 236 763 |
+| Sigma | 6,747 | 6,753 | 338 826 | 231 227 |
+| Tau | 10,091 | 10,098 | 226 538 | 230 780 |
+| Zircolite | 8,507 | 8,513 | 268 722 | 232 402 |
+
+Czas dekodowania w tej serii wahał się od 303 do 403 ms. Do porównań uruchamiaj oba
+warianty na tym samym hoście i sprawdzaj rozrzut czasów z pola `wall_ms`.
+Tracemalloc nie obejmuje wszystkich alokacji natywnych. Przy porównaniu z Rustem
+zmierz również szczyt RSS osobno dla każdego procesu.
+
+Profil CPU wskazał `evtx_binxml.instantiate` i `evtx_file.source_values` jako kandydatów
+do optymalizacji. W pierwszej kolejności warto zmierzyć przetwarzanie całego bloku
+EVTX z uwzględnieniem kosztu konwersji do obiektów Pythona. Zachowaj izolację procesu,
+limity i testy uszkodzonych danych. Przed włączeniem modułu natywnego porównaj
+wyniki z Pythonem także na innych próbkach i przetestuj ścieżkę bez rozszerzenia.
