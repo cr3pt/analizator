@@ -1,9 +1,11 @@
 """Read-only logical AD1 session. Keep labels separate from host paths."""
 
 import base64
+import re
 from dataclasses import dataclass
 
 from analizator.contracts.types import Artifact
+from analizator.hashing import Digests
 from analizator.imageio.blob import FileBlob
 from analizator.ipc.messages import MAX_ID, ProtocolError
 from analizator.worker.evidence import EvidenceReadHandler
@@ -26,6 +28,12 @@ class LogicalItem:
 def _number(value: object) -> int:
     if type(value) is not int or not 0 <= value <= MAX_ID:
         raise ProtocolError("invalid AD1 number")
+    return value
+
+
+def _hex(value: object, length: int) -> str:
+    if type(value) is not str or len(value) != length or not re.fullmatch("[0-9a-f]+", value):
+        raise ProtocolError("invalid AD1 digest")
     return value
 
 
@@ -97,6 +105,45 @@ class IsolatedAD1:
     @property
     def items(self) -> tuple[LogicalItem, ...]:
         return tuple(self._items.values())
+
+    def hash_streams(self) -> dict[int, Digests]:
+        """Accept only a complete scan of the same logical entries as the open tree."""
+        if self._file.closed:
+            raise ValueError("closed AD1 session")
+        expected = {key for key, item in self._items.items() if item.kind != 5}
+        found: dict[int, Digests] = {}
+
+        def receive(a: Artifact) -> None:
+            data = a.data
+            key = _number(data.get("key"))
+            if a.module != TASK or a.kind != "digest" or key not in expected or key in found:
+                raise ProtocolError("unexpected AD1 digest")
+            item = self._items[key]
+            if (
+                data.get("name") != item.name
+                or _number(data.get("parent")) != item.parent
+                or _number(data.get("kind")) != item.kind
+                or _number(data.get("size")) != item.size
+            ):
+                raise ProtocolError("AD1 entry changed")
+            found[key] = Digests(
+                item.size,
+                _hex(data.get("md5"), 32),
+                _hex(data.get("sha1"), 40),
+                _hex(data.get("sha256"), 64),
+            )
+
+        result = run_worker(
+            TASK,
+            Limits(max_artifacts=max(1, len(expected))),
+            self._handler(),
+            params={"op": "hash", "size": self._file.size},
+            sandbox=True,
+            on_artifact=receive,
+        )
+        if result.status != "ok" or result.errors or found.keys() != expected:
+            raise OSError(f"AD1 scan incomplete ({result.status})")
+        return found
 
     def read_at(self, key: int, offset: int, length: int) -> bytes:
         if self._file.closed:
