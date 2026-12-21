@@ -19,4 +19,8 @@ Pierwotnie oba warianty zamknięto z powodu braku próbek. Rozpoznawanie nagłó
 | T-068a, L01/Lx01 | Odtwarzanie drzewa plików logicznego EWF z sekcji `ltree`, odczyt zawartości i udostępnienie jej w widoku Pliki oraz podczas skanowania. |
 | T-068b, AD1 | Odczyt struktury i plików kontenera FTK Imager Custom Content. |
 
-Obsługa obrazów dyskowych E01 nie oznacza obsługi tych kontenerów. Przy ewentualnym wznowieniu potrzebne będą legalnie udostępnione próbki z informacją o wersji narzędzia źródłowego, listą plików, rozmiarami i sumami kontrolnymi. Pozwoli to porównać wyniki odczytu i skanowania z oryginałem.
+### T-068b — walidacja czytnika wewnętrznego
+
+[Moduł AD1](../src/analizator/imageio/ad1.py) odczytuje drzewo i zakresy danych przez Blob. Obsługuje pojedynczy nieszyfrowany segment v4 z blokami zlib 64 KiB. Limity wynoszą 100 000 wpisów, 16 MiB nazw łącznie i 4 MiB na odczyt. Nazwy pozostają etykietami. Moduł nie weryfikuje integralności całego obrazu ani metadanych. Integracja z izolowanym procesem, widokiem Pliki i skanowaniem pozostaje otwarta.
+
+Do testu użyto [próbki FTK Imager 4.7.3.61 i manifestu](https://github.com/abrignoni/ewfprobe/tree/d4d263dc060bf42424eaa5bfa376746bd4673f8b/tests/fixtures/ad1). Ustaw `ANALIZATOR_TEST_AD1` na ścieżkę do `lean-multi-ntfs-c9.ad1` i uruchom `python -m pytest tests/test_ad1.py`. Test porównuje 7 rozmiarów i sum SHA-1 z manifestem. Dla strumienia alternatywnego i usuniętego wpisu sprawdza strukturę oraz odczyt bez niezależnej sumy. Bez zmiennej środowiskowej uruchamiają się tylko testy syntetyczne.
