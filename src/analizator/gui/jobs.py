@@ -119,6 +119,11 @@ def _tz(tz: str | None) -> list[str]:
     return ["--tz", tz] if tz else []
 
 
+def match_ad1_job(case: str, eid: int, hashdb: str, examiner: str | None = None) -> Job:
+    return Job(f"Compare AD1 #{eid}", ("match-ad1", *_case(case, examiner),
+                                     "--evidence", str(eid), "--hashdb", hashdb))
+
+
 def ad1_job(case: str, image: str, examiner: str | None = None) -> Job:
     return Job(f"Add AD1 {Path(image).name}", ("add-ad1", *_case(case, examiner), "--", image))
 

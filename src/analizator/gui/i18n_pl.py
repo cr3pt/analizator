@@ -2,6 +2,7 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 
 PL: dict[str, str] = {
+    "Compare saved AD1 hashes...": "Porównaj zapisane sumy AD1...",
     "Compare with hash database": "Porównaj z bazą sum",
     "Next match": "Następne trafienie",
     "Matched streams": "Strumienie z trafieniami",

@@ -49,6 +49,8 @@ def _specs(win: MainWindow) -> dict[str, list]:
                       ("timeline", "Timeline", SP.SP_FileDialogListView, "Ctrl+T", ct.build_timeline), SEP,
                       ("export", "Export files...", SP.SP_DialogSaveButton, "Ctrl+Shift+E", win.export_files),
                       ("hashlist", "Hash list...", SP.SP_FileDialogDetailedView, None, win.hash_list),
+                      ("match_ad1", "Compare saved AD1 hashes...", SP.SP_FileDialogDetailedView,
+                       None, win.match_ad1),
                       ("convert", "Convert image...", SP.SP_DriveCDIcon, None, win.convert_image), SEP,
                       ("memory", "Memory dump...", SP.SP_DriveFDIcon, "Ctrl+M", win.memory.add_dump),
                       ("rescan_memory", "Rescan memory dump...", SP.SP_BrowserReload, None, win.memory.rescan),

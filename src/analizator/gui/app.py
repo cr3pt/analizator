@@ -65,6 +65,7 @@ ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module")
                     ("detail", "Detail")]
 EVIDENCE_ROLE = Qt.ItemDataRole.UserRole
 FORMAT_ROLE = EVIDENCE_ROLE + 1
+EVIDENCE_ID_ROLE = EVIDENCE_ROLE + 2
 
 
 class MainWindow(QMainWindow):
@@ -155,6 +156,7 @@ class MainWindow(QMainWindow):
         current = self.evidence.currentItem()
         logical = current is not None and current.data(FORMAT_ROLE) == "ad1"
         self.actions_by_name["rescan"].setEnabled(can_rescan and not logical)
+        self.actions_by_name["match_ad1"].setEnabled(can_rescan and logical)
         self.actions_by_name["rescan_memory"].setEnabled(can_rescan)
         if self.scanning:
             self.actions_by_name["scan"].setEnabled(False)
@@ -219,6 +221,7 @@ class MainWindow(QMainWindow):
             item.setToolTip(evidence_tooltip(printable(f"{ev.path}\nsize {ev.size}\nsha256 {ev.sha256}")))
             item.setData(EVIDENCE_ROLE, ev.path)
             item.setData(FORMAT_ROLE, ev.format)
+            item.setData(EVIDENCE_ID_ROLE, ev.id)
             self.evidence.addItem(item)
         self.evidence.blockSignals(False)
         self.panel.show_case(view.name, self.examiner)
@@ -635,6 +638,19 @@ class MainWindow(QMainWindow):
         from analizator.gui.export_flow import export_selected
 
         return export_selected(self)
+
+    def match_ad1(self) -> None:
+        item = self.evidence.currentItem()
+        if self.scanning or not self.case or item is None or item.data(FORMAT_ROLE) != "ad1":
+            return
+        database = pick_open(self, tr("Hash database (hashdb-import):"))
+        if not database:
+            return
+        job = jobs.match_ad1_job(str(self.case.dir), item.data(EVIDENCE_ID_ROLE), database, self.examiner)
+        if self.run(job) == 0:
+            self.refresh_artifacts()
+            self.ct.dashboard.refresh(self.artifacts.all_rows)
+            self.tabs.setCurrentWidget(self.artifacts)
 
     def hash_list(self, out: str | None = None) -> int:
         from analizator.gui.export_flow import hash_list
