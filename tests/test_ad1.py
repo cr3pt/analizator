@@ -260,7 +260,15 @@ def _check_multi_session(path: str):
         by_name = {item.name: item for item in image.items}
         assert by_name["extra"].parent == by_name["readme.txt"].key
         key = by_name["pattern-100k.bin"].key
+        hashes = image.hash_streams()
+        assert len(hashes) == 9
+        assert hashes[key].sha1 == "7e273ecc3a5e329add28f1a9220f3359cc9c3b21"
+        assert hashes[by_name["exact-64k.bin"].key].md5 == "931c16b5fb19651e435e08b9db899364"
+        assert hashes[by_name["empty.bin"].key].sha256 == hashlib.sha256(b"").hexdigest()
+        assert hashes[by_name["extra"].key].size == 23
+        assert hashes[by_name["to-delete.txt"].key].size == 37
         data = image.read_at(key, 0, 102400)
+        assert hashes[key].sha256 == hashlib.sha256(data).hexdigest()
         assert (
             hashlib.sha1(data, usedforsecurity=False).hexdigest()
             == "7e273ecc3a5e329add28f1a9220f3359cc9c3b21"
@@ -286,3 +294,55 @@ def test_multi_sandbox():
     if not path:
         pytest.skip("Set ANALIZATOR_TEST_AD1_SANDBOX on a sandbox-capable host")
     _check_multi_session(path)
+
+
+def test_hash_streams_one_worker(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.ad1"
+    path.write_bytes(sample())
+    monkeypatch.setattr(session, "run_worker", _loopback)
+    monkeypatch.setattr(task, "CHUNK", 4096)
+    with session.IsolatedAD1(str(path)) as image:
+        result = image.hash_streams()
+        assert result[92].sha256 == hashlib.sha256(b"A" * 65536 + b"XYZ").hexdigest()
+    with pytest.raises(ValueError):
+        image.hash_streams()
+
+
+@pytest.mark.parametrize(
+    "failure", ["partial", "duplicate", "changed", "bad_hash", "bad_key", "timeout"]
+)
+def test_no_partial_hash_results(tmp_path, monkeypatch, failure):
+    path = tmp_path / "synthetic.ad1"
+    path.write_bytes(sample())
+    monkeypatch.setattr(session, "run_worker", _loopback)
+
+    def invalid(*args, on_artifact, sandbox, **kwargs):
+        assert sandbox
+        if failure == "partial":
+            return WorkerResult("ok")
+        data = dict(
+            key=92,
+            parent=0,
+            kind=0,
+            name="../label",
+            size=65539,
+            md5="0" * 32,
+            sha1="1" * 40,
+            sha256="2" * 64,
+        )
+        if failure == "changed":
+            data["name"] = "other"
+        if failure == "bad_hash":
+            data["sha256"] = "z" * 64
+        if failure == "bad_key":
+            data["key"] = 93
+        art = Artifact(task.TASK, "digest", "/", None, data)
+        on_artifact(art)
+        if failure == "duplicate":
+            on_artifact(art)
+        return WorkerResult("timeout" if failure == "timeout" else "ok")
+
+    with session.IsolatedAD1(str(path)) as image:
+        monkeypatch.setattr(session, "run_worker", invalid)
+        with pytest.raises((ProtocolError, OSError)):
+            image.hash_streams()
