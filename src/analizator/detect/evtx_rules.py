@@ -25,7 +25,7 @@ from analizator.detect.chainsaw_rules import (
 )
 from analizator.detect.hayabusa_fields import DEFAULTS, native_view, read_aliases, render, view
 from analizator.detect.sigma_match import SEVERITY
-from analizator.detect.sigma_rule import Matcher, Rule, Unsupported
+from analizator.detect.sigma_rule import Event, Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
 from analizator.detect.windows_correlation import Evidence, Plan, Scan, chainsaw, correlation, legacy
 from analizator.detect.windows_sigma import ALIASES, Patterns, compile_windows, expand, read_patterns, selection_ids
@@ -63,7 +63,7 @@ class Entry:
     columns: list[tuple[str, Read]] = field(default_factory=list)
 
 
-Hits = dict[int, dict[str, tuple[Entry, dict[int, Evidence]]]]
+Hits = dict[int, dict[tuple[str, tuple[str, ...]], tuple[Entry, Event, dict[int, Evidence]]]]
 
 
 @dataclass
@@ -98,13 +98,14 @@ class Pack:
         depth = 1 + max(s.depth for s in sources)
         if depth > 32:
             raise Unsupported("correlation chain exceeds 32 levels")
-        for source in sources:
+        for index, source in enumerate(sources):
             child = source.plan
             if child is None:
                 continue
             if not child.refs or not source.depth:
                 raise Unsupported("unresolved or non-Sigma aggregate")
-            if not set(plan.groups).issubset(child.groups) or (plan.distinct and plan.distinct not in child.groups):
+            if (not set(plan.group_fields(index)).issubset(child.groups)
+                    or (plan.distinct and plan.distinct not in child.groups)):
                 raise Unsupported("parent field outside child group keys")
             if plan.kind.endswith("_count") and len(sources) != 1:
                 raise Unsupported("nested count requires a single correlation source")
@@ -405,9 +406,9 @@ class Pack:
                     if not rule.match(event):
                         continue
                     if entry.digest in self.links:
-                        _forward(self.links[entry.digest], hits, Evidence((row["id"],)))
+                        _forward(self.links[entry.digest], hits, Evidence((row["id"],)), event)
                     if entry.plan:
-                        hits.setdefault(0, {})[entry.digest] = (entry, {0: Evidence((row["id"],))})
+                        hits.setdefault(0, {})[entry.digest, ()] = (entry, event, {0: Evidence((row["id"],))})
                     elif entry.digest not in self.hidden:
                         hit = _artifact(entry, row, {})
                         if entry.details:
@@ -416,19 +417,20 @@ class Pack:
                             hit.data["display_fields"] = display_values(entry.columns, event)
                         yield hit
             # A parent can receive direct and derived matches for the same record.
-            # Wait for all lower levels before advancing its window exactly once.
+            # Wait for all lower levels before advancing each projected group.
             while hits:
-                for digest, (target, matched) in hits.pop(min(hits)).items():
+                for (digest, _), (target, source, matched) in hits.pop(min(hits)).items():
                     if digest not in scans:
                         assert target.plan is not None
                         scans[digest] = target, Scan(target.plan, nested=target.depth > 1)
-                    source = tau if target.engine == "chainsaw" else hay
-                    info = scans[digest][1].add(row, fields if source is None else source, matched)
+                    info = scans[digest][1].add(row, source, matched)
                     if info:
                         if digest in self.links:
                             evidence = Evidence(tuple(info["artifact_ids"]), bool(
                                 info.get("omitted_artifact_ids") or info.get("evidence_truncated")))
-                            _forward(self.links[digest], hits, evidence)
+                            assert target.plan is not None
+                            keys: Event = dict(zip(target.plan.groups, info["group"], strict=True))
+                            _forward(self.links[digest], hits, evidence, keys, info["group"])
                         if digest not in self.hidden:
                             yield _artifact(target, row, info)
         for target, scan in scans.values():
@@ -437,11 +439,26 @@ class Pack:
 
 
 def _forward(links: list[tuple[Entry, int]], hits: Hits,
-             evidence: Evidence) -> None:
+             evidence: Evidence, event: Event, child_group: tuple[str, ...] | None = None) -> None:
     for target, index in links:
+        plan = target.plan
+        assert plan is not None
+        values = tuple(event.get(k) for k in plan.group_fields(index))
+        if not all(isinstance(v, (str, int)) for v in values):
+            continue
+        # A single record can match selectors with different endpoint roles.
+        group = tuple(map(str, values))
+        source = event
+        if plan.projections:
+            source = dict(zip(plan.groups, group, strict=True))
+            if plan.distinct:
+                source[plan.distinct] = event.get(plan.distinct)
         level = hits.setdefault(target.depth, {})
-        _, matched = level.setdefault(target.digest, (target, {}))
-        matched[index] = evidence
+        # A nested count has a single source. Keep separate child occurrences
+        # even when the parent drops one or more grouping fields.
+        slot = child_group if child_group is not None and plan.kind.endswith("_count") else group
+        _, _, matched = level.setdefault((target.digest, slot), (target, source, {}))
+        matched[index] = Evidence.merge((matched[index], evidence)) if index in matched else evidence
 
 
 def _artifact(entry: Entry, row: dict[str, Any], extra: dict[str, Any]) -> Artifact:
