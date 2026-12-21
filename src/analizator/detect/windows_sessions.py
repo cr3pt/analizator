@@ -70,11 +70,29 @@ class Sessions:
         self.window = window
         self.active: dict[str, dict[int, Start]] = {}
         self.pending: dict[str, dict[int, Use]] = {}
+        # Only sessions with live 4648 records need a reverse index.
+        self.by_start: dict[int, set[tuple[str, int]]] = {}
         self.expiry: deque[tuple[int, str, int]] = deque()
         self.last_use_ts: int | None = None
         self.seen_uses: set[tuple[str, int, int, str]] = set()
         self.closed: list[Artifact] = []
         self.leads: list[Artifact] = []
+
+    def _discard(self, guid: str, ident: int) -> None:
+        candidates = self.pending.get(guid)
+        if not candidates or ident not in candidates:
+            return  # The source closed before this entry reached the expiry queue.
+        start_id = candidates.pop(ident).start.ident
+        if not candidates:
+            del self.pending[guid]
+        refs = self.by_start[start_id]
+        refs.remove((guid, ident))
+        if not refs:
+            del self.by_start[start_id]
+
+    def _retire(self, start: Start) -> None:
+        for guid, ident in tuple(self.by_start.get(start.ident, ())):
+            self._discard(guid, ident)
 
     def observe(self, row: Fields, principal: tuple[tuple[str, str, str], str] | None = None) -> None:
         d = row["data"]
@@ -84,7 +102,8 @@ class Sessions:
             return
         eid = d.get("event_id")
         if eid in (4608, 4609):
-            self.active.pop(host, None)
+            for start in self.active.pop(host, {}).values():
+                self._retire(start)
             return
         f = d.get("fields")
         if eid not in (4624, 4634, 4648) or not isinstance(f, dict):
@@ -92,16 +111,16 @@ class Sessions:
         cutoff = ts - self.window * 1_000_000_000
         while self.expiry and self.expiry[0][0] < cutoff:
             _, guid, old = self.expiry.popleft()
-            del self.pending[guid][old]
-            if not self.pending[guid]:
-                del self.pending[guid]
+            self._discard(guid, old)
         sessions = self.active.setdefault(host, {})
         luid = _luid(f.get("SubjectLogonId" if eid == 4648 else "TargetLogonId"))
         if not luid:
             return
         user = _account(f, "Target")
         if eid == 4624:
-            sessions.pop(luid, None)
+            previous = sessions.pop(luid, None)
+            if previous is not None:
+                self._retire(previous)
             if not principal:
                 return
             (ip, _, mode), user = principal
@@ -114,6 +133,7 @@ class Sessions:
             return
         if eid == 4634:
             del sessions[luid]
+            self._retire(current)
             if user != current.user or str(f.get("LogonType")) != current.mode:
                 return
             self.closed.append(Artifact("detect.logons", SESSION, row["source_path"], ts, {
@@ -137,6 +157,7 @@ class Sessions:
                     return
                 self.seen_uses.add(token)
             self.pending.setdefault(guid, {})[ident] = Use(ts, ident, current, target, user)
+            self.by_start.setdefault(current.ident, set()).add((guid, ident))
             self.expiry.append((ts, guid, ident))
 
     def _link(self, row: Fields, dest: Start, guid: str) -> None:
