@@ -231,3 +231,29 @@ def test_multi_segment_e01_decoded_in_the_worker(tmp_path, capsys):
     assert main(["hash", path, "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["sha256"] == hashlib.sha256(media).hexdigest() and out["stored"]["md5"]["match"] is True
+
+
+@pytest.mark.parametrize("signature,label", [
+    (b"ADSEGMENTEDFILE\x00", "AD1"),
+    (ewf.LOGICAL[0], "L01"),
+    (ewf.LOGICAL[1], "Lx01"),
+])
+def test_logical_containers_never_fall_back_to_disk(tmp_path, capsys, signature, label):
+    from analizator.gui.wizard_plan import check_image
+
+    path = str(tmp_path / "renamed.dd")
+    # Competing footer magic must not override a logical container header.
+    with open(path, "wb") as stream:
+        stream.write(signature.ljust(512, b"\0") + b"conectix" + bytes(504))
+    assert sniff(path) == ("ad1" if label == "AD1" else "logical")
+    for opener in (open_image, check_image):
+        with pytest.raises(ValueError, match=label):
+            opener(path)
+    assert main(["hash", path]) == 1
+    assert label in capsys.readouterr().err
+
+
+def test_ad1_extension_alone_does_not_change_raw(tmp_path):
+    p = tmp_path / "sample.ad1"
+    p.write_bytes(b"ADSEGMENTEDFIL" + bytes(512))
+    assert sniff(str(p)) == "raw"
