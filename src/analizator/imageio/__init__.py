@@ -15,12 +15,12 @@ from analizator.imageio.vhdx import VhdxImage, is_vhdx
 from analizator.imageio.virtual_disk import HDS_MAGIC, VDI_MAGIC, HdsImage, VdiImage
 from analizator.imageio.vmdk import VmdkImage, is_vmdk
 
-__all__ = ["Aff4Image", "DmgImage", "EwfImage", "NotADiskImage", "archive_format", "check_not_archive", "Qcow2Image", "RawImage", "SparseBundleImage", "SparseImage", "HdsImage", "VdiImage", "VhdImage", "VhdxImage", "VmdkImage", "open_image", "sniff"]
+__all__ = ["Aff4Image", "DmgImage", "EwfImage", "NotADiskImage", "archive_format", "check_not_archive", "check_not_logical", "Qcow2Image", "RawImage", "SparseBundleImage", "SparseImage", "HdsImage", "VdiImage", "VhdImage", "VhdxImage", "VmdkImage", "open_image", "sniff"]
 ENCRYPTED_DMG = (b"encrcdsa", b"cdsaencr", b"AEA1")
 
 
 def sniff(path: str) -> str:
-    """Return 'e01', 'ex01', 'logical', 'aff4', 'dmg', 'encrypted-dmg', 'sparsebundle', 'sparseimage', 'vhd', 'vmdk',
+    """Return 'e01', 'ex01', 'logical', 'ad1', 'aff4', 'dmg', 'encrypted-dmg', 'sparsebundle', 'sparseimage', 'vhd', 'vmdk',
     'vdi', 'hds', 'vmdk-descriptor', 'qcow2', 'vhdx', 'archive' (gzip, zip, tar...: see check_not_archive) or 'raw'.
 
     Devices and other non-regular files are raw."""
@@ -39,6 +39,10 @@ def sniff(path: str) -> str:
         if first[:4] == b"PK\x03\x04":
             fh.seek(max(0, st.st_size - (64 << 10)))
             zip_tail = fh.read(64 << 10)
+    if head in LOGICAL:
+        return "logical"
+    if first.startswith(b"ADSEGMENTEDFILE"):
+        return "ad1"
     if head.startswith(ENCRYPTED_DMG):
         return "encrypted-dmg"
     if tail[:4] == KOLY:
@@ -63,11 +67,16 @@ def sniff(path: str) -> str:
         return "e01"
     if head == EWF2:
         return "ex01"
-    if head in LOGICAL:
-        return "logical"
     if is_aff4(first, zip_tail):
         return "aff4"
     return "archive" if archive_format(first) else "raw"
+
+
+def check_not_logical(kind: str) -> None:
+    """Reject logical evidence before disk or partition parsing."""
+    if kind in ("logical", "ad1"):
+        label = "FTK AD1" if kind == "ad1" else "L01/Lx01"
+        raise ValueError(f"logical evidence files ({label}) are not disk images")
 
 
 def check_not_archive(path: str) -> None:
@@ -107,8 +116,7 @@ def open_image(path: str) -> RawImage | EwfImage | DmgImage | SparseBundleImage 
         return DmgImage(path)
     if kind == "archive":
         check_not_archive(path)
-    if kind == "logical":
-        raise ValueError("logical evidence files (L01/Lx01) are not disk images")
+    check_not_logical(kind)
     if kind in ("e01", "ex01"):
         return EwfImage(path, kind)
     if kind == "aff4":
