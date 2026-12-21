@@ -63,3 +63,58 @@ def test_worker_refuses_bad_file_names(tmp_path):
         with pytest.raises(ValueError):
             run_worker("json", Limits(), lambda r: b"", files={bad: b""})
     assert os.path.isdir(tmp_path)
+
+
+def test_yara_file_and_dump_offsets(tmp_path):
+    from analizator.memory.dump import Dump
+    from analizator.memory.layer import PhysicalLayer, Run
+    from analizator.memory.scan import CHUNK, OVERLAP, Options, scan_dump
+
+    # YARA-X Python example, with starts on both sides of the overlap boundary.
+    path = tmp_path / "example.yar"
+    path.write_text('rule example { strings: $a = "foobar" condition: $a }', encoding="utf-8")
+    blob, _, _ = ys.compile_rules(str(path))
+    split = CHUNK - OVERLAP
+    positions = [split - 6, split, CHUNK - 3, CHUNK + 12]
+    data = bytearray(CHUNK + 64)
+    for pos in positions:
+        data[pos:pos + 6] = b"foobar"
+    files = {"/sample": bytes(data)}
+    errors = []
+    disk, = ys.scan_yara(FakeFs(files), entries(files), blob, errors)
+    assert [m["offset"] for m in disk.data["matches"]] == positions
+    assert not disk.data["matches_truncated"]
+
+    # Nonzero file and physical bases expose accidental use of buffer-relative offsets.
+    base, header = 0x100000000, 512
+    raw = bytes(header) + files["/sample"]
+    layer = PhysicalLayer(lambda off, n: raw[off:off+n], [Run(base, header, len(data))], len(raw))
+    dump = Dump("test", len(raw), layer)
+    opts = Options(patterns=[], yara=blob, banners=False, max_hits=10)
+    hits = list(scan_dump(dump, opts, errors))
+    assert [h.data["phys"] for h in hits] == [base + positions[0], base + split]
+    assert [m for h in hits for m in h.data["matches"]] == [
+        {"pattern": "$a", "phys": base + p, "file_offset": header + p, "length": 6} for p in positions]
+    resumed = list(scan_dump(dump, opts, errors, resume={"done": split, "hits": 1}))
+    assert resumed == hits[1:]
+    assert errors == []
+
+
+@pytest.mark.parametrize("count", [20, 21])
+def test_yara_real_location_cap(tmp_path, count):
+    from analizator.memory.dump import open_dump
+    from analizator.memory.scan import Options, scan_dump
+
+    path = tmp_path / "repeat.yar"
+    path.write_text('rule repeat_marker { strings: $a = "foobar" condition: $a }', encoding="utf-8")
+    blob, _, _ = ys.compile_rules(str(path))
+    raw = (b"foobar" * count).ljust(4096, b"\0")
+    files = {"/repeat": raw}
+    errors = []
+    disk, = ys.scan_yara(FakeFs(files), entries(files), blob, errors)
+    dump = open_dump(lambda off, n: raw[off:off+n], len(raw))
+    memory, = scan_dump(dump, Options([], blob, False, 10), errors)
+    for hit, field in ((disk, "offset"), (memory, "phys")):
+        assert hit.data["matches_truncated"] is (count > 20)
+        assert [m[field] for m in hit.data["matches"]] == list(range(0, 120, 6))
+    assert errors == []
