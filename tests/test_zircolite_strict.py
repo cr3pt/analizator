@@ -31,6 +31,23 @@ class StrictTests(TestCase):
             (None, None), ("", None), (445, "445")], 1)]
         return [hit.data["artifact_id"] for hit in pack.match(rows)]
 
+    def test_sqlite_identifier_case(self):
+        # SQLite folds ASCII letters in identifiers, independently of value collations.
+        rows = [("one", "two"), ("two", "one"), ("one", "one")]
+        with closing(sqlite3.connect(":memory:")) as db:
+            register(db)
+            db.execute('CREATE TABLE logs ("ClÉ" TEXT, "Clé" TEXT)')
+            db.executemany("INSERT INTO logs VALUES (?, ?)", rows)
+            for column in ('"cLÉ"', "`CLé`", "ClÉ"):
+                predicate = (f"CASE WHEN typeof({column})='text' THEN sigma_unicode_like({column}, 'one') "
+                             f"ELSE {column} LIKE 'one' ESCAPE '\\' END")
+                expected = [n for n, in db.execute("SELECT rowid FROM logs WHERE " + predicate)]
+                pack = Pack()
+                pack.add(rule(predicate, "sigma_unicode_like"), "test")
+                self.assertFalse(pack.skipped)
+                events = [row(i, **{"ClÉ": a, "Clé": b}) for i, (a, b) in enumerate(rows, 1)]
+                self.assertEqual([hit.data["artifact_id"] for hit in pack.match(events)], expected, column)
+
     def test_unicode_case(self):
         for pattern, expected in [("CAFÉ", [1]), ("STRASSE", [2]), ("%RAß%", [2]), ("Stra_e", [2]),
                                   ("Stra__e", []), ("stras%", []), (r"A\_B_", [3]), ("445", [7])]:
