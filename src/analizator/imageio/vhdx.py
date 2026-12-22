@@ -167,10 +167,14 @@ class VhdxImage:
             b, rel = divmod(offset, self._block)
             want = min(self._block - rel, end - offset)
             entry = self._bat[b + b // self._ratio]
-            data = b""
             if entry & 7 == FULLY_PRESENT:
-                data = self._blob.pread(want, (entry >> 20) * MIB + rel)
-            parts.append(data + bytes(want - len(data)))
+                start = (entry >> 20) * MIB + rel
+                data = self._blob.pread(want, start)
+                if len(data) != want:
+                    raise VhdxError(f"short allocated VHDX block at {start}")
+                parts.append(data)
+            else:
+                parts.append(bytes(want))
             offset += want
         return b"".join(parts)
 
