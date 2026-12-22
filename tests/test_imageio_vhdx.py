@@ -77,3 +77,15 @@ def test_parent_refused(vhdx):
     vhdx.write_bytes(bytes(d))
     with pytest.raises(VhdxError, match="differencing"):
         VhdxImage(str(vhdx))
+
+
+def test_crc32c_word_boundaries():
+    # Independent bitwise Castagnoli reference for full words and all tail lengths.
+    data = bytes(range(256)) + b"\xff\x80\x01"
+    crc = 0xFFFFFFFF
+    assert crc32c(b"") == 0
+    for length, byte in enumerate(data, 1):
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
+        assert crc32c(data[:length]) == crc ^ 0xFFFFFFFF

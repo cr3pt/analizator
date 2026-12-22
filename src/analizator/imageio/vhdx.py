@@ -36,12 +36,25 @@ def _crc_table() -> list[int]:
     return out
 
 
+def _advance(table: list[int], base: list[int]) -> list[int]:
+    """CRC contribution after one additional zero byte."""
+    return [base[c & 0xFF] ^ (c >> 8) for c in table]
+
+
 _CRC = _crc_table()
+_CRC1 = _advance(_CRC, _CRC)
+_CRC2 = _advance(_CRC1, _CRC)
+_CRC3 = _advance(_CRC2, _CRC)
 
 
 def crc32c(data: bytes) -> int:
     c = 0xFFFFFFFF
-    for b in data:
+    # Slicing by four. Explicit little-endian words also work on big-endian hosts.
+    end = len(data) & ~3
+    for word, in struct.iter_unpack("<I", memoryview(data)[:end]):
+        c ^= word
+        c = _CRC3[c & 255] ^ _CRC2[(c >> 8) & 255] ^ _CRC1[(c >> 16) & 255] ^ _CRC[c >> 24]
+    for b in data[end:]:
         c = _CRC[(c ^ b) & 0xFF] ^ (c >> 8)
     return c ^ 0xFFFFFFFF
 
