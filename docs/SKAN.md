@@ -98,6 +98,20 @@ Każdy wątek obsługuje własny proces analizujący w izolacji. Program zapisuj
 w kolejności bloków, zachowuje wspólny limit trafień i pozwala zmienić liczbę wątków
 przy wznowieniu. Liczba wątków i budżet trafiają do dziennika audytu.
 
+## Wyniki częściowe
+
+Polecenia `scan --json` i `evtx-rules` podają pole `status` również w dzienniku audytu.
+Wartość `complete` oznacza brak zgłoszonych ostrzeżeń w wybranym zakresie.
+Wartość `partial` oznacza ostrzeżenia skanu, pominięte reguły lub brak danych
+potrzebnych do oceny reguł. Pole `missing_source_values` zawiera liczniki według
+ścieżek reguł EVTX. Jedno zdarzenie może mieć znaczenie dla kilku reguł.
+Skan dysku z ostrzeżeniami pokazuje w GUI „wyniki częściowe”.
+
+Domyślnie zakończony skan z ostrzeżeniami zachowuje kod wyjścia 0.
+Opcja `--fail-on-partial` w obu poleceniach zwraca w takim przypadku kod 4
+po zapisaniu wyników. Brak obsługiwanych reguł nadal skutkuje kodem 1.
+Przed ponowieniem skanu sprawdź ostrzeżenia i zapisane już artefakty.
+
 ## Diagnostyka
 
 W zakładce **Dziennik** włącz **Tryb szczegółowy (verbose)**, aby śledzić przebieg zadań.

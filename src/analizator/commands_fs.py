@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from analizator import __version__, diagnostics
 from analizator import timeline as tl
 from analizator.cli_output import printable as printable
-from analizator.commands import EXIT_OK, _case
+from analizator.commands import EXIT_OK, EXIT_PARTIAL, _case
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.detect.hashlist import HashDB
 from analizator.detect.yara_scan import compile_rules
@@ -430,6 +430,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                                       report(max(len(eta.steps) - 1, 0)))
             fs_type = fs.fs_type
             job.publish()
+        coverage: dict[str, Any] = {}
         if pack is not None:
             from analizator.commands_windows import apply_rules
 
@@ -438,9 +439,15 @@ def cmd_scan(a: argparse.Namespace) -> int:
             severity.update(applied["by_severity"])
             if applied["skipped"]:
                 errors.append(f"EVTX rules skipped: {applied['skipped']}")
-        diagnostics.event("scan_done", artifacts=sum(counts.values()), warnings=len(dict.fromkeys(errors)))
+            missing = applied.get("missing_source_values")
+            if missing:
+                coverage["missing_source_values"] = missing
+                errors.append(f"EVTX rules with missing source values: {len(missing)}")
+        warnings = len(dict.fromkeys(errors))
+        status = "partial" if warnings else "complete"
+        diagnostics.event("scan_done", artifacts=sum(counts.values()), warnings=warnings, status=status)
         case.audit.append(case.examiner, "scan_done", a.image,
-                          details={"artifacts": dict(counts), "errors": len(dict.fromkeys(errors)),
+                          details={"artifacts": dict(counts), "errors": warnings, "status": status, **coverage,
                                    **({"known_files": known} if hdb is not None else {})})
     except Exception as exc:
         case.audit.append(case.examiner, "scan_failed", a.image, details={"error": str(exc)[:300]})
@@ -451,11 +458,11 @@ def cmd_scan(a: argparse.Namespace) -> int:
             hdb.close()
         case.close()
     out = {"fs_type": fs_type, "artifacts": dict(counts), "by_severity": dict(severity),
-           "errors": len(dict.fromkeys(errors)), **({"known_files": known} if hdb is not None else {})}
+           "errors": warnings, "status": status, **coverage, **({"known_files": known} if hdb is not None else {})}
     if a.json:
         print(json.dumps(out, indent=2))
     else:
-        print(f"fs_type={fs_type} artifacts={sum(counts.values())} errors={out['errors']}")
+        print(f"fs_type={fs_type} artifacts={sum(counts.values())} errors={warnings} status={status}")
         for name, n in sorted(counts.items()):
             print(f"  {name}: {n}")
         if hdb is not None:
@@ -463,7 +470,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
         for sev, n in sorted(severity.items()):
             print(f"  severity {sev}: {n}")
     _warn(errors)
-    return EXIT_OK
+    return EXIT_PARTIAL if warnings and getattr(a, "fail_on_partial", False) else EXIT_OK
 
 
 def cmd_timeline(a: argparse.Namespace) -> int:

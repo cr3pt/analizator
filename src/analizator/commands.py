@@ -19,7 +19,7 @@ from analizator.detect.hashlist import HashDB
 from analizator.isolated import media_digests, open_evidence, partition_table
 from analizator.private_output import private_directory, private_file, private_opener
 
-EXIT_OK, EXIT_ERROR, EXIT_INTEGRITY = 0, 1, 3
+EXIT_OK, EXIT_ERROR, EXIT_INTEGRITY, EXIT_PARTIAL = 0, 1, 3, 4
 _ALGO_BY_LEN = {32: "md5", 40: "sha1", 64: "sha256"}
 _CSV_TOKENS = {"sha-1", "sha1", "md5", "sha-256", "sha256"}
 
