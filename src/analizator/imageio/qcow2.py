@@ -110,6 +110,8 @@ class Qcow2Image:
                 data = zlib.decompressobj(-15).decompress(src, self._cluster)
         except (zlib.error, zstd.ZstdError) as e:
             raise Qcow2Error(f"corrupt compressed cluster at {off}: {e}") from e
+        if len(data) != self._cluster:
+            raise Qcow2Error(f"short decompressed qcow2 cluster at {off}")
         self._clusters[entry] = data
         if len(self._clusters) > self._cap:
             self._clusters.popitem(last=False)
@@ -121,8 +123,11 @@ class Qcow2Image:
             return self._inflate(entry & ~(3 << 62))[rel:rel + want]
         off = entry & OFFSET_MASK
         if entry & ZERO or not off:
-            return b""
-        return self._blob.pread(want, off + rel)
+            return bytes(want)
+        data = self._blob.pread(want, off + rel)
+        if len(data) != want:
+            raise Qcow2Error(f"short allocated qcow2 cluster at {off + rel}")
+        return data
 
     def read_at(self, offset: int, size: int) -> bytes:
         if offset < 0 or size < 0:
@@ -133,8 +138,7 @@ class Qcow2Image:
             while offset < end:
                 c, rel = divmod(offset, self._cluster)
                 want = min(self._cluster - rel, end - offset)
-                data = self._cluster_bytes(c, rel, want)
-                parts.append(data + bytes(want - len(data)))
+                parts.append(self._cluster_bytes(c, rel, want))
                 offset += want
         return b"".join(parts)
 
