@@ -126,3 +126,90 @@ def test_recover_cli_on_fat_through_sandboxed_worker(tmp_path, capsys):
     (art,) = CaseDB(os.path.join(case, "case.db")).artifacts("recovered_file")
     assert art["data"]["exported_to"] == f"{out['out']}/{rec['file']}"
     assert hashlib.sha256(open(img, "rb").read()).hexdigest() == before
+
+
+def _deleted_ntfs(bitmap, runs, *, resident=False):
+    from types import SimpleNamespace as NS
+    from unittest.mock import Mock
+
+    from analizator.fs.tsk import TskFileSystem
+
+    class Attr:
+        info = NS(name=None, type=128, size=1536, flags=5 if resident else 3)
+
+        def __iter__(self):
+            return iter(NS(offset=o, addr=a, len=n, flags=f) for o, a, n, f in runs)
+
+    class Deleted:
+        info = NS(meta=NS(flags=2, size=1536))
+
+        def __iter__(self):
+            return iter([Attr()])
+
+    fs = object.__new__(TskFileSystem)
+    fs.fs_type = "ntfs"
+    fs._tsk = NS(TSK_FS_META_FLAG_UNALLOC=2, TSK_FS_ATTR_TYPE_NTFS_DATA=128,
+                 TSK_FS_ATTR_RES=4, TSK_FS_ATTR_NONRES=2)
+    fs._fs = NS(info=NS(block_count=24, block_size=512), open_meta=lambda inode: NS(read_random=fs.read) if inode == 6 else Deleted())
+    fs.read = Mock(side_effect=lambda off, n: bitmap[off:off + n])
+    fs.read_inode = Mock(return_value=b"x" * 1536)
+    return fs
+
+
+@pytest.mark.parametrize("bitmap,runs", [
+    (b"\x80\0\0", [(0, 7, 3, 0)]),
+    (b"\0\x01\0", [(0, 7, 3, 0)]),
+    (b"\0\0\x04", [(0, 7, 2, 0), (2, 18, 1, 0)]),
+    (b"\0", [(0, 7, 3, 0)]),
+    (bytes(3), [(0, 22, 3, 0)]),
+    (bytes(3), [(0, 7, 2, 0)]),
+    (bytes(3), [(0, 7, 3, 1)]),
+    (bytes(3), []),
+])
+def test_ntfs_recovery_checks_all_runs_before_read(bitmap, runs):
+    fs = _deleted_ntfs(bitmap, runs)
+    entry = FileEntry("/lost", 42, "file", 1536, False)
+    result, = recover_messages(fs, [entry], CHUNK, [])
+    assert result.data["last"] and result.data["error"] and not result.data["b64"]
+    fs.read_inode.assert_not_called()
+
+
+@pytest.mark.parametrize("resident", [True, False])
+def test_ntfs_recovery_free_or_resident(resident):
+    fs = _deleted_ntfs(b"\x7f\xfc\xff", [(0, 7, 3, 0)], resident=resident)
+    entry = FileEntry("/lost", 42, "file", 1536, False)
+    data, end = recover_messages(fs, [entry], CHUNK, [])
+    assert end.data["error"] is None and data.data["b64"]
+    assert fs.read.called != resident
+
+
+def test_ntfs_sparse_runs_and_bitmap_failure():
+    fs = _deleted_ntfs(b"\xff\xfe\xff", [(0, 0, 2, 2), (2, 8, 1, 0)])
+    entry = FileEntry("/lost", 42, "file", 1536, False)
+    _, end = recover_messages(fs, [entry], CHUNK, [])
+    assert end.data["error"] is None
+    fs.read_inode.reset_mock()
+    fs.read.side_effect = OSError("bitmap unavailable")
+    skipped, = recover_messages(fs, [entry], CHUNK, [])
+    assert "bitmap unavailable" in str(skipped.data["error"])
+    fs.read_inode.assert_not_called()
+
+
+def test_bitmap_chunk_boundary():
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from analizator.fs.tsk_alloc import _check_free
+
+    data = bytes(65536) + b"\x02"
+    stream = BytesIO(data)
+
+    def read(off, n):
+        assert n <= 65536
+        stream.seek(off)
+        return stream.read(n)
+
+    bitmap = SimpleNamespace(read_random=read)
+    _check_free(bitmap, 1, 65536 * 8 + 1)
+    with pytest.raises(ValueError, match="allocated clusters"):
+        _check_free(bitmap, 1, 65536 * 8 + 2)
