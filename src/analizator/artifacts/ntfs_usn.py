@@ -169,10 +169,11 @@ def scan_usnjrnl(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]
     read = lambda o, k: fs.read(PATH, o, k)  # noqa: E731
     for r in iter_usn(read, st.size, first_data(read, st.size)):
         n += 1
-        parent = paths.path(file_number(r.parent_ref)) if paths else "/$OrphanFiles"
+        parent = paths.parent_path(r.parent_ref) if paths else "/$OrphanFiles"
         data = {"severity": "info", "usn": r.usn, "reasons": r.reasons(), "name": r.name, "version": r.version,
                 "file_record": file_number(r.file_ref), "file_sequence": (r.file_ref >> 48) & 0xFFFF,
-                "parent_record": file_number(r.parent_ref), "attributes": attr_flags(r.attributes),
+                "parent_record": file_number(r.parent_ref), "parent_sequence": (r.parent_ref >> 48) & 0xFFFF,
+                "attributes": attr_flags(r.attributes),
                 "source_info": r.source_info, "offset": r.offset}
         yield Artifact(MODULE, "usn_record", parent.rstrip("/") + "/" + r.name, r.timestamp_ns, data)
     if n >= MAX_RECORDS:
