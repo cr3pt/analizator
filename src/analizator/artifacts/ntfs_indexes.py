@@ -50,7 +50,7 @@ def _locate(paths: Paths | None, d: dict[str, Any]) -> str:
     if paths is None or not 0 <= rec < len(paths.names) or paths.names[rec] is None:
         return f"{ORPHAN}/record-{rec}"
     d["record_reused"] = bool(seq) and paths.seqs[rec] != seq
-    return paths.path(rec)
+    return f"{ORPHAN}/record-{rec}" if d["record_reused"] else paths.path(rec)
 
 
 def _decoded(ents: list[ntfs_index.Entry], fn: Callable[[bytes, bytes], Any], where: str,

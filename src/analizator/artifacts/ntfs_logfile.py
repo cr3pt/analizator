@@ -206,11 +206,12 @@ def scan_logfile(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]
     for r in recs:
         for src, fn in r.names:
             op = r.redo if src == "redo" else r.undo
-            parent = paths.path(ref_split(fn.parent)[0]) if paths else "/$OrphanFiles"
+            parent = paths.parent_path(fn.parent) if paths else "/$OrphanFiles"
             data: dict[str, Any] = {"severity": "info", "lsn": r.lsn, "transaction": r.transaction,
                                     "redo_op": op_name(r.redo), "undo_op": op_name(r.undo), "from": src,
                                     "action": _action(op), "name": fn.name,
-                                    "parent_record": ref_split(fn.parent)[0], "size": fn.real_size,
+                                    "parent_record": ref_split(fn.parent)[0], "parent_sequence": ref_split(fn.parent)[1],
+                                    "size": fn.real_size,
                                     **{f"fn_{k}_ns": v for k, v in fn.times.items()},
                                     "timestamp_source": "fn_c"}
             yield Artifact(MODULE, "logfile_name", parent.rstrip("/") + "/" + fn.name, fn.times.get("c"), data)
