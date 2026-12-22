@@ -120,6 +120,8 @@ def test_sandbox_allows_tmpdir_and_imports_but_denies_outside(tmp_path):
             print("READ-ALLOWED")
         except PermissionError:
             pass
+        import resource
+        resource.setrlimit(resource.RLIMIT_CORE, resource.getrlimit(resource.RLIMIT_CORE))  # own limits: fine
         print("done")
     """)
     assert res.returncode == 0, res.stderr
@@ -136,6 +138,9 @@ def test_sandbox_allows_tmpdir_and_imports_but_denies_outside(tmp_path):
     "os.fork()",
     "os.execv('/bin/true', ['true'])",
     "import threading; threading.Thread(target=print).start()",
+    "import resource; resource.prlimit(os.getppid(), resource.RLIMIT_CPU, (1, 1))",  # would kill it
+    "import ctypes; ctypes.CDLL(None).shmget(0, 4096, 0o1600)",
+    "import ctypes; ctypes.CDLL(None).msgget(0, 0o1600)",
 ])
 def test_seccomp_kills_network_process_creation_and_exec(tmp_path, code):
     res = probe(tmp_path, code + "\nprint('SURVIVED')")

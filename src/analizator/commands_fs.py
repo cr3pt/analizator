@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from analizator import __version__, diagnostics
 from analizator import timeline as tl
 from analizator.cli_output import printable as printable
+from analizator.cli_output import structured_stdout
 from analizator.commands import EXIT_OK, EXIT_PARTIAL, _case
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.detect.hashlist import HashDB
@@ -444,6 +445,8 @@ def cmd_scan(a: argparse.Namespace) -> int:
             severity.update(applied["by_severity"])
             if applied["skipped"]:
                 errors.append(f"EVTX rules skipped: {applied['skipped']}")
+            if applied.get("malformed_records"):
+                errors.append(f"EVTX rules: {applied['malformed_records']} malformed records not checked")
             missing = applied.get("missing_source_values")
             if missing:
                 coverage["missing_source_values"] = missing
@@ -501,7 +504,7 @@ def cmd_timeline(a: argparse.Namespace) -> int:
             with open(a.out, "w" if a.force else "x", encoding="utf-8", newline="", opener=private_opener) as fp:
                 writer(events, fp, a.tz)
         else:
-            writer(events, sys.stdout, a.tz)
+            writer(events, structured_stdout(), a.tz)
         if case:
             case.audit.append(case.examiner, "timeline_export", a.image,
                               details={"format": a.format, "events": len(events), "out": a.out,

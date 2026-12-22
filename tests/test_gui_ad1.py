@@ -298,3 +298,20 @@ def test_match_case_action_offline(qt, tmp_path, monkeypatch):
     assert win.artifacts.all_rows[0]["kind"] == "ad1_hash_match"
     assert win.artifacts.all_rows[0]["severity"] == "high"
     win.close()
+
+
+def test_hit_in_very_deep_tree_does_not_expand_it(qt):
+    # The nesting depth comes from the evidence: expanding 20k levels froze the window for minutes.
+    class Deep:
+        items = tuple(LogicalItem(k, k - 1, "d", 5 if k < 20000 else 1, 0 if k < 20000 else 1)
+                      for k in range(1, 20001))
+
+    parent = QWidget()
+    dialog = ad1_view.AD1Files(parent, Deep(), lambda _: None)
+    dialog.digests = {20000: ad1_view.Digests(1, "0" * 32, "1" * 40, "2" * 64)}
+    dialog.hit_keys, dialog.hit_index = [20000], -1
+    dialog._jump()
+    assert len(dialog.nodes) == 1
+    assert "2" * 64 in dialog.hash_text.toPlainText() and "ID 20000" in dialog.status.text()
+    dialog.close()
+    parent.close()

@@ -2,6 +2,7 @@
 """T-042e: Sigma engine subset and matching against case artifacts (real SigmaHQ rules in tests/data/sigma)."""
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,7 @@ from analizator.cli import main
 from analizator.commands import Case
 from analizator.contracts.types import Artifact
 from analizator.detect import sigma_match
-from analizator.detect.sigma_rule import Unsupported, compile_rule
+from analizator.detect.sigma_rule import Unsupported, _wild, compile_rule
 
 RULES = Path(__file__).parent / "data" / "sigma"
 
@@ -99,3 +100,20 @@ def test_cli_sigma_match_stores_once(tmp_path, capsys):
     assert [e["action"] for e in events[-2:]] == ["sigma_match", "sigma_match"]
     assert events[-2]["details"]["matches"] == 4
     assert main(["sigma-match", "--case", path, "--rules", str(tmp_path / "nope")]) != 0
+
+
+def test_wildcards_stay_linear_on_hostile_text():
+    # Evidence chooses the text: with plain `.*` this near miss took 10 s per event in the parent process.
+    rx = _wild("*powershell* -e* http*exe*", False)
+    start = time.monotonic()
+    assert not rx.fullmatch("powershell -e http " * 210)
+    assert time.monotonic() - start < 1
+    assert rx.fullmatch("C:\\PowerShell.EXE -enc x http://a/b.exe")
+
+
+@pytest.mark.parametrize("pattern,text,hit", [
+    ("*a*b", "a b a b", True), ("*a*b", "a b a", False), ("a*a", "a", False), ("a**b", "ab", True),
+    ("*ab*b", "ab", False), ("*a?c*c", "abcc", True), ("*\\**x", "1*2x", True), ("*", "", True), ("a*", "ba", False),
+])
+def test_wildcard_semantics(pattern, text, hit):
+    assert bool(_wild(pattern, True).fullmatch(text)) is hit

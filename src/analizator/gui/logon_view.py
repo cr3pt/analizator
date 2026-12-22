@@ -7,7 +7,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QPushButton,
     QSpinBox,
@@ -23,6 +22,7 @@ from analizator.gui.dialogs import pick_dir, pick_open
 from analizator.gui.i18n import tr
 from analizator.gui.logon_model import Paths, Route, Row, derived_route, evidence, source_rows
 from analizator.gui.tables import FilterTable
+from analizator.gui.wizard_pages import plain
 
 if TYPE_CHECKING:
     from analizator.gui.app import MainWindow
@@ -61,12 +61,12 @@ class Logons(QWidget):
         self.engine.addItems(["Hayabusa", "Chainsaw", "Zircolite"])
         self.import_btn = QPushButton(tr("Import detections"))
         self.import_btn.clicked.connect(self._import)
-        for widget in (QLabel(tr("Window (s)")), self.window_s, QLabel(tr("Threshold")), self.threshold,
+        for widget in (plain(tr("Window (s)"), wrap=False), self.window_s, plain(tr("Threshold"), wrap=False), self.threshold,
                        self.run_btn, self.pack, self.apply_btn):
             actions.addWidget(widget)
         box.addLayout(actions)
         imports = QHBoxLayout()
-        imports.addWidget(QLabel(tr("Optional report import")))
+        imports.addWidget(plain(tr("Optional report import"), wrap=False))
         imports.addWidget(self.engine)
         imports.addWidget(self.import_btn)
         imports.addStretch()
@@ -85,10 +85,10 @@ class Logons(QWidget):
                             tr("EVTX rule matches")])
         self.mode.currentIndexChanged.connect(lambda _: self.refresh())
         controls = QHBoxLayout()
-        for widget in (self.mode, self.search, self.multi, QLabel(tr("Page")), self.page):
+        for widget in (self.mode, self.search, self.multi, plain(tr("Page"), wrap=False), self.page):
             controls.addWidget(widget)
         box.addLayout(controls)
-        self.info = QLabel()
+        self.info = plain(wrap=False)
         box.addWidget(self.info)
         split = QSplitter()
         self.tree = QTreeWidget()
@@ -110,7 +110,7 @@ class Logons(QWidget):
         split.addWidget(self.members)
         split.setSizes([400, 640])
         box.addWidget(split, 1)
-        box.addWidget(QLabel(tr("Timeline dates apply. Kerberos shows the KDC and NTLM shows the validator.")))
+        box.addWidget(plain(tr("Timeline dates apply. Kerberos shows the KDC and NTLM shows the validator."), wrap=False))
         self.refresh()
 
     def refresh(self) -> None:

@@ -88,13 +88,34 @@ assert os.path.expanduser("~") == os.getcwd()
             for nr in blocked:
                 self.assertEqual(_decision(program, nr, arch), sl.SECCOMP_RET_KILL_PROCESS)
 
+    def test_same_user_ipc_and_scheduling_denied(self):
+        # Landlock scopes signals and abstract sockets, not System V IPC or other tasks' scheduling.
+        for machine, blocked in {
+            "x86_64": (29, 30, 31, 64, 65, 66, 68, 69, 70, 71, 220, 240, 141, 144, 203, 251, 314),
+            "aarch64": (180, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 140, 119, 122, 30, 274),
+        }.items():
+            program = sl.seccomp_program(machine)
+            for nr in blocked:
+                self.assertEqual(_decision(program, nr, sl.ARCHES[machine][0]), sl.SECCOMP_RET_KILL_PROCESS)
+
+    def test_prlimit_only_on_self(self):
+        for machine, nr in (("x86_64", 302), ("aarch64", 261)):
+            arch = sl.ARCHES[machine][0]
+            with patch.object(sl, "_install_filter") as install:
+                sl.apply_seccomp(machine)
+            program = install.call_args_list[2].args[0]
+            self.assertEqual(_decision(program, nr, arch, 0, 7), sl.SECCOMP_RET_ALLOW)
+            self.assertEqual(_decision(program, nr + 1, arch, 1234), sl.SECCOMP_RET_ALLOW)
+            for pid in (1, 1234, 0xFFFFFFFF):
+                self.assertEqual(_decision(program, nr, arch, pid, 0), sl.SECCOMP_RET_KILL_PROCESS)
+
     def test_file_creation_modes(self):
         for machine, nr, prefix in (("x86_64", 2, (0,)), ("x86_64", 257, (0, 0)), ("aarch64", 56, (0, 0))):
             arch = sl.ARCHES[machine][0]
             with patch.object(sl, "_install_filter") as install:
                 sl.apply_seccomp(machine)
-            self.assertEqual(install.call_count, 2)
-            program = install.call_args.args[0]
+            self.assertEqual(install.call_count, 3)
+            program = install.call_args_list[1].args[0]
             # An ordinary read ignores the unused mode argument.
             self.assertEqual(_decision(program, nr, arch, *prefix, 0, 0xffff), sl.SECCOMP_RET_ALLOW)
             for flags in (0o100, 0o20000000):
