@@ -7,11 +7,14 @@ import hashlib
 import json
 import platform
 import statistics
+import subprocess
+import sys
 import time
 import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from analizator.artifacts import evtx_binxml
 from analizator.artifacts.evtx_file import iter_file
@@ -125,13 +128,52 @@ def benchmark(runs: int) -> dict[str, Any]:
     }
 
 
+def process_peak() -> int | None:
+    """Whole-process high-water mark including warmup, verification and tracing."""
+    if sys.platform in ("linux", "darwin"):
+        import resource
+
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return peak if sys.platform == "darwin" else peak * 1024
+    if sys.platform == "win32":
+        import psutil
+
+        return int(psutil.Process().memory_info().peak_wset)
+    return None
+
+
+def run_backend(backend: str, runs: int) -> dict[str, Any]:
+    native = evtx_binxml._NATIVE
+    if backend == "rust" and not callable(getattr(native, "utf16", None)):
+        raise RuntimeError("comparison requires analizator-evtx 0.2 or newer")
+    with patch.object(evtx_binxml, "_NATIVE", None if backend == "python" else native):
+        report = benchmark(runs)
+    report["process_peak_bytes"] = process_peak()
+    return report
+
+
+def compare(runs: int) -> dict[str, Any]:
+    """Isolate process peaks. Both backends must pass the same fixture checks."""
+    reports = {}
+    for backend in ("rust", "python"):
+        cmd = [sys.executable, "-m", "scripts.benchmark_evtx", "--backend", backend, "--runs", str(runs)]
+        report = json.loads(subprocess.check_output(cmd))
+        if report["binxml_scalars"] != backend:
+            raise ValueError("unexpected BinXML backend")
+        reports[backend] = report
+    return reports
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--backend", choices=("auto", "python", "rust", "compare"), default="auto",
+                        help="compare runs Rust and Python in separate processes")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
-    print(json.dumps(benchmark(args.runs), indent=2))
+    result = compare(args.runs) if args.backend == "compare" else run_backend(args.backend, args.runs)
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
