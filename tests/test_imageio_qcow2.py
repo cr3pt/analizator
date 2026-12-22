@@ -2,9 +2,11 @@
 """Synthetic qcow2 images: zero/unallocated clusters, capped compressed clusters, refused features (T-008g)."""
 import struct
 import zlib
+from compression import zstd
 
 import pytest
 
+from analizator.hashing import hash_image
 from analizator.imageio.qcow2 import Qcow2Error, Qcow2Image
 
 BITS = 9  # 512-byte clusters keep the files tiny
@@ -53,3 +55,36 @@ def test_compressed_cluster_capped(tmp_path):
 def test_refused(tmp_path, kw, msg):
     with pytest.raises(Qcow2Error, match=msg):
         Qcow2Image(image(tmp_path / "r.qcow2", [0], {}, **kw))
+
+
+@pytest.mark.parametrize("available", [0, 128])
+def test_truncated_allocated_cluster(tmp_path, available):
+    p = image(tmp_path / "short.qcow2", [0, 1536], {1536: b"A" * 512})
+    with open(p, "r+b") as f:
+        f.truncate(1536 + available)
+    with Qcow2Image(p) as img:
+        assert img.read_at(0, 512) == bytes(512)
+        with pytest.raises(Qcow2Error, match="short"):
+            img.read_at(510, 514)
+        with pytest.raises(Qcow2Error, match="short"):
+            hash_image(img)
+
+
+@pytest.mark.parametrize("length", [128, 512])
+@pytest.mark.parametrize("use_zstd", [False, True])
+def test_inflated_cluster_length(tmp_path, length, use_zstd):
+    raw = b"A" * length
+    data = zstd.compress(raw) if use_zstd else zlib.compress(raw, wbits=-15)
+    p = image(tmp_path / "compressed.qcow2", [(1 << 62) | 1536], {1536: data}, incompat=8 if use_zstd else 0)
+    if use_zstd:
+        with open(p, "r+b") as f:
+            f.seek(100)
+            f.write(struct.pack(">IB", 112, 1))
+    with Qcow2Image(p) as img:
+        if length == 512:
+            assert img.read_at(0, 512) == b"A" * 512
+        else:
+            with pytest.raises(Qcow2Error, match="short"):
+                img.read_at(0, 1)
+            with pytest.raises(Qcow2Error, match="short"):
+                hash_image(img)
