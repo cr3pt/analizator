@@ -691,7 +691,8 @@ class MainWindow(QMainWindow):
         if code == 0:
             m = re.search(r"artifacts=(\d+) errors=(\d+)", "\n".join(bg.output))
             found = f": {m[1]} {tr('artifacts')}, {m[2]} {tr('errors')}" if m else ""
-            self.scan_status.ended(f"{title}: {tr('done')}{found}", same_case)
+            label = tr("partial results") if m and m[2] != "0" else tr("done")
+            self.scan_status.ended(f"{title}: {label}{found}", same_case)
         elif code == runner.CANCELLED:
             self.scan_status.ended(f"{title}: {tr('cancelled')}", False)
         else:
