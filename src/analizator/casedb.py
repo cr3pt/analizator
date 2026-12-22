@@ -1,4 +1,5 @@
 """Case database (SQLite): metadata, evidence, notes, tags, bookmarks, artifacts (SPEC 5)."""
+import hashlib
 import json
 import sqlite3
 import time
@@ -293,12 +294,26 @@ class CaseDB:
         return counts
 
     def iter_evtx(self) -> Iterator[dict[str, Any]]:
-        """Read EVTX in time order without materializing the entire case."""
+        """Keep the first artifact per identical, located event across repeated disk scans."""
+        seen: set[bytes] = set()
+        timestamp = None
         for r in self._db.execute(
             "SELECT id, source_path, timestamp_ns, data FROM artifacts "
             "WHERE module='windows.evtx' AND kind='evtx_event' ORDER BY timestamp_ns, id"
         ):
-            yield {**dict(r), "data": json.loads(r["data"])}
+            # Equal times are contiguous. Never infer identity from EventRecordID alone.
+            if timestamp != r["timestamp_ns"]:
+                seen.clear()
+                timestamp = r["timestamp_ns"]
+            data = json.loads(r["data"])
+            if (data.get("scan_source") and type(data.get("record_offset")) is int
+                    and data["record_offset"] >= 0 and type(data.get("source_inode")) is int):
+                # The stored canonical JSON includes source, inode, offset and recovery state.
+                key = hashlib.sha256((r["source_path"] + "\0" + r["data"]).encode()).digest()
+                if key in seen:
+                    continue
+                seen.add(key)
+            yield {**dict(r), "data": data}
 
     def artifacts(self, kind: str | None = None) -> list[dict[str, Any]]:
         q, args = "SELECT * FROM artifacts", tuple[str, ...]()
