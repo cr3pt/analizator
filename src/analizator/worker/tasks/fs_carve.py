@@ -18,7 +18,7 @@ def run_carve(ch: Channel, image: RemoteImage | Any, p: dict[str, Any], fs: Any)
     elif hasattr(fs, "deleted_size"):  # pytsk3 backend
         from analizator.fs.tsk_alloc import unallocated_ranges
 
-        ranges = unallocated_ranges(fs)
+        ranges = unallocated_ranges(fs, limit=p["size"])
     else:
         raise ValueError(f"unallocated space is not known for {fs.fs_type}; carve with scope 'all'")
     for a in carve_messages(image.read_at, ranges, p["types"], errors):
