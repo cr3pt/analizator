@@ -42,6 +42,54 @@ class ResumeTests(unittest.TestCase):
         finally:
             db.close()
 
+    def test_partial_disk_results(self):
+        def scan_disk(dets, emit, *args, **kwargs):
+            emit(Artifact("one", "one", "/a"))
+            return warnings
+
+        part = Partition(0, 0, 16384, "none", "")
+        fs = SimpleNamespace(fs_type="mock", scan=scan_disk)
+        pack = SimpleNamespace(counts={"zircolite": 1}, skipped=[], diagnostics={}, fingerprints=[],
+                               incomplete={}, match=lambda rows: iter(()))
+        self.args.evtx_rules = "builtin"
+        for warnings, missing, strict, expected in [
+            ([], {}, True, 0),
+            (["read error", "read error"], {}, False, 0),
+            (["read error"], {}, True, 4),
+            ([], {"example": 3}, True, 4),
+        ]:
+            pack.incomplete = missing
+            self.args.fail_on_partial = strict
+            with (patch.object(commands_fs, "opened", return_value=nullcontext((None, fs, part))),
+                  patch.object(commands_fs, "SCAN_DETECTORS", [("one", "one")]),
+                  patch("analizator.detect.evtx_rules.load", return_value=pack),
+                  redirect_stdout(StringIO()) as out):
+                self.assertEqual(commands_fs.cmd_scan(self.args), expected)
+            result = json.loads(out.getvalue())
+            self.assertEqual(result["status"], "partial" if warnings or missing else "complete")
+            self.assertEqual(result["errors"], int(bool(warnings or missing)))
+            self.assertEqual(result.get("missing_source_values", {}), missing)
+            audit = Path(self.args.case, "audit.jsonl").read_text(encoding="utf-8")
+            last = json.loads(audit.splitlines()[-1])["event"]
+            self.assertEqual(last["action"], "scan_done")
+            self.assertEqual(last["details"]["status"], result["status"])
+        self.assertEqual(len(self.results()), 4)
+
+    def test_evtx_rules_partial_exit(self):
+        from analizator.cli import main
+
+        case = Case(self.args.case, "test", False)
+        case.audit.append("test", "scan_done", str(self.image))
+        case.close()
+        pack = SimpleNamespace(counts={"zircolite": 1}, skipped=[], diagnostics={}, fingerprints=[],
+                               incomplete={"example": 2}, match=lambda rows: iter(()))
+        for flags, expected in [([], 0), (["--fail-on-partial"], 4)]:
+            with patch("analizator.detect.evtx_rules.load", return_value=pack), redirect_stdout(StringIO()) as out:
+                self.assertEqual(main(["evtx-rules", "--case", self.args.case, *flags]), expected)
+            result = json.loads(out.getvalue())
+            self.assertEqual(result["status"], "partial")
+            self.assertEqual(result["missing_source_values"], {"example": 2})
+
     def test_job_flags(self):
         with patch.object(jobs, "detector_help", return_value={"one": "example"}):
             for flag in (True, False):
