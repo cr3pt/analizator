@@ -45,12 +45,12 @@ def scan_evtx(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -
         try:
             if read(0, 8) != FILE_MAGIC:
                 continue
-            for i, ev in enumerate(iter_file(read, e.size, errors, e.path)):
+            for i, ev in enumerate(iter_file(read, e.size, errors, e.path, with_offsets=True)):
                 if i >= MAX_EVENTS:
                     errors.append(f"evtx: {e.path}: more than {MAX_EVENTS} events, rest skipped")
                     break
                 attack, sev = NOTABLE.get((str(ev["channel"]).lower(), ev["event_id"] or -1), ((), "info"))
                 ts = ev.pop("time_ns")
-                yield Artifact(MODULE, KIND, e.path, ts, {**ev, "severity": sev}, attack)
+                yield Artifact(MODULE, KIND, e.path, ts, {**ev, "severity": sev, "source_inode": e.inode}, attack)
         except (OSError, ValueError, RuntimeError) as exc:
             errors.append(f"evtx: {e.path}: {exc}"[:300])
