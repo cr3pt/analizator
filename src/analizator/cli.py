@@ -253,6 +253,9 @@ def build_parser() -> argparse.ArgumentParser:
     er.add_argument("--rules", default="builtin", help="builtin, YAML/JSON rule file or directory")
     er.add_argument("--show-skipped", action="store_true")
     er.set_defaults(func=commands_windows.cmd_evtx_rules)
+    for command in (sc, er):
+        command.add_argument("--fail-on-partial", action="store_true",
+                             help="exit 4 after saving results if warnings or incomplete rule coverage were reported")
 
     imp = sub.add_parser("import-detections", parents=[case], help="import external JSON detections")
     imp.add_argument("--engine", required=True, choices=["hayabusa", "chainsaw", "zircolite"])
