@@ -14,7 +14,7 @@ import pytest
 
 from analizator import carve
 from analizator.carve import carve_messages, carve_range, header_regex
-from analizator.fs.tsk_alloc import complement, merge
+from analizator.fs.tsk_alloc import complement, merge, unallocated_ranges
 
 
 def png() -> bytes:
@@ -124,3 +124,79 @@ def test_header_selection_across_windows(monkeypatch, types):
     if "gif" in types:
         expected.append(("gif", 62 + len(PDF), len(GIF)))
     assert list(carve_range(reader(buf), 0, len(buf), types)) == expected
+
+
+def _volume(data, count, used=()):
+    from types import SimpleNamespace as NS
+
+    def open_meta(inode):
+        if inode == 6:
+            return NS(read_random=lambda off, n: data[off:off + n])
+        return [[NS(addr=a, len=b-a, flags=0) for a, b in used]]
+
+    info = NS(block_size=512, block_count=count)
+    entry = NS(allocated=True, inode=24, kind="file", path="/live")
+    return NS(fs_type="ntfs", _fs=NS(info=info, open_meta=open_meta), walk=lambda: [entry], errors=[])
+
+
+def test_ntfs_free_requires_bitmap_and_file_agreement():
+    fs = _volume(b"\x82\x01", 11, [(4, 6)])
+    assert unallocated_ranges(fs) == [(0, 512), (1024, 2048), (3072, 3584), (4608, 5632)]
+
+
+def test_ntfs_truncated_bitmap_stops_carving():
+    with pytest.raises(ValueError, match="Bitmap"):
+        unallocated_ranges(_volume(bytes(1), 9))
+
+
+def test_unreadable_file_runs_stop_carving():
+    fs = _volume(bytes(2), 16)
+
+    def fail(inode):
+        raise OSError("missing metadata")
+
+    fs._fs.open_meta = fail
+    with pytest.raises((ValueError, OSError)):
+        unallocated_ranges(fs)
+
+
+@pytest.mark.parametrize("name", ["ntfs.raw.gz", "ntfs_idx.raw.gz"])
+def test_ntfs_free_matches_volume_bitmap(name):
+    import gzip
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    pytest.importorskip("pytsk3")
+    from analizator.contracts.types import Partition
+    from analizator.fs.tsk import TskFileSystem
+
+    data = gzip.decompress((Path(__file__).parent / "data" / name).read_bytes())
+    image = SimpleNamespace(read_at=lambda off, n: data[off:off + n], info=lambda: SimpleNamespace(size=len(data)))
+    fs = TskFileSystem(image, Partition(0, 0, len(data), "none", ""))
+    count, size = fs._fs.info.block_count, fs._fs.info.block_size
+    bitmap = fs._fs.open_meta(inode=6).read_random(0, (count + 7) // 8)
+    expected = [i for i in range(count) if not bitmap[i // 8] & (1 << (i % 8))]
+    assert [i for a, b in unallocated_ranges(fs) for i in range(a // size, b // size)] == expected
+
+
+def test_bitmap_windows_and_padding():
+    count = 65536 * 8 + 3
+    fs = _volume(b"\xff" * 65535 + b"\x7f\x04", count)
+    assert unallocated_ranges(fs) == [((count - 4) * 512, (count - 1) * 512)]
+    assert unallocated_ranges(_volume(bytes(2), 9)) == [(0, 9 * 512)]
+    assert unallocated_ranges(_volume(b"\xff\xff", 9)) == []
+
+
+def test_incomplete_walk_and_invalid_partition_stop_carving():
+    fs = _volume(bytes(2), 16)
+    with pytest.raises(ValueError, match="size"):
+        unallocated_ranges(fs, limit=8191)
+    fs.errors.append("cannot open directory")
+    with pytest.raises(ValueError, match="incomplete"):
+        unallocated_ranges(fs)
+
+
+def test_ntfs_fragment_limit(monkeypatch):
+    monkeypatch.setattr("analizator.fs.tsk_alloc.MAX_RUNS", 2)
+    with pytest.raises(ValueError, match="too many"):
+        unallocated_ranges(_volume(b"\x55", 8))
