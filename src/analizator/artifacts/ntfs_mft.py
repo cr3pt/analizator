@@ -32,6 +32,7 @@ def iter_records(read: Reader, size: int, errors: list[str], start: int = 0,
     """(index, record) from `start`; None for an empty (never used) slot; bad records go to errors."""
     head = read(0, 64)
     rs = record_size(head)
+    empty = bytes(rs)
     total = min(size // rs, limit)
     idx = start
     while idx < total:
@@ -41,7 +42,7 @@ def iter_records(read: Reader, size: int, errors: list[str], start: int = 0,
         for k in range(len(data) // rs):
             raw = data[k * rs:(k + 1) * rs]
             if raw[:4] != b"FILE":
-                if raw.strip(b"\0") and raw[:4] != b"BAAD":
+                if raw != empty and raw[:4] != b"BAAD":
                     errors.append(f"$MFT record {idx + k}: no FILE signature")
                 yield idx + k, None
                 continue
