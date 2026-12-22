@@ -117,6 +117,9 @@ class Evidence:
         truncated = False
         for part in parts:
             truncated |= part.truncated
+            if not seen and len(part.ids) <= 128:
+                seen = dict.fromkeys(part.ids)
+                continue
             for rid in part.ids:
                 if len(seen) < 128:
                     seen[rid] = None
@@ -174,16 +177,21 @@ class Scan:
             if p.kind == "temporal_ordered":
                 complete = None
                 for i in sorted(matched, reverse=True):
-                    prev = b.sequence.get(i - 1) if i else (ts, ts, Evidence(()))
-                    if i and prev and prev[1] == ts:
-                        prev = b.previous.get(i - 1)
-                    if prev and ts - prev[0] <= p.span:
-                        old = b.sequence.get(i)
-                        if old and old[1] < ts:
-                            b.previous[i] = old
-                        b.sequence[i] = prev[0], ts, Evidence.merge((prev[2], matched[i]))
-                        if i == len(p.refs) - 1:
-                            complete = b.sequence[i]
+                    start, combined = ts, matched[i]
+                    if i:
+                        prev = b.sequence.get(i - 1)
+                        if prev and prev[1] == ts:
+                            prev = b.previous.get(i - 1)
+                        if not prev or ts - prev[0] > p.span:
+                            continue
+                        start = prev[0]
+                        combined = Evidence.merge((prev[2], combined))
+                    old = b.sequence.get(i)
+                    if old and old[1] < ts:
+                        b.previous[i] = old
+                    b.sequence[i] = start, ts, combined
+                    if i == len(p.refs) - 1:
+                        complete = b.sequence[i]
                 if not complete:
                     return None
                 evidence = complete[2]
