@@ -60,30 +60,52 @@ def iter_records(read: Reader, size: int, errors: list[str], start: int = 0,
 class Paths:
     """Record number -> (parent, name) for path reconstruction, ~70 bytes per record."""
 
-    parents: array[int]
+    parents: array[int]  # full reference, including the parent sequence
     seqs: array[int]
     names: list[str | None]
+    directories: bytearray
 
     @classmethod
     def sized(cls, n: int) -> Paths:
-        return cls(array("q", [-1]) * n, array("H", [0]) * n, [None] * n)
+        return cls(array("Q", [0]) * n, array("H", [0]) * n, [None] * n, bytearray(n))
 
     def add(self, rec: Record) -> None:
         fn = rec.best_name()
         if fn is None or rec.base or rec.number >= len(self.names):
             return
-        parent, _ = ref_split(fn.parent)
-        self.parents[rec.number], self.seqs[rec.number], self.names[rec.number] = parent, rec.sequence, fn.name
+        self.parents[rec.number] = fn.parent
+        self.seqs[rec.number] = rec.sequence
+        self.names[rec.number] = fn.name
+        self.directories[rec.number] = rec.is_dir
 
-    def path(self, num: int, depth: int = 256) -> str:
+    def parent_path(self, ref: int) -> str:
+        """Resolve only NTFS references that fit the MFT record/sequence format."""
+        if not 0 <= ref < 1 << 64:
+            return "/$OrphanFiles"
+        num, seq = ref_split(ref)
+        return self.path(num, parent_seq=seq)
+
+    def path(self, num: int, depth: int = 256, *, parent_seq: int | None = None) -> str:
         parts: list[str] = []
-        while num != ROOT and depth > 0:
-            if not 0 <= num < len(self.names) or self.names[num] is None:
-                return "/$OrphanFiles/" + "/".join(reversed(parts))
+        seen: set[int] = set()
+        while True:
+            if num == ROOT:
+                # The root is implicit in partial MFTs. Reject a known conflicting reference.
+                if num < len(self.names) and self.names[num] is not None:
+                    if not self.directories[num] or (parent_seq and self.seqs[num] != parent_seq):
+                        break
+                return "/" + "/".join(reversed(parts))
+            if depth <= 0 or num in seen or not 0 <= num < len(self.names) or self.names[num] is None:
+                break
+            if parent_seq is not None and not self.directories[num]:
+                break
+            if parent_seq and self.seqs[num] != parent_seq:
+                break
+            seen.add(num)
             parts.append(self.names[num] or "")
-            num = self.parents[num]
+            num, parent_seq = ref_split(self.parents[num])
             depth -= 1
-        return "/" + "/".join(reversed(parts))
+        return "/$OrphanFiles/" + "/".join(reversed(parts))
 
 
 def _frac(t: int | None) -> int:
@@ -112,7 +134,9 @@ def _times(prefix: str, t: dict[str, int | None] | None) -> dict[str, Any]:
 def _data(rec: Record) -> dict[str, Any]:
     fn = rec.best_name()
     main = next((s for s in rec.streams if not s.name), None)
-    return {"record": rec.number, "sequence": rec.sequence, "is_dir": rec.is_dir, "in_use": rec.in_use,
+    parent, parent_seq = ref_split(fn.parent) if fn else (None, None)
+    return {"parent_record": parent, "parent_sequence": parent_seq,
+            "record": rec.number, "sequence": rec.sequence, "is_dir": rec.is_dir, "in_use": rec.in_use,
             "size": main.size if main else (fn.real_size if fn else 0),
             "resident_data": bool(main and main.resident and main.size),
             "streams": [s.name for s in rec.streams if s.name][:16], **_times("si", rec.si),
@@ -212,7 +236,7 @@ def scan_mft(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) ->
     yield _volume(fs, rec3, fs.read("/$MFT", 0, 4 * rs), errors)
     for rec in deleted:
         fn = rec.best_name()
-        parent = paths.path(ref_split(fn.parent)[0]) if fn else "/$OrphanFiles"
+        parent = paths.parent_path(fn.parent) if fn else "/$OrphanFiles"
         path = parent.rstrip("/") + "/" + (fn.name if fn else f"record-{rec.number}")
         yield Artifact(MODULE, "mft_deleted", path, (rec.si or {}).get("c"), {"severity": "info", **_data(rec)})
     for rec, why in stomped:
