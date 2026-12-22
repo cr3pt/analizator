@@ -66,7 +66,10 @@ def header_regex(types: list[str]) -> re.Pattern[bytes]:
 
 def carve_range(read: Read, start: int, end: int, types: list[str]) -> Iterator[tuple[str, int, int]]:
     """(type, absolute offset, length) of carved files inside [start, end)."""
-    rx = header_regex(types)
+    named = header_regex(types)
+    # Ungrouped alternatives let re skip bytes outside the set of header initials.
+    # Only pay for named captures at an actual candidate.
+    rx = named if len(types) == 1 else re.compile(b"|".join(TYPES[t][0] for t in types))
     pos = start
     while pos < end:
         win = read(pos, min(WINDOW, end - pos))
@@ -76,6 +79,9 @@ def carve_range(read: Read, start: int, end: int, types: list[str]) -> Iterator[
         if m is None:
             pos += max(1, len(win) - 15)  # keep a header split across windows
             continue
+        if rx is not named:
+            m = named.match(win, m.start())
+            assert m is not None  # same alternatives in the same order
         kind, hit = str(m.lastgroup), pos + m.start()
         n = _find_end(read, kind, hit, min(TYPES[kind][2], end - hit))
         if n is None:
