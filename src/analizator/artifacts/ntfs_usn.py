@@ -32,6 +32,7 @@ REASONS = ((0x1, "data_overwrite"), (0x2, "data_extend"), (0x4, "data_truncation
            (0x200000, "stream_change"), (0x400000, "transacted_change"), (0x800000, "integrity_change"),
            (0x80000000, "close"))
 _NONZERO = re.compile(rb"[^\x00]")
+_ZERO_PAGE = bytes(4096)
 Reader = Callable[[int, int], bytes]
 
 
@@ -114,7 +115,11 @@ def iter_usn(read: Reader, size: int, start: int = 0, limit: int = MAX_RECORDS) 
         while off + 8 <= len(data):
             rec, n = parse_usn(data, off, pos)
             if n == 0:
-                m = _NONZERO.search(data, off + 8)
+                # Skip only complete zero pages. A header can straddle the next page.
+                scan = off + 8
+                while data.startswith(_ZERO_PAGE, scan):
+                    scan += len(_ZERO_PAGE)
+                m = _NONZERO.search(data, scan)
                 off = len(data) if m is None else max(off + 8, m.start() - m.start() % 8)
                 continue
             if off + n > len(data):
