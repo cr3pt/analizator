@@ -5,7 +5,7 @@ import json
 import sys
 from typing import Any
 
-from analizator.commands import EXIT_INTEGRITY, EXIT_OK
+from analizator.commands import EXIT_INTEGRITY, EXIT_OK, EXIT_PARTIAL
 from analizator.contracts.types import Artifact
 
 
@@ -34,6 +34,7 @@ def apply_rules(case: Any, pack: Any, root: str) -> dict[str, Any]:
         summary["plan_diagnostics"] = dict(pack.diagnostics)
     if pack.incomplete:
         summary["missing_source_values"] = dict(pack.incomplete)
+    summary["status"] = "partial" if pack.skipped or pack.incomplete or not pack.counts else "complete"
     case.audit.append(case.examiner, "evtx_rules", root, sha256=digest, details=summary)
     return summary
 
@@ -52,6 +53,8 @@ def cmd_evtx_rules(a: argparse.Namespace) -> int:
         if a.show_skipped:
             summary["reasons"] = pack.skipped
         print(json.dumps(summary, indent=2))
-        return EXIT_OK if pack.counts else 1
+        if not pack.counts:
+            return 1
+        return EXIT_PARTIAL if summary["status"] == "partial" and getattr(a, "fail_on_partial", False) else EXIT_OK
     finally:
         db.close()
