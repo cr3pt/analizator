@@ -1,6 +1,7 @@
 from unittest import TestCase
 
 from analizator.detect.evtx_rules import Pack
+from analizator.detect.windows_correlation import Evidence
 from tests.test_windows_rule_compatibility import row, sigma
 
 
@@ -165,3 +166,12 @@ class SigmaChains(TestCase):
         hit, = pack.match([row(1, 1, Src="x", Dst="x"), row(2, 1, Dst="x")])
         self.assertEqual(hit.data["artifact_ids"], [1, 2])
         self.assertEqual(hit.data["count"], 2)
+
+
+def test_evidence_merge_boundaries():
+    first = Evidence(tuple(range(128)))
+    assert Evidence.merge([first, Evidence((0, 127))]) == first
+    assert Evidence.merge([Evidence((), True), Evidence((2, 1, 2))]) == Evidence((2, 1), True)
+    expected = Evidence((*range(127), 130), True)
+    assert Evidence.merge([first, Evidence((128, 129, 130))]) == expected
+    assert Evidence.merge([Evidence(tuple(range(131)))]) == expected
