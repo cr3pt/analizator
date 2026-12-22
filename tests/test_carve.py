@@ -114,3 +114,13 @@ def test_carve_cli_unallocated_vs_all(tmp_path, capsys):
     assert len(arts) == 3 and arts[0]["data"]["image_offset"] == arts[0]["data"]["partition_offset"]
     assert main(["carve", img, "--case", case, "--types", "exe"]) == 1
     assert hashlib.sha256(open(img, "rb").read()).hexdigest() == before
+
+
+@pytest.mark.parametrize("types", [["pdf", "gif"], ["gif", "pdf"], ["pdf"]])
+def test_header_selection_across_windows(monkeypatch, types):
+    monkeypatch.setattr(carve, "WINDOW", 64)
+    buf = b"PK\x03\x04" + bytes(58) + PDF + GIF + b"%PDF-1.9"
+    expected = [("pdf", 62, len(PDF))]
+    if "gif" in types:
+        expected.append(("gif", 62 + len(PDF), len(GIF)))
+    assert list(carve_range(reader(buf), 0, len(buf), types)) == expected
