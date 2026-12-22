@@ -1,11 +1,11 @@
 # FILE: src/analizator/fs/tsk_alloc.py
 """Unallocated byte ranges of a pytsk3 filesystem (T-033b).
 
-pytsk3 has no block walk, so "allocated" = blocks in the non-resident data runs of every
+Exclude clusters marked in NTFS $Bitmap and blocks in the non-resident data runs of every
 allocated file and directory (including TSK's virtual files such as $FAT1, $MBR or NTFS $Bitmap).
-Filesystem metadata that no file covers (e.g. ext4 inode tables) counts as unallocated: carving
-there can only add false positives, never miss data held in a file.
+For other formats, metadata outside file runs (e.g. ext4 inode tables) can still be included.
 """
+import re
 from typing import Any
 
 MAX_RUNS = 5_000_000
@@ -43,10 +43,35 @@ def complement(used: list[tuple[int, int]], total: int) -> list[tuple[int, int]]
     return [(a, b) for a, b in free if b > a]
 
 
-def unallocated_ranges(fs: Any) -> list[tuple[int, int]]:
+def _exclude_bitmap(used: list[tuple[int, int]], bitmap: Any, count: int) -> None:
+    """Add allocated NTFS clusters. Skip zero bytes and group long runs of set bits."""
+    stop = (count + 7) // 8
+    for pos in range(0, stop, 65536):
+        n = min(stop - pos, 65536)
+        data = bitmap.read_random(pos, n)
+        if len(data) != n:
+            raise ValueError("short NTFS $Bitmap read")
+        for match in re.finditer(rb"\xff+|[^\x00]", data):
+            start = (pos + match.start()) * 8
+            bits = data[match.start()]
+            if bits == 255:
+                used.append((start, min(count, (pos + match.end()) * 8)))
+            else:
+                while bits and start < count:
+                    if bits & 1:
+                        used.append((start, start + 1))
+                    bits >>= 1
+                    start += 1
+            if len(used) > MAX_RUNS:
+                raise ValueError("too many NTFS allocation ranges")
+
+
+def unallocated_ranges(fs: Any, *, limit: int | None = None) -> list[tuple[int, int]]:
     """Byte ranges (start, end) relative to the start of the filesystem."""
     info = fs._fs.info
     bs, count = int(info.block_size), int(info.block_count)
+    if bs <= 0 or count <= 0 or (limit is not None and count * bs > limit):
+        raise ValueError("invalid filesystem size for carving")
     used: list[tuple[int, int]] = []
     seen: set[int] = set()
     for e in fs.walk():
@@ -56,11 +81,15 @@ def unallocated_ranges(fs: Any) -> list[tuple[int, int]]:
         try:
             used += _runs(fs._fs.open_meta(inode=e.inode))
         except OSError as exc:
-            fs.errors.append(f"cannot read runs of {e.path}: {exc}")
+            raise ValueError(f"cannot read runs of {e.path}: {exc}") from exc
         if len(used) > MAX_RUNS:
             used = merge(used)
             if len(used) > MAX_RUNS:
                 raise ValueError("too many data runs to compute unallocated space")
+    if fs.errors:
+        raise ValueError(f"incomplete filesystem walk for carving: {fs.errors[0]}")
+    if fs.fs_type == "ntfs":
+        _exclude_bitmap(used, fs._fs.open_meta(inode=6), count)
     return [(a * bs, b * bs) for a, b in complement(used, count)]
 
 
