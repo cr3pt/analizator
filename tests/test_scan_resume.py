@@ -90,6 +90,65 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(result["status"], "partial")
             self.assertEqual(result["missing_source_values"], {"example": 2})
 
+    def test_rescan_does_not_create_sigma_burst(self):
+        from analizator.casedb import CaseDB
+        from tests.test_windows_rule_compatibility import Pack, link, row, sigma
+
+        def scan_disk(dets, emit, *args, **kwargs):
+            event = dict(row(1)["data"], record_id=1, record_offset=offset, source_inode=9)
+            emit(Artifact("windows.evtx", "evtx_event", "/Security.evtx", 100, event))
+            return []
+
+        pack = Pack()
+        sigma(pack, "login", {"EventID": 4625})
+        link(pack, "event_count", ["login"], condition={"gte": 2})
+        part = Partition(0, 0, 16384, "none", "")
+        fs = SimpleNamespace(fs_type="mock", scan=scan_disk)
+        for i, (offset, volume, expected) in enumerate([(4608, 0, 1), (4608, 0, 1), (4704, 0, 2), (4608, 1, 3)]):
+            self.args.volume = volume
+            self.args.rescan = i > 0
+            with (patch.object(commands_fs, "opened", return_value=nullcontext((None, fs, part))),
+                  patch.object(commands_fs, "SCAN_DETECTORS", [("windows.evtx", "evtx")]),
+                  redirect_stdout(StringIO())):
+                self.assertEqual(commands_fs.cmd_scan(self.args), 0)
+            db = CaseDB(str(Path(self.args.case) / "case.db"))
+            try:
+                stored = db.artifacts("evtx_event")
+                self.assertEqual(len(stored), i + 1)
+                self.assertEqual(stored[-1]["data"]["record_offset"], offset)
+                events = list(db.iter_evtx())
+                self.assertEqual(len(events), expected)
+                self.assertEqual(events[0]["id"], 1)
+                self.assertEqual([a.data["count"] for a in pack.match(events)], list(range(2, expected + 1)))
+            finally:
+                db.close()
+
+    def test_evtx_without_provenance_and_changed_records(self):
+        from analizator.casedb import CaseDB
+
+        db = CaseDB(":memory:")
+        self.addCleanup(db.close)
+        for data in [{}, {}, {"record_offset": 1}, {"record_offset": 1},
+                     {"scan_source": "a", "source_inode": 9, "record_offset": 1, "recovered": True},
+                     {"scan_source": "a", "source_inode": 9, "record_offset": 1, "recovered": False}]:
+            db.add_artifact(Artifact("windows.evtx", "evtx_event", "/a.evtx", 100, data))
+        self.assertEqual(len(list(db.iter_evtx())), 6)
+
+    def test_public_evtx_offsets(self):
+        import gzip
+
+        from analizator.artifacts.evtx_file import RECORD_MAGIC
+        from analizator.artifacts.windows_evtx import scan_evtx
+
+        data = gzip.decompress((Path(__file__).parent / "data/evtx/security.evtx.gz").read_bytes())
+        fs = SimpleNamespace(read=lambda path, off, n: data[off:off + n])
+        events = list(scan_evtx(fs, [FileEntry("/Security.evtx", 9, "file", len(data))], []))
+        offsets = {off for a in events if isinstance(off := a.data["record_offset"], int)}
+        self.assertEqual(len(events), 2286)
+        self.assertEqual(len(offsets), len(events))
+        self.assertEqual(sum(bool(a.data["recovered"]) for a in events), 25)
+        self.assertTrue(all(data.startswith(RECORD_MAGIC, off) for off in offsets))
+
     def test_job_flags(self):
         with patch.object(jobs, "detector_help", return_value={"one": "example"}):
             for flag in (True, False):
