@@ -62,3 +62,59 @@ def unallocated_ranges(fs: Any) -> list[tuple[int, int]]:
             if len(used) > MAX_RUNS:
                 raise ValueError("too many data runs to compute unallocated space")
     return [(a * bs, b * bs) for a, b in complement(used, count)]
+
+
+def _check_free(bitmap: Any, start: int, end: int) -> None:
+    """Check [start, end) in NTFS $Bitmap, least significant bit first."""
+    pos, stop = start // 8, (end + 7) // 8
+    while pos < stop:
+        count = min(stop - pos, 64 * 1024)
+        data = bytearray(bitmap.read_random(pos, count))
+        if len(data) != count:
+            raise ValueError("short NTFS $Bitmap read")
+        if pos == start // 8:
+            data[0] &= (0xFF << (start % 8)) & 0xFF
+        if pos + count == stop and end % 8:
+            data[-1] &= (1 << (end % 8)) - 1
+        if data != bytes(count):
+            raise ValueError(f"NTFS $Bitmap reports allocated clusters in [{start}, {end})")
+        pos += count
+
+
+def check_deleted_ntfs(fs: Any, inode: int, size: int) -> None:
+    """Validate the unnamed $DATA stream before recovery sends any file content."""
+    tsk = fs._tsk
+    file = fs._fs.open_meta(inode=inode)
+    stream = None
+    for attr in file:
+        if attr.info.type == tsk.TSK_FS_ATTR_TYPE_NTFS_DATA and not attr.info.name:
+            if stream is not None:
+                raise ValueError("ambiguous NTFS $DATA")
+            stream = attr
+    if stream is None or int(stream.info.size) != size:
+        raise ValueError("missing or inconsistent NTFS $DATA")
+    storage = int(stream.info.flags) & (int(tsk.TSK_FS_ATTR_RES) | int(tsk.TSK_FS_ATTR_NONRES))
+    if storage == int(tsk.TSK_FS_ATTR_RES):
+        return
+    bs, total = int(fs._fs.info.block_size), int(fs._fs.info.block_count)
+    if storage != int(tsk.TSK_FS_ATTR_NONRES) or bs <= 0 or total <= 0:
+        raise ValueError("invalid NTFS stream or cluster geometry")
+    needed = (size + bs - 1) // bs
+    bitmap = fs._fs.open_meta(inode=6)  # NTFS volume $Bitmap, not $MFT::$BITMAP
+    covered = 0
+    for i, run in enumerate(stream):
+        if i >= MAX_RUNS or int(run.offset) != covered or int(run.len) <= 0:
+            raise ValueError("invalid NTFS data run")
+        length = min(int(run.len), needed - covered)
+        flags = int(run.flags)
+        if flags == 0:
+            start = int(run.addr)
+            if start < 0 or start + length > total:
+                raise ValueError("NTFS data run outside volume")
+            _check_free(bitmap, start, start + length)
+        elif flags != 0x2:  # only explicit sparse runs need no physical clusters
+            raise ValueError("unverifiable NTFS data run")
+        covered += length
+        if covered == needed:
+            return
+    raise ValueError("incomplete NTFS data runs")

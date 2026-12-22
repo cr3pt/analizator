@@ -125,6 +125,18 @@ Opcja `--fail-on-partial` w obu poleceniach zwraca w takim przypadku kod 4
 po zapisaniu wyników. Brak obsługiwanych reguł nadal skutkuje kodem 1.
 Przed ponowieniem skanu sprawdź ostrzeżenia i zapisane już artefakty.
 
+## Odzyskiwanie usuniętych plików NTFS
+
+Przed odczytem treści polecenie `recover` sprawdza przydział klastrów głównego
+strumienia danych w pliku systemowym `$Bitmap`. Gdy choć jeden z nich jest
+zajęty lub nie można zweryfikować mapowania, program pomija cały plik.
+Przyczyna trafia do pola `error` w manifeście. Dane rezydentne w rekordzie
+MFT oraz jawne obszary rzadkie nie wymagają sprawdzania klastrów danych.
+
+Mapa pokazuje stan w chwili wykonania obrazu. Zajęty klaster sygnalizuje ryzyko
+odczytu innych danych. Wolny klaster mógł zostać nadpisany i ponownie zwolniony.
+Suma kontrolna odzyskanych bajtów nie potwierdza ich zgodności z pierwotnym plikiem.
+
 ## Diagnostyka
 
 W zakładce **Dziennik** włącz **Tryb szczegółowy (verbose)**, aby śledzić przebieg zadań.

@@ -45,6 +45,14 @@ def recover_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, error
             reason = "metadata reused" if size is None else f"larger than {max_size} bytes"
             yield _msg(seq, e, offset=0, b64="", last=True, error=reason)
             continue
+        if getattr(fs, "fs_type", None) == "ntfs":
+            from analizator.fs.tsk_alloc import check_deleted_ntfs
+
+            try:
+                check_deleted_ntfs(fs, e.inode, size)
+            except (OSError, ValueError, OverflowError) as exc:
+                yield _msg(seq, e, offset=0, b64="", last=True, error=f"NTFS recovery skipped: {exc}"[:300])
+                continue
         yield from _file(seq, e, size, partial(fs.read_inode, e.inode))
 
 
