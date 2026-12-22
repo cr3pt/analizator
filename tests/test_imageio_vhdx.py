@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from analizator.hashing import hash_image
 from analizator.imageio import open_image, sniff
 from analizator.imageio.vhdx import FILE_PARAMS, KIB, VhdxError, VhdxImage, crc32c
 
@@ -89,3 +90,19 @@ def test_crc32c_word_boundaries():
         for _ in range(8):
             crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
         assert crc32c(data[:length]) == crc ^ 0xFFFFFFFF
+
+
+@pytest.mark.parametrize("available", [0, 128])
+def test_truncated_present_block(vhdx, available):
+    with VhdxImage(str(vhdx)) as img:
+        entry = img._bat[0]
+        assert entry & 7 == 6
+        start = (entry >> 20) << 20
+    with vhdx.open("r+b") as f:
+        f.truncate(start + available)
+    with VhdxImage(str(vhdx)) as img:
+        assert img.read_at(1 << 20, 512) == bytes(512)
+        with pytest.raises(VhdxError, match="short"):
+            img.read_at(0, 512)
+        with pytest.raises(VhdxError, match="short"):
+            hash_image(img)
