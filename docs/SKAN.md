@@ -125,6 +125,18 @@ Opcja `--fail-on-partial` w obu poleceniach zwraca w takim przypadku kod 4
 po zapisaniu wyników. Brak obsługiwanych reguł nadal skutkuje kodem 1.
 Przed ponowieniem skanu sprawdź ostrzeżenia i zapisane już artefakty.
 
+## Carving przestrzeni nieprzydzielonej
+
+Domyślnie `carve` na NTFS sprawdza dwa źródła. Klaster musi być wolny w mapie
+woluminu `$Bitmap` i poza zakresami przydzielonymi do widocznych plików oraz
+katalogów. Przy rozbieżności program wyklucza klaster. Na pozostałych systemach
+obsługiwanych przez pytsk3 nadal korzysta z zakresów plików i katalogów.
+
+Błędy przejścia po katalogach lub odczytu zakresów, niepełna mapa NTFS albo
+rozmiar systemu plików większy od dostępnego obszaru zatrzymują wyznaczanie
+wolnej przestrzeni przed wyszukiwaniem sygnatur. Opcja `--all` obejmuje cały
+wybrany obszar, także dane aktualnie przydzielone.
+
 ## Odzyskiwanie usuniętych plików NTFS
 
 Przed odczytem treści polecenie `recover` sprawdza przydział klastrów głównego
