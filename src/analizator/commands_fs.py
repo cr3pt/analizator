@@ -1,10 +1,12 @@
 """Filesystem-level CLI commands: ls, scan, timeline. Evidence is only read (SPEC 4.1)."""
 import argparse
 import contextlib
+import hashlib
 import json
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -311,9 +313,10 @@ def cmd_scan(a: argparse.Namespace) -> int:
             if not dets and hdb is None:
                 raise ValueError("no detectors enabled")
             members = img.handler().members if isinstance(img, IsolatedImage) else [a.image]
-            inputs = [a.image, [fingerprint(m) for m in members], part.index, part.offset, part.length,
-                      getattr(a, "volume", 0), getattr(a, "snapshot", None), getattr(a, "shadow", None),
-                      dets, fingerprint(a.hashdb) if hdb else None, rules[1] if rules else None,
+            source = [a.image, [fingerprint(m) for m in members], part.index, part.offset, part.length,
+                      getattr(a, "volume", 0), getattr(a, "snapshot", None), getattr(a, "shadow", None)]
+            source_id = hashlib.sha256(json.dumps(source).encode()).hexdigest()
+            inputs = [*source, dets, fingerprint(a.hashdb) if hdb else None, rules[1] if rules else None,
                       [clam[1], fingerprint(clam[1]["dir"])] if clam else None, _sandbox(a), audit_details(a)]
             rescan = getattr(a, "rescan", False)
             job = stack.enter_context(checkpoint(case, "disk", inputs, rescan=rescan))
@@ -384,6 +387,8 @@ def cmd_scan(a: argparse.Namespace) -> int:
 
             def store(name: str) -> Callable[[Artifact], None]:
                 def sink(art: Artifact) -> None:
+                    if art.module == "windows.evtx" and art.kind == "evtx_event":
+                        art = replace(art, data={**art.data, "scan_source": source_id})
                     job.stage(art)
                     counts[name] += 1
                     severity[str(art.data.get("severity", "-"))] += 1
