@@ -237,3 +237,48 @@ def test_usn_max_journal_created():
     arts = list(ntfs_usn.scan_usnjrnl(fs, [], []))
     assert arts[0].kind == "usn_journal" and arts[0].timestamp_ns == T0 and arts[0].data["lowest_valid_usn"] == 4096
     assert [a.kind for a in arts[1:]] == ["usn_record"]
+
+
+def test_reused_parent_not_attributed_to_new_directory():
+    recs = system_records()
+    recs.append(nb.file_record(24, "replacement", 5, (T0,) * 4, seq=2, is_dir=True))
+    recs.append(nb.file_record(25, "lost.txt", 24, (T0,) * 4, in_use=False))
+    recs.append(nb.file_record(26, "nested", 24, (T0,) * 4, is_dir=True))
+    recs.append(nb.file_record(27, "child.txt", 26, (T0,) * 4, in_use=False))
+    usn = nb.usn_v2(100, T0, "lost.txt", 0x200, 25, 24 | (1 << 48))
+    usn += nb.usn_v2(200, T0, "new.txt", 0x100, 28, 24 | (2 << 48))
+    entry = nb.index_entry(25 | (1 << 48), nb.fn("lost.txt", 24, (T0,) * 4))
+    fs = FakeFs({"/$MFT": b"".join(recs), ntfs_usn.PATH: usn,
+                 "/$LogFile": nb.logfile([(500, 0x0E, 0x0F, entry)])})
+    deleted = [a.source_path for a in ntfs_mft.scan_mft(fs, [], []) if a.kind == "mft_deleted"]
+    assert deleted == ["/$OrphanFiles/lost.txt", "/$OrphanFiles/nested/child.txt"]
+    assert [a.source_path for a in ntfs_usn.scan_usnjrnl(fs, [], [])] == [
+        "/$OrphanFiles/lost.txt", "/replacement/new.txt"]
+    names = [a.source_path for a in ntfs_logfile.scan_logfile(fs, [], []) if a.kind == "logfile_name"]
+    assert names == ["/$OrphanFiles/lost.txt"]
+
+
+def test_cycle_and_non_directory_are_not_absolute_paths():
+    paths = ntfs_mft.Paths.sized(28)
+    for n, parent, directory in [(24, 25, True), (25, 24, True), (26, 5, False), (27, 26, False)]:
+        paths.add(parse_record(nb.file_record(n, str(n), parent, (T0,) * 4, is_dir=directory), n))
+    assert paths.path(24) == "/$OrphanFiles/25/24"
+    assert paths.path(27) == "/$OrphanFiles/27"
+    assert paths.path(24, depth=1) == "/$OrphanFiles/24"
+
+
+def test_full_reference_and_reused_index_entry():
+    from analizator.artifacts import ntfs_indexes
+
+    paths = ntfs_mft.Paths.sized(27)
+    paths.add(parse_record(nb.file_record(5, ".", 5, (T0,) * 4, is_dir=True), 5))
+    paths.add(parse_record(nb.file_record(24, "folder", 5, (T0,) * 4, is_dir=True, seq=65535), 24))
+    raw = nb.fn("leaf", 24, (T0,) * 4, parent_seq=65535)
+    paths.add(parse_record(nb.record(25, [nb.attr(0x30, raw)]), 25))
+    assert paths.path(25) == "/folder/leaf"
+    assert paths.parent_path(24) == "/folder"
+    assert paths.parent_path(5 | (2 << 48)).startswith("/$OrphanFiles")
+    assert paths.parent_path(24 | (1 << 64)).startswith("/$OrphanFiles")
+    entry = {"mft_record": 24, "mft_sequence": 1}
+    assert ntfs_indexes._locate(paths, entry) == "/$OrphanFiles/record-24"
+    assert entry["record_reused"] is True
