@@ -71,3 +71,93 @@ def test_artifacts_roundtrip_and_filter(db):
 def test_sql_injection_is_inert(db):
     db.add_note("file", "x'; DROP TABLE notes;--", "b", "a")
     assert len(db.notes_for("file", "x'; DROP TABLE notes;--")) == 1
+
+
+def test_failed_upgrade_leaves_old_case_retryable(tmp_path, monkeypatch):
+    path = str(tmp_path / "old.db")
+    with monkeypatch.context() as patch:
+        patch.setattr("analizator.casedb.MIGRATIONS", MIGRATIONS[:1])
+        old = CaseDB(path)
+        old.set_meta("name", "original")
+        old.close()
+
+    with monkeypatch.context() as patch:
+        patch.setattr("analizator.casedb.MIGRATIONS", [*MIGRATIONS, """
+            CREATE TABLE unfinished (id INTEGER);
+            INSERT INTO case_meta VALUES ('name', 'duplicate');
+        """])
+        with pytest.raises(sqlite3.IntegrityError):
+            CaseDB(path)
+
+    conn = sqlite3.connect(path)
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name IN ('llm_answers', 'unfinished')").fetchall() == []
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        conn.close()
+    upgraded = CaseDB(path)
+    try:
+        assert upgraded.schema_version() == len(MIGRATIONS)
+        assert upgraded.get_meta("name") == "original"
+    finally:
+        upgraded.close()
+
+
+def test_interrupted_creation_can_restart(tmp_path, monkeypatch):
+    path = str(tmp_path / "new.db")
+    with monkeypatch.context() as patch:
+        patch.setattr("analizator.casedb.MIGRATIONS", [MIGRATIONS[0] + " CREATE TABLE artifacts (bad INTEGER);"])
+        with pytest.raises(sqlite3.OperationalError, match="already exists"):
+            CaseDB(path)
+    db = CaseDB(path)
+    try:
+        assert db.schema_version() == len(MIGRATIONS)
+    finally:
+        db.close()
+
+
+def test_concurrent_upgrade_rechecks_version(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    path = str(tmp_path / "concurrent.db")
+    barrier = Barrier(2)
+    original = CaseDB.schema_version
+
+    def version(db):
+        result = original(db)
+        if result == 0 and not db._db.in_transaction:
+            barrier.wait(timeout=5)
+        return result
+
+    def open_case():
+        db = CaseDB(path)
+        try:
+            return db.schema_version()
+        finally:
+            db.close()
+
+    monkeypatch.setattr(CaseDB, "schema_version", version)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.submit(open_case), pool.submit(open_case)
+        assert first.result() == second.result() == len(MIGRATIONS)
+
+
+def test_current_schema_does_not_require_writer_lock(db):
+    path = db._db.execute("PRAGMA database_list").fetchone()[2]
+    db._db.execute("BEGIN IMMEDIATE")
+    try:
+        reader = CaseDB(path)
+        reader.close()
+    finally:
+        db._db.rollback()
+
+
+def test_negative_schema_version_refused(tmp_path):
+    path = str(tmp_path / "invalid.db")
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA user_version = -1")
+    conn.close()
+    with pytest.raises(ValueError, match="invalid case db schema"):
+        CaseDB(path)

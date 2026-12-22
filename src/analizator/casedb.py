@@ -61,19 +61,35 @@ class CaseDB:
     def __init__(self, path: str) -> None:
         if path and path != ":memory:":
             private_file(Path(path))
-        self._db = sqlite3.connect(path)
-        self._db.row_factory = sqlite3.Row
-        self._db.execute("PRAGMA foreign_keys = ON")
-        self._migrate()
+        # In legacy mode executescript commits any pending transaction before running.
+        self._db = sqlite3.connect(path, autocommit=True)
+        try:
+            self._db.row_factory = sqlite3.Row
+            self._db.execute("PRAGMA foreign_keys = ON")
+            self._migrate()
+            # Normal case writes rely on implicit transactions and connection contexts.
+            self._db.autocommit = sqlite3.LEGACY_TRANSACTION_CONTROL
+        except BaseException:
+            self._db.close()  # SQLite rolls back any uncommitted schema changes.
+            raise
 
-    def _migrate(self) -> None:
-        version = self._db.execute("PRAGMA user_version").fetchone()[0]
+    def _migration_start(self) -> int:
+        version = self.schema_version()
+        if version < 0:
+            raise ValueError(f"invalid case db schema version {version}")
         if version > len(MIGRATIONS):
             raise ValueError(f"case db schema v{version} is newer than supported")
-        for i in range(version, len(MIGRATIONS)):
-            self._db.executescript(MIGRATIONS[i])
-            self._db.execute(f"PRAGMA user_version = {i + 1}")
-        self._db.commit()
+        return version
+
+    def _migrate(self) -> None:
+        if self._migration_start() == len(MIGRATIONS):
+            return
+        self._db.execute("BEGIN IMMEDIATE")
+        # A concurrent opener may have upgraded the case while we waited.
+        for script in MIGRATIONS[self._migration_start():]:
+            self._db.executescript(script)
+        self._db.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
+        self._db.execute("COMMIT")
 
     def schema_version(self) -> int:
         return self._db.execute("PRAGMA user_version").fetchone()[0]
