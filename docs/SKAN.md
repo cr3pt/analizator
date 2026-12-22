@@ -81,6 +81,19 @@ W terminalu dodaj `--rescan` do `scan` lub `memory scan`. Program zeruje postęp
 tylko dla wybranego źródła i ustawień. Wcześniejsze wyniki pozostają w sprawie,
 więc wpisy mogą się powtarzać. Po przerwaniu nowego skanu wznów go bez tej flagi.
 
+### Ponowne odczyty EVTX
+
+Historia sprawy zachowuje wszystkie wpisy. Przy ocenie reguł EVTX, korelacji logowań
+i dopasowaniu importowanych trafień program wybiera najstarszy zapis identycznego
+zdarzenia z tego samego miejsca w pliku. Porównuje identyfikator źródła skanu
+(oparty na ścieżce i metadanych obrazu, partycji, woluminie i migawce), ścieżkę
+pliku, numer inode, położenie rekordu w bajtach, czas i treść. Zmiana zestawu
+detektorów sama w sobie nie tworzy nowego źródła.
+
+Starsze wpisy bez danych o pochodzeniu pozostają osobne. Powtórny skan starszej
+sprawy może więc nadal zawyżać liczniki. Sam numer EventRecordID nie wystarcza
+do rozpoznania powtórzenia.
+
 ## Równoległy skan pamięci
 
 Dodanie zrzutu w GUI uruchamia skan w tle. Polecenie `memory scan` używa tego samego

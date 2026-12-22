@@ -184,7 +184,7 @@ def _record(p: Parser, pos: int, limit: int) -> tuple[dict[str, Any] | None, int
     return ev, size
 
 
-def chunk_events(chunk: bytes, errors: list[str], where: str) -> Iterator[dict[str, Any]]:
+def chunk_events(chunk: bytes, errors: list[str], where: str, *, base: int | None = None) -> Iterator[dict[str, Any]]:
     p = Parser(chunk)
     free, = struct.unpack_from("<I", chunk, 48)
     free = min(max(free, 512), CHUNK)
@@ -197,16 +197,18 @@ def chunk_events(chunk: bytes, errors: list[str], where: str) -> Iterator[dict[s
             bad += 1
         if ev is not None:
             ev["recovered"] = False
+            if base is not None:
+                ev["record_offset"] = base + pos
             yield ev
         if size < 28:
             break
         pos += (size + 7) & ~7 if size % 8 else size
-    yield from _slack(p, free, errors, where)
+    yield from _slack(p, free, errors, where, base)
     if bad:
         errors.append(f"evtx: {where}: {bad} damaged record(s) in a chunk")
 
 
-def _slack(p: Parser, start: int, errors: list[str], where: str) -> Iterator[dict[str, Any]]:
+def _slack(p: Parser, start: int, errors: list[str], where: str, base: int | None) -> Iterator[dict[str, Any]]:
     pos = p.c.find(RECORD_MAGIC, start)
     while 0 <= pos < CHUNK - 28:
         try:
@@ -215,11 +217,13 @@ def _slack(p: Parser, start: int, errors: list[str], where: str) -> Iterator[dic
             ev, size = None, 0
         if ev is not None:
             ev["recovered"] = True
+            if base is not None:
+                ev["record_offset"] = base + pos
             yield ev
         pos = p.c.find(RECORD_MAGIC, pos + max(size, 4))
 
 
-def iter_file(read: Read, size: int, errors: list[str], where: str) -> Iterator[dict[str, Any]]:
+def iter_file(read: Read, size: int, errors: list[str], where: str, *, with_offsets: bool = False) -> Iterator[dict[str, Any]]:
     if read(0, 8) != FILE_MAGIC:
         errors.append(f"evtx: {where}: no ElfFile header")
         return
@@ -227,4 +231,5 @@ def iter_file(read: Read, size: int, errors: list[str], where: str) -> Iterator[
         chunk = read(off, CHUNK)
         if chunk[:8] != CHUNK_MAGIC:
             continue
-        yield from chunk_events(chunk.ljust(CHUNK, b"\0"), errors, f"{where} chunk @{off}")
+        yield from chunk_events(chunk.ljust(CHUNK, b"\0"), errors, f"{where} chunk @{off}",
+                                base=off if with_offsets else None)
