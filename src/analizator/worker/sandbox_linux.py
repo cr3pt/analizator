@@ -9,7 +9,8 @@ Two layers, both REQUIRED (no fallback, SPEC 4.6 p.4):
   pipes), process creation (clone, clone3, fork, vfork), execve/execveat, ptrace and friends,
   the module-loading and namespace escapes (init_module, finit_module, delete_module, unshare,
   setns, keyctl, the new mount API, chroot, pivot_root), root-only host changes (clock, reboot,
-  swap, hostname, raw I/O ports, open_by_handle_at), io_uring_setup, and on x86_64 the x32 ABI (X32_SYSCALL_BIT) so nothing slips
+  swap, hostname, raw I/O ports, open_by_handle_at), System V IPC and POSIX queues, scheduling of
+  other processes, prlimit64 on another PID, io_uring_setup, and on x86_64 the x32 ABI (X32_SYSCALL_BIT) so nothing slips
   under the table. Audit note (TP-6): the list covers the escapes verified against
   include/uapi/asm-generic/unistd.h; converting it to an allow-list of what CPython itself
   needs (brk, mmap family, futex, clock_gettime, getrandom, rt_sig*, ...) is the hardening
@@ -180,6 +181,13 @@ ARCHES: dict[str, tuple[int, dict[str, int]]] = {
         "clock_adjtime": 305, "adjtimex": 159, "pivot_root": 155, "chroot": 161, "acct": 163,
         "add_key": 248, "request_key": 249, "fanotify_init": 300, "quotactl": 179,
         "sethostname": 170, "setdomainname": 171, "syslog": 103, **_GENERIC_ESCAPES,
+        # Same-user objects and processes that Landlock does not scope: System V IPC, POSIX queues,
+        # scheduling and memory placement.
+        "shmget": 29, "shmat": 30, "shmctl": 31, "shmdt": 67, "semget": 64, "semop": 65, "semctl": 66,
+        "semtimedop": 220, "msgget": 68, "msgsnd": 69, "msgrcv": 70, "msgctl": 71, "mq_open": 240,
+        "mq_unlink": 241, "setpriority": 141, "sched_setparam": 142, "sched_setscheduler": 144,
+        "sched_setaffinity": 203, "sched_setattr": 314, "ioprio_set": 251, "migrate_pages": 256,
+        "move_pages": 279,
     }),
     "aarch64": (0xC00000B7, {
         "kill": 129, "tkill": 130, "tgkill": 131, "rt_sigqueueinfo": 138, "rt_tgsigqueueinfo": 240,
@@ -194,6 +202,11 @@ ARCHES: dict[str, tuple[int, dict[str, int]]] = {
         "adjtimex": 171, "pivot_root": 41, "chroot": 51, "acct": 89, "add_key": 217,
         "request_key": 218, "fanotify_init": 262, "quotactl": 60, "sethostname": 161,
         "setdomainname": 162, "syslog": 116, **_GENERIC_ESCAPES,
+        "shmget": 194, "shmctl": 195, "shmat": 196, "shmdt": 197, "semget": 190, "semctl": 191,
+        "semtimedop": 192, "semop": 193, "msgget": 186, "msgctl": 187, "msgrcv": 188, "msgsnd": 189,
+        "mq_open": 180, "mq_unlink": 181, "setpriority": 140, "sched_setparam": 118,
+        "sched_setscheduler": 119, "sched_setaffinity": 122, "sched_setattr": 274, "ioprio_set": 30,
+        "migrate_pages": 238, "move_pages": 239,
     }),
 }
 
@@ -250,11 +263,26 @@ def _creation_filter(machine: str) -> bytes:
     return b"".join(struct.pack("=HBBI", *insn) for insn in body)
 
 
+def _prlimit_filter(machine: str) -> bytes:
+    """Third filter: prlimit64 only on the worker itself (pid 0, as libc's getrlimit/setrlimit use it).
+
+    The kernel lets a process change the limits of any process of the same user, so RLIMIT_CPU
+    would kill the examiner's programs without sending a signal."""
+    nr = {"x86_64": 302, "aarch64": 261}[machine]
+    body = [(BPF_LD_W_ABS, 0, 0, OFF_NR), (BPF_JEQ_K, 0, 3, nr),
+            (BPF_LD_W_ABS, 0, 0, 16),  # pid_t: the kernel uses the low 32 bits of the argument
+            (BPF_JEQ_K, 1, 0, 0),
+            (BPF_RET_K, 0, 0, SECCOMP_RET_KILL_PROCESS),
+            (BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW)]
+    return b"".join(struct.pack("=HBBI", *insn) for insn in body)
+
+
 def apply_seccomp(machine: str | None = None) -> None:
     """Install the deny-list for this CPU. Irreversible; raises LandlockError on failure."""
     arch = machine or os.uname().machine
     _install_filter(seccomp_program(arch))
     _install_filter(_creation_filter(arch))
+    _install_filter(_prlimit_filter(arch))
 
 
 def _install_filter(prog: bytes) -> None:

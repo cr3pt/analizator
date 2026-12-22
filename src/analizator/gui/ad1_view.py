@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from functools import partial
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QModelIndex, Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QDialog,
@@ -33,6 +33,7 @@ from analizator.worker.open_progress import current_progress
 
 _KEY = Qt.ItemDataRole.UserRole
 _PAGE = 16384
+_MAX_EXPAND = 256  # QTreeView lays out nested rows in quadratic time; the nesting comes from the evidence
 
 
 def compare_streams(path: str, digests: dict[int, Digests]) -> dict[int, list[Match]]:
@@ -201,6 +202,12 @@ class AD1Files(QDialog):
         while parent:
             ancestors.append(parent)
             parent = self.items[parent].parent
+        if len(ancestors) > _MAX_EXPAND:
+            self.tree.setCurrentIndex(QModelIndex())
+            self.selected = self.items[key]
+            self._show_hashes()
+            self.status.setText(tr("Match nested too deeply to show in the tree") + f" · ID {key}")
+            return
         for parent in reversed(ancestors):
             self.nodes[parent].setExpanded(True)
         self.tree.setCurrentItem(self.nodes[key])

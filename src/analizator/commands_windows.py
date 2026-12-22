@@ -34,7 +34,10 @@ def apply_rules(case: Any, pack: Any, root: str) -> dict[str, Any]:
         summary["plan_diagnostics"] = dict(pack.diagnostics)
     if pack.incomplete:
         summary["missing_source_values"] = dict(pack.incomplete)
-    summary["status"] = "partial" if pack.skipped or pack.incomplete or not pack.counts else "complete"
+    if pack.malformed:
+        summary["malformed_records"] = pack.malformed
+    summary["status"] = ("partial" if pack.skipped or pack.incomplete or pack.malformed or not pack.counts
+                         else "complete")
     case.audit.append(case.examiner, "evtx_rules", root, sha256=digest, details=summary)
     return summary
 

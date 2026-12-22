@@ -63,6 +63,17 @@ class Entry:
     columns: list[tuple[str, Read]] = field(default_factory=list)
 
 
+_SHAPES = (("fields", dict), ("system_fields", dict), ("user_paths", dict), ("tau_data", dict),
+           ("tau_system", dict))
+
+
+def well_formed(d: Event) -> bool:
+    """The worker is untrusted: one record of the wrong shape must not stop the rules for the case."""
+    return (all(d.get(key) is None or isinstance(d[key], kind) for key, kind in _SHAPES)
+            and isinstance(d.get("empty_system_fields", []), list)
+            and all(isinstance(v, list) for v in (d.get("user_paths") or {}).values()))
+
+
 Hits = dict[int, dict[tuple[str, tuple[str, ...]], tuple[Entry, Event, dict[int, Evidence]]]]
 
 
@@ -89,6 +100,7 @@ class Pack:
     channels: dict[str, str] = field(default_factory=lambda: dict(CHANNELS))
     clock: TimeParts = field(default_factory=TimeParts)
     query_columns: set[str] = field(default_factory=set)
+    malformed: int = 0
 
     def _bind(self, target: Entry, sources: list[Entry]) -> None:
         plan = target.plan
@@ -301,6 +313,7 @@ class Pack:
         self.resolve()
         self.incomplete.clear()
         self.diagnostics.clear()
+        self.malformed = 0
         with ExitStack() as stack:
             db = None
             if self.clock.required:
@@ -335,6 +348,9 @@ class Pack:
         system_aliases = {k: v for k, v in ordinary.items() if v.startswith("Event.System.")}
         for row in rows:
             d = row["data"]
+            if not well_formed(d):
+                self.malformed += 1
+                continue
             eid = str(d.get("event_id"))
             candidates = self.indexed.get(eid)
             if not (candidates or self.general or db is not None):

@@ -50,7 +50,7 @@ class ResumeTests(unittest.TestCase):
         part = Partition(0, 0, 16384, "none", "")
         fs = SimpleNamespace(fs_type="mock", scan=scan_disk)
         pack = SimpleNamespace(counts={"zircolite": 1}, skipped=[], diagnostics={}, fingerprints=[],
-                               incomplete={}, match=lambda rows: iter(()))
+                               incomplete={}, malformed=0, match=lambda rows: iter(()))
         self.args.evtx_rules = "builtin"
         for warnings, missing, strict, expected in [
             ([], {}, True, 0),
@@ -82,7 +82,7 @@ class ResumeTests(unittest.TestCase):
         case.audit.append("test", "scan_done", str(self.image))
         case.close()
         pack = SimpleNamespace(counts={"zircolite": 1}, skipped=[], diagnostics={}, fingerprints=[],
-                               incomplete={"example": 2}, match=lambda rows: iter(()))
+                               incomplete={"example": 2}, malformed=0, match=lambda rows: iter(()))
         for flags, expected in [([], 0), (["--fail-on-partial"], 4)]:
             with patch("analizator.detect.evtx_rules.load", return_value=pack), redirect_stdout(StringIO()) as out:
                 self.assertEqual(main(["evtx-rules", "--case", self.args.case, *flags]), expected)

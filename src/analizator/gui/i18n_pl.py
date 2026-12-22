@@ -5,6 +5,7 @@ PL: dict[str, str] = {
     "Compare saved AD1 hashes...": "Porównaj zapisane sumy AD1...",
     "Compare with hash database": "Porównaj z bazą sum",
     "Next match": "Następne trafienie",
+    "Match nested too deeply to show in the tree": "Trafienie zbyt głęboko zagnieżdżone, aby pokazać je w drzewie",
     "Matched streams": "Strumienie z trafieniami",
     "Too many hash matches": "Zbyt wiele trafień w bazie sum",
     "Invalid hash database": "Niepoprawna baza sum",

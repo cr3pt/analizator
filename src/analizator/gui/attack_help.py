@@ -9,6 +9,7 @@ from analizator.rules.installed import attack_catalogue
 NOTES = {
     "T1036.008": "Plik może udawać inny format. Porównaj nagłówek, rozszerzenie i źródło pobrania. Sprawdź, który program go otworzył.",
     "T1037.002": "Skrypt powiązany z logowaniem użytkownika macOS. Sprawdź właściciela, czas zmiany i zgodność z konfiguracją administratora.",
+    "T1021": "Możliwe przejście między hostami przez usługi zdalne. Potwierdź sesję w dziennikach obu hostów i uprawnienia konta.",
     "T1040": "Możliwe przechwytywanie ruchu sieciowego. Powiąż aktywność procesu z interfejsem i zadaniami monitoringu.",
     "T1053.003": "Zadanie cron uruchamia polecenia cyklicznie. Ustal użytkownika, harmonogram i pochodzenie wskazanego pliku.",
     "T1053.005": "Zadanie harmonogramu Windows może odpowiadać za powtarzające się uruchomienia. Sprawdź autora, wyzwalacz i historię wykonań.",
@@ -32,6 +33,7 @@ NOTES = {
     "T1098": "Zmiana ustawień istniejącego konta. Sprawdź nadane role, autora zmiany i zgodność z wnioskiem administracyjnym.",
     "T1110": "Seria nieudanych uwierzytelnień. Zbadaj rozkład prób według kont, czasu i źródeł oraz ewentualne późniejsze sukcesy.",
     "T1110.001": "Wiele nieudanych logowań do konta. Wyklucz błędnie skonfigurowaną usługę i sprawdź dalsze zdarzenia uwierzytelnienia.",
+    "T1110.003": "Próby logowania na wiele kont z jednego źródła. Sprawdź, czy któreś zakończyło się sukcesem, i ustal źródło.",
     "T1136.001": "Utworzenie lokalnego konta. Sprawdź autora, przynależność do grup i pierwsze użycie.",
     "T1204.002": "Podejrzenie otwarcia szkodliwego pliku przez użytkownika. Skoreluj pobranie lub wiadomość z procesem aplikacji i aktywnością potomną.",
     "T1543.001": "Agent uruchamiany w sesji użytkownika macOS. Sprawdź plik konfiguracji, docelowy program i podpis.",

@@ -14,6 +14,7 @@ TACTICS = ("initial-access", "execution", "persistence", "privilege-escalation",
            "exfiltration", "impact")
 _P, _PE, _DE, _EX = "persistence", "privilege-escalation", "defense-evasion", "execution"
 TECHNIQUES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "T1021": ("Remote Services", ("lateral-movement",)),
     "T1036.008": ("Masquerading: Masquerade File Type", (_DE,)),
     "T1037.002": ("Boot or Logon Initialization Scripts: Login Hook", (_P, _PE)),
     "T1040": ("Network Sniffing", ("credential-access", "discovery")),
@@ -39,6 +40,7 @@ TECHNIQUES: dict[str, tuple[str, tuple[str, ...]]] = {
     "T1098": ("Account Manipulation", (_P, _PE)),
     "T1110": ("Brute Force", ("credential-access",)),
     "T1110.001": ("Brute Force: Password Guessing", ("credential-access",)),
+    "T1110.003": ("Brute Force: Password Spraying", ("credential-access",)),
     "T1136.001": ("Create Account: Local Account", (_P,)),
     "T1204.002": ("User Execution: Malicious File", (_EX,)),
     "T1543.001": ("Create or Modify System Process: Launch Agent", (_P, _PE)),

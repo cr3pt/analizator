@@ -45,12 +45,17 @@ class Rule:
 
 
 def _wild(v: str, cased: bool, *, option_prefixes: str = "") -> re.Pattern[str]:
-    """Sigma wildcard string (* ? with \\ escapes) as an anchored regex."""
+    """Sigma wildcard string (* ? with \\ escapes) as an anchored regex.
+
+    Event text is hostile. Each inner `*` is an atomic lazy group ending at the first occurrence of
+    the next literal, so a near miss costs linear time instead of len(text) ** number of stars."""
     def word(c: str) -> bool:
         return c.isalnum() or c == "_"
 
-    out, i = [], 0
+    parts: list[list[str]] = [[]]
+    i = 0
     while i < len(v):
+        out = parts[-1]
         c = v[i]
         if c == "\\" and i + 1 < len(v) and v[i + 1] in "*?\\":
             out.append(re.escape(v[i + 1]))
@@ -59,10 +64,15 @@ def _wild(v: str, cased: bool, *, option_prefixes: str = "") -> re.Pattern[str]:
         if (c in option_prefixes and (i == 0 or not word(v[i - 1]))
                 and i + 1 < len(v) and word(v[i + 1])):
             out.append("[" + re.escape(option_prefixes) + "]")
+        elif c == "*":
+            parts.append([])
         else:
-            out.append(".*" if c == "*" else "." if c == "?" else re.escape(c))
+            out.append("." if c == "?" else re.escape(c))
         i += 1
-    return re.compile("".join(out), re.S | (0 if cased else re.I))
+    first, *rest = ("".join(p) for p in parts)
+    if rest:
+        first += "".join(f"(?>.*?{p})" for p in rest[:-1] if p) + ".*" + rest[-1]
+    return re.compile(first, re.S | (0 if cased else re.I))
 
 
 def _value_matcher(v: Any, mods: list[str]) -> Callable[[Any], bool]:
