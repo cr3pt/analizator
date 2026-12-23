@@ -4,6 +4,7 @@
 The archive is unpacked next to itself by the CLI command (worker in the sandbox, manifest with
 hashes); the image found among the unpacked files is returned so the caller can open or add it.
 """
+import secrets
 from collections.abc import Callable
 from pathlib import Path
 
@@ -40,7 +41,8 @@ def unpack(parent: QWidget, archive: str, run: RunJob | None = None,
         if password is None:
             return None
     while True:
-        code, output = run(jobs.unpack_job(archive, password))
+        token = secrets.token_hex(16)
+        code, output = run(jobs.unpack_job(archive, password, result_token=token))
         if code == 0:
             break
         problem = um.password_problem(output)
@@ -50,7 +52,11 @@ def unpack(parent: QWidget, archive: str, run: RunJob | None = None,
                        else tr("The archive is encrypted. Password:"))
         if password is None:
             return None
-    image = um.unpacked_image(archive)
+    image, partial = um.current_result(archive, output, token)
+    if image is not None and partial and not ask_yes(
+        parent, tr("Unpack archive"), tr("Unpacking was partial. Open the selected image anyway?")
+    ):
+        return None
     if image is None:
         QMessageBox.warning(parent, tr("Unpack archive"), tr("No disk image was unpacked from the archive."))
     return image

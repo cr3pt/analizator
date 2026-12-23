@@ -113,3 +113,48 @@ def test_append_refuses_corrupt_tail(tmp_path):
     path.write_text(path.read_text().replace('"a"', '"b"'))
     with pytest.raises(ValueError, match="last entry"):
         log.append("e", "c", "t")
+
+
+def test_recover_interrupted_sidecar_update(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from analizator import audit
+
+    p, log = _log(tmp_path, 1)
+    original = audit._atomic_text
+
+    def stop_after_journal(path, text):
+        if path == p + ".head":
+            raise OSError("simulated interruption updating the sidecar")
+        original(path, text)
+
+    with monkeypatch.context() as m:
+        m.setattr(audit, "_atomic_text", stop_after_journal)
+        with pytest.raises(OSError):
+            log.append("analyst", "scan_done", "/img0")
+    log_before = Path(p).read_bytes()
+    assert not verify(p).ok
+    recovered = AuditLog(p)
+    assert Path(p).read_bytes() == log_before
+    assert verify(p).ok and verify(p).entries == 2 and read_head(p) == recovered.head
+    assert not os.path.exists(p + ".pending-head")
+
+
+def test_recover_interruption_before_journal_append(tmp_path, monkeypatch):
+    from analizator import audit
+
+    p, log = _log(tmp_path, 1)
+    original = open
+
+    def stop_before_journal(path, mode="r", **kwargs):
+        if path == p and mode == "a":
+            raise OSError("simulated interruption before appending")
+        return original(path, mode, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(audit, "open", stop_before_journal, raising=False)
+        with pytest.raises(OSError):
+            log.append("analyst", "scan_done", "/img0")
+    recovered = AuditLog(p)
+    assert verify(p).ok and verify(p).entries == 1 and read_head(p) == recovered.head
+    assert not os.path.exists(p + ".pending-head")

@@ -1,17 +1,18 @@
 # FILE: src/analizator/gui/unpack_model.py
 """Qt-free part of unpacking archived evidence in the GUI (T-048).
 
-Reads only the archive's first bytes (magic, the ZIP encryption flag) and the manifest that
-`analizator unpack` wrote; the archive itself is decoded by the CLI command in the worker.
+The current job returns a structured result; historical manifests are never used to open evidence.
 """
 import json
 import os
+import stat
 import struct
 from pathlib import Path
 
 from analizator.imageio import sniff
 from analizator.imageio.archive import HEAD_BYTES, archive_format
 from analizator.private_output import unpack_folder
+from analizator.unpack.names import UnsafeName, safe_parts
 
 PASSWORD_CODES = ("password-required", "wrong-password")
 # preferred order when an archive holds several files: the first segment of a set, then containers
@@ -69,14 +70,45 @@ def _rank(path: str) -> tuple[int, int]:
     return (order, first_segment)
 
 
-def unpacked_image(archive: str) -> str | None:
-    """The image to open after unpacking: the best disk image among the files written, if any."""
-    man = latest_manifest(archive)
-    if man is None:
+def _result_file(root: Path, row: object) -> str | None:
+    if not isinstance(row, dict) or type(row.get("size")) is not int or row["size"] <= 0:
         return None
-    data = json.loads(man.read_text(encoding="utf-8"))
-    out = data.get("out_dir", str(man.parent))
-    files = [os.path.join(out, *f["path"].split("/")) for f in data.get("files", [])
-             if isinstance(f, dict) and isinstance(f.get("path"), str)]
-    files = [f for f in files if os.path.isfile(f) and os.path.getsize(f) > 0]
-    return min(files, key=_rank, default=None)
+    candidate = root
+    try:
+        parts = safe_parts(row.get("path"))
+        for part in parts:
+            candidate /= part
+            info = candidate.lstat()
+            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+                return None  # Windows FILE_ATTRIBUTE_REPARSE_POINT
+        if stat.S_ISREG(info.st_mode) and info.st_size == row["size"]:
+            return str(candidate)
+    except (OSError, UnsafeName):
+        pass
+    return None
+
+
+def current_result(archive: str, output: list[str], token: str) -> tuple[str | None, bool]:
+    """Accept only the structured result from this invocation and files in its expected folder."""
+    prefix = "unpack-result: "
+    lines = [line[len(prefix):] for line in output if line.startswith(prefix)]
+    if len(lines) != 1:
+        return None, False
+    try:
+        data = json.loads(lines[0])
+        if not isinstance(data, dict) or data.get("token") != token:
+            return None, False
+        root = unpack_folder(archive)
+        # Match the CLI's parent alias normalization; do not follow a link at the output root.
+        if os.name == "posix":
+            root = root.parent.resolve(strict=True) / root.name
+        info = root.lstat()
+        if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            return None, False
+        if (data.get("archive") != os.path.abspath(archive) or data.get("out") != str(root)
+                or not isinstance(data.get("files"), list) or type(data.get("partial")) is not bool):
+            return None, False
+        files = [path for row in data["files"] if (path := _result_file(root, row)) is not None]
+        return min(files, key=_rank, default=None), data["partial"]
+    except (OSError, ValueError):
+        return None, False

@@ -44,8 +44,21 @@ def test_unpacked_image_prefers_the_first_e01_segment(tmp_path):
     (tmp_path / "a.zip.unpack.json").write_text(json.dumps({"out_dir": str(tmp_path), "files": []}))
     (tmp_path / "a.zip.unpack-2.json").write_text(json.dumps(man))
     assert um.latest_manifest(str(tmp_path / "a.zip")).name == "a.zip.unpack-2.json"
-    assert um.unpacked_image(str(tmp_path / "a.zip")) == str(tmp_path / "d.E01")
-    assert um.unpacked_image(str(tmp_path / "none.zip")) is None
+    assert um.latest_manifest(str(tmp_path / "none.zip")) is None
+
+    archive = tmp_path / "a.zip"
+    current = unpack_folder(str(archive))
+    current.mkdir(exist_ok=True)
+    (current / "new.E02").write_bytes(ewf)
+    (current / "new.E01").write_bytes(ewf)
+    doc = {"token": "new-run", "archive": str(archive), "out": str(current), "partial": False,
+           "files": [{"path": name, "size": len(ewf)} for name in ("new.E02", "new.E01")]}
+    result = "unpack-result: " + json.dumps(doc)
+    assert um.current_result(str(archive), ["progress: working", result], "new-run") == (
+        str(current / "new.E01"), False)
+    assert um.current_result(str(archive), [result], "other-run") == (None, False)
+    assert um.current_result(str(archive), [], "new-run") == (None, False)
+    assert um.current_result(str(archive), [result, result], "new-run") == (None, False)
 
 
 def test_latest_manifest_uses_current_output_folder(tmp_path):
@@ -98,6 +111,27 @@ def test_flow_asks_again_after_a_wrong_password(qapp, tmp_path):
     image = unpack_flow.unpack(None, str(arch), run=_run_cli, ask=ask)  # type: ignore[arg-type]
     assert image == str(unpack_folder(str(arch)) / "img" / "disk.raw")
     assert asked == ["The archive is encrypted. Password:", "Wrong password. Try again:"]
+
+
+def test_partial_run_requires_confirmation(qapp, tmp_path, monkeypatch):
+    archive = tmp_path / "disk.raw.gz"
+    archive.write_bytes(b"fixture")
+    folder = unpack_folder(str(archive))
+    folder.mkdir(exist_ok=True)
+    image = folder / "disk.raw"
+    image.write_bytes(bytes(4096))
+
+    def run(job):
+        token = job.args[job.args.index("--gui-result") + 1]
+        return 0, ["unpack-result: " + json.dumps({
+            "token": token, "archive": str(archive), "out": str(folder), "partial": True,
+            "files": [{"path": image.name, "size": image.stat().st_size}],
+        })]
+
+    monkeypatch.setattr(unpack_flow, "ask_yes", lambda *_: False)
+    assert unpack_flow.unpack(None, str(archive), run=run) is None
+    monkeypatch.setattr(unpack_flow, "ask_yes", lambda *_: True)
+    assert unpack_flow.unpack(None, str(archive), run=run) == str(image)
 
 
 def test_flow_cancelled_password_unpacks_nothing(qapp, tmp_path):

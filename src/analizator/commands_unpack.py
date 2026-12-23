@@ -65,6 +65,12 @@ def cmd_unpack(a: argparse.Namespace) -> int:
 
 
 def _print(a: argparse.Namespace, r: UnpackResult) -> None:
+    if token := getattr(a, "gui_result", None):
+        result = {"token": token, "archive": r.archive, "out": r.out_dir, "manifest": r.manifest,
+                  "partial": bool(r.errors or any(f["error"] for f in r.files)),
+                  "files": [{"path": f["path"], "size": f["size"]} for f in r.files if f["path"] and not f["error"]]}
+        print("unpack-result: " + json.dumps(result, ensure_ascii=True, separators=(",", ":")))
+        return
     if a.json:
         print(json.dumps({"archive": r.archive, "format": r.format, "archive_sha256": r.archive_digests.sha256,
                           "out": r.out_dir, "manifest": r.manifest, "unpacked": r.unpacked, "files": r.files,
@@ -93,4 +99,5 @@ def add_parser(sub: Any, parents: list[argparse.ArgumentParser]) -> None:
     up.add_argument("--unsafe-no-sandbox", action="store_true",
                     help="DANGEROUS: decode the archive without Landlock/seccomp")
     up.add_argument("--json", action="store_true")
+    up.add_argument("--gui-result", help=argparse.SUPPRESS)
     up.set_defaults(func=cmd_unpack)

@@ -319,6 +319,7 @@ PL: dict[str, str] = {
     "Unpack...": "Rozpakuj...", "Unpack archive": "Rozpakuj archiwum", "Archive password": "Hasło archiwum",
     "The archive is encrypted. Password:": "Archiwum jest zaszyfrowane. Hasło:",
     "Wrong password. Try again:": "Złe hasło. Spróbuj ponownie:",
+    "Unpacking was partial. Open the selected image anyway?": "Rozpakowanie było niepełne. Czy mimo to otworzyć wybrany obraz?",
     "No disk image was unpacked from the archive.": "Z archiwum nie rozpakowano żadnego obrazu dysku.",
     "Choose an archive (zip, gzip, xz, ...) to unpack.": "Wybierz archiwum (zip, gzip, xz, ...) do rozpakowania.",
     "UNPACK_CONFIRM": "{name} to archiwum {fmt}, a nie obraz dysku.\n\nRozpakować je do {folder}? "

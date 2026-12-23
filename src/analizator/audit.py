@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import re
+import tempfile
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -20,6 +22,7 @@ class VerifyResult:
     head: str
     error: str | None = None
     line: int | None = None
+    previous: str | None = None
 
 
 def event_hash(event: AuditEvent) -> str:
@@ -42,10 +45,11 @@ def read_head(path: str) -> str | None:
     return h or None
 
 
-def verify(path: str) -> VerifyResult:
-    head, n = GENESIS, 0
+def verify(path: str, *, check_sidecar: bool = True) -> VerifyResult:
+    head, n, previous = GENESIS, 0, None
     if not os.path.exists(path):
-        return _with_sidecar(VerifyResult(True, 0, head), path)
+        res = VerifyResult(True, 0, head)
+        return _with_sidecar(res, path) if check_sidecar else res
     with open(path, encoding="utf-8") as fh:
         for n, line in enumerate(fh, 1):
             try:
@@ -58,8 +62,9 @@ def verify(path: str) -> VerifyResult:
                 return VerifyResult(False, n - 1, head, "broken chain link", n)
             if event_hash(ev) != stored:
                 return VerifyResult(False, n - 1, head, "entry hash mismatch", n)
-            head = stored
-    return _with_sidecar(VerifyResult(True, n, head), path)
+            previous, head = head, stored
+    res = VerifyResult(True, n, head, previous=previous)
+    return _with_sidecar(res, path) if check_sidecar else res
 
 
 def _with_sidecar(res: VerifyResult, path: str) -> VerifyResult:
@@ -98,11 +103,67 @@ def tail_head(path: str) -> str:
     return str(stored)
 
 
+def _atomic_text(path: str, text: str) -> None:
+    parent = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(prefix=".audit-", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+        if os.name == "posix":
+            directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _pending_path(path: str) -> str:
+    return path + ".pending-head"
+
+
+def _recover_head(path: str) -> None:
+    """Finish an interrupted sidecar commit, never modify the append-only JSONL."""
+    pending = _pending_path(path)
+    try:
+        with open(pending, encoding="utf-8") as fh:
+            data = json.loads(fh.read(512))
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as exc:
+        raise ValueError("invalid audit head transaction") from exc
+    if not isinstance(data, dict) or set(data) != {"before", "after"}:
+        raise ValueError("invalid audit head transaction")
+    before, after = data["before"], data["after"]
+    if not all(isinstance(h, str) and re.fullmatch(r"[a-f0-9]{64}", h) for h in (before, after)):
+        raise ValueError("invalid audit head transaction")
+    res = verify(path, check_sidecar=False)
+    head = read_head(path)
+    if not res.ok or (head is None and os.path.lexists(sidecar_path(path))):
+        raise ValueError("audit head transaction does not match the journal")
+    if res.head == after and head in (None, before, after):
+        # The full valid chain must end in precisely the journaled transition.
+        if res.previous != before:
+            raise ValueError("audit head transaction does not match the journal")
+        if head != after:
+            _atomic_text(sidecar_path(path), after + "\n")
+    elif res.head != before or head not in (None, before):
+        raise ValueError("audit head transaction does not match the journal")
+    os.unlink(pending)
+
+
 class AuditLog:
     def __init__(self, path: str) -> None:
-        res = verify(path)
-        if not res.ok:
-            raise ValueError(f"audit log corrupt at line {res.line}: {res.error}")
+        with locked(path + ".lock"):
+            _recover_head(path)
+            res = verify(path)
+            if not res.ok:
+                raise ValueError(f"audit log corrupt at line {res.line}: {res.error}")
         self._path, self._head = path, res.head
         self._lock = threading.Lock()
 
@@ -119,6 +180,7 @@ class AuditLog:
         details: dict[str, object] | None = None,
     ) -> AuditEvent:
         with self._lock, locked(self._path + ".lock"):
+            _recover_head(self._path)
             self._head = tail_head(self._path)
             ev = AuditEvent(
                 time.time_ns(), actor, action, target, self._head, sha256, details or {}
@@ -131,6 +193,7 @@ class AuditLog:
     ) -> None:
         """Replay a durable scan result without duplicating an already committed audit event."""
         with self._lock, locked(self._path + ".lock"):
+            _recover_head(self._path)
             self._head = tail_head(self._path)
             try:
                 with open(self._path, encoding="utf-8") as fh:
@@ -146,6 +209,7 @@ class AuditLog:
 
     def record(self, event: AuditEvent) -> None:
         with self._lock, locked(self._path + ".lock"):
+            _recover_head(self._path)
             self._head = tail_head(self._path)
             if event.prev_hash != self._head:
                 raise ValueError("prev_hash does not match current chain head")
@@ -154,12 +218,12 @@ class AuditLog:
     def _write(self, ev: AuditEvent) -> None:
         h = event_hash(ev)
         line = json.dumps({"event": asdict(ev), "hash": h}, sort_keys=True, ensure_ascii=False)
+        pending = _pending_path(self._path)
+        _atomic_text(pending, json.dumps({"before": ev.prev_hash, "after": h}) + "\n")
         with open(self._path, "a", encoding="utf-8", newline="\n", opener=private_opener) as fh:
             fh.write(line + "\n")
             fh.flush()
             os.fsync(fh.fileno())
         self._head = h
-        with open(sidecar_path(self._path), "w", encoding="utf-8", newline="\n", opener=private_opener) as fh:
-            fh.write(h + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
+        _atomic_text(sidecar_path(self._path), h + "\n")
+        os.unlink(pending)
