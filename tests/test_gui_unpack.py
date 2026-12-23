@@ -12,6 +12,7 @@ import pytest
 from analizator import cli
 from analizator.gui import jobs
 from analizator.gui import unpack_model as um
+from analizator.private_output import unpack_folder
 
 ZIPCRYPTO = Path(__file__).parent / "data" / "unpack_zipcrypto.zip"
 
@@ -45,6 +46,15 @@ def test_unpacked_image_prefers_the_first_e01_segment(tmp_path):
     assert um.latest_manifest(str(tmp_path / "a.zip")).name == "a.zip.unpack-2.json"
     assert um.unpacked_image(str(tmp_path / "a.zip")) == str(tmp_path / "d.E01")
     assert um.unpacked_image(str(tmp_path / "none.zip")) is None
+
+
+def test_latest_manifest_uses_current_output_folder(tmp_path):
+    archive = tmp_path / "b.zip"
+    folder = unpack_folder(str(archive))
+    folder.mkdir(exist_ok=True)
+    manifest = folder / "b.zip.unpack.json"
+    manifest.write_text("{}", encoding="utf-8")
+    assert um.latest_manifest(str(archive)) == manifest
 
 
 qt = pytest.importorskip("PySide6")
@@ -86,7 +96,7 @@ def test_flow_asks_again_after_a_wrong_password(qapp, tmp_path):
         return answers.pop(0)
 
     image = unpack_flow.unpack(None, str(arch), run=_run_cli, ask=ask)  # type: ignore[arg-type]
-    assert image == str(tmp_path / "img" / "disk.raw")
+    assert image == str(unpack_folder(str(arch)) / "img" / "disk.raw")
     assert asked == ["The archive is encrypted. Password:", "Wrong password. Try again:"]
 
 
@@ -112,7 +122,7 @@ def test_wizard_source_page_unpacks_into_the_image_field(qapp, tmp_path, monkeyp
     assert "gzip archive" in page.detected.text() and "Unpack" in page.detected.text()
     monkeypatch.setattr(unpack_flow, "unpack", lambda parent, a: unpack_archive_path(a))
     page._unpack()
-    assert page.image.text() == str(tmp_path / "disk.raw")
+    assert page.image.text() == str(unpack_folder(str(arch)) / "disk.raw")
 
 
 def unpack_archive_path(archive: str) -> str:

@@ -7,7 +7,6 @@ every unpacked file to the archive by MD5/SHA-1/SHA-256.
 """
 import json
 import os
-import sys
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -20,8 +19,8 @@ from analizator.imageio.archive import HEAD_BYTES, archive_format
 from analizator.imageio.blob import FileBlob
 from analizator.private_output import prepare_unpack, private_opener, unpack_folder
 from analizator.unpack.code_roots import check_output
-from analizator.unpack.names import single_name
-from analizator.unpack.writer import UnpackWriter
+from analizator.unpack.names import UnsafeName, single_name
+from analizator.unpack.writer import UnpackWriter, open_output_directory
 from analizator.worker.limits import Limits
 
 TASK = "analizator.worker.tasks.unpack"
@@ -114,13 +113,21 @@ def unpack_archive(path: str, password: str | None = None, *, out_dir: str | Non
     try:
         before = _source_stamp(blob.stat())
         fmt = _detect_format(blob, path)
-        out = os.path.abspath(out_dir or unpack_folder(path))
-        check_output(out)
-        out = prepare_unpack(path, out_dir, allow_indexing)
+        proposed = os.path.abspath(out_dir or unpack_folder(path))
+        if os.name == "posix":
+            # Canonicalize trusted aliases in the parent (e.g. /var on macOS), not the final entry.
+            parent, name = os.path.split(proposed)
+            proposed = os.path.join(os.path.realpath(parent), name)
+        check_output(proposed)
+        prepare_unpack(path, proposed if out_dir else None, allow_indexing)
+        out = proposed
         if not os.path.isdir(out):
             raise UnpackError(f"{out} is not a folder")
         started = time.time()
-        writer = UnpackWriter(out, single_name(os.path.basename(path)), max_total, progress)
+        try:
+            writer = UnpackWriter(out, single_name(os.path.basename(path)), max_total, progress)
+        except (UnsafeName, OSError) as exc:
+            raise UnpackError(f"unsafe unpack destination: {exc}") from exc
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="unpack-hash") as pool:
             hasher = pool.submit(_hash_file, blob)
             try:
@@ -141,7 +148,7 @@ def unpack_archive(path: str, password: str | None = None, *, out_dir: str | Non
     finally:
         blob.close()
     errors = list(res.errors) + ([] if res.status in ("ok", "failed") else [_worker_failure(res).args[0]])
-    manifest_base = os.path.join(out, os.path.basename(path)) if sys.platform == "darwin" else path
+    manifest_base = os.path.join(out, os.path.basename(path)) if os.name == "posix" else path
     result = UnpackResult(path, fmt, out, _manifest_path(manifest_base), digests, writer.files, writer.skipped, errors)
     _write_manifest(result, password is not None, started)
     return result
@@ -156,6 +163,18 @@ def _write_manifest(r: UnpackResult, password_used: bool, started: float) -> Non
             "finished": stamp(time.time()),
             "status": "partial" if r.errors or any(f["error"] for f in r.files) else "complete",
             "files": r.files, "skipped": r.skipped, "errors": r.errors}
-    with open(r.manifest, "x", encoding="utf-8", opener=private_opener) as fh:
-        json.dump(body, fh, indent=2, ensure_ascii=False)
-    os.chmod(r.manifest, 0o400)
+    if os.name == "posix":
+        root = open_output_directory(r.out_dir)
+        try:
+            fd = os.open(os.path.basename(r.manifest), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=root)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(body, fh, indent=2, ensure_ascii=False)
+                fh.flush()
+                os.fchmod(fh.fileno(), 0o400)
+        finally:
+            os.close(root)
+    else:
+        with open(r.manifest, "x", encoding="utf-8", opener=private_opener) as fh:
+            json.dump(body, fh, indent=2, ensure_ascii=False)
+        os.chmod(r.manifest, 0o400)

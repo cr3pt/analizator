@@ -92,3 +92,35 @@ def test_parent_handles_short_and_failed_writes(tmp_path, fail):
         assert target.read_bytes() == PAYLOAD
         assert info["error"] is None and info["size"] == len(PAYLOAD)
         assert info["sha256"] == hashlib.sha256(PAYLOAD).hexdigest()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX directory handle and permissions")
+def test_private_default_output_and_nested_file(tmp_path):
+    archive = tmp_path / "disk.raw.gz"
+    archive.write_bytes(gzip.compress(PAYLOAD))
+
+    def nested(*args, on_artifact, **kwargs):
+        item = _member(PAYLOAD)
+        on_artifact(Artifact(item.module, item.kind, "folder/disk.raw", None, item.data))
+        return SimpleNamespace(status="ok", errors=[])
+
+    with patch("analizator.worker.supervisor.run_worker", nested):
+        result = unpack_archive(str(archive))
+    root = Path(result.out_dir)
+    assert root != archive.parent and not root.stat().st_mode & 0o077
+    assert (root / "folder" / "disk.raw").read_bytes() == PAYLOAD
+    assert not (root / "folder" / "disk.raw").stat().st_mode & 0o222
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX directory permissions")
+def test_nonprivate_output_directory_is_refused(tmp_path):
+    archive = tmp_path / "disk.raw.gz"
+    archive.write_bytes(gzip.compress(PAYLOAD))
+    folder = tmp_path / "output.noindex"
+    folder.mkdir()
+    folder.chmod(0o777)
+    with (patch("analizator.worker.supervisor.run_worker") as worker,
+          pytest.raises(UnpackError, match="not writable by others")):
+        unpack_archive(str(archive), out_dir=str(folder))
+    worker.assert_not_called()
+    assert not list(folder.iterdir())

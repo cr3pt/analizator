@@ -84,7 +84,7 @@ def add_parser(sub: Any, parents: list[argparse.ArgumentParser]) -> None:
     up = sub.add_parser("unpack", parents=parents,
                         help="unpack an archived image (gzip, bzip2, xz, zstd, lz4, zip, tar) next to the archive")
     up.add_argument("archive")
-    up.add_argument("--out", metavar="DIR", help="folder for the unpacked files (default: next to archive, in a .noindex folder on macOS)")
+    up.add_argument("--out", metavar="DIR", help="output folder (default: private adjacent folder on Linux/macOS, next to archive on Windows)")
     g = up.add_mutually_exclusive_group()
     g.add_argument("--password-env", metavar="VAR", help="archive password, read from $VAR")
     g.add_argument("--password-prompt", action="store_true", help="ask for the archive password (no echo)")

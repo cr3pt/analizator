@@ -46,11 +46,17 @@ def password_problem(output: list[str]) -> str | None:
 def latest_manifest(archive: str) -> Path | None:
     """The manifest the last `unpack` of this archive wrote (<archive>.unpack[-N].json)."""
     path = Path(archive).expanduser().absolute()
-    base = str(unpack_folder(str(path)) / path.name) + ".unpack"
-    found, n = None, 1
-    while os.path.isfile(cand := base + (".json" if n == 1 else f"-{n}.json")):
-        found, n = Path(cand), n + 1
-    return found
+    def latest(folder: Path) -> Path | None:
+        base = str(folder / path.name) + ".unpack"
+        found, n = None, 1
+        while os.path.isfile(cand := base + (".json" if n == 1 else f"-{n}.json")):
+            found, n = Path(cand), n + 1
+        return found
+
+    folder = unpack_folder(str(path))
+    found = latest(folder)
+    # Older Linux builds placed manifests next to the archive.
+    return found or (latest(path.parent) if folder == path.with_name(path.name + ".unpack") else None)
 
 
 def _rank(path: str) -> tuple[int, int]:
