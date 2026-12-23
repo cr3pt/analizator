@@ -104,6 +104,8 @@ class JobDialog(QDialog):
             return
         line = clean(text)
         self.output.append(line)
+        if self.job.args[:1] == ("unpack",) and line.startswith("unpack-result: "):
+            return  # machine-readable result is consumed by the unpack flow, not displayed
         if line.startswith("progress: "):
             self.label.setText(f"{self.job.title}: {line.removeprefix('progress: ')}")
             if self.job.args[:1] == ("hash",) and (match := re.match(r"progress: (\d{1,3})[.](\d\d)%", line)):

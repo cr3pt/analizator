@@ -76,6 +76,7 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(len(self.results()), 4)
 
     def test_disk_finalization_reopens_without_duplicate_artifacts_or_audit(self):
+        from analizator import audit as audit_module
         from analizator.audit import verify
         from analizator.scan_resume import Checkpoint
 
@@ -83,9 +84,20 @@ class ResumeTests(unittest.TestCase):
             pass
 
         original_publish = Checkpoint.publish
+        original_done = commands_fs._audit_disk_done
+        original_atomic = audit_module._atomic_text
+
+        def stop_inside_audit(*args, **kwargs):
+            def stop_at_sidecar(path, text):
+                if path.endswith(".head"):
+                    raise Interrupted
+                original_atomic(path, text)
+
+            with patch.object(audit_module, "_atomic_text", stop_at_sidecar):
+                original_done(*args, **kwargs)
 
         for boundary, expected_rescan in [("before_commit", True), ("before_audit", False),
-                                          ("after_audit", False)]:
+                                          ("inside_audit", False), ("after_audit", False)]:
             with self.subTest(boundary=boundary):
                 self.args.case = str(self.root / f"{boundary}.noindex")
                 scan_calls = 0
@@ -106,6 +118,7 @@ class ResumeTests(unittest.TestCase):
                 hooks = {
                     "before_commit": patch.object(Checkpoint, "publish", stop_before_commit),
                     "before_audit": patch.object(commands_fs, "_audit_disk_done", side_effect=Interrupted),
+                    "inside_audit": patch.object(commands_fs, "_audit_disk_done", stop_inside_audit),
                     "after_audit": patch.object(Checkpoint, "clear_finalization", side_effect=Interrupted),
                 }
                 with (patch.object(commands_fs, "opened", return_value=nullcontext((None, fs, part))),
