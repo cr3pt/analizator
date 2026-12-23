@@ -249,6 +249,27 @@ class IsolatedAD1:
         self._check_segments()
         return found
 
+    def ftk_logical_digests(self) -> tuple[str, str]:
+        """Run FTK-compatible verification without exporting decoded evidence."""
+        if self._file.closed:
+            raise ValueError("closed AD1 session")
+        single = self._file if isinstance(self._file, FileBlob) else None
+        before = _identity(single.stat()) if single is not None else None
+        self._check_segments()
+        result = run_worker(
+            TASK, Limits(max_artifacts=1), self._handler(),
+            params={"op": "ftk", "size": self._file.size}, sandbox=True,
+        )
+        if result.status != "ok" or result.errors or len(result.artifacts) != 1:
+            raise OSError(f"AD1 FTK logical verification unavailable ({result.status})")
+        artifact = result.artifacts[0]
+        if artifact.module != TASK or artifact.kind != "ftk_logical" or set(artifact.data) != {"md5", "sha1"}:
+            raise ProtocolError("invalid AD1 FTK logical result")
+        self._check_segments()
+        if single is not None and (before != _identity(single.stat()) or before != _identity(os.stat(single.name))):
+            raise OSError("AD1 source changed during FTK logical verification")
+        return _hex(artifact.data["md5"], 32), _hex(artifact.data["sha1"], 40)
+
     def read_at(self, key: int, offset: int, length: int) -> bytes:
         if self._file.closed:
             raise ValueError("closed AD1 session")
