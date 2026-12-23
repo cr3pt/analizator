@@ -348,7 +348,7 @@ def test_no_partial_hash_results(tmp_path, monkeypatch, failure):
             image.hash_streams()
 
 
-def test_ad1_case_job(tmp_path, monkeypatch):
+def test_ad1_case_job(tmp_path, monkeypatch, capsys):
     import json
     from contextlib import closing
 
@@ -365,6 +365,8 @@ def test_ad1_case_job(tmp_path, monkeypatch):
     with closing(Case(str(folder), "Examiner", False)) as case:
         assert main(args) == 0
         assert main(args) == 0
+        output = capsys.readouterr().out
+        assert output.count("digest_scope=physical_segments ftk_logical_verification=not_performed") == 2
         (evidence,) = case.db.list_evidence()
         assert evidence["format"] == "ad1"
         assert evidence["sha256"] == hashlib.sha256(sample()).hexdigest()
@@ -381,6 +383,9 @@ def test_ad1_case_job(tmp_path, monkeypatch):
             "ad1_start",
             "ad1_duplicate",
         ]
+        for event in (events[1], events[3]):
+            assert event["details"]["digest_scope"] == "physical_segments"
+            assert event["details"]["ftk_logical_verification"] == "not_performed"
         assert verify(str(log)).ok
         log.write_text("invalid\n")
         assert main(args) == 1
@@ -493,6 +498,7 @@ def test_compare_saved_ad1_offline_and_report(tmp_path):
             if fmt == "html":
                 text = out.read_text()
                 assert "AD1 hash matches (1 of 3)" in text and digest.sha256 in text
+                assert "physical segment files" in text and "FTK Imager logical image checksum" in text
                 assert "&lt;label&gt;" in text and "<script>" not in text
             else:
                 assert out.read_bytes().startswith(b"%PDF")

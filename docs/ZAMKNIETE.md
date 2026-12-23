@@ -54,4 +54,9 @@ Dla zestawu czteroczęściowego użyj `lean-src-c0-1mb.ad1`–`.ad4` z tego same
 
 Obie ścieżki porównują 100 000 bajtów podglądu z pełnym strumieniem zgodnym z sumą z manifestu FTK, rejestrują odczyty fizyczne po obu stronach pierwszej granicy i sprawdzają osiem sum strumieni, rozmiary segmentów, rejestrację oraz audyt. Fizyczna suma SHA-256 obejmuje połączone segmenty wraz z nagłówkami; nie jest tą samą wartością co logiczna suma obrazu z dziennika FTK.
 
+Polecenie `add-ad1` oznacza ten zakres jako `digest_scope=physical_segments` i podaje
+`ftk_logical_verification=not_performed`; te same wartości trafiają do nowych wpisów audytu.
+Raport HTML/PDF wyjaśnia zakres także przy starszych rekordach AD1, bez zmieniania historii.
+Porównanie sum plików zapisanych w sprawie nie jest weryfikacją logicznej sumy obrazu FTK.
+
 Test IPC dla pojedynczej części korzysta z `lean-multi-ntfs-c9.ad1`. Aby sprawdzić pełną ścieżkę z izolacją systemową, ustaw `ANALIZATOR_TEST_AD1_SANDBOX` na ścieżkę do próbki i uruchom `python -m pytest tests/test_ad1.py -k multi_sandbox` na hoście z działającą izolacją. Test wymaga odczytu przez proces roboczy i nie wyłącza ochrony.
