@@ -641,7 +641,14 @@ def _window_loopback(module, limits, on_read, *, params, sandbox, on_artifact=No
     return WorkerResult("ok", tuple(results))
 
 
-def test_ftk_four_segments(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("env", "loopback"),
+    [
+        pytest.param("ANALIZATOR_TEST_AD1_SET", True, id="loopback"),
+        pytest.param("ANALIZATOR_TEST_AD1_SET_SANDBOX", False, id="sandbox"),
+    ],
+)
+def test_ftk_four_segments(tmp_path, monkeypatch, env, loopback):
     import json
     from contextlib import closing
 
@@ -649,9 +656,9 @@ def test_ftk_four_segments(tmp_path, monkeypatch):
     from analizator.cli import main
     from analizator.commands import Case
 
-    path = os.environ.get("ANALIZATOR_TEST_AD1_SET")
+    path = os.environ.get(env)
     if not path:
-        pytest.skip("Set ANALIZATOR_TEST_AD1_SET to lean-src-c0-1mb.ad1")
+        pytest.skip(f"Set {env} to lean-src-c0-1mb.ad1")
     expected = {
         "exact-64k.bin": "c72f261fdd29e101464103851a1098318e2ce2da",
         "café-ñ.txt": "e66dcf2d47fee24b92c18d3af4cc85bf4d27cad5",
@@ -670,12 +677,36 @@ def test_ftk_four_segments(tmp_path, monkeypatch):
         assert segment.stat().st_size == size
         physical.update(segment.read_bytes())
     assert physical.hexdigest() == total
-    monkeypatch.setattr(session, "run_worker", _window_loopback)
+    if loopback:
+        monkeypatch.setattr(session, "run_worker", _window_loopback)
     with session.IsolatedAD1(path) as image:
         assert image.segment_sizes == sizes and len(image.items) == 11
         assert image.container_digests().sha256 == total
         item = next(i for i in image.items if i.name == "noise-1100k.bin")
-        assert len(image.read_at(item.key, 950000, 100000)) == 100000
+        step = 512 << 10
+        whole = b"".join(
+            image.read_at(item.key, offset, min(step, item.size - offset))
+            for offset in range(0, item.size, step)
+        )
+        assert len(whole) == item.size
+        assert hashlib.sha1(whole, usedforsecurity=False).hexdigest() == expected[item.name]
+
+        reads = []
+        original_pread = session._Segments.pread
+
+        def observe(segments, length, offset):
+            reads.append((offset, length))
+            return original_pread(segments, length, offset)
+
+        with monkeypatch.context() as trace:
+            # Records the physical range served by the parent; the native case still runs
+            # the real worker, IPC and OS sandbox, without replacing the read implementation.
+            trace.setattr(session._Segments, "pread", observe)
+            assert image.read_at(item.key, 950_000, 100_000) == whole[950_000:1_050_000]
+        # Cache windows can end exactly at a segment boundary. Require physical data
+        # on both sides, not one IPC request straddling the boundary.
+        for point in (sizes[0] - 1, sizes[0]):
+            assert any(offset <= point < offset + length for offset, length in reads), reads
     folder = tmp_path / "case.noindex"
     with closing(Case(str(folder), "Examiner", False)) as case:
         assert main(["add-ad1", "--case", str(folder), path]) == 0
