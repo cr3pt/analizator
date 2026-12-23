@@ -160,3 +160,20 @@ def test_config_rejects_bad_file(tmp_path: Path, doc: str) -> None:
     (tmp_path / config.FILE).write_text(doc)
     with pytest.raises(ValueError):
         config.load(base=tmp_path)
+
+
+def test_config_save_leaves_legacy_temp_untouched(tmp_path):
+    import os
+    import stat
+
+    legacy = tmp_path / "llm.tmp"
+    legacy.write_text("existing scratch file", encoding="utf-8")
+    if os.name == "posix":
+        legacy.chmod(0o644)
+    cfg = config.LlmConfig(api_key="fixture-key")
+    path = config.save(cfg, tmp_path)
+    assert config.load_file(tmp_path).api_key == "fixture-key"
+    assert legacy.read_text(encoding="utf-8") == "existing scratch file"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["llm.json", "llm.tmp"]
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600

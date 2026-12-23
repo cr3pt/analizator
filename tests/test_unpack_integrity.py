@@ -124,3 +124,29 @@ def test_nonprivate_output_directory_is_refused(tmp_path):
         unpack_archive(str(archive), out_dir=str(folder))
     worker.assert_not_called()
     assert not list(folder.iterdir())
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX atomic publication using directory handles")
+def test_manifest_serialization_error_never_exposes_final_path(tmp_path):
+    import time
+
+    from analizator.unpack import run
+
+    archive = tmp_path / "source.raw.gz"
+    archive.write_bytes(gzip.compress(PAYLOAD))
+    with patch("analizator.worker.supervisor.run_worker", _loopback):
+        result = unpack_archive(str(archive))
+    original = Path(result.manifest)
+    prior = original.read_bytes()
+    target = original.with_name("second.unpack.json")
+    result.manifest = str(target)
+
+    def interrupted_dump(body, handle, **kwargs):
+        handle.write("{")
+        raise OSError("synthetic write interruption")
+
+    with (patch("analizator.unpack.run.json.dump", interrupted_dump),
+          pytest.raises(OSError, match="synthetic write interruption")):
+        run._write_manifest(result, False, time.time())
+    assert not target.exists() and not list(original.parent.glob(".unpack-*.tmp"))
+    assert original.read_bytes() == prior

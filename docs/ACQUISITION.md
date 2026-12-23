@@ -151,6 +151,7 @@ Brak zgłoszonych błędów nie dowodzi kompletności ani jednoczesności odczyt
 
 - Źródło otwierane tylko `O_RDONLY`. Program nigdy go nie montuje ani do niego nie pisze.
 - MD5, SHA-1 i SHA-256 liczone w jednym przebiegu. Potem obraz jest czytany ponownie i hashe są porównywane (`verified`). Niezgodność daje kod wyjścia 3 i wpis audytu `acquire_mismatch`.
+  Do ewidencji sprawy trafia tylko wynik `verification_status=verified`. Wyniki `mismatch` i `unverified` zachowują plik, manifest i osobny wpis audytu bez automatycznej rejestracji.
 - Nieczytelne sektory (EIO, ENXIO, EINVAL):
   - są czytane ponownie pojedynczo;
   - jeśli nadal się nie da, wypełnia je zero;

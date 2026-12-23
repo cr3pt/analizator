@@ -39,17 +39,21 @@ def cmd_acquire(a: argparse.Namespace) -> int:
             if case:
                 case.audit.append(case.examiner, "acquire_failed", a.source, details={"error": str(exc)[:500]})
             raise
-        info = {**res.to_json(), "tool_version": __version__, "host": platform.node(),
-                "host_os": f"{platform.system()} {platform.release()}"}
+        status = "verified" if res.verified is True else "mismatch" if res.verified is False else "unverified"
+        info = {**res.to_json(), "verification_status": status, "tool_version": __version__,
+                "host": platform.node(), "host_os": f"{platform.system()} {platform.release()}"}
         _sidecar(a.out + ".json", info)
-        bad = res.verified is False
         if case:
-            case.db.add_evidence(ImageInfo(a.out, res.size, res.format, res.sector_size), res.digests)
-            case.audit.append(case.examiner, "acquire_mismatch" if bad else "acquire_done", a.out,
+            if res.verified is True:
+                case.db.add_evidence(ImageInfo(a.out, res.size, res.format, res.sector_size), res.digests)
+            action = {"verified": "acquire_done", "mismatch": "acquire_mismatch",
+                      "unverified": "acquire_unverified"}[status]
+            case.audit.append(case.examiner, action, a.out,
                               sha256=res.digests.sha256,
                               details={"source": a.source, "md5": res.digests.md5, "sha1": res.digests.sha1,
                                        "size": res.size, "bad_sectors": res.bad_sector_count,
-                                       "verified": res.verified, "source_mounted": res.source_mounted,
+                                       "verified": res.verified, "verification_status": status,
+                                       "source_mounted": res.source_mounted,
                                        "format": res.format, "files": res.files})
     finally:
         if case:
@@ -59,10 +63,10 @@ def cmd_acquire(a: argparse.Namespace) -> int:
     else:
         d = res.digests
         print(f"{printable(a.out)}: {d.size} bytes, bad sectors {res.bad_sector_count}, "
-              f"verified {res.verified}\nMD5 {d.md5}\nSHA1 {d.sha1}\nSHA256 {d.sha256}")
+              f"verification {status}\nMD5 {d.md5}\nSHA1 {d.sha1}\nSHA256 {d.sha256}")
         if res.source_mounted:
             print("warning: source (or a partition of it) was mounted; contents may have changed")
-    return EXIT_INTEGRITY if bad else EXIT_OK
+    return EXIT_INTEGRITY if res.verified is False else EXIT_OK
 
 
 def cmd_collect(a: argparse.Namespace) -> int:
