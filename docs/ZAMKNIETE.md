@@ -47,6 +47,11 @@ Każde dopasowanie tworzy artefakt `ad1_hash_match`. Ponowne porównanie z tą s
 
 Do testu użyto [próbki FTK Imager 4.7.3.61 i manifestu](https://github.com/abrignoni/ewfprobe/tree/d4d263dc060bf42424eaa5bfa376746bd4673f8b/tests/fixtures/ad1). Ustaw `ANALIZATOR_TEST_AD1` na ścieżkę do `lean-multi-ntfs-c9.ad1` i uruchom `python -m pytest tests/test_ad1.py`. Test porównuje 7 rozmiarów i sum SHA-1 z manifestem. Dla strumienia alternatywnego i usuniętego wpisu sprawdza strukturę oraz odczyt bez niezależnej sumy. Bez zmiennej środowiskowej uruchamiają się tylko testy syntetyczne.
 
-Dla zestawu czteroczęściowego ustaw `ANALIZATOR_TEST_AD1_SET` na `lean-src-c0-1mb.ad1` z tego samego katalogu próbek. Test sprawdza sumę zestawu, odczyt przez granice segmentów, osiem sum SHA-1 z manifestu, zapis sprawy i audyt przez testowy kanał IPC w pamięci.
+Dla zestawu czteroczęściowego użyj `lean-src-c0-1mb.ad1`–`.ad4` z tego samego katalogu próbek. Są dwie niezależnie raportowane ścieżki:
+
+- `ANALIZATOR_TEST_AD1_SET=/ścieżka/lean-src-c0-1mb.ad1 python -m pytest -q 'tests/test_ad1.py::test_ftk_four_segments[loopback]'`: transport IPC zastąpiony pętlą w pamięci, bez testu izolacji systemowej.
+- `ANALIZATOR_TEST_AD1_SET_SANDBOX=/ścieżka/lean-src-c0-1mb.ad1 python -m pytest -q 'tests/test_ad1.py::test_ftk_four_segments[sandbox]'`: prawdziwy worker i transport, bez wyłączania sandboxa. Na Linuxie uruchom na hoście z działającym Landlock i seccomp oraz zainstalowanym pakietem; wskazanie próbki nie ukrywa błędu uruchomienia jako pominięcia.
+
+Obie ścieżki porównują 100 000 bajtów podglądu z pełnym strumieniem zgodnym z sumą z manifestu FTK, rejestrują odczyty fizyczne po obu stronach pierwszej granicy i sprawdzają osiem sum strumieni, rozmiary segmentów, rejestrację oraz audyt. Fizyczna suma SHA-256 obejmuje połączone segmenty wraz z nagłówkami; nie jest tą samą wartością co logiczna suma obrazu z dziennika FTK.
 
 Test IPC dla pojedynczej części korzysta z `lean-multi-ntfs-c9.ad1`. Aby sprawdzić pełną ścieżkę z izolacją systemową, ustaw `ANALIZATOR_TEST_AD1_SANDBOX` na ścieżkę do próbki i uruchom `python -m pytest tests/test_ad1.py -k multi_sandbox` na hoście z działającą izolacją. Test wymaga odczytu przez proces roboczy i nie wyłącza ochrony.
