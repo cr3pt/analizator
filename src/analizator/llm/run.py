@@ -33,8 +33,10 @@ def _sha(text: str) -> str:
 
 def ask(case: Case, provider: LlmProvider, task: Task, question: str | None = None,
         artifact_id: int | None = None, budget: int = 48_000, language: str = "en",
-        timeout_s: float = 300) -> tuple[int, Answer]:
-    ctx = context.build(case.dir / "case.db", task, question, artifact_id, budget)
+        timeout_s: float = 300, *, include_notes: bool = True,
+        include_details: bool = True) -> tuple[int, Answer]:
+    ctx = context.build(case.dir / "case.db", task, question, artifact_id, budget,
+                        include_notes=include_notes, include_details=include_details)
     msgs = messages(task, ctx, question, language)
     prompt = json.dumps([{"role": m.role, "content": m.content} for m in msgs],
                         ensure_ascii=False)

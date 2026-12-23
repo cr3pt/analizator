@@ -143,3 +143,25 @@ def test_config_options_and_key_hidden(url: str, case: str, capsys: pytest.Captu
     assert Srv.auth[-1] == "Bearer k-123"
     assert main(["llm", "config", "--api-key-env", "NOPE_UNSET"]) == 1
     assert main(["llm", "config", "--timeout", "0"]) == 1
+
+
+def test_context_consent_and_category_choices(url: str, case: str, capsys: pytest.CaptureFixture[str]) -> None:
+    c = Case(case, "tester", True)
+    c.db.add_note("artifact", "1", "fixture note not for the provider", "tester")
+    c.close()
+    call = ["llm", "summary", "--case", case, "--llm-url", url, "--json"]
+    assert main(call) == 1
+    assert not Srv.bodies
+
+    assert main([*call, "--send-case-context", "--omit-notes", "--omit-artifact-details"]) == 0
+    body = json.dumps(Srv.bodies[-1]["messages"])
+    assert "fixture note not for the provider" not in body
+    assert "/Library/LaunchDaemons/x.plist" not in body and "/tmp/.x" not in body
+    assert "A1" in body and "kind=persistence" in body
+
+    assert main([*call, "--send-case-context"]) == 0
+    body = json.dumps(Srv.bodies[-1]["messages"])
+    assert "fixture note not for the provider" in body
+    assert "/Library/LaunchDaemons/x.plist" in body
+    assert verify(str(Path(case) / "audit.jsonl")).ok
+    capsys.readouterr()

@@ -117,6 +117,11 @@ def test_window_asks_and_shows_plain_text(qapp: QApplication, llm: str, case_dir
         dlg = AssistantDialog(win)
         assert dlg.ask() == 1 and dlg.history.count() == 0
         dlg.consent.setChecked(True)
+        assert not dlg.include_notes.isChecked() and not dlg.include_details.isChecked()
+        dlg.include_notes.setChecked(True)
+        assert not dlg.consent.isChecked()
+        dlg.include_notes.setChecked(False)
+        dlg.consent.setChecked(True)
         assert dlg.ask() == 0
         assert not dlg.consent.isChecked()
         text = dlg.answer_view.toPlainText()
