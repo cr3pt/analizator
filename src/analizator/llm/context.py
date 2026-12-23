@@ -49,9 +49,12 @@ def open_ro(db_path: str | Path) -> sqlite3.Connection:
     return sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)
 
 
-def artifact_text(row: dict[str, Any]) -> str:
+def artifact_text(row: dict[str, Any], *, include_details: bool = True) -> str:
     parts = [f"time={to_iso(row['timestamp_ns']) if row['timestamp_ns'] is not None else '-'}",
-             f"kind={row['kind']}", f"module={row['module']}", f"path={row['source_path']}"]
+             f"kind={row['kind']}", f"module={row['module']}"]
+    if not include_details:
+        return sanitize(" ".join(parts), ITEM_LIMIT)
+    parts.append(f"path={row['source_path']}")
     if sev := row["data"].get("severity"):
         parts.append(f"severity={sev}")
     if row["attack"]:
@@ -62,10 +65,11 @@ def artifact_text(row: dict[str, Any]) -> str:
     return sanitize(" ".join(parts), ITEM_LIMIT)
 
 
-def _header(con: sqlite3.Connection) -> str:
+def _header(con: sqlite3.Connection, *, include_details: bool) -> str:
     lines = []
-    for r in con.execute("SELECT id, path, format, size, sha256 FROM evidence ORDER BY id"):
-        lines.append(f"evidence #{r[0]}: {Path(r[1]).name} format={r[2]} size={r[3]} sha256={r[4]}")
+    if include_details:
+        for r in con.execute("SELECT id, path, format, size, sha256 FROM evidence ORDER BY id"):
+            lines.append(f"evidence #{r[0]}: {Path(r[1]).name} format={r[2]} size={r[3]} sha256={r[4]}")
     total = con.execute("SELECT count(*) FROM artifacts").fetchone()[0]
     lines.append(f"artifacts in case: {total}")
     kinds = con.execute("SELECT kind, count(*) c FROM artifacts GROUP BY kind"
@@ -101,22 +105,23 @@ def _streams(con: sqlite3.Connection, task: Task, question: str | None,
 
 def build(db_path: str | Path, task: Task, question: str | None = None,
           artifact_id: int | None = None, budget: int = 48_000,
-          nonce: str | None = None) -> Context:
+          nonce: str | None = None, *, include_notes: bool = True,
+          include_details: bool = True) -> Context:
     con = open_ro(db_path)
     try:
-        header = _header(con)
+        header = _header(con, include_details=include_details)
         used = len(header)
         items: list[CtxItem] = []
         seen: set[int] = set()
         omitted = candidates = 0
-        notes = list(_notes(con))
+        notes = list(_notes(con)) if include_notes else []
         rows = (r for s in _streams(con, task, question, artifact_id) for r in s)
         for row in rows:
             if row["id"] in seen:
                 continue
             seen.add(row["id"])
             candidates += 1
-            text = artifact_text(row)
+            text = artifact_text(row, include_details=include_details)
             if used + len(text) + OVERHEAD > budget * 0.85 and items:
                 omitted += 1
                 continue
@@ -131,6 +136,7 @@ def build(db_path: str | Path, task: Task, question: str | None = None,
     finally:
         con.close()
     selection = {"task": task, "budget": budget, "used": used, "candidates": candidates,
+                 "include_notes": include_notes, "include_details": include_details,
                  "notes": len(notes), "included": len(items), "omitted": omitted,
                  "keywords": select.keywords(question or "") if task == "ask" else [],
                  "artifact_id": artifact_id}

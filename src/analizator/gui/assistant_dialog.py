@@ -93,6 +93,18 @@ class AssistantDialog(QDialog):
         self.consent = QCheckBox("Wyślij kontekst sprawy z tym zapytaniem" if language() == "pl"
                                  else "Send case context with this request")
         lay.addWidget(self.consent)
+        pl = language() == "pl"
+        self.include_notes = QCheckBox("Dołącz notatki analityka" if pl else "Include analyst notes")
+        self.include_details = QCheckBox("Dołącz nazwy dowodów, sumy, ścieżki i dane artefaktów" if pl
+                                        else "Include evidence names, hashes, paths and artifact data")
+        for choice in (self.include_notes, self.include_details):
+            choice.toggled.connect(lambda: self.consent.setChecked(False))
+            lay.addWidget(choice)
+        lay.addWidget(_plain_label(
+            "Zawsze wysyłane: podsumowanie, typy i czasy artefaktów oraz treść pytania. "
+            "Prompt i odpowiedź zostają w historii sprawy." if pl else
+            "Always sent: summary, artifact types and times, and question text. "
+            "The prompt and answer are kept in case history."))
         lay.addWidget(_plain_label(
             "Lokalna usługa LLM może zapisać dane sprawy lub przesłać je dalej, także do chmury."
             if language() == "pl" else
@@ -151,8 +163,11 @@ class AssistantDialog(QDialog):
             self.consent.setFocus()
             return 1
         self.consent.setChecked(False)
+        omit = [flag for flag, choice in (("--omit-notes", self.include_notes),
+                                         ("--omit-artifact-details", self.include_details))
+                if not choice.isChecked()]
         job = replace(job, args=(*job.args[:2], "--send-case-context", "--llm-url", self._endpoint,
-                                 *job.args[2:]))
+                                 *omit, *job.args[2:]))
         code, lines = self._run_job(job)
         if code != 0:
             self.answer_view.setPlainText("\n".join(lines))

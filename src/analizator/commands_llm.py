@@ -33,7 +33,11 @@ def add_parser(sub: Any, case: argparse.ArgumentParser) -> None:
     run = argparse.ArgumentParser(add_help=False, parents=[case, conn])
     run.add_argument("--send-case-context", action="store_true",
                      help="allow sending case records to the local LLM for this request. "
-                     "The local service can store or forward them, including to cloud providers.")
+                     "The local service can store or forward them, including to cloud providers. "
+                     "Analizator keeps the prompt and answer in case history.")
+    run.add_argument("--omit-notes", action="store_true", help="do not send analyst notes")
+    run.add_argument("--omit-artifact-details", action="store_true",
+                     help="omit evidence names and hashes, artifact paths and artifact data")
     run.add_argument("--lang", choices=sorted(LANGUAGES), default=_default_lang(),
                      help="answer language (default: ANALIZATOR_LANG or en)")
     run.add_argument("--budget", type=int, metavar="CHARS", help="context size in characters")
@@ -161,7 +165,8 @@ def cmd_run(a: argparse.Namespace) -> int:
         prov, cfg = _provider(a)
         task: Task = a.task
         aid, ans = ask(case, prov, task, a.question, a.artifact, a.budget or cfg.context_chars,
-                       a.lang, cfg.timeout_s)
+                       a.lang, cfg.timeout_s, include_notes=not a.omit_notes,
+                       include_details=not a.omit_artifact_details)
     except LlmError as e:
         raise RuntimeError(f"LLM {e.kind}: {e}") from None
     finally:
