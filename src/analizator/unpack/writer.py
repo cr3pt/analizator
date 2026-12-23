@@ -53,7 +53,7 @@ class UnpackWriter:
 
     def _open(self, seq: int, name: str) -> dict[str, Any]:
         cur: dict[str, Any] = {"seq": seq, "member": name or None, "path": None, "fd": None, "written": 0,
-                               "h": [hashlib.md5(), hashlib.sha1(), hashlib.sha256()], "error": None}
+                               "saved": 0, "h": [hashlib.md5(), hashlib.sha1(), hashlib.sha256()], "error": None}
         try:
             rel, full = self._target(name)
             cur["path"], cur["full"] = rel, full
@@ -109,10 +109,19 @@ class UnpackWriter:
                 raise UnpackWriteError(f"less than 1 GiB free in {self.out_dir}: unpacking stopped")
         cur["written"] += len(data)
         self.total += len(data)
-        if cur["fd"] is not None:
-            os.write(cur["fd"], data)
-            for h in cur["h"]:
-                h.update(data)
+        if cur["fd"] is not None and not cur["error"]:
+            remaining = memoryview(data)
+            try:
+                while remaining:
+                    n = os.write(cur["fd"], remaining)
+                    if not 0 < n <= len(remaining):
+                        raise OSError("incomplete file write")
+                    for h in cur["h"]:
+                        h.update(remaining[:n])
+                    cur["saved"] += n
+                    remaining = remaining[n:]
+            except OSError as exc:
+                cur["error"] = f"write failed: {exc}"[:300]
         if self.progress:
             self.progress(self.total)
 
@@ -126,7 +135,7 @@ class UnpackWriter:
             else:
                 os.chmod(cur["full"], 0o400)  # unpacked evidence stays read-only
         md5, sha1, sha256 = (h.hexdigest() for h in cur["h"])
-        rec = {"member": cur["member"], "path": None if error else cur["path"], "size": cur["written"],
+        rec = {"member": cur["member"], "path": None if error else cur["path"], "size": cur["saved"],
                "mtime": mtime if type(mtime) is int else None, "error": error}
         if not error:
             rec.update(md5=md5, sha1=sha1, sha256=sha256)

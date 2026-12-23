@@ -8,15 +8,16 @@ every unpacked file to the archive by MD5/SHA-1/SHA-256.
 import json
 import os
 import sys
-import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
 from analizator import __version__
 from analizator.hashing import Digests, hash_chunks
 from analizator.imageio.archive import HEAD_BYTES, archive_format
+from analizator.imageio.blob import FileBlob
 from analizator.private_output import prepare_unpack, private_opener, unpack_folder
 from analizator.unpack.code_roots import check_output
 from analizator.unpack.names import single_name
@@ -54,9 +55,8 @@ class UnpackResult:
         return [os.path.join(self.out_dir, *f["path"].split("/")) for f in self.files if f["path"]]
 
 
-def detect_format(path: str) -> str:
-    with open(path, "rb") as fh:
-        fmt = archive_format(fh.read(HEAD_BYTES))
+def _detect_format(blob: FileBlob, path: str) -> str:
+    fmt = archive_format(blob.pread(HEAD_BYTES, 0))
     if fmt is None:
         raise UnpackError(f"{path} is not a recognised archive (gzip, bzip2, xz, zstd, lz4, zip, tar, 7z, RAR)")
     return fmt
@@ -71,23 +71,21 @@ def _manifest_path(archive: str) -> str:
     return cand
 
 
-def _hash_file(path: str) -> Digests:
-    with open(path, "rb") as fh:
-        return hash_chunks(iter(lambda: fh.read(8 << 20), b""))
+def _source_stamp(st: os.stat_result) -> tuple[int, ...]:
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
-def _hash_in_thread(path: str) -> tuple[threading.Thread, list[Any]]:
-    box: list[Any] = []
+def _hash_file(blob: FileBlob) -> Digests:
+    def chunks() -> Iterator[bytes]:
+        offset = 0
+        while offset < blob.size:
+            data = blob.pread(min(8 << 20, blob.size - offset), offset)
+            if not data:
+                raise UnpackError("archive ended while hashing")
+            offset += len(data)
+            yield data
 
-    def work() -> None:
-        try:
-            box.append(_hash_file(path))
-        except OSError as exc:
-            box.append(exc)
-
-    t = threading.Thread(target=work, name="unpack-hash", daemon=True)
-    t.start()
-    return t, box
+    return hash_chunks(chunks())
 
 
 def _worker_failure(res: Any) -> UnpackError:
@@ -105,34 +103,43 @@ def unpack_archive(path: str, password: str | None = None, *, out_dir: str | Non
                    progress: Callable[[int], None] | None = None) -> UnpackResult:
     """Unpack `path` into out_dir (default on macOS: adjacent .noindex folder). Raises UnpackError if the worker
     could not read the archive at all (password problems carry .code); member errors are recorded."""
-    from analizator.imageio.blob import FileBlob
     from analizator.worker.evidence import EvidenceReadHandler
     from analizator.worker.supervisor import run_worker
 
     path = os.path.abspath(path)
-    fmt = detect_format(path)
-    out = os.path.abspath(out_dir or unpack_folder(path))
-    check_output(out)
-    out = prepare_unpack(path, out_dir, allow_indexing)
-    if not os.path.isdir(out):
-        raise UnpackError(f"{out} is not a folder")
-    started = time.time()
-    writer = UnpackWriter(out, single_name(os.path.basename(path)), max_total, progress)
-    hasher, box = _hash_in_thread(path)
-    blob = FileBlob(path)
     try:
-        handler = EvidenceReadHandler(blob.size, lambda o, n: blob.pread(n, o))
-        res = run_worker(TASK, LIMITS, handler, params={"format": fmt, "size": blob.size},
-                         on_artifact=writer.feed, sandbox=sandbox, secret=password)
+        blob = FileBlob(path, regular_only=True)
+    except OSError as exc:
+        raise UnpackError(f"cannot open archive {path}: {exc}") from exc
+    try:
+        before = _source_stamp(blob.stat())
+        fmt = _detect_format(blob, path)
+        out = os.path.abspath(out_dir or unpack_folder(path))
+        check_output(out)
+        out = prepare_unpack(path, out_dir, allow_indexing)
+        if not os.path.isdir(out):
+            raise UnpackError(f"{out} is not a folder")
+        started = time.time()
+        writer = UnpackWriter(out, single_name(os.path.basename(path)), max_total, progress)
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="unpack-hash") as pool:
+            hasher = pool.submit(_hash_file, blob)
+            try:
+                handler = EvidenceReadHandler(blob.size, lambda o, n: blob.pread(n, o))
+                res = run_worker(TASK, LIMITS, handler, params={"format": fmt, "size": blob.size},
+                                 on_artifact=writer.feed, sandbox=sandbox, secret=password)
+            finally:
+                writer.close()
+            if res.status != "ok" and (not writer.files or _worker_failure(res).code):
+                raise _worker_failure(res)
+            try:
+                digests = hasher.result()
+                if (before != _source_stamp(blob.stat()) or
+                        before != _source_stamp(os.stat(path, follow_symlinks=False))):
+                    raise UnpackError("archive changed during unpacking; manifest not written")
+            except OSError as exc:
+                raise UnpackError(f"cannot verify archive {path}: {exc}") from exc
     finally:
-        writer.close()
         blob.close()
-        hasher.join()
-    if res.status != "ok" and (not writer.files or _worker_failure(res).code):
-        raise _worker_failure(res)  # password errors win: the members begun were dropped
-    digests = box[0]
-    if isinstance(digests, Exception):
-        raise UnpackError(f"cannot hash {path}: {digests}")
     errors = list(res.errors) + ([] if res.status in ("ok", "failed") else [_worker_failure(res).args[0]])
     manifest_base = os.path.join(out, os.path.basename(path)) if sys.platform == "darwin" else path
     result = UnpackResult(path, fmt, out, _manifest_path(manifest_base), digests, writer.files, writer.skipped, errors)
@@ -146,7 +153,9 @@ def _write_manifest(r: UnpackResult, password_used: bool, started: float) -> Non
             "format": r.format, "archive_size": r.archive_digests.size, "archive_md5": r.archive_digests.md5,
             "archive_sha1": r.archive_digests.sha1, "archive_sha256": r.archive_digests.sha256,
             "password_used": password_used, "out_dir": r.out_dir, "started": stamp(started),
-            "finished": stamp(time.time()), "files": r.files, "skipped": r.skipped, "errors": r.errors}
+            "finished": stamp(time.time()),
+            "status": "partial" if r.errors or any(f["error"] for f in r.files) else "complete",
+            "files": r.files, "skipped": r.skipped, "errors": r.errors}
     with open(r.manifest, "x", encoding="utf-8", opener=private_opener) as fh:
         json.dump(body, fh, indent=2, ensure_ascii=False)
     os.chmod(r.manifest, 0o400)
