@@ -38,6 +38,8 @@ def unpack_folder(archive: str) -> Path:
     path = Path(archive).absolute()
     if sys.platform == "darwin":
         return path.with_name(path.name + ".unpack.noindex")
+    if os.name == "posix":
+        return path.with_name(path.name + ".unpack")
     return path.parent
 
 
@@ -47,10 +49,10 @@ def prepare_unpack(archive: str, out_dir: str | None, allow_indexing: bool) -> s
         check_destination(str(folder / "manifest.json"), allow_indexing)
     else:
         folder = unpack_folder(archive)
-        if sys.platform == "darwin":
+        if os.name == "posix":
             folder.mkdir(mode=0o700, exist_ok=True)
             st = folder.lstat()
             if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
                 raise ValueError(f"Expected a private unpack folder owned by this user: {folder}")
-            check_destination(str(folder / "manifest.json"))
+            check_destination(str(folder / "manifest.json"), allow_indexing)
     return str(folder)

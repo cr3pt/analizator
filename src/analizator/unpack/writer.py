@@ -13,6 +13,7 @@ import os
 import shutil
 import stat
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from analizator.contracts.types import Artifact
@@ -22,6 +23,29 @@ CHUNK = 512 << 10
 RESERVE = 1 << 30  # stop before the disk is full: the examiner's system keeps working
 CHECK_EVERY = 64 << 20
 _FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+
+
+def open_output_directory(path: str) -> int:
+    """Open the canonical output path without re-resolving any symlinks."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    path = os.path.abspath(path)
+    fd = os.open(os.path.sep, flags)
+    try:
+        for part in Path(path).parts[1:]:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        _private_directory_fd(fd)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _private_directory_fd(fd: int) -> None:
+    st = os.fstat(fd)
+    if st.st_uid != os.getuid() or st.st_mode & 0o022:
+        raise UnsafeName("output directories must be owned by this user and not writable by others")
 
 
 class UnpackWriteError(ValueError):
@@ -38,6 +62,7 @@ class UnpackWriter:
         self.skipped: list[dict[str, Any]] = []
         self._cur: dict[str, Any] | None = None
         self._last_seq = 0
+        self._root_fd = open_output_directory(self.out_dir) if os.name == "posix" else None
 
     def _target(self, name: str) -> tuple[str, str]:
         parts = safe_parts(name) if name else safe_parts(self.single)
@@ -51,13 +76,40 @@ class UnpackWriter:
                     raise UnsafeName(f"{name!r}: {d} exists and is not a folder") from None
         return "/".join(parts), os.path.join(d, parts[-1])
 
+    def _open_anchored(self, cur: dict[str, Any], name: str) -> None:
+        assert self._root_fd is not None
+        parts = safe_parts(name) if name else safe_parts(self.single)
+        cur["path"] = "/".join(parts)
+        parent = os.dup(self._root_fd)
+        try:
+            for part in parts[:-1]:
+                try:
+                    os.mkdir(part, 0o700, dir_fd=parent)
+                except FileExistsError:
+                    pass
+                try:
+                    child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+                except OSError as exc:
+                    raise UnsafeName(f"{part!r} is not a folder that can be opened safely") from exc
+                os.close(parent)
+                parent = child
+                _private_directory_fd(parent)
+            cur["fd"] = os.open(parts[-1], _FLAGS, 0o600, dir_fd=parent)
+            cur["parent_fd"], cur["name"] = parent, parts[-1]
+        finally:
+            if "parent_fd" not in cur:
+                os.close(parent)
+
     def _open(self, seq: int, name: str) -> dict[str, Any]:
         cur: dict[str, Any] = {"seq": seq, "member": name or None, "path": None, "fd": None, "written": 0,
                                "saved": 0, "h": [hashlib.md5(), hashlib.sha1(), hashlib.sha256()], "error": None}
         try:
-            rel, full = self._target(name)
-            cur["path"], cur["full"] = rel, full
-            cur["fd"] = os.open(full, _FLAGS, 0o600)
+            if self._root_fd is not None:
+                self._open_anchored(cur, name)
+            else:
+                rel, full = self._target(name)
+                cur["path"], cur["full"] = rel, full
+                cur["fd"] = os.open(full, _FLAGS, 0o600)
         except FileExistsError:
             cur["error"] = f"{cur['path']} already exists: never overwritten"
         except (UnsafeName, OSError) as exc:
@@ -129,11 +181,26 @@ class UnpackWriter:
         self._cur = None
         error = cur["error"] or error
         if cur["fd"] is not None:
-            os.close(cur["fd"])
-            if error:
-                os.remove(cur["full"])
+            if (parent := cur.get("parent_fd")) is not None:
+                try:
+                    try:
+                        if not error:
+                            os.fchmod(cur["fd"], 0o400)
+                    except OSError as exc:
+                        error = f"cannot set read-only mode: {exc}"[:300]
+                    finally:
+                        os.close(cur["fd"])
+                    if error:
+                        # Keep the check and cleanup relative to the same opened directory.
+                        os.unlink(cur["name"], dir_fd=parent)
+                finally:
+                    os.close(parent)
             else:
-                os.chmod(cur["full"], 0o400)  # unpacked evidence stays read-only
+                os.close(cur["fd"])
+                if error:
+                    os.remove(cur["full"])
+                else:
+                    os.chmod(cur["full"], 0o400)
         md5, sha1, sha256 = (h.hexdigest() for h in cur["h"])
         rec = {"member": cur["member"], "path": None if error else cur["path"], "size": cur["saved"],
                "mtime": mtime if type(mtime) is int else None, "error": error}
@@ -143,5 +210,10 @@ class UnpackWriter:
 
     def close(self) -> None:
         """Worker stopped mid-member: remove the partial file and record why."""
-        if self._cur is not None:
-            self._finish(self._cur, "stream ended before the member was complete", None)
+        try:
+            if self._cur is not None:
+                self._finish(self._cur, "stream ended before the member was complete", None)
+        finally:
+            if self._root_fd is not None:
+                os.close(self._root_fd)
+                self._root_fd = None
