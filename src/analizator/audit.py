@@ -126,6 +126,24 @@ class AuditLog:
             self._write(ev)
             return ev
 
+    def append_scan_done_once(
+        self, actor: str, target: str, run_id: str, details: dict[str, object],
+    ) -> None:
+        """Replay a durable scan result without duplicating an already committed audit event."""
+        with self._lock, locked(self._path + ".lock"):
+            self._head = tail_head(self._path)
+            try:
+                with open(self._path, encoding="utf-8") as fh:
+                    for line in fh:
+                        ev = json.loads(line)["event"]
+                        if (ev["action"] == "scan_done" and ev["target"] == target
+                                and (ev["details"] or {}).get("run_id") == run_id):
+                            return
+            except FileNotFoundError:
+                pass
+            self._write(AuditEvent(time.time_ns(), actor, "scan_done", target, self._head,
+                                   None, {**details, "run_id": run_id}))
+
     def record(self, event: AuditEvent) -> None:
         with self._lock, locked(self._path + ".lock"):
             self._head = tail_head(self._path)
