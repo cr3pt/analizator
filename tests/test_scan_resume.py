@@ -75,6 +75,83 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(last["details"]["status"], result["status"])
         self.assertEqual(len(self.results()), 4)
 
+    def test_disk_finalization_reopens_without_duplicate_artifacts_or_audit(self):
+        from analizator.audit import verify
+        from analizator.scan_resume import Checkpoint
+
+        class Interrupted(BaseException):
+            pass
+
+        original_publish = Checkpoint.publish
+
+        for boundary, expected_rescan in [("before_commit", True), ("before_audit", False),
+                                          ("after_audit", False)]:
+            with self.subTest(boundary=boundary):
+                self.args.case = str(self.root / f"{boundary}.noindex")
+                scan_calls = 0
+
+                def scan_disk(dets, emit, *args, **kwargs):
+                    nonlocal scan_calls
+                    scan_calls += 1
+                    emit(Artifact("one", "one", "/a"))
+                    return []
+
+                def stop_before_commit(job, *args, **kwargs):
+                    if kwargs.get("finalization") is not None:
+                        raise Interrupted
+                    return original_publish(job, *args, **kwargs)
+
+                part = Partition(0, 0, 16384, "none", "")
+                fs = SimpleNamespace(fs_type="mock", scan=scan_disk)
+                hooks = {
+                    "before_commit": patch.object(Checkpoint, "publish", stop_before_commit),
+                    "before_audit": patch.object(commands_fs, "_audit_disk_done", side_effect=Interrupted),
+                    "after_audit": patch.object(Checkpoint, "clear_finalization", side_effect=Interrupted),
+                }
+                with (patch.object(commands_fs, "opened", return_value=nullcontext((None, fs, part))),
+                      patch.object(commands_fs, "SCAN_DETECTORS", [("one", "one")]),
+                      redirect_stdout(StringIO()) as out):
+                    with hooks[boundary], self.assertRaises(Interrupted):
+                        commands_fs.cmd_scan(self.args)
+                    self.assertEqual(commands_fs.cmd_scan(self.args), 0)
+
+                self.assertEqual(scan_calls, 2 if expected_rescan else 1)
+                self.assertEqual(len(self.results()), 1)
+                self.assertEqual(json.loads(out.getvalue())["status"], "complete")
+                audit = Path(self.args.case, "audit.jsonl")
+                self.assertTrue(verify(str(audit)).ok)
+                events = [json.loads(line)["event"] for line in audit.read_text(encoding="utf-8").splitlines()]
+                done = [ev for ev in events if ev["action"] == "scan_done"]
+                self.assertEqual(len(done), 1)
+                self.assertEqual(done[0]["details"]["run_id"], events[-2]["details"]["run_id"])
+
+    def test_interrupted_evtx_is_reported_as_partial_without_replaying_base_scan(self):
+        class Interrupted(BaseException):
+            pass
+
+        def scan_disk(dets, emit, *args, **kwargs):
+            emit(Artifact("one", "one", "/a"))
+            return []
+
+        part = Partition(0, 0, 16384, "none", "")
+        fs = SimpleNamespace(fs_type="mock", scan=scan_disk)
+        self.args.evtx_rules = "builtin"
+        self.args.fail_on_partial = True
+        with (patch.object(commands_fs, "opened", return_value=nullcontext((None, fs, part))),
+              patch.object(commands_fs, "SCAN_DETECTORS", [("one", "one")]),
+              patch("analizator.detect.evtx_rules.load", return_value=SimpleNamespace(counts={"sigma": 1})),
+              patch("analizator.commands_windows.apply_rules", side_effect=Interrupted) as rules,
+              redirect_stdout(StringIO()) as out):
+            with self.assertRaises(Interrupted):
+                commands_fs.cmd_scan(self.args)
+            self.assertEqual(commands_fs.cmd_scan(self.args), 4)
+
+        rules.assert_called_once()
+        self.assertEqual(len(self.results()), 1)
+        self.assertEqual(json.loads(out.getvalue())["status"], "partial")
+        audit = Path(self.args.case, "audit.jsonl").read_text(encoding="utf-8")
+        self.assertEqual(sum(json.loads(line)["event"]["action"] == "scan_done" for line in audit.splitlines()), 1)
+
     def test_evtx_rules_partial_exit(self):
         from analizator.cli import main
 

@@ -103,10 +103,33 @@ class Checkpoint:
             if len(self.changes) > 100_000:
                 raise ValueError("too many memory tally changes")
 
-    def publish(self, state: dict[str, Any] | None = None) -> None:
+    @property
+    def finalization_key(self) -> str:
+        return "final:" + self.key
+
+    def pending_finalization(self) -> dict[str, Any] | None:
+        row = self.db.execute("SELECT value FROM case_meta WHERE key=?", (self.finalization_key,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def _save_finalization(self, result: dict[str, Any]) -> None:
+        self.db.execute("INSERT OR REPLACE INTO case_meta VALUES (?,?)",
+                        (self.finalization_key, json.dumps(result)))
+
+    def save_finalization(self, result: dict[str, Any]) -> None:
+        with self.db:
+            self._save_finalization(result)
+
+    def clear_finalization(self) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM case_meta WHERE key=?", (self.finalization_key,))
+
+    def publish(self, state: dict[str, Any] | None = None, *,
+                finalization: dict[str, Any] | None = None) -> None:
         with self.db:
             self.db.execute("INSERT INTO artifacts SELECT * FROM pending ORDER BY rowid")
             self.db.execute("DELETE FROM pending")
+            if finalization is not None:
+                self._save_finalization(finalization)
             if state is None:
                 self.db.execute("DELETE FROM case_meta WHERE key=?", (self.key,))
                 self.db.execute("DELETE FROM scan_tally WHERE job=?", (self.key,))

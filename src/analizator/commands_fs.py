@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from analizator import __version__, diagnostics
@@ -275,7 +276,31 @@ def _clamav(spec: str | None, max_mb: int) -> tuple[dict[str, Any], dict[str, An
     return cfg, {"db": used, "dir": cfg["db"], "lib": cfg["lib"], "max_size": cfg["max_size"]}
 
 
+def _disk_summary(fs_type: str, counts: Counter[str], severity: Counter[str], errors: list[str],
+                  extra: dict[str, Any]) -> dict[str, Any]:
+    warnings = len(dict.fromkeys(errors))
+    return {"fs_type": fs_type, "artifacts": dict(counts), "by_severity": dict(severity),
+            "errors": warnings, "status": "partial" if warnings else "complete", **extra}
+
+
+def _audit_disk_done(case: Any, image: str, final: dict[str, Any], *, replay: bool) -> None:
+    result = final["result"]
+    details = {key: value for key, value in result.items() if key not in ("fs_type", "by_severity")}
+    run_id = final["run_id"]
+    if replay:
+        case.audit.append_scan_done_once(case.examiner, image, run_id, details)
+    else:
+        case.audit.append(case.examiner, "scan_done", image, details={**details, "run_id": run_id})
+    diagnostics.event("scan_done", artifacts=sum(result["artifacts"].values()),
+                      warnings=result["errors"], status=result["status"])
+
+
 def cmd_scan(a: argparse.Namespace) -> int:
+    with contextlib.ExitStack() as stack:
+        return _cmd_scan(a, stack)
+
+
+def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
     if not a.case:
         raise ValueError("--case is required for scan")
     pack = None
@@ -304,8 +329,9 @@ def cmd_scan(a: argparse.Namespace) -> int:
     counts: Counter[str] = Counter()
     severity: Counter[str] = Counter()
     line = ProgressLine(getattr(a, "progress", False))
+    finalizing = False
     try:
-        with opened(a) as (img, fs, part), contextlib.ExitStack() as stack:
+        with opened(a) as (img, fs, part):
             from analizator.worker.tasks.fs_scan import scan_steps
             from analizator.worker.tasks.scan_index import valid_cursor
 
@@ -321,6 +347,20 @@ def cmd_scan(a: argparse.Namespace) -> int:
                       [clam[1], fingerprint(clam[1]["dir"])] if clam else None, _sandbox(a), audit_details(a)]
             rescan = getattr(a, "rescan", False)
             job = stack.enter_context(checkpoint(case, "disk", inputs, rescan=rescan))
+            if pending := job.pending_finalization():
+                finalizing = True
+                if pending["rules_pending"]:
+                    pending["warnings"].append("EVTX rules were interrupted; run evtx-rules to verify the result")
+                    pending["result"]["errors"] = len(dict.fromkeys(pending["warnings"]))
+                    pending["result"]["status"] = "partial"
+                    pending["rules_pending"] = False
+                    job.save_finalization(pending)
+                _audit_disk_done(case, a.image, pending, replay=True)
+                job.clear_finalization()
+                finalizing = False
+                if not rescan:
+                    return _print_disk_summary(a, pending["result"], pending["warnings"])
+            run_id = str(uuid4())
             counts.update(job.state.get("counts", {}))
             severity.update(job.state.get("severity", {}))
             errors.extend(job.state.get("warnings", []))
@@ -330,6 +370,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
                 raise ValueError("invalid disk checkpoint")
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, "offset": part.offset, "resumed": list(completed),
+                                       "run_id": run_id,
                                        "rescan": rescan, "signature_cursor": job.state.get("cursor"),
                                        "volume": getattr(a, "volume", 0),
                                        "snapshot": getattr(a, "snapshot", None),
@@ -435,8 +476,11 @@ def cmd_scan(a: argparse.Namespace) -> int:
                 known = record_hashes(case.db, scope, fs, hdb, store("hashes"), errors,
                                       report(max(len(eta.steps) - 1, 0)))
             fs_type = fs.fs_type
-            job.publish()
-        coverage: dict[str, Any] = {}
+            coverage = {"known_files": known} if hdb is not None else {}
+            final = {"run_id": run_id, "rules_pending": pack is not None, "warnings": errors,
+                     "result": _disk_summary(fs_type, counts, severity, errors, coverage)}
+            job.publish(finalization=final)
+            finalizing = True
         if pack is not None:
             from analizator.commands_windows import apply_rules
 
@@ -451,31 +495,36 @@ def cmd_scan(a: argparse.Namespace) -> int:
             if missing:
                 coverage["missing_source_values"] = missing
                 errors.append(f"EVTX rules with missing source values: {len(missing)}")
-        warnings = len(dict.fromkeys(errors))
-        status = "partial" if warnings else "complete"
-        diagnostics.event("scan_done", artifacts=sum(counts.values()), warnings=warnings, status=status)
-        case.audit.append(case.examiner, "scan_done", a.image,
-                          details={"artifacts": dict(counts), "errors": warnings, "status": status, **coverage,
-                                   **({"known_files": known} if hdb is not None else {})})
+        if pack is not None:
+            final["result"] = _disk_summary(fs_type, counts, severity, errors, coverage)
+            final["rules_pending"] = False
+            job.save_finalization(final)
+        _audit_disk_done(case, a.image, final, replay=False)
+        job.clear_finalization()
     except Exception as exc:
-        case.audit.append(case.examiner, "scan_failed", a.image, details={"error": str(exc)[:300]})
+        if not finalizing:
+            case.audit.append(case.examiner, "scan_failed", a.image, details={"error": str(exc)[:300]})
         raise
     finally:
         line.close()
         if hdb is not None:
             hdb.close()
         case.close()
-    out = {"fs_type": fs_type, "artifacts": dict(counts), "by_severity": dict(severity),
-           "errors": warnings, "status": status, **coverage, **({"known_files": known} if hdb is not None else {})}
+    return _print_disk_summary(a, final["result"], errors)
+
+
+def _print_disk_summary(a: argparse.Namespace, out: dict[str, Any], errors: list[str]) -> int:
+    warnings = out["errors"]
     if a.json:
         print(json.dumps(out, indent=2))
     else:
-        print(f"fs_type={fs_type} artifacts={sum(counts.values())} errors={warnings} status={status}")
+        counts = out["artifacts"]
+        print(f"fs_type={out['fs_type']} artifacts={sum(counts.values())} errors={warnings} status={out['status']}")
         for name, n in sorted(counts.items()):
             print(f"  {name}: {n}")
-        if hdb is not None:
-            print(f"known files (NSRL/known-good, hidden by --hide-known): {known}")
-        for sev, n in sorted(severity.items()):
+        if "known_files" in out:
+            print(f"known files (NSRL/known-good, hidden by --hide-known): {out['known_files']}")
+        for sev, n in sorted(out["by_severity"].items()):
             print(f"  severity {sev}: {n}")
     _warn(errors)
     return EXIT_PARTIAL if warnings and getattr(a, "fail_on_partial", False) else EXIT_OK
