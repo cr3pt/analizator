@@ -741,3 +741,54 @@ def test_truncated_last_segment(tmp_path):
     truncated = b"".join(p.read_bytes() for p in parts)[:-1]
     with pytest.raises(ValueError, match="chunk table"):
         AD1(Memory(truncated))
+
+
+@pytest.mark.parametrize(
+    ("env", "md5", "sha1", "loopback"),
+    [
+        pytest.param("ANALIZATOR_TEST_AD1", "430943c75fae0ff41334e4291cebf3f7",
+                     "c44ff0a31e17decce8776e236fef973f840c4d95", True, id="single-loopback"),
+        pytest.param("ANALIZATOR_TEST_AD1_SET", "b545d470bdbd48d48e35b1b8ba8f41e6",
+                     "c7e3ba6af6bf6957bb27c253f26ff07e26868703", True, id="four-loopback"),
+        pytest.param("ANALIZATOR_TEST_AD1_SET_SANDBOX", "b545d470bdbd48d48e35b1b8ba8f41e6",
+                     "c7e3ba6af6bf6957bb27c253f26ff07e26868703", False, id="four-sandbox"),
+    ],
+)
+def test_verify_ad1_ftk_against_reference(env, md5, sha1, loopback, monkeypatch, capsys, tmp_path):
+    import json
+
+    from analizator.cli import main
+
+    path = os.environ.get(env)
+    if not path:
+        pytest.skip(f"Set {env} to the pinned AD1 reference and keep its FTK log beside it")
+    log = Path(path + ".txt")
+    if not log.is_file():
+        pytest.skip("FTK reference log not supplied")
+    if loopback:
+        monkeypatch.setattr(session, "run_worker", _window_loopback)
+    args = ["verify-ad1-ftk", path, "--ftk-log"]
+    assert main([*args, str(log)]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data == {"scope": "ftk_logical_image", "status": "match",
+                    "calculated": {"md5": md5, "sha1": sha1}, "reference": {"md5": md5, "sha1": sha1}}
+
+    unrelated = tmp_path / "different-log.txt"
+    unrelated.write_text(f"[Computed Hashes]\nMD5 checksum: {'0' * 32}\nSHA1 checksum: {sha1}\n",
+                         encoding="utf-16")
+    assert main([*args, str(unrelated)]) == 3
+    assert json.loads(capsys.readouterr().out)["status"] == "mismatch"
+
+
+def test_ftk_reference_requires_both_logical_digests(tmp_path):
+    from analizator.commands_case import _ftk_reference
+
+    log = tmp_path / "ftk.txt"
+    log.write_text(f"[Computed Hashes]\nMD5 checksum: {'0' * 32}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="both logical MD5 and SHA-1"):
+        _ftk_reference(log)
+
+
+def test_ftk_logical_digest_needs_supported_footer():
+    with pytest.raises(ValueError, match="needs both footer blocks"):
+        AD1(Memory(sample())).ftk_logical_digests()

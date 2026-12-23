@@ -33,7 +33,7 @@ class _Segment:
 
 
 def validate(p: Any) -> None:
-    if not isinstance(p, dict) or p.get("op") not in ("tree", "read", "hash"):
+    if not isinstance(p, dict) or p.get("op") not in ("tree", "read", "hash", "ftk"):
         raise ValueError("invalid AD1 operation")
     keys = {"size"} if p["op"] != "read" else {"size", "key", "offset", "length"}
     if set(p) != keys | {"op"} or any(
@@ -71,6 +71,9 @@ def main(inp: BinaryIO, out: BinaryIO, params: Any) -> int:
                     )
                 )
             ch.artifact(Artifact(TASK, "total", "/", None, {"count": len(items)}))
+        elif params["op"] == "ftk":
+            md5, sha1 = image.ftk_logical_digests()
+            ch.artifact(Artifact(TASK, "ftk_logical", "/", None, {"md5": md5, "sha1": sha1}))
         elif params["op"] == "hash":
             for item in image.items:
                 if item.kind == 5:

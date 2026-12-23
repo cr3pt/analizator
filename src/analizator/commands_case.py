@@ -1,6 +1,7 @@
 # FILE: src/analizator/commands_case.py
 """Case annotations (T-034): notes, tags and bookmarks; every change goes to the audit log."""
 import argparse
+import re
 import sqlite3
 import stat
 from collections.abc import Iterator
@@ -9,7 +10,7 @@ from typing import Any
 
 from analizator.audit import verify
 from analizator.cli_output import print_row
-from analizator.commands import EXIT_OK, Case, _case, _dump
+from analizator.commands import EXIT_INTEGRITY, EXIT_OK, Case, _case, _dump
 
 TAG_MAX = 64
 TEXT_MAX = 10_000
@@ -98,6 +99,62 @@ def cmd_add_ad1(a: argparse.Namespace) -> int:
         return EXIT_OK
     finally:
         case.close()
+
+
+def _ftk_reference(path: Path) -> dict[str, str]:
+    from analizator.imageio.blob import FileBlob
+
+    limit = 1 << 20
+    blob = FileBlob(str(path), regular_only=True)
+    try:
+        if blob.size > limit:
+            raise ValueError("FTK log exceeds 1 MiB")
+        raw = blob.pread(blob.size, 0)
+        if len(raw) != blob.size:
+            raise OSError("FTK log changed during the read")
+    finally:
+        blob.close()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        lines = raw.decode("utf-16").splitlines()
+    else:
+        lines = raw.decode("utf-8-sig").splitlines()
+    lines = [line.strip() for line in lines]
+    headings = [i for i, line in enumerate(lines) if line.casefold() == "[computed hashes]"]
+    if len(headings) != 1:
+        raise ValueError("FTK log must contain one Computed Hashes section")
+    result: dict[str, str] = {}
+    for line in lines[headings[0] + 1:]:
+        if not line and not result:
+            continue
+        if not line:
+            break
+        match = re.fullmatch(r"(MD5|SHA-?1) checksum:\s*([0-9a-f]+)", line, re.I)
+        if not match:
+            raise ValueError("unexpected entry in FTK Computed Hashes section")
+        algo, digest = match[1].lower().replace("-", ""), match[2].lower()
+        if algo in result or len(digest) != (32 if algo == "md5" else 40):
+            raise ValueError("invalid or duplicate FTK checksum")
+        result[algo] = digest
+    if set(result) != {"md5", "sha1"}:
+        raise ValueError("FTK log must contain both logical MD5 and SHA-1")
+    return result
+
+
+def cmd_verify_ad1_ftk(a: argparse.Namespace) -> int:
+    """Compare the logical checksum with an explicitly chosen external reference log."""
+    from analizator.isolated_ad1 import IsolatedAD1
+
+    reference = _ftk_reference(Path(a.ftk_log).resolve(strict=True))
+    path = Path(a.image).resolve(strict=True)
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise ValueError("AD1 requires a regular file")
+    with IsolatedAD1(str(path)) as image:
+        md5, sha1 = image.ftk_logical_digests()
+    calculated = {"md5": md5, "sha1": sha1}
+    matches = calculated == reference
+    _dump({"scope": "ftk_logical_image", "status": "match" if matches else "mismatch",
+           "calculated": calculated, "reference": reference})
+    return EXIT_OK if matches else EXIT_INTEGRITY
 
 
 def cmd_match_ad1(a: argparse.Namespace) -> int:
@@ -246,6 +303,11 @@ def add_parsers(sub: Any, case: argparse.ArgumentParser) -> None:
     ad1 = sub.add_parser("add-ad1", parents=[case], help="register AD1 and stream hashes in an existing case")
     ad1.add_argument("image")
     ad1.set_defaults(func=cmd_add_ad1)
+
+    ftk = sub.add_parser("verify-ad1-ftk", help="compare an AD1 logical checksum with its FTK Imager log")
+    ftk.add_argument("image")
+    ftk.add_argument("--ftk-log", required=True, metavar="FILE")
+    ftk.set_defaults(func=cmd_verify_ad1_ftk)
 
     match = sub.add_parser("match-ad1", parents=[case], help="compare saved AD1 hashes offline")
     match.add_argument("--evidence", required=True, type=int, metavar="ID")

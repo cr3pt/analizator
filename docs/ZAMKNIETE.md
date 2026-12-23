@@ -59,4 +59,19 @@ Polecenie `add-ad1` oznacza ten zakres jako `digest_scope=physical_segments` i p
 Raport HTML/PDF wyjaśnia zakres także przy starszych rekordach AD1, bez zmieniania historii.
 Porównanie sum plików zapisanych w sprawie nie jest weryfikacją logicznej sumy obrazu FTK.
 
+### Osobna weryfikacja logiczna FTK
+
+`analizator verify-ad1-ftk /ścieżka/obraz.ad1 --ftk-log /ścieżka/obraz.ad1.txt`
+porównuje logiczne MD5 i SHA-1 nieszyfrowanego AD1 v4 z sekcją `[Computed Hashes]`
+w jawnie wskazanym dzienniku FTK. Wynik JSON podaje `ftk_logical_image` oraz
+`match` lub `mismatch` (kod 3 przy niezgodności). Brak jednej sumy, nieobsługiwany
+układ i przerwanie workera nie dają wyniku pozytywnego. Nie zapisuje nic do sprawy,
+nie eksportuje plików i nie ocenia autentyczności samego dziennika FTK. To polecenie
+nie zastępuje fizycznej sumy segmentów ani kontroli każdego zapisanego skrótu strumienia.
+
+Kolejność logicznego haszowania opisano w [dokumentacji formatu ewfprobe](https://github.com/abrignoni/ewfprobe/blob/d4d263dc060bf42424eaa5bfa376746bd4673f8b/README.md#L383-L391).
+Znane wyniki obu publicznych zestawów FTK są sprawdzane przez `test_verify_ad1_ftk_against_reference`
+z zastępstwem transportu IPC. Wariant `[four-sandbox]` wymaga działającego sandboxa
+oraz ustawienia `ANALIZATOR_TEST_AD1_SET_SANDBOX` dla zestawu czteroczęściowego.
+
 Test IPC dla pojedynczej części korzysta z `lean-multi-ntfs-c9.ad1`. Aby sprawdzić pełną ścieżkę z izolacją systemową, ustaw `ANALIZATOR_TEST_AD1_SANDBOX` na ścieżkę do próbki i uruchom `python -m pytest tests/test_ad1.py -k multi_sandbox` na hoście z działającą izolacją. Test wymaga odczytu przez proces roboczy i nie wyłącza ochrony.
