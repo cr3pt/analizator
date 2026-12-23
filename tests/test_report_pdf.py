@@ -45,3 +45,22 @@ def test_many_rows_paginate(tmp_path):
         fh.write(pdf)
     reader = pypdf.PdfReader(path, strict=True)
     assert len(reader.pages) > 5 and "page 1/" in reader.pages[0].extract_text()
+
+
+def test_ad1_evidence_scope_is_visible_in_pdf(tmp_path):
+    from analizator.commands import Case
+    from analizator.hashing import hash_chunks
+    from analizator.isolated_ad1 import LogicalItem
+
+    folder = tmp_path / "ad1.noindex"
+    case = Case(str(folder), "Examiner", False)
+    try:
+        case.db.store_ad1("image.ad1", hash_chunks([b"fixture"]), [LogicalItem(1, 0, "root", 5, 0)], {})
+    finally:
+        case.close()
+
+    out = tmp_path / "report.pdf"
+    assert main(["report", "--case", str(folder), "--out", str(out)]) == 0
+    text = " ".join(" ".join(page.extract_text().split()) for page in pypdf.PdfReader(out).pages)
+    assert "physical segment files" in text
+    assert "FTK Imager logical image checksum" in text

@@ -66,6 +66,9 @@ def blocks(*, case_name: str, examiner: str, generated_ns: int, evidence: list[d
         ("table", ["#", "Path", "Format", "Size", "MD5", "SHA-1", "SHA-256", "Added"],
          [[e["id"], e["path"], e["format"], e["size"], e["md5"], e["sha1"], e["sha256"],
            _ts(e["added_ns"], tz)] for e in evidence], []),
+        *([("p", "AD1 checksums in Evidence cover the physical segment files, including their headers. "
+               "They do not verify the FTK Imager logical image checksum.", "")]
+          if any(e["format"] == "ad1" for e in evidence) else []),
         ("h2", "Findings summary"),
         ("table", ["Severity", "Count"], sorted(sev.items()), []),
         ("table", ["Module", "Kind", "Count"], [[m, k, n] for (m, k), n in sorted(by_kind.items())], []),

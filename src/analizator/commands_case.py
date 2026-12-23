@@ -90,8 +90,11 @@ def cmd_add_ad1(a: argparse.Namespace) -> int:
         case.audit.append(case.examiner, "ad1_added" if added else "ad1_duplicate", str(path),
                           container.sha256, {"evidence_id": eid, "items": len(items),
                                              "streams": len(streams), "size": container.size,
-                                             "segment_sizes": sizes})
-        print(f"evidence={eid} streams={len(streams)} added={int(added)}")
+                                             "segment_sizes": sizes,
+                                             "digest_scope": "physical_segments",
+                                             "ftk_logical_verification": "not_performed"})
+        print(f"evidence={eid} streams={len(streams)} added={int(added)} "
+              "digest_scope=physical_segments ftk_logical_verification=not_performed")
         return EXIT_OK
     finally:
         case.close()
