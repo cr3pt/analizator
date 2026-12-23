@@ -11,8 +11,8 @@ import binascii
 import hashlib
 import os
 import shutil
-import stat
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +54,7 @@ class UnpackWriteError(ValueError):
 
 class UnpackWriter:
     def __init__(self, out_dir: str, single_name: str, max_total: int = 0,
-                 progress: Callable[[int], None] | None = None) -> None:
+                 progress: Callable[[int], None] | None = None, *, windows_root: int | None = None) -> None:
         self.out_dir, self.single, self.max_total = os.path.abspath(out_dir), single_name, max_total
         self.progress = progress
         self.total, self._since_check = 0, 0
@@ -64,17 +64,27 @@ class UnpackWriter:
         self._last_seq = 0
         self._root_fd = open_output_directory(self.out_dir) if os.name == "posix" else None
 
-    def _target(self, name: str) -> tuple[str, str]:
+        self._windows = ExitStack()
+        self._closed = False
+        self._win_root: int | None = None
+        if os.name == "nt":
+            from analizator.unpack.windows_output import pin_output
+
+            self._win_root = (windows_root if windows_root is not None
+                              else self._windows.enter_context(pin_output(self.out_dir)))
+        elif os.name != "posix":
+            raise UnpackWriteError("unsupported platform for secure unpack output")
+
+    def _open_windows(self, cur: dict[str, Any], name: str) -> None:
+        from analizator.unpack.windows_output import stage_output
+
         parts = safe_parts(name) if name else safe_parts(self.single)
-        d = self.out_dir
-        for part in parts[:-1]:
-            d = os.path.join(d, part)
-            try:
-                os.mkdir(d, 0o700)
-            except FileExistsError:
-                if not stat.S_ISDIR(os.lstat(d).st_mode):  # a symlink or a file: never followed
-                    raise UnsafeName(f"{name!r}: {d} exists and is not a folder") from None
-        return "/".join(parts), os.path.join(d, parts[-1])
+        cur["path"] = "/".join(parts)
+        with ExitStack() as stack:
+            assert self._win_root is not None
+            staged = stack.enter_context(stage_output(self._win_root, parts))
+            cur["fd"], cur["staged"] = staged.fd, staged
+            cur["windows"] = stack.pop_all()
 
     def _open_anchored(self, cur: dict[str, Any], name: str) -> None:
         assert self._root_fd is not None
@@ -107,9 +117,7 @@ class UnpackWriter:
             if self._root_fd is not None:
                 self._open_anchored(cur, name)
             else:
-                rel, full = self._target(name)
-                cur["path"], cur["full"] = rel, full
-                cur["fd"] = os.open(full, _FLAGS, 0o600)
+                self._open_windows(cur, name)
         except FileExistsError:
             cur["error"] = f"{cur['path']} already exists: never overwritten"
         except (UnsafeName, OSError) as exc:
@@ -123,6 +131,8 @@ class UnpackWriter:
         return seq
 
     def feed(self, a: Artifact) -> None:
+        if self._closed:
+            raise UnpackWriteError("unpack writer is closed")
         d = a.data
         if a.kind == "unpack_skip":
             if self._cur is not None:
@@ -196,11 +206,14 @@ class UnpackWriter:
                 finally:
                     os.close(parent)
             else:
-                os.close(cur["fd"])
-                if error:
-                    os.remove(cur["full"])
-                else:
-                    os.chmod(cur["full"], 0o400)
+                with cur["windows"]:
+                    try:
+                        if not error:
+                            cur["staged"].commit()
+                    except FileExistsError:
+                        error = f"{cur['path']} already exists: never overwritten"
+                    except OSError as exc:
+                        error = f"cannot publish unpacked member: {exc}"[:300]
         md5, sha1, sha256 = (h.hexdigest() for h in cur["h"])
         rec = {"member": cur["member"], "path": None if error else cur["path"], "size": cur["saved"],
                "mtime": mtime if type(mtime) is int else None, "error": error}
@@ -214,6 +227,10 @@ class UnpackWriter:
             if self._cur is not None:
                 self._finish(self._cur, "stream ended before the member was complete", None)
         finally:
-            if self._root_fd is not None:
-                os.close(self._root_fd)
-                self._root_fd = None
+            self._closed = True
+            try:
+                if self._root_fd is not None:
+                    os.close(self._root_fd)
+                    self._root_fd = None
+            finally:
+                self._windows.close()

@@ -290,13 +290,20 @@ Container readers (DmgImage, VmdkImage, Qcow2Image, VhdImage, VhdxImage, SparseI
 
 ## Rozpakowywanie archiwow (T-048, pakiet unpack/)
 - `unpack.unpack_archive(path, password=None, *, out_dir=None, sandbox=True, max_total=0, progress=None) -> UnpackResult(archive, format, out_dir, manifest, archive_digests, files[{member, path|None, size, mtime, error, md5, sha1, sha256}], skipped[{member, reason}], errors; unpacked -> [abs path])`; `UnpackError(message, code)` (code: password-required|wrong-password|""). Manifest `<archiwum>.unpack[-N].json` (0444).
-- Katalog domyślny: prywatny `<archiwum>.unpack` na Linuxie i `<archiwum>.unpack.noindex` na macOS; manifest znajduje się w tym katalogu. Windows zachowuje dotychczasowe położenie obok archiwum. Kompletna treść manifestu jest publikowana atomowo i bez zastępowania wcześniejszego pliku; na POSIX katalog musi obsługiwać dowiązania twarde.
+- Katalog domyślny: prywatny `<archiwum>.unpack` na Linuxie i `<archiwum>.unpack.noindex` na macOS; manifest znajduje się w tym katalogu. Windows wymaga lokalnego katalogu NTFS bez punktów ponownej analizy; domyślnie obok archiwum, a dla innego nośnika należy wybrać katalog NTFS przez `--out`. Każdy plik jest przygotowywany pod tymczasową nazwą, przez uchwyt bez współdzielenia, i publikowany bez nadpisywania. Manifest trafia do katalogu wynikowego i jest publikowany atomowo; na POSIX wymagane są dowiązania twarde.
 - `unpack.names.safe_parts(name) -> tuple[str, ...]` (UnsafeName), `single_name(archive_name)`; `unpack.members.iter_members(fh, fmt, password) -> Iterator[Member(name|None, size, mtime, stream, skip)]` (tylko w workerze), `PasswordError(code)`.
 - `unpack.writer.UnpackWriter(out_dir, single_name, max_total=0, progress=None)`: `feed(artifact)`, `close()`; zostawia 1 GiB wolnego miejsca.
 - T-048b: `unpack.libarchive.load()` (LibarchiveUnavailable; env `ANALIZATOR_LIBARCHIVE`), `libarchive.iter_members(fh, "rar"|"7z", lib=None)`; `unpack.sevenzip.available()`, `sevenzip.extract(fh, password, sink)` z `Sink.begin(name, size, mtime) / write(data) / end(error) / skip(name, reason)`. Formaty: gzip, bzip2, xz, zstd, lz4, tar, zip, 7z, rar.
 - Worker `analizator.worker.tasks.unpack`: params `{format, size}`, haslo w env; wiadomosci `worker.unpack/unpack_data` {seq, offset, b64, last[, size, mtime, error]} (source_path = nazwa czlonu, "" = pojedynczy strumien) i `unpack_skip` {seq, reason}.
 - CLI `unpack ARCHIWUM [--out DIR] [--password-env VAR | --password-prompt] [--max-total B] [--unsafe-no-sandbox] [--json] [--case C]` (audyt `unpack`/`unpack_failed`, bez hasla); postep `progress: unpacked X GiB` na stderr.
 - GUI: `jobs.unpack_job(archive, password=None)`; `gui.unpack_model`: `archive_kind`, `zip_encrypted`, `password_problem(lines)`, `latest_manifest`, `unpacked_image(archive)` (pierwszy segment E01, potem kontenery, potem RAW); `gui.unpack_flow`: `confirm`, `ask_password`, `unpack(parent, archive, run=None, ask=None) -> str|None`; `MainWindow._unpacked(path)`.
+- Próba natywna na Windows 11 / NTFS, z zainstalowanymi pakietami i zwykłym sandboxem:
+  ustaw `$env:ANALIZATOR_TEST_WINDOWS_UNPACK = '1'`, następnie uruchom
+  `python -m pytest -q tests/test_unpack_windows_output.py::test_native_windows_zip_output tests/test_gui_unpack.py::test_windows_gui_opens_only_the_current_unpack_result`.
+  Próba generuje tylko własne małe archiwa i sprawdza katalog docelowy, niezmieniony plik istniejący,
+  zgodność manifestu i wybór obrazu z najnowszego zadania. Na Windows aktualnie wymagane jest NTFS;
+  udział sieciowy albo katalog na innym systemie plików zostanie odrzucony. Po twardym przerwaniu
+  może pozostać plik tymczasowy `.unpack-*.tmp`; nie jest zgłaszany w manifeście jako drugi wynik.
 
 ## NTFS i pagefile (T-052, T-053; artifacts/ntfs_*.py, windows_*.py, preview/ntfs*.py, preview/pagefile.py)
 ntfs_record: apply_fixup(buf, sig) -> bytearray; parse_record(raw, number=None) -> Record(number, sequence, in_use, is_dir, base, links, lsn, si{b,m,c,a}, si_flags, names[FileName(parent, name, namespace, times, real_size, flags)], streams[Stream(name, size, resident, data)], volume_name, volume_version, volume_flags, object_id); NtfsError(ValueError); ref_split(ref) -> (record, seq); ft(filetime) -> ns|None.

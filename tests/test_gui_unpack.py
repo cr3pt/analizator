@@ -178,3 +178,16 @@ def test_add_image_offers_to_unpack_an_archive(qapp, tmp_path, monkeypatch):
     assert MainWindow._unpacked(None, str(tmp_path / "d.raw")) == str(tmp_path / "d.raw")  # type: ignore[arg-type]
     monkeypatch.setattr(unpack_flow, "confirm", lambda parent, path, fmt: False)
     assert MainWindow._unpacked(None, str(arch)) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires actual Windows and NTFS")
+@pytest.mark.skipif(not os.environ.get("ANALIZATOR_TEST_WINDOWS_UNPACK"),
+                    reason="set ANALIZATOR_TEST_WINDOWS_UNPACK=1 on the Windows acceptance host")
+def test_windows_gui_opens_only_the_current_unpack_result(qapp, tmp_path):
+    archive = tmp_path / "test.zip"
+    for filename in ("first.raw", "second.raw"):
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr(f"nested/{filename}", bytes(4096))
+        picked = unpack_flow.unpack(None, str(archive), run=_run_cli)  # type: ignore[arg-type]
+        assert picked == str(unpack_folder(str(archive)) / "nested" / filename)
+    assert (unpack_folder(str(archive)) / "nested" / "first.raw").is_file()
