@@ -17,9 +17,13 @@ Sprawdź też oba pola `License-File` w `METADATA` i zawartość sdist, który z
 
 ## AppImage (T-021d, gotowe)
 - `scripts/appimage/build.sh [wyjscie.AppImage] [extras]` (domyslnie `dist/analizator-<wersja>-<arch>.AppImage`, `all`):
-  Python 3.15 z python-build-standalone (uv, lustro na wydaniach GitHub), wheel z extras, `AppRun` =
-  `python -I -m analizator` (bez PYTHONPATH/PYTHONHOME i site-packages hosta), appimagetool uruchamiany
-  rozpakowany (FUSE niepotrzebny przy budowaniu). Obok plik `.sha256`.
+  Przypięty Python 3.15.3 z python-build-standalone; wybór innego wydania wymaga pełnej wersji
+  w `ANALIZATOR_APPIMAGE_PYTHON`. Zależności aplikacji są instalowane z `uv.lock` z weryfikacją
+  sum pakietów, a appimagetool i runtime mają przypięte sumy dla x86_64 oraz aarch64. Zmiana
+  po stronie dostawcy przerywa budowę przed uruchomieniem narzędzia. `AppRun` stosuje
+  `python -I -m analizator`; przy budowaniu nie potrzeba FUSE. Obok obrazu powstaje plik `.sha256`.
+  To nie jest w pełni hermetyczna budowa: zależności narzędzi użytych do budowania pakietów ze źródeł
+  nie są częścią blokady zależności aplikacji.
 - `scripts/appimage/smoke.sh plik.AppImage`: `scan` na ext4 w workerze (Landlock+seccomp) poza drzewem zrodel.
   Wynik 2026-12-15 (x86_64, Python 3.15.3, extras `all`): OK, ~300 MB, budowa ~35 s.
 - Uruchamianie bez FUSE: `APPIMAGE_EXTRACT_AND_RUN=1 ./analizator-...AppImage ...`. GUI potrzebuje bibliotek

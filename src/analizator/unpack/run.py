@@ -7,10 +7,13 @@ every unpacked file to the archive by MD5/SHA-1/SHA-256.
 """
 import json
 import os
+import secrets
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from analizator import __version__
@@ -165,16 +168,31 @@ def _write_manifest(r: UnpackResult, password_used: bool, started: float) -> Non
             "files": r.files, "skipped": r.skipped, "errors": r.errors}
     if os.name == "posix":
         root = open_output_directory(r.out_dir)
+        temporary = ".unpack-" + secrets.token_hex(16) + ".tmp"
         try:
-            fd = os.open(os.path.basename(r.manifest), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                          0o600, dir_fd=root)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(body, fh, indent=2, ensure_ascii=False)
-                fh.flush()
-                os.fchmod(fh.fileno(), 0o400)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(body, fh, indent=2, ensure_ascii=False)
+                    fh.flush()
+                    os.fchmod(fh.fileno(), 0o400)
+                    os.fsync(fh.fileno())
+                # A hard link publishes the complete file without replacing an existing manifest.
+                os.link(temporary, os.path.basename(r.manifest), src_dir_fd=root, dst_dir_fd=root,
+                        follow_symlinks=False)
+            finally:
+                os.unlink(temporary, dir_fd=root)
+            os.fsync(root)
         finally:
             os.close(root)
     else:
-        with open(r.manifest, "x", encoding="utf-8", opener=private_opener) as fh:
-            json.dump(body, fh, indent=2, ensure_ascii=False)
-        os.chmod(r.manifest, 0o400)
+        with tempfile.TemporaryDirectory(prefix=".unpack-", dir=os.path.dirname(r.manifest)) as work:
+            pending = Path(work) / "manifest.json"
+            with open(pending, "x", encoding="utf-8", opener=private_opener) as fh:
+                json.dump(body, fh, indent=2, ensure_ascii=False)
+                fh.flush()
+                os.fsync(fh.fileno())
+            pending.chmod(0o400)
+            # Windows rename is atomic within this directory tree and never replaces an existing path.
+            pending.rename(r.manifest)

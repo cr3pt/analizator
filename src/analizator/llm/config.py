@@ -2,6 +2,7 @@
 """LLM settings: <data dir>/llm.json, then ANALIZATOR_LLM_* variables, then CLI flags."""
 import json
 import os
+import tempfile
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -94,12 +95,15 @@ def load(endpoint: str | None = None, model: str | None = None,
 def save(cfg: LlmConfig, base: Path | None = None) -> Path:
     path = config_path(base)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    # Owner-only from the start: the file may hold the local server's API key.
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(json.dumps(cfg.to_json(), indent=2) + "\n")
-    tmp.replace(path)
+    # Use a private, fresh directory on the same filesystem; never open a reused path.
+    with tempfile.TemporaryDirectory(prefix=".llm-", dir=path.parent) as work:
+        tmp = Path(work) / "config"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(cfg.to_json(), indent=2) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        tmp.replace(path)
     return path
 
 

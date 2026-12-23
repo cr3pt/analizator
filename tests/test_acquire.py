@@ -137,3 +137,25 @@ def test_macos_device_geometry_comes_from_dkioc_ioctls(monkeypatch):
     monkeypatch.setattr(acq, "os", fake_os)
     assert acq.source_geometry(99) == (4096 * 1000, 4096, True)
     assert calls == [acq.DKIOCGETBLOCKSIZE, acq.DKIOCGETBLOCKCOUNT]
+
+
+@pytest.mark.parametrize(("verified", "status", "event", "code", "registered"), [
+    (True, "verified", "acquire_done", 0, 1),
+    (False, "mismatch", "acquire_mismatch", 3, 0),
+    (None, "unverified", "acquire_unverified", 0, 0),
+])
+def test_acquire_case_only_registers_verified_output(
+    noindex_dir, capsys, monkeypatch, verified, status, event, code, registered,
+):
+    import sqlite3
+
+    src, out, case = noindex_dir / "source.raw", noindex_dir / "out.dd", noindex_dir / "case.noindex"
+    src.write_bytes(DATA)
+    monkeypatch.setattr(aq, "_verify", lambda *args: verified)
+    assert main(["acquire", str(src), "--out", str(out), "--case", str(case), "--json"]) == code
+    assert out.read_bytes() == DATA
+    assert json.loads(capsys.readouterr().out)["verification_status"] == status
+    events = [json.loads(row)["event"] for row in (case / "audit.jsonl").read_text().splitlines()]
+    assert events[-1]["action"] == event and events[-1]["details"]["verification_status"] == status
+    with sqlite3.connect(case / "case.db") as db:
+        assert db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0] == registered
