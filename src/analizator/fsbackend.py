@@ -143,12 +143,14 @@ class InProcessFs:
             sink(a)
         return self._errors(errors)
 
-    def export(self, path: str, recursive: bool, max_size: int, sink: ArtifactSink) -> list[str]:
+    def export(self, path: str, recursive: bool, max_size: int, sink: ArtifactSink, *,
+               include_ads: bool = False) -> list[str]:
         from analizator.recover import export_messages
         from analizator.worker.tasks.fs import export_entries
 
         errors: list[str] = []
-        for a in export_messages(self._fs, export_entries(self._fs, path, recursive), max_size, errors):
+        entries = export_entries(self._fs, path, recursive, include_ads)
+        for a in export_messages(self._fs, entries, max_size, errors):
             sink(a)
         return self._errors(errors)
 
@@ -439,10 +441,12 @@ class WorkerFs:
 
         return self._run({"op": "recover", "max_size": max_size, "path": path}, on_artifact=sink, meta_kind=KIND)
 
-    def export(self, path: str, recursive: bool, max_size: int, sink: ArtifactSink) -> list[str]:
+    def export(self, path: str, recursive: bool, max_size: int, sink: ArtifactSink, *,
+               include_ads: bool = False) -> list[str]:
         from analizator.recover import KIND
 
-        return self._run({"op": "export", "path": path, "recursive": recursive, "max_size": max_size},
+        return self._run({"op": "export", "path": path, "recursive": recursive, "max_size": max_size,
+                          "include_ads": include_ads},
                          on_artifact=sink, meta_kind=KIND)
 
     def carve(self, types: list[str], scope: str, sink: ArtifactSink) -> list[str]:

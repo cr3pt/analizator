@@ -31,6 +31,8 @@ CSV_HEADER = ("md5", "sha1", "sha256", "size", "mtime_utc", "path")
 def _exported(rec: dict[str, Any], out_rel: str, part: Partition) -> Artifact:
     sev = "info" if rec["error"] is None else "low"
     data = {k: rec[k] for k in ("inode", "size", "md5", "sha1", "sha256", "error", *TIME_KEYS)}
+    if "stream_name" in rec:
+        data.update(stream_name=rec["stream_name"], source_file=rec["source_file"])
     return Artifact("fs.export", "exported_file", rec["path"], rec.get("mtime_ns"),
                     {"severity": sev, **data, "exported_to": f"{out_rel}/{rec['file']}" if rec["file"] else None})
 
@@ -40,8 +42,10 @@ def cmd_export(a: argparse.Namespace) -> int:
         return RecoveryWriter(out_dir, a.max_size, a.max_total, KeepNames() if a.keep_names else seq_name,
                               keep_empty=True)
 
-    return export(a, "export", {"path": a.path, "recursive": a.recursive, "keep_names": a.keep_names},
-                  lambda fs, sink: fs.export(a.path, a.recursive, a.max_size, sink), _exported, writer)
+    return export(a, "export", {"path": a.path, "recursive": a.recursive, "keep_names": a.keep_names,
+                                "include_ads": a.include_ads},
+                  lambda fs, sink: fs.export(a.path, a.recursive, a.max_size, sink, include_ads=a.include_ads),
+                  _exported, writer)
 
 
 def _utc(ns: Any) -> str:
@@ -110,6 +114,7 @@ def add_parser(sub: Any, parents: list[argparse.ArgumentParser]) -> None:
     ex.add_argument("-r", "--recursive", action="store_true", help="whole subtree, not only direct children")
     ex.add_argument("--keep-names", action="store_true",
                     help="recreate the tree under files/ with cleaned names (default: <seq>.bin + manifest)")
+    ex.add_argument("--include-ads", action="store_true", help="include NTFS alternate data streams")
     ex.add_argument("--max-size", type=int, default=4 << 30, help="per-file limit in bytes (default 4 GiB)")
     ex.add_argument("--max-total", type=int, default=64 << 30, help="total output limit (default 64 GiB)")
     ex.add_argument("--json", action="store_true")

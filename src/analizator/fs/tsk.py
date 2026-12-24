@@ -61,6 +61,11 @@ def _norm(path: str) -> str:
     return "/" + path.strip("/")
 
 
+def ntfs_stream_parts(path: str) -> tuple[str, str] | None:
+    base, sep, name = path.rpartition(":")
+    return (base, name) if sep and "/" not in name else None
+
+
 class TskFileSystem:
     def __init__(self, src: ImageSource, partition: Partition, tsk: Any = None) -> None:
         self._tsk = tsk or load_pytsk3()
@@ -153,14 +158,23 @@ class TskFileSystem:
     def _stream(self, path: str) -> tuple[Any, Any | None]:
         """(file, ADS attribute or None). "file:name" addresses a stream only on NTFS, where ':'
         cannot appear in names; elsewhere ':' is an ordinary character."""
-        base, sep, name = path.rpartition(":")
-        if self.fs_type != "ntfs" or not sep or "/" in name:
+        stream = ntfs_stream_parts(path) if self.fs_type == "ntfs" else None
+        if stream is None:
             return self._open(path), None
+        base, name = stream
         f = self._open(base)
         for n, attr in self._named_data(f):
             if n == name:
                 return f, attr
         raise FileNotFoundError(path)
+
+    def alternate_streams(self, entry: FileEntry) -> Iterator[FileEntry]:
+        """List named streams of a selected allocated regular file; not a second directory walk."""
+        if self.fs_type == "ntfs" and entry.allocated and entry.kind == "file" and ntfs_stream_parts(entry.path) is None:
+            try:
+                yield from self._streams(self._open(entry.path), entry)
+            except OSError as exc:
+                self.errors.append(f"cannot open streams of {entry.path}: {exc}")
 
     def _open(self, path: str) -> Any:
         try:
@@ -170,10 +184,14 @@ class TskFileSystem:
 
     def stat(self, path: str) -> FileEntry:
         f, attr = self._stream(path)
-        e = self._entry(_norm(path), f.info.meta)
+        meta = f.info.meta
+        allocated = meta is not None and not (
+            int(meta.flags) & int(self._tsk.TSK_FS_META_FLAG_UNALLOC)
+        )
+        e = self._entry(_norm(path), meta, allocated)
         if attr is None:
             return e
-        return FileEntry(e.path, e.inode, "file", int(attr.info.size), True,
+        return FileEntry(e.path, e.inode, "file", int(attr.info.size), e.allocated,
                          e.mtime_ns, e.atime_ns, e.ctime_ns, e.btime_ns)
 
     def read(self, path: str, offset: int, size: int) -> bytes:
