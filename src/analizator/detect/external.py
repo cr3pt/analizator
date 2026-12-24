@@ -31,6 +31,12 @@ def _locator(d: Record) -> Locator | None:
     return host, CHANNELS.get(channel, channel), int(eid), int(record)
 
 
+def event_locator(data: Record) -> Locator | None:
+    """Translate a stored EVTX artifact using the same rules as external import."""
+    return _locator({"Computer": data.get("computer"), "Channel": data.get("channel"),
+                     "EventID": data.get("event_id"), "RecordID": data.get("record_id")})
+
+
 def _events(engine: str, row: Record) -> Iterator[tuple[str, str, str, Record]]:
     if engine == "hayabusa":
         yield _str(row.get("RuleTitle")), _str(row.get("RuleID")), _str(row.get("Level")), row
@@ -87,8 +93,7 @@ def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple
     if index:
         for r in rows:
             d = r["data"]
-            key = _locator({"Computer": d.get("computer"), "Channel": d.get("channel"),
-                            "EventID": d.get("event_id"), "RecordID": d.get("record_id")})
+            key = event_locator(d)
             if key and key in index and not d.get("recovered"):
                 index[key] = None if key in seen else (r["id"], r["timestamp_ns"])
                 seen.add(key)

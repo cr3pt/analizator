@@ -10,6 +10,8 @@ from typing import Any
 
 from analizator.case_index import Results
 from analizator.commands_fs import printable
+from analizator.detect.external import Locator, event_locator
+from analizator.detect.rule_aliases import RuleAliases, rule_id
 from analizator.gui.i18n import language, tr
 from analizator.gui.incident import LEVELS, Row, level
 from analizator.memory.correlate import image_key
@@ -96,15 +98,38 @@ def _keys(art: Row, data: Row) -> Iterator[tuple[Key, str]]:
             yield ("File path", "", _path(row.get(name))), "row." + name
 
 
-def correlate(artifacts: list[Row]) -> list[Row]:
+def _detail(art: Row) -> Row | None:
+    try:
+        data = json.loads(art["detail"])
+    except (ValueError, TypeError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _mapped_key(art: Row, data: Row, aliases: RuleAliases,
+                events: dict[int, tuple[int, Locator]]) -> tuple[Key, str] | None:
+    if (art["module"], art["kind"]) != ("detect.external", "external_detection"):
+        return None
+    engine = _text(data.get("engine"))
+    ident = rule_id(data.get("rule_id"))
+    alias = aliases.get((engine, ident))
+    target = data.get("artifact_id")
+    locator = data.get("locator")
+    if (not alias or type(target) is not int or not isinstance(locator, list) or len(locator) != 4
+            or type(locator[2]) is not int or type(locator[3]) is not int
+            or type(art["ts_ns"]) is not int or events.get(target) != (art["ts_ns"], tuple(locator))):
+        return None
+    return ("Mapped rules and same event", f"#{target}", alias), ident
+
+
+def correlate(artifacts: list[Row], aliases: RuleAliases | None = None) -> list[Row]:
     """One inverted index, not a Cartesian product. Repeated scans alone do not form a link."""
     index: dict[Key, list[Match]] = {}
+    events: dict[int, tuple[int, Locator]] = {}
+    candidates: list[tuple[Row, Row, str]] = []
+    mapped_ids: dict[Key, set[str]] = {}
     for art in artifacts:
-        try:
-            data = json.loads(art["detail"])
-        except (ValueError, TypeError, RecursionError):
-            continue
-        if not isinstance(data, dict):
+        if (data := _detail(art)) is None:
             continue
         source = art["module"] + "/" + art["kind"]
         if art["module"] in ("detect.external", "detect.evtx_rules"):
@@ -119,9 +144,24 @@ def correlate(artifacts: list[Row]) -> list[Row]:
                 used.add(key)
                 index.setdefault(key, []).append((art, field, source))
 
+        if aliases:
+            if (art["module"], art["kind"]) == ("windows.evtx", "evtx_event"):
+                if not data.get("recovered") and type(art["ts_ns"]) is int and (loc := event_locator(data)):
+                    events[art["id"]] = art["ts_ns"], loc
+            elif (art["module"], art["kind"]) == ("detect.external", "external_detection"):
+                candidates.append((art, data, source))
+
+    if aliases:
+        for art, data, source in candidates:
+            if mapped := _mapped_key(art, data, aliases, events):
+                key, ident = mapped
+                index.setdefault(key, []).append((art, "rule alias + artifact_id", source))
+                mapped_ids.setdefault(key, set()).add(ident)
+
     groups: list[Row] = []
     for (reason, scope, value), matches in index.items():
-        if len(matches) < 2:
+        if len(matches) < 2 or (reason == "Mapped rules and same event"
+                                and len(mapped_ids[(reason, scope, value)]) < 2):
             continue
         sources = {source for _, _, source in matches}
         if len(sources) < 2 and not (reason == "SHA-256" and len({a["path"] for a, _, _ in matches}) > 1):
@@ -135,10 +175,11 @@ def correlate(artifacts: list[Row]) -> list[Row]:
     return groups
 
 
-def cached_correlate(artifacts: list[Row], directory: Path | None) -> list[Row]:
-    """Reuse group membership, always presenting the live annotations and local times."""
-    if directory is None:
-        return correlate(artifacts)
+def cached_correlate(artifacts: list[Row], directory: Path | None,
+                     aliases: RuleAliases | None = None) -> list[Row]:
+    """Reuse default group membership; never write a user-supplied rule map into the case cache."""
+    if directory is None or aliases:
+        return correlate(artifacts, aliases)
     h = hashlib.sha256(("v4/" + language()).encode())
     for row in artifacts:
         h.update(json.dumps([row.get(k) for k in ("id", "module", "kind", "detail", "path", "ts_ns",

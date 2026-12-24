@@ -13,6 +13,10 @@ PL: dict[str, str] = {
     "Outside the case. File hashes do not verify the entire image.":
         "Poza sprawą. Sumy plików nie potwierdzają integralności całego obrazu.",
     "Same rule and event": "Ta sama reguła i zdarzenie",
+    "Mapped rules and same event": "Powiązane reguły i to samo zdarzenie",
+    "Load rule aliases…": "Wczytaj mapę reguł…",
+    "Clear rule aliases": "Wyczyść mapę reguł",
+    "Could not load rule aliases": "Nie udało się wczytać mapy reguł",
     "Logon succeeded": "Udane logowanie",
     "Logon failed": "Odmowa logowania",
     "Pre-authentication failed": "Błąd wstępnego uwierzytelnienia",
