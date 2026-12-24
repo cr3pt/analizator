@@ -45,14 +45,33 @@ class VendorClamAV(TestCase):
         clamav._freshclam_conf(cfg, self.root)
         self.assertIn(f"CVDCertsDirectory {runtime.certs}", cfg.read_text())
         calls = [call.args for call in check.call_args_list]
-        self.assertEqual(calls[-1], (str(runtime.updater), "--version"))
-        self.assertEqual(len(calls[:-1]), 6)
-        for call in calls[:-1]:
+        self.assertEqual(len(calls), 6)
+        for call in calls:
             self.assertEqual(call[0], "/usr/bin/codesign")
             self.assertIn("--verify", call)
             self.assertEqual(call[-3], "--test-requirement")
             self.assertEqual(call[-2], f'=anchor apple generic and certificate leaf[subject.OU] = "{rt._TEAM}"')
         self.assertEqual(before, {rel: (self.target / rel).read_bytes() for rel in rt._FILES})
+
+    def test_update_invokes_freshclam_with_its_own_config(self):
+        staged = self.root / "Application Support" / "stage"
+        staged.mkdir(parents=True)
+        seen = []
+
+        def command(argv, **kwargs):
+            self.assertEqual(argv[0], str(self.target / "bin/freshclam"))
+            self.assertIn(f"--datadir={staged}", argv)
+            config, = [Path(arg.split("=", 1)[1]) for arg in argv if arg.startswith("--config-file=")]
+            self.assertEqual(config.parent, staged.parent)
+            self.assertIn(f"DatabaseDirectory {staged}", config.read_text())
+            self.assertIn(f"CVDCertsDirectory {self.target / 'etc/certs'}", config.read_text())
+            seen.append(config)
+            return clamav.subprocess.CompletedProcess(argv, 0, "up to date", "")
+
+        with patch.object(clamav.subprocess, "run", side_effect=command):
+            self.assertEqual(clamav.run_freshclam(staged, None, lambda _: None), "up to date")
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(seen[0].exists())
 
     def test_changed_binary_does_not_run_updater(self):
         (self.target / "lib/libfreshclam.4.0.0.dylib").write_bytes(b"changed")
