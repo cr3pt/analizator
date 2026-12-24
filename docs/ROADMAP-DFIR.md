@@ -28,7 +28,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **14** [Pochodzenie importu](DETEKCJA.md#pochodzenie-importu) zapisuje wersję parsera, rozpoznany profil i SHA-256 eksportu oddzielnie od wersji silnika.
 - [x] **15** [Podgląd importu w CLI](DETEKCJA.md#podgląd-importu) liczy możliwe dopasowania, duplikaty i przyczyny pominięcia wierszy bez zapisu do SQLite i audytu.
 - [x] **16** [Atomowy zapis importu](DETEKCJA.md#zapis-importu) w SQLite: blokada zapisu obejmuje końcową deduplikację i wszystkie nowe wpisy.
-- [ ] **17** Uzgodnij wynik importu z audytem po przerwaniu, wykorzystując istniejący mechanizm finalizacji tam, gdzie pasuje; bez przepisywania zdarzeń audytu.
+- [x] **17** [Odzyskiwanie audytu importu](DETEKCJA.md#zapis-importu): oczekujący wpis zapisuje się razem z wynikami i jest dopisywany raz po przerwaniu, bez przepisywania historii.
 - [ ] **18** Rozróżnij powtórzenie pozycji, potwierdzony nakład eksportów i brak pewnego powiązania w podsumowaniu GUI i CLI.
 - [ ] **19** Pozwól ręcznie ponowić próbę dopasowania po późniejszym skanie EVTX; zapisz nową relację obok źródłowego trafienia, nie nadpisuj go.
 - [ ] **20** Zestaw małe, legalne próbki eksportów i przypadki graniczne w jednej regresji od CLI do zapisanej sprawy; uwzględnij ponowny import.

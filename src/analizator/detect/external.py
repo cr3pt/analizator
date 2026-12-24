@@ -343,3 +343,12 @@ def plan_import(engine: str, hits: list[Artifact], prior: list[Record]) -> Impor
             shared += int(group in groups)
             groups.add(group)
     return ImportPlan(new, exact, overlap, shared)
+
+
+def import_summary(parsed: ParsedExport, plan: ImportPlan, *, stored: int, audit_ok: bool) -> Record:
+    return {
+        **parsed.provenance, "found": len(parsed.artifacts), "skipped_rows": parsed.skipped,
+        "linked": sum("artifact_id" in art.data for art in parsed.artifacts), "shared_rule_event": plan.shared_rule_event,
+        "duplicates_exact": plan.duplicates_exact, "duplicates_incremental": plan.duplicates_incremental,
+        "stored": stored, "audit_ok": audit_ok,
+    }

@@ -162,6 +162,13 @@ def _recover_head(path: str) -> None:
     os.unlink(pending)
 
 
+def recover_pending_head(path: str) -> None:
+    """Finish only a journaled sidecar transition; do not touch the audit history."""
+    if os.path.lexists(_pending_path(path)):
+        with locked(path + ".lock"):
+            _recover_head(path)
+
+
 class AuditLog:
     def __init__(self, path: str) -> None:
         with locked(path + ".lock"):
@@ -211,6 +218,40 @@ class AuditLog:
                 pass
             self._write(AuditEvent(time.time_ns(), actor, "scan_done", target, self._head,
                                    None, {**details, "run_id": run_id}))
+
+    def append_import_once(self, import_id: str, actor: str, target: str, sha256: str,
+                           details: dict[str, object]) -> None:
+        """Complete a committed import once, or refuse to extend an invalid audit."""
+        if (not re.fullmatch(r"[a-f0-9]{32}", import_id) or not isinstance(actor, str)
+                or not isinstance(target, str) or not isinstance(sha256, str)
+                or not re.fullmatch(r"[a-f0-9]{64}", sha256) or not isinstance(details, dict)
+                or details.get("sha256") != sha256):
+            raise ValueError("invalid pending import audit record")
+        details = {**details, "import_id": import_id}
+        matches: list[AuditEvent] = []
+
+        def collect(_line: int, event: AuditEvent) -> None:
+            if (event.action == "import_detections" and isinstance(event.details, dict)
+                    and event.details.get("import_id") == import_id):
+                matches.append(event)
+
+        with self._lock, locked(self._path + ".lock"):
+            _recover_head(self._path)
+            res = verify(self._path, on_event=collect)
+            if not res.ok:
+                raise ValueError(f"audit log corrupt at line {res.line}: {res.error}")
+            if res.entries:
+                with open(self._path, "rb") as fh:
+                    fh.seek(-1, os.SEEK_END)
+                    if fh.read(1) != b"\n":
+                        raise ValueError("audit log ends with an incomplete entry")
+            self._head = res.head
+            if matches:
+                if len(matches) != 1 or (matches[0].actor, matches[0].target, matches[0].sha256,
+                                         matches[0].details) != (actor, target, sha256, details):
+                    raise ValueError("pending import audit record does not match the journal")
+                return
+            self._write(AuditEvent(time.time_ns(), actor, "import_detections", target, self._head, sha256, details))
 
     def record(self, event: AuditEvent) -> None:
         with self._lock, locked(self._path + ".lock"):

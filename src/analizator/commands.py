@@ -40,7 +40,19 @@ class Case:
         self.dir = p
         self.examiner = examiner or _os_user()
         self.db = CaseDB(str(p / "case.db"))
-        self.audit = AuditLog(str(p / "audit.jsonl"))
+        try:
+            self.audit = AuditLog(str(p / "audit.jsonl"))
+            self.recover_import_audit()
+        except BaseException:
+            self.db.close()
+            raise
+
+    def recover_import_audit(self) -> None:
+        for import_id, receipt in self.db.pending_import_audit():
+            if not isinstance(receipt, dict) or set(receipt) != {"actor", "target", "sha256", "details"}:
+                raise ValueError("invalid pending import audit record")
+            self.audit.append_import_once(import_id, **receipt)
+            self.db.acknowledge_import_audit(import_id)
 
     def close(self) -> None:
         self.db.close()

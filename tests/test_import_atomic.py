@@ -10,7 +10,7 @@ from analizator.audit import verify
 from analizator.casedb import CaseDB
 from analizator.cli import main
 from analizator.commands import Case
-from analizator.detect.external import KIND, parse
+from analizator.detect.external import KIND, parse_export
 
 
 def _case(tmp_path):
@@ -89,14 +89,14 @@ def test_failed_second_write_rolls_back_whole_cli_import(tmp_path, capsys, monke
 def test_second_writer_rechecks_duplicates_inside_transaction(tmp_path):
     case = _case(tmp_path)
     path = str(case / "case.db")
-    hits, _ = parse("hayabusa", b'[{"RuleTitle":"First"},{"RuleTitle":"Second"}]', [], "export.json")
+    parsed = parse_export("hayabusa", b'[{"RuleTitle":"First"},{"RuleTitle":"Second"}]', [], "export.json")
     ready = Barrier(2)
 
     def store():
         db = CaseDB(path)
         try:
             ready.wait(timeout=5)
-            result = db.append_external_results("hayabusa", hits)
+            result = db.append_external_results(parsed, actor="exam", target="export.json")
             return len(result.new), result.duplicates_exact
         finally:
             db.close()
