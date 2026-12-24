@@ -28,13 +28,20 @@ from PySide6.QtWidgets import (
     QTabWidget,
 )
 
+from analizator.case_evidence_status import path_availability
 from analizator.case_index import Volume
 from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
 from analizator.gui import actions, i18n, jobs, known_view, runner, theme, view_state
 from analizator.gui.background import BackgroundJob, ScanStatus, on_finish
 from analizator.gui.case_fields import ask_new_case
-from analizator.gui.case_panel import CasePanel, StartPage, label
+from analizator.gui.case_panel import (
+    CasePanel,
+    EvidenceLocations,
+    StartPage,
+    label,
+    location_status,
+)
 from analizator.gui.case_tabs import CaseTabs
 from analizator.gui.casedata import CaseView
 from analizator.gui.diagnostic_log import DiagnosticLog
@@ -68,6 +75,7 @@ ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module")
 EVIDENCE_ROLE = Qt.ItemDataRole.UserRole
 FORMAT_ROLE = EVIDENCE_ROLE + 1
 EVIDENCE_ID_ROLE = EVIDENCE_ROLE + 2
+LABEL_ROLE = EVIDENCE_ROLE + 3
 
 
 class MainWindow(QMainWindow):
@@ -129,6 +137,7 @@ class MainWindow(QMainWindow):
         self.panel = CasePanel()
         self.evidence, self.parts, self.volume = self.panel.evidence, self.panel.parts, self.panel.volume
         self.evidence.currentItemChanged.connect(self._evidence_changed)
+        self.panel.locations.clicked.connect(self.show_evidence_locations)
         self.parts.currentIndexChanged.connect(self._partition_changed)
         self.volume.valueChanged.connect(self._partition_changed)
         self.snapshot = self.panel.snapshot
@@ -208,6 +217,7 @@ class MainWindow(QMainWindow):
         self.parts.clear()
         self.mail.image_changed()
         self.case = view
+        self.status.setText(tr("Ready"))
         state = view_state.read(self)
         source = [*self.planned_source, None, None] if self.planned_source else state.get("source")
         if sys.platform == "darwin" and not view.name.endswith(jobs.NOINDEX):
@@ -220,6 +230,7 @@ class MainWindow(QMainWindow):
             if ev.format == "memory" or ev.path in scanned:
                 continue  # memory dumps live in the Memory tab (T-059d), not in Files
             item = QListWidgetItem(printable(ev.label))
+            item.setData(LABEL_ROLE, item.text())
             item.setToolTip(evidence_tooltip(printable(f"{ev.path}\nsize {ev.size}\nsha256 {ev.sha256}")))
             item.setData(EVIDENCE_ROLE, ev.path)
             item.setData(FORMAT_ROLE, ev.format)
@@ -246,10 +257,14 @@ class MainWindow(QMainWindow):
                         selected = i
                         break
             chosen = self.evidence.item(selected)
-            if chosen.data(FORMAT_ROLE) == "ad1" or Path(chosen.data(EVIDENCE_ROLE)).exists():
+            availability = path_availability(chosen.data(EVIDENCE_ROLE))
+            if availability != "not_checked" or chosen.data(FORMAT_ROLE) == "ad1":
+                self.evidence.blockSignals(True)
                 self.evidence.setCurrentRow(selected)
+                self.evidence.blockSignals(False)
+                self._evidence_changed(chosen, availability=availability)
             else:
-                self.status.setText(tr("Image offline · open Case index"))
+                self.status.setText(tr("Location not checked · select the evidence to open it"))
             if self.session and isinstance(source, list) and len(source) == 5 and self.image == source[0]:
                 if type(source[2]) is int and 0 <= source[2] <= self.volume.maximum():
                     self.volume.setValue(source[2])
@@ -263,6 +278,17 @@ class MainWindow(QMainWindow):
         if getattr(self, "_adding_ad1", None):
             self.tabs.setCurrentWidget(self.artifacts)
         return True
+
+    def show_evidence_locations(self) -> None:
+        if self.case is None:
+            return
+        try:
+            dialog = EvidenceLocations(self, self.case.evidence())
+        except ERRORS as exc:
+            self._error(str(exc))
+            return
+        dialog.exec()
+        dialog.deleteLater()
 
     def add_image_dialog(self) -> None:
         if self.case is None:
@@ -357,13 +383,19 @@ class MainWindow(QMainWindow):
         table.show_text(row, key, (lambda: self.show_file(path)) if path and self.session else None)
 
     # -- image --------------------------------------------------------------------------------
-    def _evidence_changed(self, item: QListWidgetItem | None, _prev: QListWidgetItem | None = None) -> None:
+    def _evidence_changed(self, item: QListWidgetItem | None, _prev: QListWidgetItem | None = None,
+                          *, availability: str | None = None) -> None:
         if item is None:
             return
-        if item.data(FORMAT_ROLE) != "ad1":
-            self.load_image(item.data(EVIDENCE_ROLE))
+        path = item.data(EVIDENCE_ROLE)
+        state = availability if availability is not None else path_availability(path)
+        missing = state == "unavailable"
+        text = item.data(LABEL_ROLE)
+        item.setText(f"{text} · {location_status(state)}" if missing else text)
+        if item.data(FORMAT_ROLE) != "ad1" and not missing:
+            self.load_image(path)
             return
-        # Logical evidence has no disk target. Saved records remain available offline.
+        # Missing and logical evidence have no active disk target. Saved records are still available.
         self.documents.reset()
         if self.session:
             self.session.close()
@@ -374,7 +406,7 @@ class MainWindow(QMainWindow):
         self.parts.clear()
         self._update_actions()
         self.tabs.setCurrentWidget(self.artifacts)
-        self.status.setText("AD1 · " + tr("Artifacts"))
+        self.status.setText(tr("Image offline · open Case index") if missing else "AD1 · " + tr("Artifacts"))
 
     def browse_image(self) -> None:
         path = pick_open(self, tr("Browse image (read-only, nothing is recorded)"))

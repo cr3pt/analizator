@@ -22,7 +22,8 @@ def _key(row: dict[str, Any]) -> tuple:
     return row["path"], row["format"], row["size"], row["sha256"]
 
 
-def _availability(path: str) -> str:
+def path_availability(path: str) -> str:
+    """Check only the recorded location, not the identity or completeness of its contents."""
     location = Path(path)
     if not location.is_absolute() or path.startswith(("//", "\\\\")):
         return "not_checked"
@@ -99,6 +100,6 @@ def inventory(case: Path, *, check_paths: bool = False) -> dict[str, Any]:
         scopes = {scope for recorded_format, scope in observed_scopes.get((path, size, sha), ())
                   if recorded_format == fmt or recorded_format is None and fmt not in ("memory", "ad1")}
         row["digest_scope"] = (next(iter(scopes)) if len(scopes) == 1 else "unknown") if sha else None
-        row["availability"] = _availability(path) if check_paths and isinstance(path, str) else "not_checked"
+        row["availability"] = path_availability(path) if check_paths and isinstance(path, str) else "not_checked"
     return {"audit": {"ok": audit.ok, "entries": audit.entries, "error": audit.error},
             "content_rechecked": False, "evidence": rows}
