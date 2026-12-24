@@ -331,6 +331,8 @@ PL: dict[str, str] = {
     "UNPACK_CONFIRM_WINDOWS": "{name} to archiwum {fmt}, a nie obraz dysku.\n\n"
                               "Wybierz lokalny katalog NTFS na pliki i manifest. Kontynuować?",
     "Choose a local NTFS folder for unpacking": "Wybierz lokalny katalog NTFS do rozpakowania",
+    "UNPACK_RETRY_DESTINATION": "Nie można użyć tego katalogu. Wskaż dostępny lokalny katalog NTFS "
+                                "bez dowiązań, poza katalogami aplikacji i Pythona. Wybrać inny?",
     "MEMORY_DETECTED": "{name} to zrzut pamięci ({fmt}), nie obraz dysku. Trafia do zakładki Pamięć: "
                        "skan pamięci działa w tle.",
     "MEMORY_NO_CASE": "{name} to zrzut pamięci ({fmt}), nie obraz dysku. Zrzuty pamięci analizuje się w "

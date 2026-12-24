@@ -88,17 +88,29 @@ def _result_file(root: Path, row: object) -> str | None:
     return None
 
 
-def current_result(archive: str, output: list[str], token: str, *,
-                   out_dir: str | None = None) -> tuple[str | None, bool]:
-    """Accept only the structured result from this invocation and files in its expected folder."""
+def _job_result(output: list[str], token: str) -> dict | None:
     prefix = "unpack-result: "
     lines = [line[len(prefix):] for line in output if line.startswith(prefix)]
     if len(lines) != 1:
-        return None, False
+        return None
     try:
         data = json.loads(lines[0])
-        if not isinstance(data, dict) or data.get("token") != token:
-            return None, False
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and data.get("token") == token else None
+
+
+def destination_rejected(output: list[str], token: str) -> bool:
+    return _job_result(output, token) == {"token": token, "error": "invalid-destination"}
+
+
+def current_result(archive: str, output: list[str], token: str, *,
+                   out_dir: str | None = None) -> tuple[str | None, bool]:
+    """Accept only the structured result from this invocation and files in its expected folder."""
+    data = _job_result(output, token)
+    if data is None or "error" in data:
+        return None, False
+    try:
         root = Path(out_dir).absolute() if out_dir is not None else unpack_folder(archive)
         # Match the CLI's parent alias normalization; do not follow a link at the output root.
         if os.name == "posix":

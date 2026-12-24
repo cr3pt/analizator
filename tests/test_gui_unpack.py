@@ -242,3 +242,65 @@ def test_windows_gui_opens_only_the_current_unpack_result(qapp, tmp_path, monkey
         assert picked == str(chosen / "nested" / filename)
     assert (chosen / "nested" / "first.raw").is_file()
     assert not (tmp_path / "nested").exists()
+
+
+@pytest.mark.parametrize("response", ["retry", "decline", "cancel-picker", "wrong-token", "cancel-job"])
+def test_windows_rejected_destination_keeps_source(qapp, tmp_path, monkeypatch, response):
+    archive = tmp_path / "source.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("disk.raw", bytes(4096))
+    original = archive.read_bytes()
+    rejected = tmp_path / "not-a-folder"
+    rejected.write_text("unchanged")
+    valid = tmp_path / "valid"
+    valid.mkdir()
+    parent = QWidget()
+    selections = [str(rejected)]
+    if response in ("retry", "cancel-picker"):
+        selections.append(str(valid) if response == "retry" else None)
+    confirmations, calls, tokens = [], [], []
+
+    def choose(_parent, source):
+        assert source == str(archive)
+        return selections.pop(0)
+
+    def confirm(*args):
+        confirmations.append(args[-1])
+        return response != "decline"
+
+    def run(job):
+        assert job.args[1] == str(archive)
+        target = job.args[job.args.index("--out") + 1]
+        token = job.args[job.args.index("--gui-result") + 1]
+        calls.append(target)
+        tokens.append(token)
+        if target == str(rejected):
+            # Real CLI destination rejection, before it creates any worker or output.
+            code, lines = _run_cli(job)
+            assert code != 0 and um.destination_rejected(lines, token)
+            if response == "wrong-token":
+                lines = [line.replace(token, "from-another-job") for line in lines]
+            return unpack_flow.runner.CANCELLED if response == "cancel-job" else code, lines
+        (valid / "disk.raw").write_bytes(bytes(4096))
+        return 0, ["unpack-result: " + json.dumps({
+            "token": token, "archive": str(archive), "out": str(valid), "partial": False,
+            "files": [{"path": "disk.raw", "size": 4096}],
+        })]
+
+    monkeypatch.setattr(unpack_flow, "platform", "win32")
+    monkeypatch.setattr(unpack_flow, "choose_output", choose)
+    monkeypatch.setattr(unpack_flow, "ask_yes", confirm)
+    result = unpack_flow.unpack(parent, str(archive), run=run)
+    assert not selections
+    assert len(confirmations) == int(response not in ("wrong-token", "cancel-job"))
+    assert archive.read_bytes() == original and rejected.read_text() == "unchanged"
+    assert calls == ([str(rejected), str(valid)] if response == "retry" else [str(rejected)])
+    assert len(set(tokens)) == len(tokens)
+    assert result == (str(valid / "disk.raw") if response == "retry" else None)
+
+
+def test_destination_retry_requires_one_matching_structured_result():
+    line = 'unpack-result: {"token":"expected","error":"invalid-destination"}'
+    assert um.destination_rejected([line], "expected")
+    assert not um.destination_rejected([line, line], "expected")
+    assert not um.destination_rejected(["invalid-destination: text reported by worker"], "expected")

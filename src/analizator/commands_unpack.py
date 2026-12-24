@@ -56,6 +56,8 @@ def cmd_unpack(a: argparse.Namespace) -> int:
     except UnpackError as exc:
         _audit(a, "unpack_failed", os.path.abspath(a.archive), error=str(exc)[:300], code=exc.code,
                password_used=password is not None)
+        if exc.code == "invalid-destination" and (token := getattr(a, "gui_result", None)):
+            print("unpack-result: " + json.dumps({"token": token, "error": exc.code}, ensure_ascii=True))
         raise ValueError(printable(f"{exc.code}: {exc}" if exc.code else str(exc))) from exc
     _audit(a, "unpack", r.archive, r.archive_digests.sha256, manifest=r.manifest, out=r.out_dir,
            files=[{k: f.get(k) for k in ("path", "size", "sha256", "error")} for f in r.files][:1000],

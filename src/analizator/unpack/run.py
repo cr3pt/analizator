@@ -32,7 +32,7 @@ PASSWORD_CODES = ("password-required", "wrong-password")
 
 
 class UnpackError(RuntimeError):
-    """code: 'password-required', 'wrong-password' or '' (any other failure)."""
+    """A failure with an optional machine-readable reason."""
 
     def __init__(self, message: str, code: str = "") -> None:
         super().__init__(message)
@@ -127,19 +127,25 @@ def _unpack_archive(path: str, password: str | None, out_dir: str | None, sandbo
             # Canonicalize trusted aliases in the parent (e.g. /var on macOS), not the final entry.
             parent, name = os.path.split(proposed)
             proposed = os.path.join(os.path.realpath(parent), name)
-        check_output(proposed)
+        try:
+            check_output(proposed)
+        except (ValueError, OSError) as exc:
+            raise UnpackError(str(exc), "invalid-destination") from exc
         prepare_unpack(path, proposed if out_dir else None, allow_indexing)
         out = proposed
         if not os.path.isdir(out):
-            raise UnpackError(f"{out} is not a folder")
+            raise UnpackError(f"{out} is not a folder", "invalid-destination")
         started = time.time()
         windows_root = None
-        try:
-            if os.name == "nt":
-                from analizator.unpack.windows_output import pin_output
+        if os.name == "nt":
+            from analizator.unpack.windows_output import pin_output
 
-                # Reuse the same handle between extraction and manifest publication.
+            # Reuse the same handle between extraction and manifest publication.
+            try:
                 windows_root = guards.enter_context(pin_output(out))
+            except (UnsafeName, OSError) as exc:
+                raise UnpackError(f"unsafe unpack destination: {exc}", "invalid-destination") from exc
+        try:
             writer = UnpackWriter(out, single_name(os.path.basename(path)), max_total, progress,
                                   windows_root=windows_root)
         except (UnsafeName, OSError) as exc:
