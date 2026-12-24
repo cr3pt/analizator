@@ -15,7 +15,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **06** Oznacz niedostępną zapisaną ścieżkę przy ponownym otwarciu; w GUI udostępnij odczytowy przegląd pozostałych lokalizacji. Nie wyszukuj i nie podmieniaj dowodu po nazwie.
 - [x] **07** Odczyt stanu sprawy rozróżnia pełny odczyt źródła, sektory zastąpione zerami i brak danych. Nowe akwizycje zachowują znane zakresy w audycie.
 - [x] **08** Manifest ADS/xattr wskazuje widok obrazu i źródłową ścieżkę z i-węzłem, a przy jednoznacznym dopasowaniu także wiersz pliku głównego. Pusta wartość, brak wartości i odczyt częściowy mają osobne statusy.
-- [ ] **09** Uruchom regresję przyjęcia, odczytu i eksportu na znanej próbce z niezależnym skrótem przed i po; nie oznaczaj pętli testowej jako natywnej izolacji.
+- [x] **09** Regresja CLI akwizycji, odczytu i eksportu próbki ext4 używa niezależnych skrótów i sprawdza je przed oraz po. [Wariant loopback i odrębna próba natywna](VALIDATION.md#dfir-09-od-akwizycji-raw-do-manifestu-eksportu).
 - [ ] **10** Sprawdź scenariusz przerwania i ponownego otwarcia sprawy po niepełnym przyjęciu materiału; brak fałszywej rejestracji jako zweryfikowany.
 
 **Odbiór:** kopia częściowa, brakujący segment i pełny, zweryfikowany obraz nigdy nie mają tego samego statusu.
