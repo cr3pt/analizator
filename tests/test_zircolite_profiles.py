@@ -115,27 +115,98 @@ def test_import_stock_json_through_cli_is_idempotent(tmp_path, capsys):
     export = FIXTURES / "detections.json"
     case = Case(str(case_path), "exam", False)
     try:
-        for record, event in ((10, 9001), (11, 9001), (12, 9002)):
-            case.db.add_artifact(Artifact("windows.evtx", "evtx_event", "Application.evtx", record, {
+        rows = ((10, 9001, 1767225600123456700), (11, 9001, 1767225601234567800), (12, 9002, 12))
+        for record, event, stamp in rows:
+            case.db.add_artifact(Artifact("windows.evtx", "evtx_event", "Application.evtx", stamp, {
                 "computer": "LAB-01", "channel": "Application", "event_id": event, "record_id": record,
             }))
     finally:
         case.close()
 
     argv = ["import-detections", "--case", str(case_path), "--engine", "zircolite", "--input", str(export), "--json"]
-    for expected in (2, 0):
+    for expected in (4, 0):
         assert main(argv) == 0
         summary = json.loads(capsys.readouterr().out)
-        assert summary["found"] == 2 and summary["linked"] == 1
-        assert summary["stored"] == expected and summary["duplicates_exact"] == 2 - expected
+        assert summary["found"] == 4 and summary["linked"] == 3
+        assert summary["stored"] == expected and summary["duplicates_exact"] == 4 - expected
     db = CaseDB(str(case_path / "case.db"))
     try:
         detections = db.artifacts("external_detection")
         alert, = [a for a in detections if a["data"].get("detection_kind") == "correlation_summary"]
-        ordinary, = [a for a in detections if "artifact_id" in a["data"]]
+        first, second = sorted(
+            (a for a in detections if a["data"].get("detection_kind") == "correlation_member"),
+            key=lambda a: a["data"]["evidence_index"],
+        )
+        ordinary, = [a for a in detections if "detection_kind" not in a["data"]]
+        for member, (record, _, stamp) in zip((first, second), rows[:2], strict=True):
+            data = member["data"]
+            assert data["correlation_key"] == alert["data"]["key"]
+            assert data["locator"][-1] == record and member["timestamp_ns"] == stamp
+            source, = [a for a in db.artifacts("evtx_event") if a["id"] == data["artifact_id"]]
+            assert source["data"]["record_id"] == record
         assert alert["data"]["sha256"] == hashlib.sha256(export.read_bytes()).hexdigest()
         assert alert["data"]["row"] == alert["data"]["match"] == 1
         assert alert["timestamp_ns"] is None and ordinary["timestamp_ns"] == 12
     finally:
         db.close()
     assert verify(str(case_path / "audit.jsonl")).ok
+
+
+def test_member_link_uses_no_alert_time_or_ambiguous_or_recovered_event():
+    from analizator.detect.external import parse
+
+    raw = (FIXTURES / "detections.json").read_bytes()
+    identity = {"computer": "lab-01", "channel": "Application", "event_id": 9001, "record_id": 11}
+    row = {"id": 8, "timestamp_ns": 1767225601234567800, "data": identity}
+
+    def member(rows):
+        hits, _ = parse("zircolite", raw, rows, "export.json")
+        hit, = [h for h in hits if h.data.get("evidence_index") == 2]
+        return hit
+
+    rounded = dict(row, id=9, timestamp_ns=1767225601235000000)
+    recovered = dict(row, id=10, data=dict(identity, recovered=True))
+    for candidates in ([rounded], [recovered], [row, dict(row, id=11)]):
+        hit = member(candidates)
+        assert hit.data["source_time"] == "2026-01-01T00:00:01.2345678Z"
+        assert hit.timestamp_ns is None and "artifact_id" not in hit.data
+    hit = member([rounded, recovered, row])
+    assert hit.data["artifact_id"] == 8 and hit.timestamp_ns == row["timestamp_ns"]
+    assert hit.data["member_source"] == {
+        "event_id": "0:2", "source_table": "logs", "original_logfile": "dfir11-input.jsonl",
+    }
+
+
+def test_missing_member_fields_stay_unlinked_and_old_summary_is_not_duplicated():
+    from analizator.detect.external import new_detections, parse
+
+    rules = json.loads((FIXTURES / "detections.json").read_bytes())
+    summary = rules[0]["matches"][0]
+    one, two = summary["evidence"]
+    one["event"]["Timestamp"] = one["event"].pop("SystemTime")
+    two["event"]["RecordID"] = two["event"].pop("EventRecordID")
+    summary["evidence"] = [one, {"event_id": "not-a-record"}, two]
+    rows = [
+        {"id": record, "timestamp_ns": stamp, "data": {
+            "computer": "lab-01", "channel": "Application", "event_id": 9001, "record_id": record,
+        }} for record, stamp in ((10, 1767225600123456700), (11, 1767225601234567800))
+    ]
+    hits, _ = parse("zircolite", json.dumps(rules).encode(), rows, "export.json")
+    new, exact, overlap = new_detections("zircolite", hits, [{"data": hits[0].data}, {"data": hits[-1].data}])
+    assert exact == 2 and overlap == 0
+    assert [h.data["evidence_index"] for h in new] == [1, 3]
+    assert all(h.data["correlation_key"] == hits[0].data["key"] for h in new)
+    assert all(h.timestamp_ns is None and "artifact_id" not in h.data for h in new)
+
+
+def test_member_identity_is_not_matched_by_a_truncated_host():
+    from analizator.detect.external import parse
+
+    rules = json.loads((FIXTURES / "detections.json").read_bytes())
+    member = rules[0]["matches"][0]["evidence"][1]["event"]
+    member["Computer"] = "x" * 512 + "-different"
+    row = {"id": 8, "timestamp_ns": 1767225601234567800,
+           "data": {"computer": "x" * 512, "channel": "Application", "event_id": 9001, "record_id": 11}}
+    hits, _ = parse("zircolite", json.dumps(rules).encode(), [row], "export.json")
+    hit, = [h for h in hits if h.data.get("evidence_index") == 2]
+    assert hit.data["locator"] is None and "artifact_id" not in hit.data

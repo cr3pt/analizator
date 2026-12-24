@@ -24,7 +24,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 
 - [x] **11** [Profile eksportu Zircolite v4.11.0](ZIRCOLITE-EXPORT.md) sprawdzone na kodzie wydania i wynikach jego CLI. Wzorce odróżniają rekordy źródłowe, odnośniki i samą liczność.
 - [x] **12** [Import podsumowań alertów Zircolite](ZIRCOLITE-EXPORT.md#wniosek-dla-importu-analizatora) z domyślnego JSON, bez przypisywania do EVTX i bez fikcyjnych członków.
-- [ ] **13** Dla profilu podającego członków użyj wspólnego, ścisłego dopasowania EVTX dla każdego członka; nie podstawiaj czasu grupy za czas zdarzenia.
+- [x] **13** [Dopasowanie członków Zircolite](ZIRCOLITE-EXPORT.md#wniosek-dla-importu-analizatora) używa ścisłej ścieżki EVTX współdzielonej z Chainsaw i własnego czasu członka, nigdy czasu alertu.
 - [ ] **14** Wersjonuj parsery importu i zapisz wersję/profil oraz sumę eksportu przy imporcie, oddzielnie od wersji zewnętrznego silnika.
 - [ ] **15** Dodaj odczytowy podgląd importu: policz możliwe dopasowania, nieobsługiwane wiersze i powody; bez zapisu do SQLite i audytu.
 - [ ] **16** Uczyń zapis jednego importu atomowym w SQLite; próba przerwana w połowie nie pozostawia części zapisanych trafień.

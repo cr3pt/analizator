@@ -33,7 +33,10 @@ def _object(x: object) -> Record:
 
 
 def _locator(d: Record) -> Locator | None:
-    host, channel = _str(d.get("Computer")).casefold(), _str(d.get("Channel")).casefold()
+    raw_host, raw_channel = d.get("Computer"), d.get("Channel")
+    if not all(isinstance(value, str) and len(value.strip()) <= 512 for value in (raw_host, raw_channel)):
+        return None  # Display strings may be shortened, but identity fields must not be.
+    host, channel = _str(raw_host).casefold(), _str(raw_channel).casefold()
     eid, record = str(d.get("EventID")), str(d.get("EventRecordID", d.get("RecordID")))
     if not host or not channel or not all(v.isdecimal() and len(v) <= 20 for v in (eid, record)):
         return None
@@ -56,6 +59,8 @@ class Hit:
     aggregate: bool = False
     document_path: str = ""
     correlation_summary: Record | None = None
+    correlation_evidence: list[object] | None = None
+    member_source: Record | None = None
 
 
 def _hit(row: Record, title: str, rule: str, level: str, event: Record) -> Hit:
@@ -100,8 +105,22 @@ def _events(engine: str, row: Record, grouped_json: bool) -> Iterator[Hit | None
             count = match.get("event_count")
             if type(count) is int and 0 <= count <= 2**63 - 1:
                 summary["reported_event_count"] = count
+            evidence = match.get("evidence")
             yield Hit(_str(row.get("title")), _str(row.get("id")), _str(row.get("rule_level")), {},
-                      _str(match.get("SystemTime")), correlation_summary=summary)
+                      _str(match.get("SystemTime")), correlation_summary=summary,
+                      correlation_evidence=evidence if isinstance(evidence, list) else None)
+
+
+def _with_members(hit: Hit) -> Iterator[tuple[int | None, Hit]]:
+    yield None, hit
+    for index, entry in enumerate(hit.correlation_evidence or (), start=1):
+        wrapper = _object(entry)
+        event = _object(wrapper.get("event"))
+        if not event:
+            continue
+        source = {"event_id": _str(wrapper.get("event_id")), "source_table": _str(wrapper.get("source_table")),
+                  "original_logfile": _str(event.get("OriginalLogfile"))}
+        yield index, Hit(hit.title, hit.rule, hit.level, event, _str(event.get("SystemTime")), member_source=source)
 
 
 def _nanoseconds(stamp: str) -> int | None:
@@ -121,7 +140,7 @@ def _nanoseconds(stamp: str) -> int | None:
 def _lookup(locator: Locator | None, hit: Hit) -> Lookup | None:
     if locator is None:
         return None
-    if not hit.aggregate:
+    if not (hit.aggregate or hit.member_source is not None):
         return locator, None
     stamp = _nanoseconds(hit.source_time)
     return (locator, stamp) if stamp is not None else None
@@ -145,7 +164,7 @@ def _records(raw: bytes) -> Iterator[tuple[Record, bool]]:
 
 def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple[list[Artifact], int]:
     digest = hashlib.sha256(raw).hexdigest()
-    pending: list[tuple[int, int, Hit, Locator | None, Lookup | None, str]] = []
+    pending: list[tuple[int, int, int | None, Hit, Locator | None, Lookup | None, str]] = []
     index: dict[Lookup, tuple[int, int | None] | None] = {}
     skipped = 0
     for i, (row, grouped_json) in enumerate(_records(raw)):
@@ -154,13 +173,16 @@ def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple
             if hit is None or not hit.title or (not hit.event and hit.correlation_summary is None):
                 continue
             accepted = True
-            locator = _locator(hit.event)
-            key = _lookup(locator, hit)
-            if key is not None:
-                index[key] = None
-            pending.append((i, j, hit, locator, key, _str(row.get("timestamp")) if hit.aggregate else ""))
-            if len(pending) > 50000:
-                raise ValueError("more than 50000 detections in one export")
+            for member, finding in _with_members(hit):
+                # Zircolite's supported profile provides EventRecordID, not a local row ID or legacy alias.
+                locator = _locator(finding.event) if member is None or "EventRecordID" in finding.event else None
+                lookup = _lookup(locator, finding)
+                if lookup is not None:
+                    index[lookup] = None
+                aggregate_time = _str(row.get("timestamp")) if finding.aggregate else ""
+                pending.append((i, j, member, finding, locator, lookup, aggregate_time))
+                if len(pending) > 50000:
+                    raise ValueError("more than 50000 detections in one export")
         if not accepted:
             skipped += 1
     if not pending:
@@ -181,18 +203,22 @@ def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple
                     index[key] = None if key in seen else (r["id"], stamp)
                     seen.add(key)
     out = []
-    for i, j, hit, locator, key, aggregate_time in pending:
+    for i, j, member, hit, locator, key, aggregate_time in pending:
         link = index.get(key) if key is not None else None
         severity = {"critical": "high", "crit": "high", "high": "high", "med": "medium",
                     "medium": "medium", "low": "low"}.get(hit.level.casefold(), "info")
+        position_key = f"{engine}:{digest}:{i}:{j}"
         data: Record = {"engine": engine, "title": hit.title, "rule_id": hit.rule, "severity": severity,
                         "level": hit.level, "computer": _str(hit.event.get("Computer")),
                         "source_time": hit.source_time, "locator": locator,
-                        "sha256": digest, "row": i + 1, "match": j + 1, "key": f"{engine}:{digest}:{i}:{j}"}
+                        "sha256": digest, "row": i + 1, "match": j + 1, "key": position_key}
         if hit.aggregate:
             data.update(detection_kind="aggregate", aggregate_time=aggregate_time, document_path=hit.document_path)
         if hit.correlation_summary is not None:
             data.update(detection_kind="correlation_summary", correlation_summary=hit.correlation_summary)
+        if member is not None:
+            data.update(detection_kind="correlation_member", correlation_key=position_key, evidence_index=member,
+                        member_source=hit.member_source, key=f"{position_key}:member:{member}")
         if link:
             data["artifact_id"] = link[0]
             try:
