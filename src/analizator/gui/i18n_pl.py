@@ -323,7 +323,10 @@ PL: dict[str, str] = {
     "No disk image was unpacked from the archive.": "Z archiwum nie rozpakowano żadnego obrazu dysku.",
     "Choose an archive (zip, gzip, xz, ...) to unpack.": "Wybierz archiwum (zip, gzip, xz, ...) do rozpakowania.",
     "UNPACK_CONFIRM": "{name} to archiwum {fmt}, a nie obraz dysku.\n\nRozpakować je do {folder}? "
-                      "Nic nie zostanie nadpisane; obok archiwum powstanie manifest z hashami.",
+                      "Nic nie zostanie nadpisane; manifest z sumami kontrolnymi trafi do katalogu wynikowego.",
+    "UNPACK_CONFIRM_WINDOWS": "{name} to archiwum {fmt}, a nie obraz dysku.\n\n"
+                              "Wybierz lokalny katalog NTFS na pliki i manifest. Kontynuować?",
+    "Choose a local NTFS folder for unpacking": "Wybierz lokalny katalog NTFS do rozpakowania",
     "MEMORY_DETECTED": "{name} to zrzut pamięci ({fmt}), nie obraz dysku. Trafia do zakładki Pamięć: "
                        "skan pamięci działa w tle.",
     "MEMORY_NO_CASE": "{name} to zrzut pamięci ({fmt}), nie obraz dysku. Zrzuty pamięci analizuje się w "
@@ -339,7 +342,7 @@ PL: dict[str, str] = {
     "Memory dump (optional)": "Zrzut pamięci (opcjonalnie)",
     "Memory dump (RAM)": "Zrzut pamięci (RAM)",
     "Not a memory dump: the disk image field takes it.": "To nie zrzut pamięci: wpisz go w pole obrazu dysku.",
-    "ARCHIVE_DETECTED": "archiwum {fmt}: kliknij Rozpakuj..., aby rozpakować je obok archiwum",
+    "ARCHIVE_DETECTED": "archiwum {fmt}: kliknij Rozpakuj..., aby wydobyć obraz",
     "partial results": "wyniki częściowe",
     "Show artifacts": "Pokaż artefakty", "artifacts": "artefaktów", "errors": "błędów", "done": "gotowe", "left": "pozostało",
     "cancelled": "anulowano", "failed": "błąd",

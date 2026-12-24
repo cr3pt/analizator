@@ -136,9 +136,12 @@ def hash_job(case: str, image: str, examiner: str | None = None, unlock: Unlock 
     return Job(f"Add evidence {Path(image).name}", ("hash", *_case(case, examiner), "--progress", *t.args()), env=t.env())
 
 
-def unpack_job(archive: str, password: str | None = None, *, result_token: str | None = None) -> Job:
-    """Unpack an archived image next to the archive (T-048); the password goes only through the env."""
+def unpack_job(archive: str, password: str | None = None, *, result_token: str | None = None,
+               out_dir: str | None = None) -> Job:
+    """Unpack into an optional explicit directory; the password goes only through the env."""
     args = ("unpack", archive, *(("--password-env", SECRET_VAR) if password else ()))
+    if out_dir is not None:
+        args += ("--out", out_dir)
     if result_token is not None:
         args += ("--gui-result", result_token)
     return Job(f"Unpack {Path(archive).name}", args, env={SECRET_VAR: password} if password else {})

@@ -73,7 +73,7 @@ def test_latest_manifest_uses_current_output_folder(tmp_path):
 qt = pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from analizator.gui import unpack_flow  # noqa: E402
 
@@ -180,14 +180,59 @@ def test_add_image_offers_to_unpack_an_archive(qapp, tmp_path, monkeypatch):
     assert MainWindow._unpacked(None, str(arch)) is None  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("reply_from_chosen_folder", [True, False])
+def test_windows_flow_accepts_only_the_chosen_folder(qapp, tmp_path, monkeypatch, reply_from_chosen_folder):
+    archive = tmp_path / "test.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("disk.raw", bytes(4096))
+    chosen = tmp_path / "Local output with spaces"
+    default = unpack_folder(str(archive))
+    for folder in (chosen, default):
+        folder.mkdir(exist_ok=True)
+        (folder / "disk.raw").write_bytes(bytes(4096))
+    parent = QWidget()
+    monkeypatch.setattr(unpack_flow, "platform", "win32")
+    monkeypatch.setattr(unpack_flow.QFileDialog, "getExistingDirectory", lambda *args: str(chosen))
+    monkeypatch.setattr(unpack_flow.QMessageBox, "warning", lambda *args: None)
+
+    def run(job):
+        assert job.args[job.args.index("--out") + 1] == str(chosen)
+        token = job.args[job.args.index("--gui-result") + 1]
+        return 0, ["unpack-result: " + json.dumps({
+            "token": token, "archive": str(archive),
+            "out": str(chosen if reply_from_chosen_folder else default), "partial": False,
+            "files": [{"path": "disk.raw", "size": 4096}],
+        })]
+
+    assert unpack_flow.unpack(parent, str(archive), run=run) == (
+        str(chosen / "disk.raw") if reply_from_chosen_folder else None
+    )
+
+
+def test_windows_cancelled_folder_does_not_run_job(qapp, tmp_path, monkeypatch):
+    parent = QWidget()
+    monkeypatch.setattr(unpack_flow, "platform", "win32")
+    monkeypatch.setattr(unpack_flow.QFileDialog, "getExistingDirectory", lambda *args: "")
+
+    def run(_):
+        pytest.fail("unpack job started after cancelling the folder chooser")
+
+    assert unpack_flow.unpack(parent, str(tmp_path / "test.zip"), run=run) is None
+
+
 @pytest.mark.skipif(os.name != "nt", reason="requires actual Windows and NTFS")
 @pytest.mark.skipif(not os.environ.get("ANALIZATOR_TEST_WINDOWS_UNPACK"),
                     reason="set ANALIZATOR_TEST_WINDOWS_UNPACK=1 on the Windows acceptance host")
-def test_windows_gui_opens_only_the_current_unpack_result(qapp, tmp_path):
+def test_windows_gui_opens_only_the_current_unpack_result(qapp, tmp_path, monkeypatch):
     archive = tmp_path / "test.zip"
+    chosen = tmp_path / "Local output with spaces"
+    chosen.mkdir()
+    parent = QWidget()
+    monkeypatch.setattr(unpack_flow.QFileDialog, "getExistingDirectory", lambda *args: str(chosen))
     for filename in ("first.raw", "second.raw"):
         with zipfile.ZipFile(archive, "w") as z:
             z.writestr(f"nested/{filename}", bytes(4096))
-        picked = unpack_flow.unpack(None, str(archive), run=_run_cli)  # type: ignore[arg-type]
-        assert picked == str(unpack_folder(str(archive)) / "nested" / filename)
-    assert (unpack_folder(str(archive)) / "nested" / "first.raw").is_file()
+        picked = unpack_flow.unpack(parent, str(archive), run=_run_cli)
+        assert picked == str(chosen / "nested" / filename)
+    assert (chosen / "nested" / "first.raw").is_file()
+    assert not (tmp_path / "nested").exists()

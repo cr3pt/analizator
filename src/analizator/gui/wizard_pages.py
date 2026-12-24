@@ -226,7 +226,7 @@ class SourcePage(Page):
             self.out.setText(path)
 
     def _unpack(self) -> None:
-        """Archived image (zip, gzip, ...): unpack it next to the archive and use the unpacked image."""
+        """Archived image (zip, gzip, ...): unpack it and use the unpacked image."""
         from analizator.gui import unpack_flow
 
         archive = str(Path(self.image.text().strip()).expanduser().absolute())

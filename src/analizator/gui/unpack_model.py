@@ -88,7 +88,8 @@ def _result_file(root: Path, row: object) -> str | None:
     return None
 
 
-def current_result(archive: str, output: list[str], token: str) -> tuple[str | None, bool]:
+def current_result(archive: str, output: list[str], token: str, *,
+                   out_dir: str | None = None) -> tuple[str | None, bool]:
     """Accept only the structured result from this invocation and files in its expected folder."""
     prefix = "unpack-result: "
     lines = [line[len(prefix):] for line in output if line.startswith(prefix)]
@@ -98,7 +99,7 @@ def current_result(archive: str, output: list[str], token: str) -> tuple[str | N
         data = json.loads(lines[0])
         if not isinstance(data, dict) or data.get("token") != token:
             return None, False
-        root = unpack_folder(archive)
+        root = Path(out_dir).absolute() if out_dir is not None else unpack_folder(archive)
         # Match the CLI's parent alias normalization; do not follow a link at the output root.
         if os.name == "posix":
             root = root.parent.resolve(strict=True) / root.name
