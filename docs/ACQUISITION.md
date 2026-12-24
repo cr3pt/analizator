@@ -227,6 +227,16 @@ analizator memory info /mnt/dowody/host.lime
 Pamięć zmienia się podczas odczytu. Program wypełnia nieczytelne strony zerami.
 Zachowaj podsumowanie i odnotuj braki przed interpretacją wyników.
 
+## Przerwana akwizycja
+
+Jeśli kopiowanie zostanie przerwane, zapisane fragmenty dostają końcówkę
+`.incomplete`. Kolejna przerwana próba pod tą samą nazwą nie nadpisuje starych
+fragmentów (np. `obraz.dd.1.incomplete`). Przerwanie obsłużone jako Ctrl+C podczas
+akwizycji trafia do audytu jako `acquire_interrupted`. Po wymuszonym zakończeniu
+procesu lub utracie zasilania może pozostać plik pod pierwotną nazwą bez wpisu końcowego.
+Nie traktuj takiego pliku jako zweryfikowanego. `evidence-status` wymaga pasującego
+wpisu końcowego, a nie samej obecności pliku lub skrótu.
+
 ## Przegląd stanu dowodów w zapisanej sprawie
 
 Po ponownym otwarciu sprawy GUI oznacza niedostępną zapisaną ścieżkę wybranego
