@@ -52,7 +52,7 @@ Zerwane lub zawieszone pobieranie jest ponawiane i wznawiane od miejsca przerwan
 uruchomieniu); NSRL ma zapasowe endpointy S3 (NIST nie udostepnia innego lustra).
 NSRL po pobraniu jest rozpakowywany i importowany (komunikaty z postepem): wymaga duzo miejsca (iOS: archiwum
 5,6 GB -> baza 35 GiB tymczasowo; modern ~3x wiecej) i trwa godzinami. Przerwany import nie pobiera pliku ponownie.
-Domyślny zestaw: prywatny pakiet ClamAV na macOS, na innych systemach pakiet z menedżera (apt / dnf / pacman / zypper,
+Domyślny zestaw: sygnatury ClamAV (na macOS wymagają pakietu Cisco zainstalowanego osobno), na innych systemach pakiet z menedżera (apt / dnf / pacman / zypper,
 Windows: winget Cisco.ClamAV), na Ubuntu i Debianie także aktualizacja już zainstalowanych pakietów, i wszystkie zrodla z tabeli, takze NSRL (~24 GB pobierania, import godzinami).
 Wlasny zestaw = odejmowanie: `--without nsrl,clamav,sigma-all` / `-Without ...` (nazwy zrodel albo rodzaje: yara, sigma, attack,
 nsrl, clamav), skroty `--no-nsrl` / `-NoNsrl` i `--no-clamav` / `-NoClamAV` (bez pakietu i sygnatur). `--no-rules` / `-NoRules`
@@ -81,11 +81,24 @@ W GUI: Analiza > Reguly i bazy... (lista zrodel, zaznaczenie, Aktualizuj zaznacz
 a w oknie skanu przycisk "Zainstalowane" wpisuje `installed` dla YARA i bazy hashy.
 Komendy: `analizator rules list --available`, `analizator rules update --dry-run`, `analizator rules path`.
 
-## Prywatny ClamAV na macOS
+## Podpisany pakiet ClamAV na macOS
 
-Polecenie `analizator rules update clamav` wykonywane także przez instalator pobiera przy pierwszej aktualizacji [wydanie 1.5.5](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5). Wymaga dostępu do GitHub i serwera sygnatur. Sprawdza rozmiar i SHA-256 z metadanych wydania, podpis pakietu i akceptację przez Gatekeeper. Rozpakowuje zawartość bez uruchamiania skryptów instalacyjnych. Składa prywatny pakiet z części programów i bibliotek, ustawia ścieżki ładowania w prywatnej kopii i podpisuje zmodyfikowane binaria lokalnie. Potrzebuje narzędzi Apple Command Line Tools. Przed publikacją sprawdza podpis lokalnej kopii oraz wersje biblioteki i aktualizatora. Pakiet i informacje o źródle pozostają w `~/Library/Application Support/analizator/runtime/clamav-1.5.5`. Instalacja nie zmienia systemowego ClamAV. Skan działa offline. Brak prywatnego pakietu powoduje błąd bez przełączania na Homebrew.
+Pobierz plik `clamav-1.5.5.macos.universal.pkg` z [wydania Cisco Talos](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5)
+i zainstaluj go przez standardowy Instalator macOS. System może poprosić o zgodę administratora.
+Pakiet trafia do `/usr/local/clamav`. Nie zmieniaj SIP, Gatekeepera ani walidacji bibliotek.
+Analizator nie pobiera ani nie modyfikuje zainstalowanych binariów. Prywatne kopie poprzedniego instalatora
+nie są używane. Nie ma automatycznego przełączania na Homebrew.
 
-Przy aktualizacji silnika opiekun projektu zmienia VERSION w module clamav_runtime po sprawdzeniu wydania Cisco i zgodności ABI. Kolejne wywołanie aktualizacji pobiera osobny katalog wersji. Sygnatury odświeżane są niezależnie. Po odrzuceniu odziedziczonej daily.cvd albo daily.cld jako uszkodzonej program ponawia pobranie tej bazy raz w katalogu roboczym i ponownie wymaga poprawnej walidacji. [Kod źródłowy i licencja ClamAV](https://github.com/Cisco-Talos/clamav/tree/clamav-1.5.5) oraz [warunki baz](LICENCJE.md).
+Następnie jako zwykły użytkownik uruchom `analizator rules update clamav`. Analizator sprawdza,
+czy program, biblioteki i certyfikat odpowiadają wydaniu, oraz weryfikuje podpis wykonawczy Cisco
+przed uruchomieniem aktualizatora. Sygnatury pozostają w katalogu reguł Analizatora i są
+weryfikowane w izolowanym workerze przed podmianą. Nie trzeba uruchamiać usługi FreshClam.
+Brak pakietu nie usuwa już pobranych sygnatur; skan pozostałymi detektorami może działać bez niego.
+
+Przy zmianie wydania aktualizuj wersję, identyfikator podpisującego w razie potrzeby, listę plików
+i ich skróty z oficjalnego pakietu po sprawdzeniu zgodności ABI. Po odrzuceniu odziedziczonej
+`daily.cvd` albo `daily.cld` jako uszkodzonej program ponawia pobranie tej bazy raz w katalogu
+roboczym i ponownie wymaga poprawnej walidacji. [Kod źródłowy i licencja ClamAV](https://github.com/Cisco-Talos/clamav/tree/clamav-1.5.5) oraz [warunki baz](LICENCJE.md).
 
 Na pozostałych platformach biblioteka pochodzi z systemu, z opcjonalną ścieżką `ANALIZATOR_LIBCLAMAV`. Ograniczenia skanowania są opisane poniżej.
 

@@ -1,22 +1,39 @@
-"""Private macOS ClamAV installation. Network entry point used only by rules update."""
+"""Use the unmodified Cisco macOS package at its supported installation path."""
 import hashlib
-import json
 import os
 import re
-import shutil
+import stat
 import subprocess
-import sys
-import tempfile
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 VERSION = "1.5.5"
-TAG = f"clamav-{VERSION}"
-REPO = "Cisco-Talos/clamav"
-RELEASE = f"https://api.github.com/repos/{REPO}/releases/tags/{TAG}"
-MAX_PACKAGE = 512 << 20
+RELEASE = f"https://github.com/Cisco-Talos/clamav/releases/tag/clamav-{VERSION}"
+_TEAM = "DE8Y96K9QP"
+# Regular files from the vendor's macos.universal.pkg (SHA-256 b69eecbf…205fb51).
+# Keep the original signatures, bytes and layout; don't relocate or re-sign binaries.
+_FILES = {
+    "bin/freshclam": "b616a4066d1fcad1e55612c3e4628dc89c0f69c65c2db65eaa01f841de75e3d2",
+    "etc/certs/clamav.crt": "60200e4b4b1b1b7257bb4550487aeb142034341f3300a8526e77a3134a940e9d",
+    "lib/libclamav.12.1.0.dylib": "4ce0c29a5b3f036eef8f331d715282460e8439a913923e65f9a6aca9d2e555dd",
+    "lib/libclammspack.0.8.0.dylib": "b074c3e7ce15bce221bed1ab5e159b2ed135dcbda4ce6e4085a089628f7db00e",
+    "lib/libfreshclam.4.0.0.dylib": "d48458b9b1d5edf8988a6b4427dabedeb4822b77e9af46f4771bcf2f7cdbfc0f",
+    "lib/libclamunrar.12.1.0.dylib": "0d1b1ddd0c89392d213439302e78e60205bd8ff795fb16cdba3668316d047302",
+    "lib/libclamunrar_iface.12.1.0.dylib": "aabcf7a3e85d2a1152d5e155e2a20b3adf858e0114d64f49794ed2bf3a69b019",
+}
+_LINKS = {
+    "libclamav.dylib": "libclamav.12.dylib",
+    "libclamav.12.dylib": "libclamav.12.1.0.dylib",
+    "libclammspack.dylib": "libclammspack.0.dylib",
+    "libclammspack.0.dylib": "libclammspack.0.8.0.dylib",
+    "libfreshclam.dylib": "libfreshclam.4.dylib",
+    "libfreshclam.4.dylib": "libfreshclam.4.0.0.dylib",
+    "libclamunrar.dylib": "libclamunrar.12.dylib",
+    "libclamunrar.12.dylib": "libclamunrar.12.1.0.dylib",
+    "libclamunrar_iface.dylib": "libclamunrar_iface.12.dylib",
+    "libclamunrar_iface.12.dylib": "libclamunrar_iface.12.1.0.dylib",
+}
 
 
 @dataclass(frozen=True)
@@ -27,54 +44,42 @@ class Runtime:
 
 
 def root() -> Path:
-    # Never resolve executable code through an evidence path or a custom rules store.
-    return Path.home() / "Library/Application Support/analizator/runtime" / TAG
+    return Path("/usr/local/clamav")
+
+
+def _safe_metadata(path: Path, kind: int) -> bool:
+    info = path.lstat()
+    return info.st_uid == 0 and stat.S_IFMT(info.st_mode) == kind and not (
+        kind != stat.S_IFLNK and info.st_mode & 0o022
+    )
 
 
 def locate(base: Path) -> Runtime:
-    error = f"ClamAV {VERSION} incomplete. Run analizator rules update clamav"
-    if base.is_symlink() or not base.is_dir():
-        raise RuntimeError(error)
-    paths = [p for p in base.rglob("freshclam") if p.parent.name == "bin" and p.is_file()]
-    if len(paths) != 1:
-        raise RuntimeError(error)
-    exe = paths[0]
-    prefix = exe.parent.parent
-    libs = [p for p in (prefix / "lib").glob("libclamav*.dylib")
-            if re.fullmatch(r"libclamav(?:\.[0-9]+)*\.dylib", p.name) and p.is_file()]
-    certs = [p.parent for p in base.rglob("clamav.crt") if p.is_file()]
-    if not os.access(exe, os.X_OK) or not libs or len(certs) != 1:
-        raise RuntimeError(error)
-    lib = min(libs, key=lambda x: len(x.name))
-    for item in (lib, exe, certs[0], *certs[0].iterdir()):
-        if not item.resolve(strict=True).is_relative_to(base.resolve()):
-            raise RuntimeError("ClamAV package link escapes private installation")
-    return Runtime(lib.resolve(), exe.resolve(), certs[0].resolve())
-
-
-def _download(dest: Path) -> str:
-    with urllib.request.urlopen(RELEASE, timeout=60) as response:
-        meta = json.loads(response.read(2 << 20))
-    assets = [a for a in meta["assets"] if a["name"].endswith(".pkg") and TAG in a["name"]]
-    if meta["tag_name"] != TAG or meta.get("draft") or meta.get("prerelease") or len(assets) != 1:
-        raise RuntimeError("Unexpected ClamAV release metadata")
-    asset = assets[0]
-    digest = asset.get("digest") or ""
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest) or not 0 < asset["size"] <= MAX_PACKAGE:
-        raise RuntimeError("Missing or invalid ClamAV release checksum or size")
-    if not re.fullmatch(r"[a-zA-Z0-9_.-]+", asset["name"]):
-        raise RuntimeError("Invalid ClamAV asset name")
-    url = f"https://github.com/{REPO}/releases/download/{TAG}/{asset['name']}"
-    h = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=120) as stream, dest.open("xb") as out:
-        while chunk := stream.read(1 << 20):
-            if out.tell() + len(chunk) > asset["size"]:
-                raise RuntimeError("Oversized ClamAV download")
-            h.update(chunk)
-            out.write(chunk)
-    if dest.stat().st_size != asset["size"] or digest != "sha256:" + h.hexdigest():
-        raise RuntimeError("ClamAV package checksum or size mismatch")
-    return digest
+    """Reject missing, writable, relocated or changed vendor files before use."""
+    advice = f"Install the original Cisco ClamAV {VERSION} macOS package: {RELEASE}"
+    try:
+        for folder in (*reversed(base.parents), base, base / "bin", base / "lib", base / "etc", base / "etc/certs"):
+            if not _safe_metadata(folder, stat.S_IFDIR):
+                raise ValueError(f"untrusted folder: {folder}")
+        for name, target in _LINKS.items():
+            alias = base / "lib" / name
+            if not _safe_metadata(alias, stat.S_IFLNK) or alias.readlink() != Path(target):
+                raise ValueError(f"unexpected library link: {name}")
+        for relative, expected in _FILES.items():
+            path = base / relative
+            if not _safe_metadata(path, stat.S_IFREG):
+                raise ValueError(f"untrusted file: {relative}")
+            with path.open("rb") as fh:
+                if hashlib.file_digest(fh, "sha256").hexdigest() != expected:
+                    raise ValueError(f"file does not match the vendor package: {relative}")
+        if {p.name for p in (base / "etc/certs").iterdir()} != {"clamav.crt"}:
+            raise ValueError("unexpected files in the CVD certificate folder")
+        updater = base / "bin/freshclam"
+        if not os.access(updater, os.X_OK):
+            raise ValueError("freshclam is not executable")
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"{advice}. {exc}") from exc
+    return Runtime(base / "lib/libclamav.12.1.0.dylib", updater, base / "etc/certs")
 
 
 def _check(*cmd: str) -> str:
@@ -85,103 +90,17 @@ def _check(*cmd: str) -> str:
     return result.stdout
 
 
-def _assemble(expanded: Path, staged: Path) -> Runtime:
-    """Combine the two verified 1.5.5 component payloads, copying only runtime files."""
-    def component(kind: str) -> Path:
-        path = expanded / f"{TAG}.macos.universal-{kind}.pkg/Payload/usr/local/clamav"
-        if not path.is_dir() or not path.resolve().is_relative_to(expanded.resolve()):
-            raise RuntimeError(f"ClamAV package lacks the expected {kind} payload")
-        return path.resolve()
-
-    programs, libraries = component("programs"), component("libraries")
-    for folder in ("bin", "lib", "certs"):
-        (staged / folder).mkdir(parents=True, mode=0o700, exist_ok=True)
-
-    def regular(source: Path, base: Path, dest: Path) -> None:
-        if source.is_symlink() or not source.is_file() or not source.resolve().is_relative_to(base):
-            raise RuntimeError(f"ClamAV package lacks a regular {source.name}")
-        shutil.copy2(source, dest)
-
-    regular(programs / "bin/freshclam", programs, staged / "bin/freshclam")
-    regular(programs / "etc/certs/clamav.crt", programs, staged / "certs/clamav.crt")
-    bundled = libraries / "lib"
-    if not bundled.is_dir() or bundled.is_symlink() or not bundled.resolve().is_relative_to(libraries):
-        raise RuntimeError("ClamAV package lacks the expected library directory")
-    for source in sorted(bundled.glob("*.dylib")):
-        dest = staged / "lib" / source.name
-        if source.is_symlink():
-            link = source.readlink()
-            if link.name != str(link) or link.suffix != ".dylib" or not source.resolve().is_relative_to(bundled):
-                raise RuntimeError(f"Unexpected ClamAV library link {source.name}")
-            dest.symlink_to(link)
-        else:
-            regular(source, bundled, dest)
-    return locate(staged)
-
-
-def _relocate(staged: Path, runtime: Runtime) -> None:
-    """Replace the vendor's system-only runpath before any private binary is loaded."""
-    bins = [runtime.updater, *(p for p in (staged / "lib").glob("*.dylib") if not p.is_symlink())]
-    for binary in bins:
-        rpath = "@loader_path/../lib" if binary == runtime.updater else "@loader_path"
-        _check("/usr/bin/install_name_tool", "-rpath", "/usr/local/clamav/lib", rpath, str(binary))
-        # The change invalidates the package's original Mach-O signature. Sign only the staged copy;
-        # the signed installer and its downloaded hash were checked before extraction.
-        _check("/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none",
-               "--preserve-metadata=identifier,entitlements,flags,runtime,launch-constraints,library-constraints",
-               str(binary))
-        _check("/usr/bin/codesign", "--verify", "--strict", str(binary))
-
-
-def _check_dependencies(binary: Path, output: str) -> None:
-    """Read dependency rows under each Mach-O architecture header, not the headers themselves."""
-    header = re.compile(re.escape(str(binary)) + r"(?: \(architecture [A-Za-z0-9_]+\))?:")
-    in_slice = False
-    rows = 0
-    for line in output.splitlines():
-        if not line.strip():
-            continue
-        if header.fullmatch(line):
-            if in_slice and not rows:
-                raise RuntimeError(f"No dependency rows in ClamAV Mach-O slice: {binary.name}")
-            in_slice, rows = True, 0
-            continue
-        dep, version, _ = line.strip().rpartition(" (compatibility version ")
-        if not in_slice or not line[0].isspace() or not version or not dep:
-            raise RuntimeError(f"Unexpected ClamAV dependency listing: {binary.name}")
-        rows += 1
-        if dep.startswith("/") and not dep.startswith(("/usr/lib/", "/System/Library/")):
-            raise RuntimeError(f"ClamAV requires non-private library {dep}")
-    if not in_slice or not rows:
-        raise RuntimeError(f"No dependency rows for ClamAV binary: {binary.name}")
-
-
 def ensure(say: Callable[[str], None]) -> Runtime:
-    if sys.platform != "darwin":
-        raise RuntimeError("macOS package required")
-    target = root()
-    if target.exists():
-        return locate(target)
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    say(f"clamav: preparing private {TAG} from {REPO}")
-    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
-        package, tree = Path(tmp) / "clamav.pkg", Path(tmp) / "payload"
-        digest = _download(package)
-        _check("/usr/sbin/pkgutil", "--check-signature", str(package))
-        _check("/usr/sbin/spctl", "--assess", "--type", "install", str(package))
-        _check("/usr/sbin/pkgutil", "--expand-full", str(package), str(tree))
-        staged = Path(tmp) / "runtime"
-        runtime = _assemble(tree, staged)
-        _relocate(staged, runtime)
-        for binary in (runtime.lib, runtime.updater):
-            _check_dependencies(binary, _check("/usr/bin/otool", "-arch", "all", "-L", str(binary)))
-        version = _check(str(runtime.updater), "--version")
-        if not re.search(r"\bClamAV " + re.escape(VERSION) + r"(?:/|\s|$)", version):
-            raise RuntimeError("Unexpected freshclam version")
-        script = ("import ctypes,sys; lib=ctypes.CDLL(sys.argv[1]); "
-                  "lib.cl_retver.restype=ctypes.c_char_p; print(lib.cl_retver().decode())")
-        if _check(sys.executable, "-I", "-c", script, str(runtime.lib)).strip() != VERSION:
-            raise RuntimeError("Unexpected libclamav version")
-        (staged / "source.json").write_text(json.dumps({"release": RELEASE, "digest": digest, "relocated": True}))
-        staged.rename(target)
-    return locate(target)
+    """Validate the installed vendor binaries without downloading or installing software."""
+    base = root()
+    runtime = locate(base)
+    requirement = f'anchor apple generic and certificate leaf[subject.OU] = "{_TEAM}"'
+    for relative in _FILES:
+        if relative.endswith(".dylib") or relative == "bin/freshclam":
+            _check("/usr/bin/codesign", "--verify", "--strict", "--test-requirement", requirement,
+                   str(base / relative))
+    version = _check(str(runtime.updater), "--version")
+    if not re.search(r"\bClamAV " + re.escape(VERSION) + r"(?:/|\s|$)", version):
+        raise RuntimeError("Unexpected freshclam version")
+    say(f"clamav: using the original signed {VERSION} package at {base}")
+    return runtime
