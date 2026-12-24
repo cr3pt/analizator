@@ -293,6 +293,23 @@ def cmd_annotations(a: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_evidence_status(a: argparse.Namespace) -> int:
+    from analizator.case_evidence_status import inventory
+
+    if not a.case:
+        raise ValueError("--case with an existing case database is required")
+    result = inventory(Path(a.case), check_paths=a.check_paths)
+    if a.json:
+        _dump(result)
+    else:
+        audit = result["audit"]
+        print_row("audit", "ok" if audit["ok"] else "failed", audit["entries"], audit["error"] or "-")
+        print("Evidence content was not rechecked.")
+        for row in result["evidence"]:
+            print_row(row["evidence_id"] or "audit-only", row["verification"], row["availability"], row["path"])
+    return EXIT_OK if result["audit"]["ok"] else EXIT_INTEGRITY
+
+
 def add_parsers(sub: Any, case: argparse.ArgumentParser) -> None:
     def target_opts(p: argparse.ArgumentParser) -> None:
         g = p.add_mutually_exclusive_group(required=True)
@@ -331,3 +348,7 @@ def add_parsers(sub: Any, case: argparse.ArgumentParser) -> None:
     an = sub.add_parser("annotations", parents=[case], help="list notes, tags and bookmarks of a case")
     an.add_argument("--json", action="store_true")
     an.set_defaults(func=cmd_annotations)
+    status = sub.add_parser("evidence-status", parents=[case], help="read the case evidence inventory and recorded verification")
+    status.add_argument("--check-paths", action="store_true", help="check saved absolute paths (trusted case only)")
+    status.add_argument("--json", action="store_true")
+    status.set_defaults(func=cmd_evidence_status)
