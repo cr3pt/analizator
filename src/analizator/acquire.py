@@ -18,10 +18,10 @@ from typing import Any
 from analizator.hashing import CHUNK, LOGICAL_MEDIA, Digests, hash_image
 from analizator.imageio.ewf_writer import DEFAULT_SEGMENT, EwfMeta, EwfWriter
 from analizator.private_output import private_opener
+from analizator.sector_ranges import MAX_BAD_LOGGED, sector_runs
 from analizator.worker.gate import require_worker_sandbox
 
 Reader = Callable[[int, int], bytes]  # (offset, size) -> bytes; raises OSError on media errors
-MAX_BAD_LOGGED = 10_000
 BLKGETSIZE64 = 0x80081272
 BLKSSZGET = 0x1268
 DKIOCGETBLOCKSIZE = 0x40046418  # macOS <sys/disk.h>: _IOR('d', 24, uint32_t)
@@ -44,8 +44,16 @@ class AcquireResult:
     started_ns: int = 0
     finished_ns: int = 0
 
+    def read_details(self) -> dict[str, object]:
+        return {
+            "sector_size": self.sector_size,
+            "zero_filled_ranges": sector_runs(self.bad_sectors),
+            "read_status": "zero_filled_at_acquisition" if self.bad_sector_count else "full_read_at_acquisition",
+            "ranges_complete": len(self.bad_sectors) == self.bad_sector_count,
+        }
+
     def to_json(self) -> dict[str, object]:
-        return {**asdict(self), "digest_scope": LOGICAL_MEDIA}
+        return {**asdict(self), **self.read_details(), "digest_scope": LOGICAL_MEDIA}
 
 
 def source_geometry(fd: int) -> tuple[int, int, bool]:

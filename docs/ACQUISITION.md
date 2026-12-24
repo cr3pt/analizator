@@ -245,9 +245,19 @@ dowody zarejestrowane w bazie od wyników akwizycji widocznych tylko w audycie,
 w tym jawnego braku weryfikacji i niezgodności. Zapisany skrót sam nie jest
 potwierdzeniem weryfikacji. Status `verified_at_acquisition` oznacza udokumentowany
 historyczny odczyt kontrolny; powiązanie z pozycją w bazie wymaga jednoznacznej
-zgodności ścieżki, formatu, rozmiaru i SHA-256. Liczba uszkodzonych sektorów,
-jeśli ją zapisano, pozostaje dostępna w JSON. Przy niespójnym audycie polecenie
+zgodności ścieżki, formatu, rozmiaru i SHA-256. Przy niespójnym audycie polecenie
 nie przypisuje statusów z audytu i zwraca błąd integralności.
+
+Niezależnie od weryfikacji kopii, `read_status` opisuje historyczny odczyt źródła:
+`full_read_at_acquisition` (nie odnotowano zastąpień), `zero_filled_at_acquisition`
+(zastąpiono sektory zerami) albo `unknown`. Zgodne skróty kopii **nie potwierdzają
+odczytu zastąpionych bajtów**. JSON zachowuje liczbę zastąpionych sektorów oraz, gdy
+audyt podaje pozycje, `sector_size` i pary `zero_filled_ranges` (numer pierwszego
+sektora liczony od zera, liczba sektorów). `ranges_complete: false` oznacza częściową
+listę (limit 10 000 pozycji akwizycji); `null` oznacza brak wiarygodnej listy.
+W RAW ostatni sektor może mieć mniej niż `sector_size` bajtów. W starszych sprawach
+może być znana tylko liczba. Polecenie nie odczytuje zewnętrznych map błędów
+i nie wnioskuje o zastąpieniach z samych zer w pliku.
 
 Opcja `--check-paths` sprawdza metadane zapisanych bezwzględnych ścieżek, więc używaj
 jej tylko w zaufanej sprawie. Ścieżki względne, sieciowe UNC, dowiązania końcowe
