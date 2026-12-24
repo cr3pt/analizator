@@ -8,19 +8,18 @@ every unpacked file to the archive by MD5/SHA-1/SHA-256.
 import json
 import os
 import secrets
-import tempfile
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from analizator import __version__
 from analizator.hashing import Digests, hash_chunks
 from analizator.imageio.archive import HEAD_BYTES, archive_format
 from analizator.imageio.blob import FileBlob
-from analizator.private_output import prepare_unpack, private_opener, unpack_folder
+from analizator.private_output import prepare_unpack, unpack_folder
 from analizator.unpack.code_roots import check_output
 from analizator.unpack.names import UnsafeName, single_name
 from analizator.unpack.writer import UnpackWriter, open_output_directory
@@ -105,6 +104,13 @@ def unpack_archive(path: str, password: str | None = None, *, out_dir: str | Non
                    progress: Callable[[int], None] | None = None) -> UnpackResult:
     """Unpack `path` into out_dir (default on macOS: adjacent .noindex folder). Raises UnpackError if the worker
     could not read the archive at all (password problems carry .code); member errors are recorded."""
+    with ExitStack() as guards:
+        return _unpack_archive(path, password, out_dir, sandbox, max_total, allow_indexing, progress, guards)
+
+
+def _unpack_archive(path: str, password: str | None, out_dir: str | None, sandbox: bool,
+                    max_total: int, allow_indexing: bool, progress: Callable[[int], None] | None,
+                    guards: ExitStack) -> UnpackResult:
     from analizator.worker.evidence import EvidenceReadHandler
     from analizator.worker.supervisor import run_worker
 
@@ -127,8 +133,15 @@ def unpack_archive(path: str, password: str | None = None, *, out_dir: str | Non
         if not os.path.isdir(out):
             raise UnpackError(f"{out} is not a folder")
         started = time.time()
+        windows_root = None
         try:
-            writer = UnpackWriter(out, single_name(os.path.basename(path)), max_total, progress)
+            if os.name == "nt":
+                from analizator.unpack.windows_output import pin_output
+
+                # Reuse the same handle between extraction and manifest publication.
+                windows_root = guards.enter_context(pin_output(out))
+            writer = UnpackWriter(out, single_name(os.path.basename(path)), max_total, progress,
+                                  windows_root=windows_root)
         except (UnsafeName, OSError) as exc:
             raise UnpackError(f"unsafe unpack destination: {exc}") from exc
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="unpack-hash") as pool:
@@ -151,13 +164,13 @@ def unpack_archive(path: str, password: str | None = None, *, out_dir: str | Non
     finally:
         blob.close()
     errors = list(res.errors) + ([] if res.status in ("ok", "failed") else [_worker_failure(res).args[0]])
-    manifest_base = os.path.join(out, os.path.basename(path)) if os.name == "posix" else path
+    manifest_base = os.path.join(out, os.path.basename(path))
     result = UnpackResult(path, fmt, out, _manifest_path(manifest_base), digests, writer.files, writer.skipped, errors)
-    _write_manifest(result, password is not None, started)
+    _write_manifest(result, password is not None, started, windows_root=windows_root)
     return result
 
 
-def _write_manifest(r: UnpackResult, password_used: bool, started: float) -> None:
+def _write_manifest(r: UnpackResult, password_used: bool, started: float, *, windows_root: int | None = None) -> None:
     stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))  # noqa: E731
     body = {"tool": "analizator unpack", "tool_version": __version__, "archive": r.archive,
             "format": r.format, "archive_size": r.archive_digests.size, "archive_md5": r.archive_digests.md5,
@@ -186,13 +199,14 @@ def _write_manifest(r: UnpackResult, password_used: bool, started: float) -> Non
             os.fsync(root)
         finally:
             os.close(root)
-    else:
-        with tempfile.TemporaryDirectory(prefix=".unpack-", dir=os.path.dirname(r.manifest)) as work:
-            pending = Path(work) / "manifest.json"
-            with open(pending, "x", encoding="utf-8", opener=private_opener) as fh:
+    elif os.name == "nt":
+        from analizator.unpack.windows_output import pin_output, stage_output
+
+        # The destination of the manifest is the same guarded root as the extracted data.
+        with (pin_output(r.out_dir) if windows_root is None else nullcontext(windows_root)) as root, \
+                stage_output(root, (os.path.basename(r.manifest),)) as staged:
+            with os.fdopen(os.dup(staged.fd), "w", encoding="utf-8") as fh:
                 json.dump(body, fh, indent=2, ensure_ascii=False)
-                fh.flush()
-                os.fsync(fh.fileno())
-            pending.chmod(0o400)
-            # Windows rename is atomic within this directory tree and never replaces an existing path.
-            pending.rename(r.manifest)
+            staged.commit()
+    else:
+        raise UnpackError("unsupported platform for secure manifest output")
