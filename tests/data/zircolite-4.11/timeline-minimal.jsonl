@@ -1,0 +1,2 @@
+{"Timestamp":"2026-01-01T00:00:01.235000+00:00","Computer":"lab-01","Channel":null,"EventID":null,"Level":"high","RuleTitle":"Synthetic pair","Details":"Events: 2 ¦ Computer: lab-01 ¦ event_count: 2"}
+{"Timestamp":"2026-01-01T00:00:02.345678+00:00","Computer":"LAB-01","Channel":"Application","EventID":9002,"Level":"low","RuleTitle":"Synthetic ordinary hit","Details":null}

@@ -1,0 +1,31 @@
+title: Synthetic base
+name: dfir11_base
+logsource:
+  product: windows
+  category: test
+detection:
+  selection:
+    EventID: 9001
+  condition: selection
+level: informational
+---
+title: Synthetic pair
+id: 6b04be23-549c-4c38-9b48-7d3451ccff6e
+correlation:
+  type: event_count
+  rules: [dfir11_base]
+  group-by: [Computer]
+  timespan: 5m
+  condition: {gte: 2}
+level: high
+---
+title: Synthetic ordinary hit
+id: 128446e1-9cb1-483e-ac90-f6e910e507ec
+logsource:
+  product: windows
+  category: test
+detection:
+  selection:
+    EventID: 9002
+  condition: selection
+level: low

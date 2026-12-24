@@ -22,7 +22,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 
 ## B. Import detekcji i pochodzenie (11–20)
 
-- [ ] **11** Ustal udokumentowane profile eksportu Zircolite na podstawie kodu wydania i próbek; rozróżnij członków korelacji od samej liczności grupy.
+- [x] **11** [Profile eksportu Zircolite v4.11.0](ZIRCOLITE-EXPORT.md) sprawdzone na kodzie wydania i wynikach jego CLI. Wzorce odróżniają rekordy źródłowe, odnośniki i samą liczność.
 - [ ] **12** Importuj alert korelacyjny Zircolite tylko dla potwierdzonego profilu; bez listy członków zachowaj podsumowanie bez fikcyjnych rekordów.
 - [ ] **13** Dla profilu podającego członków użyj wspólnego, ścisłego dopasowania EVTX dla każdego członka; nie podstawiaj czasu grupy za czas zdarzenia.
 - [ ] **14** Wersjonuj parsery importu i zapisz wersję/profil oraz sumę eksportu przy imporcie, oddzielnie od wersji zewnętrznego silnika.

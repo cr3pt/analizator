@@ -1,0 +1,4 @@
+{"SystemTime":"2026-01-01T00:00:00.1234567Z","Computer":"LAB-01","Channel":"Application","EventID":9001,"EventRecordID":10}
+{"SystemTime":"2026-01-01T00:00:01.2345678Z","Computer":"LAB-01","Channel":"Application","EventID":9001,"EventRecordID":11}
+{"SystemTime":"2026-01-01T00:00:02.3456789Z","Computer":"LAB-01","Channel":"Application","EventID":9002,"EventRecordID":12}
+{"SystemTime":"2026-01-01T00:00:03.4567890Z","Computer":"LAB-01","Channel":"Application","EventID":9003,"EventRecordID":13}
