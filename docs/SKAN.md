@@ -42,6 +42,14 @@ Podczas otwierania partycji można anulować operację. Czasy etapów trafiają 
 odczytującego obraz, w tym ponowne odczyty. Dla E01 obejmuje dane skompresowane,
 więc jego wartość może się różnić od rozmiaru odczytanych danych logicznych.
 
+## Gdy ClamAV nie jest gotowy
+
+Jeśli GUI nie może przygotować ClamAV przed skanem, wyświetla przyczynę.
+Po kliknięciu OK uruchamia w tej samej sprawie skan pozostałymi detektorami.
+To wynik częściowy: podsumowanie i audyt zawierają `skipped_detectors.clamav`.
+Jeśli ClamAV był jedynym detektorem, skan się nie uruchamia. Zwykłe wywołanie
+CLI z `--clamav` nadal zgłasza błąd zamiast samodzielnie pomijać detektor.
+
 ## Wznawianie skanu dysku i pamięci
 
 Po przerwaniu uruchom ponownie ten sam skan w GUI lub powtórz polecenie

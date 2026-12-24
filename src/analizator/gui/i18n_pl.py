@@ -331,6 +331,7 @@ PL: dict[str, str] = {
     "UNPACK_CONFIRM_WINDOWS": "{name} to archiwum {fmt}, a nie obraz dysku.\n\n"
                               "Wybierz lokalny katalog NTFS na pliki i manifest. Kontynuować?",
     "Choose a local NTFS folder for unpacking": "Wybierz lokalny katalog NTFS do rozpakowania",
+    "SCAN_WITHOUT_CLAMAV": "Nie udało się uruchomić ClamAV. Po kliknięciu OK skan będzie kontynuowany bez ClamAV.",
     "UNPACK_RETRY_DESTINATION": "Nie można użyć tego katalogu. Wskaż dostępny lokalny katalog NTFS "
                                 "bez dowiązań, poza katalogami aplikacji i Pythona. Wybrać inny?",
     "MEMORY_DETECTED": "{name} to zrzut pamięci ({fmt}), nie obraz dysku. Trafia do zakładki Pamięć: "

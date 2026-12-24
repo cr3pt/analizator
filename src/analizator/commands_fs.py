@@ -319,7 +319,20 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
     if a.hashdb and not Path(a.hashdb).is_file():
         raise ValueError(f"hash database not found: {a.hashdb}")
     rules = _yara(getattr(a, "yara", None))  # before the case: a bad rule set creates nothing
-    clam = _clamav(getattr(a, "clamav", None), getattr(a, "clamav_max_size", 100))
+    from analizator.detect.clamav_lib import ClamAVUnavailable
+
+    clam_spec = getattr(a, "clamav", None)
+    skip_clam = getattr(a, "gui_clamav_skipped", False)
+    if clam_spec and skip_clam:
+        raise ValueError("ClamAV cannot be enabled and skipped in the same scan")
+    try:
+        clam = _clamav(clam_spec, getattr(a, "clamav_max_size", 100))
+    except (OSError, ValueError, ClamAVUnavailable):
+        if clam_spec and (token := getattr(a, "gui_clamav_preflight", None)):
+            # This signal is emitted only before opening evidence, the case, or a checkpoint.
+            print("clamav-preflight-failed: " + json.dumps(token), flush=True)
+        raise
+    skipped = {"skipped_detectors": {"clamav": "preflight_failed"}} if skip_clam else {}
     diagnostics.event("rules_ready", yara_files=rules[2] if rules else 0)
     case = _case(a)
     assert case is not None
@@ -345,6 +358,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             source_id = hashlib.sha256(json.dumps(source).encode()).hexdigest()
             inputs = [*source, dets, fingerprint(a.hashdb) if hdb else None, rules[1] if rules else None,
                       [clam[1], fingerprint(clam[1]["dir"])] if clam else None, _sandbox(a), audit_details(a)]
+            if skipped:
+                inputs.append(skipped)
             rescan = getattr(a, "rescan", False)
             job = stack.enter_context(checkpoint(case, "disk", inputs, rescan=rescan))
             if pending := job.pending_finalization():
@@ -379,7 +394,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                        "tool_version": __version__, "sandbox": _sandbox(a), **audit_details(a),
                                        "parser_process": "worker" if USE_WORKER else "in-process",
                                        "yara": {"path": rules[3], "sha256": rules[1], "files": rules[2]}
-                                       if rules else None, "clamav": clam[1] if clam else None})
+                                       if rules else None, "clamav": clam[1] if clam else None, **skipped})
 
             requested = dets
 
@@ -477,6 +492,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                       report(max(len(eta.steps) - 1, 0)))
             fs_type = fs.fs_type
             coverage = {"known_files": known} if hdb is not None else {}
+            if skipped:
+                errors.append("ClamAV was skipped after its setup check failed; those files were not checked by ClamAV")
+                coverage.update(skipped)
             final = {"run_id": run_id, "rules_pending": pack is not None, "warnings": errors,
                      "result": _disk_summary(fs_type, counts, severity, errors, coverage)}
             job.publish(finalization=final)

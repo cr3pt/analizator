@@ -185,6 +185,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--clamav", metavar="DB", help="scan file contents with ClamAV (host's libclamav, in the "
                     "sandboxed worker): signature directory, 'installed' (`rules update clamav`) or 'system' "
                     "(the host's freshclam directory)")
+    sc.add_argument("--gui-clamav-preflight", help=argparse.SUPPRESS)
+    sc.add_argument("--gui-clamav-skipped", action="store_true", help=argparse.SUPPRESS)
     sc.add_argument("--clamav-max-size", type=int, metavar="MB", default=100,
                     help="ClamAV: skip files larger than MB (default 100, like clamscan)")
     sc.add_argument("--json", action="store_true")
