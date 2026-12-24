@@ -40,10 +40,12 @@ def test_ads_short_os_write_hashes_only_bytes_actually_saved(tmp_path, monkeypat
     writer = RecoveryWriter(str(tmp_path / "out"), 100, 100, KeepNames())
     write = os.write
     monkeypatch.setattr(os, "write", lambda fd, data: write(fd, data[:2]))
-    writer.feed(msg(1, "/doc.txt:zone", 0, b"abcdef", stream_name="zone"))
-    rec = writer.feed(msg(1, "/doc.txt:zone", 6, last=True, stream_name="zone"))
+    writer.feed(msg(1, "/doc.txt:zone", 0, b"abcdef", stream_name="zone", stream_size=6))
+    rec = writer.feed(msg(1, "/doc.txt:zone", 6, last=True, stream_name="zone", stream_size=6))
     assert rec["file"] == "streams/000001.bin"
     assert rec["source_file"] == "/doc.txt" and rec["stream_name"] == "zone"
+    assert rec["source_entry"] == {"path": "/doc.txt", "inode": 1}
+    assert rec["stream_size"] == 6 and rec["read_status"] == "complete"
     assert (tmp_path / "out" / rec["file"]).read_bytes() == b"abcdef"
     assert rec["sha256"] == hashlib.sha256(b"abcdef").hexdigest()
     assert writer.total == 6
@@ -52,8 +54,8 @@ def test_ads_short_os_write_hashes_only_bytes_actually_saved(tmp_path, monkeypat
 def test_ads_metadata_must_match_source_and_remain_constant(tmp_path):
     writer = RecoveryWriter(str(tmp_path / "out"), 100, 100, KeepNames())
     with pytest.raises(RecoveryError, match="metadata"):
-        writer.feed(msg(1, "/doc.txt:zone", 0, stream_name="other"))
-    writer.feed(msg(1, "/doc.txt:zone", 0, b"x", stream_name="zone"))
+        writer.feed(msg(1, "/doc.txt:zone", 0, stream_name="other", stream_size=1))
+    writer.feed(msg(1, "/doc.txt:zone", 0, b"x", stream_name="zone", stream_size=1))
     try:
         with pytest.raises(RecoveryError, match="inconsistent"):
             writer.feed(msg(1, "/doc.txt:zone", 1, last=True))
@@ -141,6 +143,10 @@ def test_export_cli_ads_from_ntfs(tmp_path, capsys, monkeypatch, native):
         rows = {r["path"]: r for r in result["files"] if r["path"] in contents}
         manifest = json.loads((dest / "manifest.json").read_text(encoding="utf-8"))
         assert manifest["files"] == result["files"]
+        assert manifest["source_view"] == {
+            "image_path": str(image), "partition_index": 0, "partition_offset": 0,
+            "partition_length": image.stat().st_size, "volume_index": 0, "snapshot": None, "shadow": None,
+        }
         return rows, dest
 
     rows, _ = run()
@@ -157,6 +163,9 @@ def test_export_cli_ads_from_ntfs(tmp_path, capsys, monkeypatch, native):
         ]
         if ":" in path:
             assert row["source_file"] == "/doc.txt"
+            assert row["source_entry"] == {"path": "/doc.txt", "inode": rows["/doc.txt"]["inode"]}
+            assert row["source_record_seq"] == rows["/doc.txt"]["seq"]
+            assert row["stream_size"] == len(data) and row["read_status"] == "complete"
             assert row["stream_name"] == path.split(":")[1]
             assert Path(row["file"]).parent == Path("streams") and row["file"].endswith(".bin")
         else:
@@ -165,10 +174,13 @@ def test_export_cli_ads_from_ntfs(tmp_path, capsys, monkeypatch, native):
     rows, dest = run("--path", "/doc.txt:zone")
     row = rows["/doc.txt:zone"]
     assert set(rows) == {"/doc.txt:zone"}
+    assert row["source_entry"]["path"] == "/doc.txt" and row["source_record_seq"] is None
     assert (dest / row["file"]).read_bytes() == contents["/doc.txt:zone"]
     rows, _ = run("--path", "/doc.txt", "--include-ads", "--max-size", "10")
     assert rows["/doc.txt:zone"]["file"] is None and rows["/doc.txt:zone"]["error"]
-    assert rows["/doc.txt:empty"]["file"] and rows["/doc.txt:empty"]["error"] is None
+    assert rows["/doc.txt:zone"]["read_status"] == "unavailable" and rows["/doc.txt:zone"]["sha256"] is None
+    assert rows["/doc.txt:empty"]["file"] and rows["/doc.txt:empty"]["read_status"] == "complete"
+    assert rows["/doc.txt:empty"]["sha256"] == hashlib.sha256(b"").hexdigest()
     assert hashlib.sha256(image.read_bytes()).digest() == before
     assert verify(str(case / "audit.jsonl")).ok
     db = CaseDB(str(case / "case.db"))
@@ -176,3 +188,34 @@ def test_export_cli_ads_from_ntfs(tmp_path, capsys, monkeypatch, native):
         assert any(a["data"].get("stream_name") == "zone" for a in db.artifacts("exported_file"))
     finally:
         db.close()
+
+
+def test_source_reference_requires_unique_full_path_and_inode(tmp_path):
+    from analizator.recover import link_export_sources
+
+    writer = RecoveryWriter(str(tmp_path / "out"), 100, 100, keep_empty=True)
+    writer.feed(msg(1, "/a/doc:zone", 0, last=True, stream_name="zone", stream_size=0, inode=42))
+    writer.feed(msg(2, "/b/doc", 0, last=True, size=0, inode=42))
+    writer.feed(msg(3, "/a/doc", 0, last=True, size=0, inode=41))
+    link_export_sources(writer.records)
+    assert writer.records[0]["source_record_seq"] is None
+    writer.feed(msg(4, "/a/doc", 0, last=True, size=0, inode=42))
+    link_export_sources(writer.records)
+    assert writer.records[0]["source_record_seq"] == 4
+    writer.feed(msg(5, "/a/doc", 0, last=True, size=0, inode=42))
+    link_export_sources(writer.records)
+    assert writer.records[0]["source_record_seq"] is None
+
+
+def test_metadata_source_id_must_not_change_between_chunks(tmp_path):
+    writer = RecoveryWriter(str(tmp_path / "out"), 100, 100, keep_empty=True)
+    writer.feed(msg(1, "/doc:zone", 0, b"x", stream_name="zone", stream_size=2, inode=42))
+    try:
+        with pytest.raises(RecoveryError, match="inconsistent"):
+            writer.feed(msg(1, "/doc:zone", 1, last=True, stream_name="zone", stream_size=2, inode=43))
+    finally:
+        writer.close()
+    rec, = writer.records
+    assert rec["source_entry"] == {"path": "/doc", "inode": 42}
+    assert rec["read_status"] == "partial" and rec["size"] == 1
+    assert rec["sha256"] == hashlib.sha256(b"x").hexdigest()

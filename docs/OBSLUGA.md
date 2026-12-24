@@ -61,6 +61,20 @@ Na obrazie ext2/3/4, APFS lub HFS+ zaznacz **Dołącz atrybuty rozszerzone** w o
 
 Wartości trafiają do zwykłych plików `xattrs/*.bin`. Manifest wskazuje ścieżkę źródłową, nazwę atrybutu, deklarowany rozmiar i sumy zapisanej wartości. Analizator nie ustawia tych atrybutów w systemie plików komputera. Limit na wartość wynosi 1 MiB lub mniej, jeśli ustawisz mniejsze `--max-size`. Zbyt duże wartości oraz nieobsługiwane wartości przechowywane w zewnętrznym i-węźle ext mają wpis z błędem bez pliku, a nie pusty wynik.
 
+#### Ustal źródło ADS lub xattr w manifeście
+
+`source_view` wskazuje ścieżkę użytego obrazu, rzeczywiście wybraną partycję
+(numer, przesunięcie i długość w bajtach), indeks woluminu oraz wybraną migawkę APFS
+lub kopię VSS. Nie jest to ponowna weryfikacja skrótu obrazu.
+Wiersz ADS albo xattr zawiera `source_entry`: oryginalną ścieżkę i numer rekordu
+systemu plików (i-węzeł) **w tym widoku**. `source_record_seq` odsyła do pola `seq`
+zwykłego pliku w tym samym manifeście tylko przy jednym dokładnym dopasowaniu obu
+pól. Brak pliku głównego w eksporcie, katalog lub niejednoznaczność daje `null`.
+
+`read_status: complete` z rozmiarem zero oznacza rzeczywiście pustą wartość;
+`unavailable` oznacza brak zapisanego pliku i brak skrótu, a `partial` oznacza,
+że skróty opisują tylko zapisany fragment.
+
 ## 4. Ustal kolejność zdarzeń
 
 W panelu incydentu zaznacz datowany wpis i wybierz **Pokaż na osi czasu**. Jeśli go nie widzisz, wyczyść filtry i sprawdź strefę czasową. Porównaj zdarzenia z sąsiednich minut, w tym historię przeglądarki i polecenia powłoki.

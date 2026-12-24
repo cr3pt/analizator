@@ -76,7 +76,7 @@ def export_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, errors
                 errors.append(f"export: limit of {MAX_FILES} records reached")
                 return
             seq += 1
-            meta = {"stream_name": stream[1]} if stream else {}
+            meta = {"stream_name": stream[1], "stream_size": e.size} if stream else {}
             if e.size > max_size:
                 yield _msg(seq, e, offset=0, b64="", last=True, error=f"larger than {max_size} bytes", **meta)
             else:
@@ -132,6 +132,20 @@ def seq_name(seq: int, path: str) -> str:
     return f"{seq:06d}.bin"
 
 
+def link_export_sources(records: list[dict[str, Any]]) -> None:
+    """Link metadata to a unique owner row in this export, not by basename or output filename."""
+    owners: dict[tuple[str, int], int | None] = {}
+    for rec in records:
+        inode = rec["inode"]
+        if "source_entry" in rec or type(inode) is not int or inode <= 0:
+            continue
+        key = (rec["path"], inode)
+        owners[key] = None if key in owners else rec["seq"]
+    for rec in records:
+        if source := rec.get("source_entry"):
+            rec["source_record_seq"] = owners.get((source["path"], source["inode"]))
+
+
 class RecoveryWriter:
     """namer: output name relative to out_dir for (seq, evidence path); default <seq>.bin.
     keep_empty: keep zero-byte files (export), recovery drops them."""
@@ -149,7 +163,13 @@ class RecoveryWriter:
         if self.records and seq <= self.records[-1]["seq"]:
             raise RecoveryError(f"recover stream out of order at {seq}")
         stream = a.data.get("stream_name")
+        stream_size = a.data.get("stream_size")
         xattr = a.data.get("xattr_name")
+        inode = a.data.get("inode")
+        if (stream is not None or xattr is not None) and (type(inode) is not int or not 0 < inode < 1 << 64):
+            raise RecoveryError("missing or invalid source inode for metadata export")
+        if stream is None and stream_size is not None:
+            raise RecoveryError("stream size without a name")
         meta: dict[str, Any] = {}
         if xattr is not None:
             size = a.data.get("xattr_size")
@@ -157,24 +177,27 @@ class RecoveryWriter:
                     or type(size) is not int or size < 0 or not a.source_path.startswith("/")):
                 raise RecoveryError("malformed xattr metadata")
             name = f"xattrs/{seq_name(seq, '')}"
-            meta = {"xattr_name": xattr, "xattr_size": size}
+            meta = {"xattr_name": xattr, "xattr_size": size,
+                    "source_entry": {"path": a.source_path, "inode": inode}}
         elif a.data.get("xattr_size") is not None:
             raise RecoveryError("xattr size without a name")
         elif stream is not None:
             base, sep, name = a.source_path.rpartition(":")
-            if (not isinstance(stream, str) or not 0 < len(stream) <= 1024 or
-                    not sep or name != stream or "/" in stream or not base.startswith("/") or base.endswith("/")):
+            if (not isinstance(stream, str) or not 0 < len(stream) <= 1024
+                    or type(stream_size) is not int or stream_size < 0
+                    or not sep or name != stream or "/" in stream or not base.startswith("/") or base.endswith("/")):
                 raise RecoveryError("malformed NTFS stream metadata")
             # No evidence-controlled name on the host, even with --keep-names.
             name = f"streams/{seq_name(seq, '')}"
-            meta = {"stream_name": stream, "source_file": base}
+            meta = {"stream_name": stream, "stream_size": stream_size, "source_file": base,
+                    "source_entry": {"path": base, "inode": inode}}
         else:
             name = self._namer(seq, a.source_path)
         if os.path.dirname(name):
             os.makedirs(os.path.join(self.out_dir, os.path.dirname(name)), mode=0o700, exist_ok=True)
         fd = os.open(os.path.join(self.out_dir, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL
                      | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
-        return {"seq": seq, "inode": a.data.get("inode"), "path": a.source_path, "file": name, "fd": fd,
+        return {"seq": seq, "inode": inode, "path": a.source_path, "file": name, "fd": fd,
                 "written": 0, "h": [hashlib.md5(), hashlib.sha1(), hashlib.sha256()], **meta}
 
     def feed(self, a: Artifact) -> dict[str, Any] | None:
@@ -189,7 +212,9 @@ class RecoveryWriter:
                 raise RecoveryError(f"file {cur['seq']} not finished")
             cur = self._cur = self._open(seq, a)
         if (off != cur["written"] or a.source_path != cur["path"]
-                or any(d.get(k) != cur.get(k) for k in ("stream_name", "xattr_name", "xattr_size"))):
+                or any(d.get(k) != cur.get(k) for k in ("stream_name", "stream_size", "xattr_name", "xattr_size"))
+                or ("source_entry" in cur and
+                    (type(d.get("inode")) is not int or d["inode"] != cur["inode"]))):
             raise RecoveryError(f"recover stream inconsistent at file {seq}")
         try:
             data = base64.b64decode(b64, validate=True)
@@ -203,6 +228,8 @@ class RecoveryWriter:
         limit = self.max_size
         if "xattr_size" in cur:
             limit = min(limit, cur["xattr_size"], MAX_XATTR_EXPORT)
+        if "stream_size" in cur:
+            limit = min(limit, cur["stream_size"])
         if len(data) > CHUNK or cur["written"] + len(data) > limit:
             raise RecoveryError(f"file {cur['seq']} exceeds the size limit")
         if self.total + len(data) > self.max_total:
@@ -224,14 +251,20 @@ class RecoveryWriter:
         size = cur.pop("written")
         path = os.path.join(self.out_dir, cur["file"])
         err = d.get("error")
-        if "xattr_size" in cur and size != cur["xattr_size"] and not err:
-            err = f"short xattr write: {size} of {cur['xattr_size']} bytes"
-        if size or (self._keep_empty and not (err and ("stream_name" in cur or "xattr_name" in cur))):
+        metadata = "source_entry" in cur
+        if metadata:
+            declared = cur.get("xattr_size", cur.get("stream_size"))
+            if size != declared and not err:
+                err = f"short metadata export: {size} of {declared} bytes"
+            cur["read_status"] = ("partial" if size else "unavailable") if err else "complete"
+        if size or (self._keep_empty and not (err and metadata)):
             os.chmod(path, 0o400)
         else:
             os.remove(path)
             cur["file"] = None
-        rec = {**cur, "size": size, "md5": md5, "sha1": sha1, "sha256": sha256,
+        saved = cur["file"] is not None or not metadata
+        rec = {**cur, "size": size, "md5": md5 if saved else None,
+               "sha1": sha1 if saved else None, "sha256": sha256 if saved else None,
                "error": str(err)[:300] if err else None,
                **{k: d.get(k) if type(d.get(k)) is int else None for k in TIME_KEYS}}
         self.records.append(rec)

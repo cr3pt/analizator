@@ -14,7 +14,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **05** Przed analizą odrzuć zestaw E01/Ex01, gdy ostatni dostępny segment wymaga kolejnego; w AD1 podaj brakujący plik z zestawu zadeklarowanego w nagłówku. Nieznany znacznik nie potwierdza kompletności.
 - [x] **06** Oznacz niedostępną zapisaną ścieżkę przy ponownym otwarciu; w GUI udostępnij odczytowy przegląd pozostałych lokalizacji. Nie wyszukuj i nie podmieniaj dowodu po nazwie.
 - [x] **07** Odczyt stanu sprawy rozróżnia pełny odczyt źródła, sektory zastąpione zerami i brak danych. Nowe akwizycje zachowują znane zakresy w audycie.
-- [ ] **08** Dla dostępnych ADS/xattr odsyłaj z manifestu eksportu do jednoznacznego wpisu źródłowego; nie myl pustego strumienia z niedostępnym.
+- [x] **08** Manifest ADS/xattr wskazuje widok obrazu i źródłową ścieżkę z i-węzłem, a przy jednoznacznym dopasowaniu także wiersz pliku głównego. Pusta wartość, brak wartości i odczyt częściowy mają osobne statusy.
 - [ ] **09** Uruchom regresję przyjęcia, odczytu i eksportu na znanej próbce z niezależnym skrótem przed i po; nie oznaczaj pętli testowej jako natywnej izolacji.
 - [ ] **10** Sprawdź scenariusz przerwania i ponownego otwarcia sprawy po niepełnym przyjęciu materiału; brak fałszywej rejestracji jako zweryfikowany.
 
