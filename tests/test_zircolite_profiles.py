@@ -131,6 +131,7 @@ def test_import_stock_json_through_cli_is_idempotent(tmp_path, capsys):
         summary = json.loads(capsys.readouterr().out)
         assert {k: summary[k] for k in provenance} == provenance
         assert summary["found"] == 4 and summary["linked"] == 3
+        assert summary["unlinked"] == 0 and summary["correlation_summaries"] == 1
         assert summary["stored"] == expected and summary["duplicates_exact"] == 4 - expected
     db = CaseDB(str(case_path / "case.db"))
     try:

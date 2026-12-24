@@ -29,7 +29,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **15** [Podgląd importu w CLI](DETEKCJA.md#podgląd-importu) liczy możliwe dopasowania, duplikaty i przyczyny pominięcia wierszy bez zapisu do SQLite i audytu.
 - [x] **16** [Atomowy zapis importu](DETEKCJA.md#zapis-importu) w SQLite: blokada zapisu obejmuje końcową deduplikację i wszystkie nowe wpisy.
 - [x] **17** [Odzyskiwanie audytu importu](DETEKCJA.md#zapis-importu): oczekujący wpis zapisuje się razem z wynikami i jest dopisywany raz po przerwaniu, bez przepisywania historii.
-- [ ] **18** Rozróżnij powtórzenie pozycji, potwierdzony nakład eksportów i brak pewnego powiązania w podsumowaniu GUI i CLI.
+- [x] **18** [Liczniki importu w GUI i CLI](DETEKCJA.md#liczniki-importu) odróżniają powtórzone pozycje, potwierdzone powtórzenia z wcześniejszych eksportów i brak pewnego powiązania.
 - [ ] **19** Pozwól ręcznie ponowić próbę dopasowania po późniejszym skanie EVTX; zapisz nową relację obok źródłowego trafienia, nie nadpisuj go.
 - [ ] **20** Zestaw małe, legalne próbki eksportów i przypadki graniczne w jednej regresji od CLI do zapisanej sprawy; uwzględnij ponowny import.
 
