@@ -133,6 +133,10 @@ def build_clamav(staged: Path, previous: Path | None, sandbox: bool, say: Callab
     try:
         checked = check_in_worker(cfg, sandbox)
     except RuntimeError as exc:
+        detail = str(exc)
+        if "Invalid CVD file path" in detail and ("Operation not permitted" in detail or "Permission denied" in detail):
+            # A path denied by the OS is not evidence of a damaged database.
+            raise
         # Retry only a named, inherited database and only once. Never modify the live store.
         candidates = [f for f in staged.iterdir() if f.name in {"daily.cvd", "daily.cld"}
                       and str(f) in str(exc) and previous is not None and (previous / f.name).is_file()]
