@@ -1,16 +1,23 @@
 """Read external detection exports as data. Never execute embedded SQL or rules."""
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from analizator.contracts.types import Artifact
+from analizator.timeutil import NS
 
 MAX_BYTES = 16 * 1024 * 1024
 KIND = "external_detection"
 Record = dict[str, Any]
 Locator = tuple[str, str, int, int]
+Lookup = tuple[Locator, int | None]  # None selects the legacy lookup without a timestamp.
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_RFC3339 = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.([0-9]{1,9}))?(Z|[+-]\d{2}:\d{2})", re.ASCII)
 CHANNELS = {"sec": "security", "sys": "system", "app": "application",
             "sysmon": "microsoft-windows-sysmon/operational"}
 
@@ -37,18 +44,68 @@ def event_locator(data: Record) -> Locator | None:
                      "EventID": data.get("event_id"), "RecordID": data.get("record_id")})
 
 
-def _events(engine: str, row: Record) -> Iterator[tuple[str, str, str, Record]]:
+@dataclass(frozen=True, slots=True)
+class Hit:
+    title: str
+    rule: str
+    level: str
+    event: Record
+    source_time: str
+    aggregate: bool = False
+    document_path: str = ""
+
+
+def _hit(row: Record, title: str, rule: str, level: str, event: Record) -> Hit:
+    stamp = _str(event.get("Timestamp") or event.get("SystemTime") or row.get("timestamp"))
+    return Hit(_str(row.get(title)), _str(row.get(rule)), _str(row.get(level)), event, stamp)
+
+
+def _chainsaw_system(doc: Record) -> Record:
+    return _object(_object(_object(doc.get("data")).get("Event")).get("System"))
+
+
+def _events(engine: str, row: Record) -> Iterator[Hit]:
     if engine == "hayabusa":
-        yield _str(row.get("RuleTitle")), _str(row.get("RuleID")), _str(row.get("Level")), row
+        yield _hit(row, "RuleTitle", "RuleID", "Level", row)
     elif engine == "chainsaw":
-        doc = _object(row.get("document"))
-        if row.get("kind") == "individual" and doc:
-            event = _object(_object(doc.get("data")).get("Event"))
-            yield _str(row.get("name")), _str(row.get("id")), _str(row.get("level")), _object(event.get("System"))
+        kind = row.get("kind")
+        if kind == "individual" and (doc := _object(row.get("document"))):
+            yield _hit(row, "name", "id", "level", _chainsaw_system(doc))
+        elif kind == "aggregate" and isinstance(row.get("documents"), list):
+            title, rule, level = (_str(row.get(k)) for k in ("name", "id", "level"))
+            for entry in row["documents"]:
+                doc = _object(entry)
+                event = _chainsaw_system(doc) if doc.get("kind") == "evtx" else {}
+                stamp = _str(_object(event.get("TimeCreated_attributes")).get("SystemTime"))
+                # Yield a placeholder for invalid members to preserve their original positions.
+                yield Hit(title, rule, level, event, stamp, True, _str(doc.get("path")))
     elif engine == "zircolite" and isinstance(row.get("matches"), list):
         for match in row["matches"]:
             if isinstance(match, dict):
-                yield _str(row.get("title")), _str(row.get("id")), _str(row.get("rule_level")), match
+                yield _hit(row, "title", "id", "rule_level", match)
+
+
+def _nanoseconds(stamp: str) -> int | None:
+    match = _RFC3339.fullmatch(stamp)
+    if not match:
+        return None
+    wall, fraction, zone = match.groups()
+    if zone != "Z" and (int(zone[1:3]) >= 24 or int(zone[4:]) >= 60 or zone == "-00:00"):
+        return None
+    try:
+        elapsed = datetime.fromisoformat(wall + zone) - _EPOCH
+    except (ValueError, OverflowError):
+        return None
+    return (elapsed.days * 86400 + elapsed.seconds) * NS + int((fraction or "").ljust(9, "0"))
+
+
+def _lookup(locator: Locator | None, hit: Hit) -> Lookup | None:
+    if locator is None:
+        return None
+    if not hit.aggregate:
+        return locator, None
+    stamp = _nanoseconds(hit.source_time)
+    return (locator, stamp) if stamp is not None else None
 
 
 def _records(raw: bytes) -> Iterator[Record]:
@@ -69,46 +126,56 @@ def _records(raw: bytes) -> Iterator[Record]:
 
 def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple[list[Artifact], int]:
     digest = hashlib.sha256(raw).hexdigest()
-    pending = []
-    index: dict[Locator, tuple[int, int | None] | None] = {}
+    pending: list[tuple[int, int, Hit, Locator | None, Lookup | None, str]] = []
+    index: dict[Lookup, tuple[int, int | None] | None] = {}
     skipped = 0
     for i, row in enumerate(_records(raw)):
         accepted = False
-        for j, (title, rule, level, event) in enumerate(_events(engine, row)):
-            if not title or not event:
+        for j, hit in enumerate(_events(engine, row)):
+            if not hit.title or not hit.event:
                 continue
             accepted = True
-            locator = _locator(event)
-            if locator:
-                index[locator] = None
-            pending.append((i, j, title, rule, level, locator, _str(event.get("Timestamp") or
-                            event.get("SystemTime") or row.get("timestamp")), _str(event.get("Computer"))))
+            locator = _locator(hit.event)
+            key = _lookup(locator, hit)
+            if key is not None:
+                index[key] = None
+            pending.append((i, j, hit, locator, key, _str(row.get("timestamp")) if hit.aggregate else ""))
             if len(pending) > 50000:
                 raise ValueError("more than 50000 detections in one export")
         if not accepted:
             skipped += 1
     if not pending:
         raise ValueError("no supported detections for the selected engine")
-    seen: set[Locator] = set()
+    seen: set[Lookup] = set()
     if index:
         for r in rows:
             d = r["data"]
-            key = event_locator(d)
-            if key and key in index and not d.get("recovered"):
-                index[key] = None if key in seen else (r["id"], r["timestamp_ns"])
-                seen.add(key)
+            locator = event_locator(d)
+            if locator is None or d.get("recovered"):
+                continue
+            stamp = r["timestamp_ns"]
+            keys = [(locator, None)]
+            if type(stamp) is int:
+                keys.append((locator, stamp))
+            for key in keys:
+                if key in index:
+                    index[key] = None if key in seen else (r["id"], stamp)
+                    seen.add(key)
     out = []
-    for i, j, title, rule, level, locator, timestamp, host in pending:
-        link = index.get(locator) if locator else None
+    for i, j, hit, locator, key, aggregate_time in pending:
+        link = index.get(key) if key is not None else None
         severity = {"critical": "high", "crit": "high", "high": "high", "med": "medium",
-                    "medium": "medium", "low": "low"}.get(level.casefold(), "info")
-        data: Record = {"engine": engine, "title": title, "rule_id": rule, "severity": severity,
-                        "level": level, "computer": host, "source_time": timestamp, "locator": locator,
+                    "medium": "medium", "low": "low"}.get(hit.level.casefold(), "info")
+        data: Record = {"engine": engine, "title": hit.title, "rule_id": hit.rule, "severity": severity,
+                        "level": hit.level, "computer": _str(hit.event.get("Computer")),
+                        "source_time": hit.source_time, "locator": locator,
                         "sha256": digest, "row": i + 1, "match": j + 1, "key": f"{engine}:{digest}:{i}:{j}"}
+        if hit.aggregate:
+            data.update(detection_kind="aggregate", aggregate_time=aggregate_time, document_path=hit.document_path)
         if link:
             data["artifact_id"] = link[0]
             try:
-                data["group_key"] = f"{UUID(rule)}:{link[0]}"
+                data["group_key"] = f"{UUID(hit.rule)}:{link[0]}"
             except ValueError:
                 pass
         out.append(Artifact("detect.external", KIND, source, link[1] if link else None, data))
