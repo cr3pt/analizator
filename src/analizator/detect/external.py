@@ -323,3 +323,23 @@ def new_detections(engine: str, hits: list[Artifact], prior: list[Record]) -> tu
         else:
             new.append(hit)
     return new, exact, overlap
+
+
+@dataclass(frozen=True, slots=True)
+class ImportPlan:
+    new: list[Artifact]
+    duplicates_exact: int
+    duplicates_incremental: int
+    shared_rule_event: int
+
+
+def plan_import(engine: str, hits: list[Artifact], prior: list[Record]) -> ImportPlan:
+    """Shared decisions for a read-only preview and the locked write transaction."""
+    new, exact, overlap = new_detections(engine, hits, prior)
+    groups = {r["data"].get("group_key") for r in prior}
+    shared = 0
+    for hit in new:
+        if group := hit.data.get("group_key"):
+            shared += int(group in groups)
+            groups.add(group)
+    return ImportPlan(new, exact, overlap, shared)
