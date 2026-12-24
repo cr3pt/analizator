@@ -57,7 +57,10 @@ def recover_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, error
 
 
 def export_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, errors: list[str]) -> Iterator[Artifact]:
-    """Allocated regular files (T-064), same stream as recovery; read by path, so any filesystem works."""
+    """Allocated files and explicitly included named NTFS streams, read by path."""
+    from analizator.fs.tsk import ntfs_stream_parts
+
+    ntfs = getattr(fs, "fs_type", None) == "ntfs"
     seq = 0
     for e in entries:
         if not e.allocated or e.kind != "file":
@@ -66,27 +69,30 @@ def export_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, errors
             errors.append(f"export: limit of {MAX_FILES} files reached")
             return
         seq += 1
+        stream = ntfs_stream_parts(e.path) if ntfs else None
+        meta = {"stream_name": stream[1]} if stream else {}
         if e.size > max_size:
-            yield _msg(seq, e, offset=0, b64="", last=True, error=f"larger than {max_size} bytes")
+            yield _msg(seq, e, offset=0, b64="", last=True, error=f"larger than {max_size} bytes", **meta)
             continue
-        yield from _file(seq, e, e.size, partial(fs.read, e.path))
+        yield from _file(seq, e, e.size, partial(fs.read, e.path), **meta)
 
 
-def _file(seq: int, e: FileEntry, size: int, read: Callable[[int, int], bytes]) -> Iterator[Artifact]:
+def _file(seq: int, e: FileEntry, size: int, read: Callable[[int, int], bytes],
+          **meta: str) -> Iterator[Artifact]:
     off = 0
     try:
         while off < size:
             data = read(off, min(CHUNK, size - off))
             if not data:
                 break
-            yield _msg(seq, e, offset=off, b64=base64.b64encode(data).decode("ascii"), last=False)
+            yield _msg(seq, e, offset=off, b64=base64.b64encode(data).decode("ascii"), last=False, **meta)
             off += len(data)
     except (OSError, ValueError) as exc:
-        yield _msg(seq, e, offset=off, b64="", last=True, error=f"read failed at {off}: {exc}"[:300])
+        yield _msg(seq, e, offset=off, b64="", last=True, error=f"read failed at {off}: {exc}"[:300], **meta)
         return
     yield _msg(seq, e, offset=off, b64="", last=True, size=size, mtime_ns=e.mtime_ns, ctime_ns=e.ctime_ns,
                btime_ns=e.btime_ns, atime_ns=e.atime_ns,
-               error=None if off == size else f"short read: {off} of {size} bytes")
+               error=None if off == size else f"short read: {off} of {size} bytes", **meta)
 
 
 class RecoveryError(ValueError):
@@ -117,13 +123,24 @@ class RecoveryWriter:
     def _open(self, seq: int, a: Artifact) -> dict[str, Any]:
         if self.records and seq <= self.records[-1]["seq"]:
             raise RecoveryError(f"recover stream out of order at {seq}")
-        name = self._namer(seq, a.source_path)
+        stream = a.data.get("stream_name")
+        stream_meta = {}
+        if stream is not None:
+            base, sep, name = a.source_path.rpartition(":")
+            if (not isinstance(stream, str) or not 0 < len(stream) <= 1024 or
+                    not sep or name != stream or "/" in stream or not base.startswith("/") or base.endswith("/")):
+                raise RecoveryError("malformed NTFS stream metadata")
+            # No evidence-controlled name on the host, even with --keep-names.
+            name = f"streams/{seq_name(seq, '')}"
+            stream_meta = {"stream_name": stream, "source_file": base}
+        else:
+            name = self._namer(seq, a.source_path)
         if os.path.dirname(name):
             os.makedirs(os.path.join(self.out_dir, os.path.dirname(name)), mode=0o700, exist_ok=True)
         fd = os.open(os.path.join(self.out_dir, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL
                      | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
         return {"seq": seq, "inode": a.data.get("inode"), "path": a.source_path, "file": name, "fd": fd,
-                "written": 0, "h": [hashlib.md5(), hashlib.sha1(), hashlib.sha256()]}
+                "written": 0, "h": [hashlib.md5(), hashlib.sha1(), hashlib.sha256()], **stream_meta}
 
     def feed(self, a: Artifact) -> dict[str, Any] | None:
         """Consume one message; returns the finished record after the last chunk of a file."""
@@ -136,7 +153,8 @@ class RecoveryWriter:
             if cur is not None:
                 raise RecoveryError(f"file {cur['seq']} not finished")
             cur = self._cur = self._open(seq, a)
-        if off != cur["written"] or a.source_path != cur["path"]:
+        if (off != cur["written"] or a.source_path != cur["path"]
+                or d.get("stream_name") != cur.get("stream_name")):
             raise RecoveryError(f"recover stream inconsistent at file {seq}")
         try:
             data = base64.b64decode(b64, validate=True)
@@ -150,23 +168,28 @@ class RecoveryWriter:
             raise RecoveryError(f"file {cur['seq']} exceeds the size limit")
         if self.total + len(data) > self.max_total:
             raise RecoveryError(f"total recovered size would exceed {self.max_total} bytes")
-        os.write(cur["fd"], data)
-        for h in cur["h"]:
-            h.update(data)
-        cur["written"] += len(data)
-        self.total += len(data)
+        pending = memoryview(data)
+        while pending:
+            n = os.write(cur["fd"], pending)
+            if not 0 < n <= len(pending):
+                raise OSError("could not write recovery data")
+            for h in cur["h"]:
+                h.update(pending[:n])
+            cur["written"] += n
+            self.total += n
+            pending = pending[n:]
 
     def _finish(self, cur: dict[str, Any], d: dict[str, Any]) -> dict[str, Any]:
         os.close(cur.pop("fd"))
         md5, sha1, sha256 = (h.hexdigest() for h in cur.pop("h"))
         size = cur.pop("written")
         path = os.path.join(self.out_dir, cur["file"])
-        if size or self._keep_empty:
+        err = d.get("error")
+        if size or (self._keep_empty and not ("stream_name" in cur and err)):
             os.chmod(path, 0o400)
         else:
             os.remove(path)
             cur["file"] = None
-        err = d.get("error")
         rec = {**cur, "size": size, "md5": md5, "sha1": sha1, "sha256": sha256,
                "error": str(err)[:300] if err else None,
                **{k: d.get(k) if type(d.get(k)) is int else None for k in TIME_KEYS}}
