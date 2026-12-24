@@ -7,8 +7,8 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 
 ## A. Przyjęcie dowodu i niezmienność (01–10)
 
-- [ ] **01** Domknij istniejący #302: wybór lokalnego NTFS przez wspólne okno Qt bez natywnego podglądu; anulowanie nie startuje zadania. Nie zmieniaj reguł zapisu CLI.
-- [ ] **02** Komunikat GUI po odrzuceniu niedozwolonego celu rozpakowania: zachowaj źródło i umożliw wybór innego katalogu; bez automatycznych prób zapisu.
+- [x] **01** Wybór lokalnego NTFS przez wspólne okno Qt bez natywnego podglądu ([#302](https://github.com/cr3pt/analizator/pull/302)); natywna próba pozostaje w DFIR-54.
+- [x] **02** Windows GUI po odrzuceniu katalogu przed rozpakowaniem pozwala wybrać inny, zachowując wskazane archiwum. Bez automatycznej zmiany celu.
 - [ ] **03** Zrób odczytowy przegląd statusu dowodów sprawy: oddziel materiał zweryfikowany, niezweryfikowany i niedostępny; nie zmieniaj wcześniejszych wpisów.
 - [ ] **04** Pokaż, czego dotyczy skrót (nośnik logiczny, kontener, segment lub plik wyjściowy), także gdy jest tylko jeden wynik.
 - [ ] **05** Wskaż brakujące elementy zestawu wieloczęściowego przed analizą, tam gdzie format pozwala je ustalić; brak nie daje statusu „poprawny”.

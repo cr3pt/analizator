@@ -59,6 +59,15 @@ def unpack(parent: QWidget, archive: str, run: RunJob | None = None,
         code, output = run(jobs.unpack_job(archive, password, result_token=token, out_dir=out_dir))
         if code == 0:
             break
+        if code == runner.CANCELLED:
+            return None
+        if out_dir is not None and um.destination_rejected(output, token):
+            if not ask_yes(parent, tr("Unpack archive"), tr("UNPACK_RETRY_DESTINATION")):
+                return None
+            out_dir = choose_output(parent, archive)
+            if out_dir is None:
+                return None
+            continue
         problem = um.password_problem(output)
         if problem is None:
             return None  # the job dialog already showed why

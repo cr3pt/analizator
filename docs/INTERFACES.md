@@ -304,6 +304,8 @@ Container readers (DmgImage, VmdkImage, Qcow2Image, VhdImage, VhdxImage, SparseI
 - Na Windows zarówno dodawanie obrazu, jak i kreator pozwalają wybrać istniejący lokalny
   katalog NTFS. Archiwum pozostaje w miejscu; GUI przekazuje wybór do CLI jako `--out`
   i otwiera wyłącznie wynik bieżącego zadania z wybranego katalogu. Anulowanie wyboru nie uruchamia zadania.
+  Jeżeli CLI odrzuci katalog przed rozpakowaniem, GUI proponuje inny katalog dla tego samego
+  archiwum. Bez potwierdzenia i nowego wyboru nie ponawia zadania.
 - Próba natywna na Windows 11 / NTFS, z zainstalowanymi pakietami i zwykłym sandboxem:
   ustaw `$env:ANALIZATOR_TEST_WINDOWS_UNPACK = '1'`, następnie uruchom
   `python -m pytest -q tests/test_unpack_windows_output.py::test_native_windows_zip_output tests/test_gui_unpack.py::test_windows_gui_opens_only_the_current_unpack_result`.
