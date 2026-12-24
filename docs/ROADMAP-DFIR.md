@@ -11,7 +11,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **02** Windows GUI po odrzuceniu katalogu przed rozpakowaniem pozwala wybrać inny, zachowując wskazane archiwum. Bez automatycznej zmiany celu.
 - [x] **03** Odczytowe `evidence-status` rozdziela wynik historycznej weryfikacji od dostępności ścieżki; nie modyfikuje zapisów sprawy.
 - [x] **04** Zakres skrótów jest jawny w CLI, audycie i nowych manifestach rozpakowania; przegląd sprawy nie domyśla się pochodzenia.
-- [ ] **05** Wskaż brakujące elementy zestawu wieloczęściowego przed analizą, tam gdzie format pozwala je ustalić; brak nie daje statusu „poprawny”.
+- [x] **05** Przed analizą odrzuć zestaw E01/Ex01, gdy ostatni dostępny segment wymaga kolejnego; w AD1 podaj brakujący plik z zestawu zadeklarowanego w nagłówku. Nieznany znacznik nie potwierdza kompletności.
 - [ ] **06** Pokaż zmianę lokalizacji lub niedostępność dowodu po ponownym otwarciu sprawy; nie rozpoznawaj dowodu po samej nazwie.
 - [ ] **07** Przy odczycie rozróżnij udokumentowane zastąpienie nieczytelnych sektorów od pełnego odczytu; zachowaj zakresy, jeśli źródło je podało.
 - [ ] **08** Dla dostępnych ADS/xattr odsyłaj z manifestu eksportu do jednoznacznego wpisu źródłowego; nie myl pustego strumienia z niedostępnym.

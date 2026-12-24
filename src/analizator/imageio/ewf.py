@@ -1,11 +1,13 @@
 """E01/Ex01 (EWF) image source on top of libewf's pyewf. Read-only (SPEC 4.1)."""
+import struct
 import threading
 import zlib
-from contextlib import suppress
+from contextlib import closing, suppress
 from types import ModuleType, TracebackType
 from typing import Any
 
 from analizator.contracts.types import ImageInfo
+from analizator.imageio.blob import Blob, FileBlob
 
 EWF1 = b"EVF\x09\x0d\x0a\xff\x00"
 EWF2 = b"EVF2\x0d\x0a\x81\x00"
@@ -17,10 +19,26 @@ class EwfReadError(RuntimeError):
     """The requested range remains unreadable after retry."""
 
 
-def _terminal_section(blob: Any) -> str:
-    """Check only the last EWF1 descriptor. This does not verify the image."""
+class EwfIncompleteSetError(ValueError):
+    """The last supplied segment explicitly requires a successor."""
+
+
+def _terminal_section(blob: Blob, fmt: str = "e01") -> str:
+    """Recognize a terminal descriptor, without claiming integrity or guessing missing names."""
+    if fmt == "ex01":
+        offset = blob.size - 64
+        if offset < 32 or blob.pread(8, 0) != EWF2:
+            return "unknown"
+        desc = blob.pread(64, offset)
+        if len(desc) != 64 or zlib.adler32(desc[:60]) != int.from_bytes(desc[60:], "little"):
+            return "unknown"
+        kind, flags, previous, data_size, descriptor_size, padding = struct.unpack_from("<IIQQII", desc)
+        if (flags or (previous != 0 and not 32 <= previous < offset)
+                or data_size or descriptor_size != 64 or padding):
+            return "unknown"
+        return {0x0D: "next", 0x0F: "done"}.get(kind, "unknown")
     offset = blob.size - 76
-    if offset < 13:
+    if offset < 13 or blob.pread(8, 0) != EWF1:
         return "unknown"
     desc = blob.pread(76, offset)
     if (len(desc) != 76 or int.from_bytes(desc[16:24], "little") != offset
@@ -73,7 +91,7 @@ class EwfImage:
     """Media data of an EWF image set: a path (segments found by pyewf.glob) or, in the worker,
     the segment files as Blobs served by the parent (T-037d)."""
 
-    def __init__(self, path: str | list[Any], fmt: str = "e01", ewf: Any = None) -> None:
+    def __init__(self, path: str | list[Blob], fmt: str = "e01", ewf: Any = None) -> None:
         self._ewf = ewf or load_pyewf()
         self._fmt = fmt
         self._lock = threading.Lock()
@@ -82,6 +100,7 @@ class EwfImage:
         if isinstance(path, str) and not self._names:
             raise FileNotFoundError(path)
         self._blobs = [] if isinstance(path, str) else path
+        self._check_segment_end()
         self._h: Any = self._open()
         try:
             self._size = int(self._h.get_media_size())
@@ -89,6 +108,21 @@ class EwfImage:
         except Exception:
             self.close()
             raise
+
+    def _check_segment_end(self) -> None:
+        if self._names:
+            end = "unknown"
+            with suppress(OSError), closing(FileBlob(self._names[-1], regular_only=True)) as last:
+                end = _terminal_section(last, self._fmt)
+        elif self._blobs:
+            end = _terminal_section(self._blobs[-1], self._fmt)
+        else:
+            return
+        if end == "next":
+            raise EwfIncompleteSetError(
+                f"{self._fmt.upper()}: incomplete segment set; last supplied file advertises "
+                "a following segment. Supply all parts in the same folder and open the first one."
+            )
 
     def _open(self) -> Any:
         handle = self._ewf.handle()
@@ -137,10 +171,11 @@ class EwfImage:
                     fresh.close()
             count = len(self._names) or len(self._blobs)
             detail = ""
-            if self._blobs and self._fmt == "e01":
+            if self._blobs:
                 with suppress(OSError, ValueError, AttributeError, RuntimeError):
                     last = self._blobs[-1]
-                    detail = f" E01 end={_terminal_section(last)}, last file={last.size} B, media={self._size} B."
+                    detail = (f" {self._fmt.upper()} end={_terminal_section(last, self._fmt)}, "
+                              f"last file={last.size} B, media={self._size} B.")
             raise EwfReadError(f"EWF read failed at offset {pos} ({pos:#x}), segments: {count}.{detail} "
                                f"Verify E01/Ex01 segments and image integrity. This is an image I/O error. "
                                f"{exc}") from exc

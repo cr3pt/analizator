@@ -3,10 +3,10 @@ import struct
 import unittest
 import zlib
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 from analizator.fs.bitlocker_meta import FVE_SIG, read
-from analizator.imageio.ewf import EwfReadError, _terminal_section
+from analizator.imageio.ewf import EWF1, EwfReadError, _terminal_section
 
 
 def source(copies):
@@ -48,8 +48,31 @@ class Copies(unittest.TestCase):
         offset = 5_770_000_000 - 76
         for tag in (b"next", b"done"):
             desc = struct.pack("<16sQQ40x", tag, offset, 76)
-            blob = SimpleNamespace(size=offset + 76, pread=Mock(return_value=desc + struct.pack("<I", zlib.adler32(desc))))
+            blob = SimpleNamespace(size=offset + 76, pread=Mock(
+                side_effect=[EWF1, desc + struct.pack("<I", zlib.adler32(desc))]))
             self.assertEqual(_terminal_section(blob), tag.decode())
-            blob.pread.assert_called_once_with(76, offset)
-            blob.pread.return_value = desc + bytes(4)
+            self.assertEqual(blob.pread.call_args_list, [call(8, 0), call(76, offset)])
+            blob.pread.side_effect = [EWF1, desc + bytes(4)]
             self.assertEqual(_terminal_section(blob), "unknown")
+
+
+class Ex01End(unittest.TestCase):
+    def test_only_valid_continuation_descriptor_rejects_set(self):
+        from analizator.imageio.ewf import EWF2, EwfImage, EwfIncompleteSetError
+
+        header = EWF2 + bytes(24)
+        for tag, checksum_ok, desc_size, expected in (
+            (0x0D, True, 64, "next"),
+            (0x0F, True, 64, "done"),
+            (0x0D, False, 64, "unknown"),
+            (0x0D, True, 63, "unknown"),
+        ):
+            marker = struct.pack("<IIQQII28x", tag, 0, 0, 0, desc_size, 0)
+            raw = header + marker + struct.pack("<I", zlib.adler32(marker) ^ (not checksum_ok))
+            blob = SimpleNamespace(size=len(raw), pread=lambda n, off, raw=raw: raw[off:off + n])
+            self.assertEqual(_terminal_section(blob, "ex01"), expected)
+            if expected == "next":
+                decoder = Mock()
+                with self.assertRaisesRegex(EwfIncompleteSetError, "EX01: incomplete"):
+                    EwfImage([blob], "ex01", ewf=decoder)
+                decoder.handle.assert_not_called()

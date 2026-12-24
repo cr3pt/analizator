@@ -49,7 +49,7 @@ class Retry(unittest.TestCase):
     def test_seek_reopens_and_reads_aligned_chunks(self):
         first, fresh = Handle(True), Handle(False)
         ewf = SimpleNamespace(handle=Mock(side_effect=[first, fresh]))
-        with EwfImage([object(), object()], ewf=ewf) as img:
+        with EwfImage([SimpleNamespace(size=0)] * 2, ewf=ewf) as img:
             self.assertEqual(img.read_at(OFFSET, 50000), data(OFFSET, 50000))
             self.assertTrue(first.closed)
             self.assertIsNot(first.files[0], fresh.files[0])
@@ -61,7 +61,7 @@ class Retry(unittest.TestCase):
         for failure in (True, "empty"):
             handles = [Handle(failure), Handle(failure)]
             ewf = SimpleNamespace(handle=Mock(side_effect=handles))
-            with EwfImage([object()], ewf=ewf) as img:
+            with EwfImage([SimpleNamespace(size=0)], ewf=ewf) as img:
                 with self.assertRaisesRegex(RuntimeError, r"EWF read failed at offset 5050945536"):
                     img.read_at(OFFSET, 512)
             self.assertEqual(ewf.handle.call_count, 2)

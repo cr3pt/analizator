@@ -90,3 +90,52 @@ def test_reference_media(kind):
         if isinstance(image, EwfImage):
             for algo, value in image.stored_hashes().items():
                 assert getattr(hashes, algo) == value
+
+
+@pytest.mark.parametrize("removed", [1, -1], ids=["middle", "tail"])
+def test_missing_segment_rejected_before_partition_scan(tmp_path, monkeypatch, capsys, removed):
+    pytest.importorskip("pyewf")
+    from analizator import isolated, partitions
+    from analizator.cli import main
+    from analizator.imageio.ewf import EwfIncompleteSetError
+    from analizator.ipc.messages import ReadRequest
+    from analizator.worker import supervisor
+    from analizator.worker.tasks import image
+
+    path = str(tmp_path / "incomplete.E01")
+    media = random.Random(261).randbytes(3 << 20)
+    writer = EwfWriter(path, len(media), segment_size=1 << 20)
+    writer.write(media)
+    names = writer.finish(hashlib.md5(media).hexdigest(), hashlib.sha1(media).hexdigest())
+    assert len(names) >= 3
+    Path(names[removed]).unlink()
+    with pytest.raises(EwfIncompleteSetError, match="following segment"):
+        open_image(path)
+
+    class Loopback:
+        def __init__(self, handler):
+            self.handler = handler
+
+        def stat(self, index):
+            return self.handler.stat(index)
+
+        def read(self, offset, length, index):
+            return self.handler(ReadRequest(0, offset, length, file=index))
+
+    def run_worker(task, limits, handler, *, params, sandbox, secret):
+        assert task == isolated.TASK and sandbox is True
+        with pytest.raises(EwfIncompleteSetError) as err:
+            image.run(Loopback(handler), params, secret)
+        return supervisor.WorkerResult("failed", errors=(str(err.value),))
+
+    def unexpected_scan(*args):
+        pytest.fail("partition scan started on an incomplete image")
+
+    # Exercise the production reader and parent handler in-process, not OS isolation.
+    monkeypatch.setattr(supervisor, "run_worker", run_worker)
+    monkeypatch.setattr(partitions, "scan", unexpected_scan)
+    monkeypatch.setattr(isolated, "require_worker_sandbox", lambda: None)
+    assert main(["partitions", path, "--json"]) == 1
+    result = capsys.readouterr()
+    assert "E01: incomplete segment set" in result.err
+    assert result.out == ""
