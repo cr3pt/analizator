@@ -8,6 +8,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from analizator.contracts.types import FileEntry, Partition
+from analizator.fs.export_xattr import ExportXattr, XattrRef
 from analizator.fs.ext_xattr import ExtXattrError, ExtXattrs
 
 if TYPE_CHECKING:
@@ -250,29 +251,52 @@ class TskFileSystem:
             return bytes(f.read_random(0, n, attr.info.type, attr.info.id)) if n else b""
         return None
 
+    def _named_attr_refs(self, f: Any, *, hfs_only: bool = False) -> Iterator[XattrRef]:
+        rsrc = getattr(self._tsk, "TSK_FS_ATTR_TYPE_HFS_RSRC", 0x1101)
+        extended = getattr(self._tsk, "TSK_FS_ATTR_TYPE_HFS_EXT_ATTR", -1)
+        for attr in f:
+            kind, ident, raw = attr.info.type, attr.info.id, attr.info.name
+            if hfs_only and kind not in (rsrc, extended):
+                continue
+            if kind == rsrc and (raw or hfs_only):
+                key = "com.apple.ResourceFork"
+            elif raw:
+                key = raw.decode("utf-8", "backslashreplace") if isinstance(raw, bytes) else str(raw)
+            else:
+                continue
+            if hfs_only or key != "$I30":
+                yield XattrRef(key, int(attr.info.size),
+                               lambda n, t=kind, i=ident: f.read_random(0, n, t, i))
+
     def xattrs(self, path: str) -> dict[str, bytes]:
         f = self._open(path)
-        out: dict[str, bytes] = {}
-        for attr in f:
-            raw = attr.info.name
-            if not raw:
-                continue
-            key = raw.decode("utf-8", "backslashreplace") if isinstance(raw, bytes) else str(raw)
-            if attr.info.type == getattr(self._tsk, "TSK_FS_ATTR_TYPE_HFS_RSRC", 0x1101):
-                key = "com.apple.ResourceFork"  # same name as APFS (libfsapfs) and the macOS xattr API
-            if key == "$I30":
-                continue
-            n = min(int(attr.info.size), MAX_ATTR)
-            out[key] = bytes(f.read_random(0, n, attr.info.type, attr.info.id)) if n else b""
+        out = {ref.name: ref.preview(MAX_ATTR) for ref in self._named_attr_refs(f)}
         if self.fs_type.startswith("ext") and f.info.meta is not None:
             out.update(self._ext_xattrs(path, int(f.info.meta.addr)))
         return out
 
+    def export_xattrs(self, entry: FileEntry, maximum: int) -> Iterator[ExportXattr]:
+        """Only ext and HFS+ xattrs, not NTFS named data or structural attributes."""
+        if self.fs_type == "hfs":
+            for ref in self._named_attr_refs(self._open(entry.path), hfs_only=True):
+                yield ref.export(maximum)
+            return
+        if self.fs_type not in ("ext2", "ext3", "ext4"):
+            return
+        for attr in self._ext_reader().for_export(entry.inode).values():
+            if attr.size > maximum:
+                yield ExportXattr(attr.name, attr.size, None, f"xattr larger than {maximum} bytes")
+            else:
+                yield attr
+
+    def _ext_reader(self) -> ExtXattrs:
+        if self._ext is None:
+            self._ext = ExtXattrs(self._src, self._offset)
+        return self._ext
+
     def _ext_xattrs(self, path: str, inode: int) -> dict[str, bytes]:
         try:
-            if self._ext is None:
-                self._ext = ExtXattrs(self._src, self._offset)
-            return self._ext.read(inode)
+            return self._ext_reader().read(inode)
         except ExtXattrError as exc:
             self.errors.append(f"xattrs of {path}: {exc}")
             return {}

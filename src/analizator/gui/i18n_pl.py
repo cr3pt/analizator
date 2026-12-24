@@ -372,6 +372,7 @@ PL: dict[str, str] = {
     "not in disk history": "brak w historii na dysku",
     # T-064 export and hash list
     "Export files...": "Eksportuj pliki...", "Hash list...": "Lista hashy...", "Export...": "Eksportuj...",
+    "Include extended attributes (ext2/3/4, APFS, HFS+)": "Dołącz atrybuty rozszerzone (ext2/3/4, APFS, HFS+)",
     "Include NTFS alternate data streams (ADS)": "Dołącz alternatywne strumienie danych NTFS (ADS)",
     "Export files": "Eksport plików", "Include subfolders": "Z podfolderami",
     "Keep names (cleaned; default: numbered .bin files and a manifest)":

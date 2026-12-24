@@ -117,7 +117,7 @@ def test_evidence_paths_in_dialogs_are_plain_text(qapp, monkeypatch):
     parent.deleteLater()
 
 
-def test_gui_export_ads_opt_in(qapp, monkeypatch):
+def test_gui_export_metadata_opt_in(qapp, monkeypatch):
     from types import SimpleNamespace
 
     from PySide6.QtWidgets import QWidget
@@ -134,11 +134,13 @@ def test_gui_export_ads_opt_in(qapp, monkeypatch):
     def select(parent_arg, path, is_dir):
         dialog = actual(parent, path, is_dir)
         assert not dialog.include_ads.isChecked()
+        assert not dialog.include_xattrs.isChecked()
         dialog.include_ads.setChecked(True)
+        dialog.include_xattrs.setChecked(True)
         return dialog
 
     actual = export_flow.ExportDialog
     monkeypatch.setattr(actual, "exec", lambda self: 1)
     monkeypatch.setattr(export_flow, "ExportDialog", select)
     assert export_flow.export_selected(win) == 0
-    assert captured[0].args[-3:] == ("--path", "/a.txt", "--include-ads")
+    assert captured[0].args[-4:] == ("--path", "/a.txt", "--include-ads", "--include-xattrs")

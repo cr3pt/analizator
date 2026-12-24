@@ -15,6 +15,7 @@ from analizator.fs.apfs_decmpfs import UF_COMPRESSED, DecmpfsError, decmpfs_size
 from analizator.fs.apfs_obj import ApfsFormatError
 from analizator.fs.apfs_snap import ApfsContainer, Snapshot
 from analizator.fs.apfs_tree import ROOT_INO, XATTR_STREAM, FsTree, Inode, Records
+from analizator.fs.export_xattr import ExportXattr
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import ImageSource
@@ -151,11 +152,14 @@ class ApfsSnapshotFileSystem:
         flags, data = rec.xattrs[name]
         if not flags & XATTR_STREAM:
             return data[offset:offset + n]
+        oid, size = self._attribute_extent(name, data)
+        return self.tree.read_stream(oid, size, offset, n)
+
+    @staticmethod
+    def _attribute_extent(name: str, data: bytes) -> tuple[int, int]:
         if len(data) < 16:
             raise ApfsFormatError(f"xattr {name}: bad stream reference")
-        oid = int.from_bytes(data[:8], "little")
-        size = int.from_bytes(data[8:16], "little")
-        return self.tree.read_stream(oid, size, offset, n)
+        return int.from_bytes(data[:8], "little"), int.from_bytes(data[8:16], "little")
 
     def xattrs(self, path: str) -> dict[str, bytes]:
         _, rec = self._resolve(path)
@@ -165,6 +169,16 @@ class ApfsSnapshotFileSystem:
                 continue
             out[name] = self._xattr_data(rec, name, 0, MAX_ATTR)
         return out
+
+    def export_xattrs(self, entry: FileEntry, maximum: int) -> Iterator[ExportXattr]:
+        _, rec = self._resolve(entry.path)
+        for name, (flags, data) in rec.xattrs.items():
+            try:
+                size = self._attribute_extent(name, data)[1] if flags & XATTR_STREAM else len(data)
+            except ApfsFormatError as exc:
+                yield ExportXattr(name, 0, None, str(exc)[:300])
+                continue
+            yield ExportXattr.read(name, size, maximum, lambda n, key=name: self._xattr_data(rec, key, 0, n))
 
     def meta_tree(self) -> FsTree:
         return self.tree
