@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 
 from analizator.case_evidence_status import path_availability
 from analizator.case_index import Volume
+from analizator.cli_output import format_import_counts
 from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
 from analizator.gui import actions, i18n, jobs, known_view, runner, theme, view_state
@@ -737,7 +738,17 @@ class MainWindow(QMainWindow):
     def _scan_done(self, bg: BackgroundJob, code: int, then: Callable[[int], object] | None,
                    intercept: Callable[[BackgroundJob, int], bool] | None = None) -> None:
         self._log(f"[{bg.job.title}]")
+        import_text = ""
+        displayed = []
         for line in bg.output:
+            if bg.job.args[:1] == ("import-detections",):
+                try:
+                    parsed = json.loads(line)
+                    if isinstance(parsed, dict):
+                        import_text = line = format_import_counts(parsed, tr)
+                except (ValueError, RecursionError):
+                    pass  # Keep original error or diagnostic output.
+            displayed.append(line)
             self._log(line)
         self._log(f"exit {code}\n")
         if intercept is not None and intercept(bg, code):
@@ -752,12 +763,16 @@ class MainWindow(QMainWindow):
             m = re.search(r"artifacts=(\d+) errors=(\d+)", "\n".join(bg.output))
             found = f": {m[1]} {tr('artifacts')}, {m[2]} {tr('errors')}" if m else ""
             label = tr("partial results") if m and m[2] != "0" else tr("done")
-            self.scan_status.ended(f"{title}: {label}{found}", same_case)
+            if import_text:
+                found = f" ({tr('summary in Log')})"
+            self.scan_status.ended(f"{tr(title)}: {label}{found}", same_case)
+            if import_text:
+                self.scan_status.text.setToolTip(import_text)
         elif code == runner.CANCELLED:
             self.scan_status.ended(f"{title}: {tr('cancelled')}", False)
         else:
             self.scan_status.ended(f"{title}: {tr('failed')} (exit {code})", False)
-            tail = "\n".join(bg.output[-15:])
+            tail = "\n".join(displayed[-15:])
             saved = self.diagnostic_log.failed_scan(self.scan_case, code)
             if saved:
                 self._log(saved)

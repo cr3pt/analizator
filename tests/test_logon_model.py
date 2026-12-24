@@ -40,7 +40,7 @@ class TestPaths(TestCase):
                          ("correlate", "--case", "case A", "--examiner", "exam", "--window", "20",
                           "--threshold", "3"))
         self.assertEqual(jobs.detections_job("c", None, "chainsaw", "a b.json").args,
-                         ("import-detections", "--case", "c", "--engine", "chainsaw", "--input", "a b.json"))
+                         ("import-detections", "--case", "c", "--engine", "chainsaw", "--input", "a b.json", "--json"))
 
     def test_multiple_hosts_window(self):
         from analizator.detect.logons import correlate

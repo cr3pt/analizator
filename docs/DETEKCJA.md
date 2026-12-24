@@ -64,6 +64,17 @@ Importer szuka jednego żywego rekordu o zgodnym komputerze, kanale, EventID i n
 
 Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Ponowny import identycznego pliku tym samym silnikiem pomija istniejące pozycje. Zmieniony eksport jest nowym źródłem. Dla Chainsaw pewne powtórzenia z wcześniejszego eksportu można dodatkowo pominąć (patrz poniżej). Wspólny UUID reguły i ID artefaktu dają wspólny group_key. Licznik shared_rule_event pokazuje kolejne trafienia w takiej grupie. Zachowujemy osobne artefakty external_detection. Import wykonaj po skanie EVTX, ponieważ ponowny import nie zmienia wcześniejszych powiązań.
 
+### Liczniki importu
+
+Podsumowanie w terminalu i w zakładce **Log** po imporcie w GUI podaje osobno:
+powtórzone pozycje identycznego eksportu (`duplicates_exact`), potwierdzone
+powtórzenia z innego eksportu Chainsaw (`duplicates_incremental`) oraz
+wyniki bez pewnego powiązania z EVTX (`unlinked`). Licznik `linked` i licznik
+`unlinked` dotyczą wyników w całym odczytanym eksporcie, także powtórzeń,
+nie tylko wpisów zapisanych w tej próbie. Podsumowania alertów Zircolite
+(`correlation_summaries`) nie są zdarzeniami i nie zwiększają `unlinked`;
+ich członkowie są liczeni osobno.
+
 ### Zapis importu
 
 Jeden import zapisuje wszystkie nowe trafienia w tej samej transakcji SQLite.

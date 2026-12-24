@@ -1,5 +1,6 @@
 """Text-only CLI output. Keep structured records intact for machine consumers."""
 import sys
+from collections.abc import Callable, Mapping
 from typing import Any, TextIO
 
 
@@ -26,3 +27,19 @@ class _Terminal:
 def structured_stdout() -> Any:
     """Raw stdout for files and pipes, a neutralising wrapper when a person reads it directly."""
     return _Terminal(sys.stdout) if sys.stdout.isatty() else sys.stdout
+
+
+def format_import_counts(summary: Mapping[str, object], translate: Callable[[str], str] = str) -> str:
+    """The terminal and GUI show the same counters; only their fixed labels are translated."""
+    stored = ("would_store", "Would store") if summary.get("preview") is True else ("stored", "Stored")
+    fields = (
+        ("found", "Findings in export"), stored, ("linked", "Linked to EVTX"),
+        ("unlinked", "Without confirmed EVTX link"), ("correlation_summaries", "Correlation summaries"),
+        ("duplicates_exact", "Repeated export positions"),
+        ("duplicates_incremental", "Confirmed overlap with earlier exports"),
+        ("skipped_rows", "Skipped rows"),
+    )
+    counts = [summary.get(key) for key, _ in fields]
+    if any(type(n) is not int or n < 0 for n in counts):
+        raise ValueError("invalid import summary counters")
+    return "; ".join(f"{translate(label)}: {n}" for (_, label), n in zip(fields, counts, strict=True))

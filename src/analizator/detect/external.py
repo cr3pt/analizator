@@ -346,9 +346,12 @@ def plan_import(engine: str, hits: list[Artifact], prior: list[Record]) -> Impor
 
 
 def import_summary(parsed: ParsedExport, plan: ImportPlan, *, stored: int, audit_ok: bool) -> Record:
+    summaries = sum(art.data.get("detection_kind") == "correlation_summary" for art in parsed.artifacts)
+    linked = sum("artifact_id" in art.data for art in parsed.artifacts)
     return {
         **parsed.provenance, "found": len(parsed.artifacts), "skipped_rows": parsed.skipped,
-        "linked": sum("artifact_id" in art.data for art in parsed.artifacts), "shared_rule_event": plan.shared_rule_event,
+        "linked": linked, "unlinked": len(parsed.artifacts) - summaries - linked,
+        "correlation_summaries": summaries, "shared_rule_event": plan.shared_rule_event,
         "duplicates_exact": plan.duplicates_exact, "duplicates_incremental": plan.duplicates_incremental,
         "stored": stored, "audit_ok": audit_ok,
     }

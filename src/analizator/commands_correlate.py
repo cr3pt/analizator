@@ -5,6 +5,7 @@ import json
 from html import escape
 from itertools import chain, groupby
 
+from analizator.cli_output import format_import_counts
 from analizator.detect.logons import Result, correlate
 from analizator.private_output import private_opener
 
@@ -124,9 +125,8 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
         case, db, res, _ = _open(a, "import-detections", recover_head=True)
     try:
         parsed = external.parse_export(a.engine, raw, db.iter_evtx(), str(path), allow_empty=a.preview)
-        results, skipped = parsed.artifacts, parsed.skipped
         plan = (db.append_external_results(parsed, actor=case.examiner, target=str(path)) if case
-                else external.plan_import(a.engine, results, db.artifacts(external.KIND)))
+                else external.plan_import(a.engine, parsed.artifacts, db.artifacts(external.KIND)))
         summary = external.import_summary(parsed, plan, stored=len(plan.new) if case else 0, audit_ok=res.ok)
         if a.preview:
             summary.update(preview=True, would_store=len(plan.new) if res.ok else 0,
@@ -138,15 +138,11 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
         raise ValueError(f"cannot {action} the case database: {exc}") from exc
     finally:
         db.close()
-    overlap = plan.duplicates_incremental
-    dedup = f", {overlap} already known from earlier exports" if overlap else ""
     if a.json:
         print(json.dumps(summary))
     else:
-        stored = f"{summary['would_store']} would be stored" if a.preview else f"{summary['stored']} new"
         reasons = ", ".join(f"{key}: {value}" for key, value in sorted(parsed.skipped_reasons.items()))
         suffix = f" ({reasons})" if a.preview and reasons else ""
         prefix = "Preview (no writes): " if a.preview else ""
-        print(f"{prefix}{len(results)} findings, {stored}, {summary['linked']} linked, {skipped} skipped"
-              + suffix + dedup + ("" if res.ok else " (audit chain BROKEN)"))
+        print(prefix + format_import_counts(summary) + suffix + ("" if res.ok else " (audit chain BROKEN)"))
     return EXIT_OK if res.ok else EXIT_INTEGRITY
