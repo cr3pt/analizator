@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -15,6 +16,7 @@ MAX_BYTES = 16 * 1024 * 1024
 KIND = "external_detection"
 Record = dict[str, Any]
 Locator = tuple[str, str, int, int]
+IncrementalKey = tuple[str, int, Locator, int, str, str]  # rule, case ID, event, time, kind, level
 Lookup = tuple[Locator, int | None]  # None selects the legacy lookup without a timestamp.
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _RFC3339 = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.([0-9]{1,9}))?(Z|[+-]\d{2}:\d{2})", re.ASCII)
@@ -180,3 +182,64 @@ def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple
                 pass
         out.append(Artifact("detect.external", KIND, source, link[1] if link else None, data))
     return out, skipped
+
+
+def _chainsaw_identity(data: Record, timestamp_ns: object) -> IncrementalKey | None:
+    """Only proven rule/event matches can survive a change of export bytes."""
+    if data.get("engine") != "chainsaw" or type(timestamp_ns) is not int:
+        return None
+    target, locator = data.get("artifact_id"), data.get("locator")
+    kind = data.get("detection_kind", "individual")
+    if (type(target) is not int or target <= 0 or kind not in ("individual", "aggregate")
+            or not isinstance(locator, (tuple, list)) or len(locator) != 4):
+        return None
+    host, channel, event, record = locator
+    if not isinstance(host, str) or not host or not isinstance(channel, str) or not channel:
+        return None
+    if type(event) is not int or type(record) is not int:
+        return None
+    if _nanoseconds(_str(data.get("source_time"))) != timestamp_ns:
+        return None
+    try:
+        uid = UUID(_str(data.get("rule_id")))
+    except ValueError:
+        return None
+    if not uid.int:
+        return None
+    return str(uid), target, (host, channel, event, record), timestamp_ns, kind, _str(data.get("level")).casefold()
+
+
+def new_detections(engine: str, hits: list[Artifact], prior: list[Record]) -> tuple[list[Artifact], int, int]:
+    """Filter exact export positions and confirmed overlap with earlier Chainsaw exports."""
+    existing = {r["data"].get("key") for r in prior}
+    known: set[IncrementalKey] = set()
+    if engine == "chainsaw":
+        seen: set[tuple[IncrementalKey, str]] = set()
+        ambiguous: set[IncrementalKey] = set()
+        for row in prior:
+            if row["module"] != "detect.external":
+                continue
+            data = row["data"]
+            key = _chainsaw_identity(data, row["timestamp_ns"])
+            digest = _str(data.get("sha256"))
+            if key is None or not digest:
+                continue
+            pair = key, digest
+            if pair in seen:
+                ambiguous.add(key)
+            seen.add(pair)
+            known.add(key)
+        known.difference_update(ambiguous)
+    identities = ([_chainsaw_identity(hit.data, hit.timestamp_ns) for hit in hits] if known
+                  else [None] * len(hits))
+    counts = Counter(k for k in identities if k is not None)
+    new = []
+    exact = overlap = 0
+    for hit, key in zip(hits, identities, strict=True):
+        if hit.data["key"] in existing:
+            exact += 1
+        elif key is not None and key in known and counts[key] == 1:
+            overlap += 1
+        else:
+            new.append(hit)
+    return new, exact, overlap
