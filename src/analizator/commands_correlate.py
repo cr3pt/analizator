@@ -87,7 +87,26 @@ def cmd_correlate(a: argparse.Namespace) -> int:
     return EXIT_OK if res.ok else EXIT_INTEGRITY
 
 
+def _open_import_preview(case_path: str | None):
+    import sqlite3
+    from pathlib import Path
+
+    from analizator.audit import verify
+    from analizator.casedb import CaseDB
+
+    if not case_path:
+        raise ValueError("--case is required for import-detections")
+    case = Path(case_path)
+    res = verify(str(case / "audit.jsonl"))
+    try:
+        db = CaseDB(str(case / "case.db"), readonly=True)
+    except sqlite3.Error as exc:
+        raise ValueError(f"cannot preview the case database: {exc}") from exc
+    return None, db, res
+
+
 def cmd_import_detections(a: argparse.Namespace) -> int:
+    import sqlite3
     from pathlib import Path
 
     from analizator.commands import EXIT_INTEGRITY, EXIT_OK
@@ -99,9 +118,12 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
         raise ValueError("expected an exported JSON file")
     with path.open("rb") as fh:
         raw = fh.read(external.MAX_BYTES + 1)
-    case, db, res, _ = _open(a, "import-detections")
+    if a.preview:
+        case, db, res = _open_import_preview(a.case)
+    else:
+        case, db, res, _ = _open(a, "import-detections")
     try:
-        parsed = external.parse_export(a.engine, raw, db.iter_evtx(), str(path))
+        parsed = external.parse_export(a.engine, raw, db.iter_evtx(), str(path), allow_empty=a.preview)
         results, skipped = parsed.artifacts, parsed.skipped
         prior = db.artifacts(external.KIND)
         groups = {r["data"].get("group_key") for r in prior}
@@ -118,14 +140,28 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
             "duplicates_exact": duplicates_exact, "duplicates_incremental": duplicates_incremental,
             "stored": len(new) if case else 0, "audit_ok": res.ok,
         }
+        if a.preview:
+            summary.update(preview=True, would_store=len(new) if res.ok else 0,
+                           skipped_reasons=parsed.skipped_reasons)
         if case:
             for art in new:
                 db.add_artifact(art)
             case.audit.append(case.examiner, "import_detections", str(path),
                               sha256=parsed.provenance["sha256"], details=summary)
+    except sqlite3.Error as exc:
+        if not a.preview:
+            raise
+        raise ValueError(f"cannot preview the case database: {exc}") from exc
     finally:
         db.close()
     dedup = f", {duplicates_incremental} already known from earlier exports" if duplicates_incremental else ""
-    print(json.dumps(summary) if a.json else f"{len(results)} findings, {summary['stored']} new, "
-          f"{summary['linked']} linked, {skipped} skipped" + dedup + ("" if res.ok else " (audit chain BROKEN)"))
+    if a.json:
+        print(json.dumps(summary))
+    else:
+        stored = f"{summary['would_store']} would be stored" if a.preview else f"{summary['stored']} new"
+        reasons = ", ".join(f"{key}: {value}" for key, value in sorted(parsed.skipped_reasons.items()))
+        suffix = f" ({reasons})" if a.preview and reasons else ""
+        prefix = "Preview (no writes): " if a.preview else ""
+        print(f"{prefix}{len(results)} findings, {stored}, {summary['linked']} linked, {skipped} skipped"
+              + suffix + dedup + ("" if res.ok else " (audit chain BROKEN)"))
     return EXIT_OK if res.ok else EXIT_INTEGRITY

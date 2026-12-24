@@ -148,15 +148,14 @@ def _lookup(locator: Locator | None, hit: Hit) -> Lookup | None:
     return (locator, stamp) if stamp is not None else None
 
 
-def _records(text: str, grouped_json: bool) -> Iterator[Record]:
+def _records(text: str, grouped_json: bool) -> Iterator[object]:
     try:
         if grouped_json:
-            for item in json.loads(text):
-                yield _object(item)
+            yield from json.loads(text)
         else:
             for line in text.split("\n"):
                 if line.strip():
-                    yield _object(json.loads(line))
+                    yield json.loads(line)
     except RecursionError as exc:
         raise ValueError("excessive JSON nesting") from exc
 
@@ -166,9 +165,11 @@ class ParsedExport:
     artifacts: list[Artifact]
     skipped: int
     provenance: Record
+    skipped_reasons: dict[str, int]
 
 
-def parse_export(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> ParsedExport:
+def parse_export(engine: str, raw: bytes, rows: Iterable[Record], source: str,
+                 *, allow_empty: bool = False) -> ParsedExport:
     if len(raw) > MAX_BYTES:
         raise ValueError("export exceeds 16 MiB")
     if engine not in PARSER_VERSIONS:
@@ -183,11 +184,22 @@ def parse_export(engine: str, raw: bytes, rows: Iterable[Record], source: str) -
                   "engine_version": None, "sha256": digest}
     pending: list[tuple[int, int, int | None, Hit, Locator | None, Lookup | None, str]] = []
     index: dict[Lookup, tuple[int, int | None] | None] = {}
-    skipped = 0
+    skipped: Counter[str] = Counter()
     for i, row in enumerate(_records(text, grouped_json)):
+        if not isinstance(row, dict):
+            skipped["not_an_object"] += 1
+            continue
         accepted = False
+        reason = None
         for j, hit in enumerate(_events(engine, row, grouped_json)):
-            if hit is None or not hit.title or (not hit.event and hit.correlation_summary is None):
+            if hit is None:
+                reason = reason or "unsupported_correlation_shape"
+                continue
+            if not hit.title:
+                reason = reason or "missing_rule_title"
+                continue
+            if not hit.event and hit.correlation_summary is None:
+                reason = reason or "missing_event"
                 continue
             accepted = True
             for member, finding in _with_members(hit):
@@ -201,8 +213,8 @@ def parse_export(engine: str, raw: bytes, rows: Iterable[Record], source: str) -
                 if len(pending) > 50000:
                     raise ValueError("more than 50000 detections in one export")
         if not accepted:
-            skipped += 1
-    if not pending:
+            skipped[reason or "no_supported_detection"] += 1
+    if not pending and not allow_empty:
         raise ValueError("no supported detections for the selected engine")
     seen: set[Lookup] = set()
     if index:
@@ -243,7 +255,7 @@ def parse_export(engine: str, raw: bytes, rows: Iterable[Record], source: str) -
             except ValueError:
                 pass
         out.append(Artifact("detect.external", KIND, source, link[1] if link else None, data))
-    return ParsedExport(out, skipped, provenance)
+    return ParsedExport(out, skipped.total(), provenance, dict(skipped))
 
 
 def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple[list[Artifact], int]:

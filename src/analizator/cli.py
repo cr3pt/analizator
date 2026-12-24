@@ -263,6 +263,7 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument("--engine", required=True, choices=["hayabusa", "chainsaw", "zircolite"])
     imp.add_argument("--input", required=True, help="JSON array or JSONL file")
     imp.add_argument("--json", action="store_true")
+    imp.add_argument("--preview", action="store_true", help="preview links and skips without writing to the case")
     imp.set_defaults(func=commands_correlate.cmd_import_detections)
 
     cr = sub.add_parser("correlate", parents=[case], help="correlate Windows network logons in a case")
