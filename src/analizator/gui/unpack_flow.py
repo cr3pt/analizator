@@ -9,11 +9,11 @@ from collections.abc import Callable
 from pathlib import Path
 from sys import platform
 
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from analizator.gui import jobs, runner
 from analizator.gui import unpack_model as um
-from analizator.gui.dialogs import ask_text, ask_yes
+from analizator.gui.dialogs import ask_text, ask_yes, pick_dir
 from analizator.gui.i18n import tr
 from analizator.private_output import unpack_folder
 
@@ -33,7 +33,7 @@ def confirm(parent: QWidget, archive: str, fmt: str) -> bool:
 
 def choose_output(parent: QWidget, archive: str) -> str | None:
     """The CLI remains responsible for validating the selected destination."""
-    folder = QFileDialog.getExistingDirectory(
+    folder = pick_dir(
         parent, tr("Choose a local NTFS folder for unpacking"), str(unpack_folder(archive))
     )
     return str(Path(folder).absolute()) if folder else None

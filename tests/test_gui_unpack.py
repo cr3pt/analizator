@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from analizator import cli
-from analizator.gui import jobs
+from analizator.gui import dialogs, jobs
 from analizator.gui import unpack_model as um
 from analizator.private_output import unpack_folder
 
@@ -192,7 +192,13 @@ def test_windows_flow_accepts_only_the_chosen_folder(qapp, tmp_path, monkeypatch
         (folder / "disk.raw").write_bytes(bytes(4096))
     parent = QWidget()
     monkeypatch.setattr(unpack_flow, "platform", "win32")
-    monkeypatch.setattr(unpack_flow.QFileDialog, "getExistingDirectory", lambda *args: str(chosen))
+    def select_folder(_parent, _title, _start, options):
+        assert options & dialogs.QFileDialog.Option.DontUseNativeDialog
+        assert options & dialogs.QFileDialog.Option.ShowDirsOnly
+        return str(chosen)
+
+    monkeypatch.setattr(dialogs, "_last", {"dir": ""})
+    monkeypatch.setattr(dialogs.QFileDialog, "getExistingDirectory", select_folder)
     monkeypatch.setattr(unpack_flow.QMessageBox, "warning", lambda *args: None)
 
     def run(job):
@@ -212,7 +218,7 @@ def test_windows_flow_accepts_only_the_chosen_folder(qapp, tmp_path, monkeypatch
 def test_windows_cancelled_folder_does_not_run_job(qapp, tmp_path, monkeypatch):
     parent = QWidget()
     monkeypatch.setattr(unpack_flow, "platform", "win32")
-    monkeypatch.setattr(unpack_flow.QFileDialog, "getExistingDirectory", lambda *args: "")
+    monkeypatch.setattr(dialogs.QFileDialog, "getExistingDirectory", lambda *args: "")
 
     def run(_):
         pytest.fail("unpack job started after cancelling the folder chooser")
@@ -228,7 +234,7 @@ def test_windows_gui_opens_only_the_current_unpack_result(qapp, tmp_path, monkey
     chosen = tmp_path / "Local output with spaces"
     chosen.mkdir()
     parent = QWidget()
-    monkeypatch.setattr(unpack_flow.QFileDialog, "getExistingDirectory", lambda *args: str(chosen))
+    monkeypatch.setattr(dialogs.QFileDialog, "getExistingDirectory", lambda *args: str(chosen))
     for filename in ("first.raw", "second.raw"):
         with zipfile.ZipFile(archive, "w") as z:
             z.writestr(f"nested/{filename}", bytes(4096))
