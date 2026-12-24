@@ -62,7 +62,7 @@ Obsługiwane są [Hayabusa](https://github.com/Yamato-Security/hayabusa/blob/mai
 
 Importer szuka jednego żywego rekordu o zgodnym komputerze, kanale, EventID i numerze rekordu. Takie skojarzenie wymaga sprawdzenia czasu, zwłaszcza po wyczyszczeniu dziennika. Przy braku jednoznacznego dopasowania zachowuje wynik bez czasu na osi i bez artifact_id. Oryginalny czas, jeśli dostępny jako tekst, trafia do source_time.
 
-Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Ponowny import identycznego pliku tym samym silnikiem pomija istniejące pozycje. Zmieniony eksport jest nowym źródłem. Wspólny UUID reguły i ID artefaktu dają wspólny group_key. Licznik shared_rule_event pokazuje kolejne trafienia w takiej grupie. Zachowujemy osobne artefakty external_detection. Import wykonaj po skanie EVTX, ponieważ ponowny import nie zmienia wcześniejszych powiązań.
+Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Ponowny import identycznego pliku tym samym silnikiem pomija istniejące pozycje. Zmieniony eksport jest nowym źródłem. Dla Chainsaw pewne powtórzenia z wcześniejszego eksportu można dodatkowo pominąć (patrz poniżej). Wspólny UUID reguły i ID artefaktu dają wspólny group_key. Licznik shared_rule_event pokazuje kolejne trafienia w takiej grupie. Zachowujemy osobne artefakty external_detection. Import wykonaj po skanie EVTX, ponieważ ponowny import nie zmienia wcześniejszych powiązań.
 
 ### Porównanie różnych identyfikatorów reguł
 
@@ -102,6 +102,20 @@ i jego własny czas z `Event.System.TimeCreated_attributes.SystemTime` wskazują
 nieodzyskany wpis. Brak czasu, brak zgodności lub kilka pasujących wpisów oznacza trafienie
 bez powiązania. Czas całego agregatu nie zastępuje czasu zdarzenia. Brak ID reguły nie jest
 uzupełniany tytułem. Ponowny import tego samego pliku nie tworzy duplikatów.
+
+### Ponowny import zmienionego eksportu Chainsaw
+
+Można ponownie wskazać ten sam plik po dopisaniu trafień, także w zmienionej kolejności.
+Importer pomija znane trafienie tylko wtedy, gdy zgadzają się niezerowy UUID reguły, rodzaj
+i poziom trafienia oraz ten sam rekord sprawy, powiązany z EVTX na podstawie własnego,
+dokładnego czasu i danych zdarzenia. Jeśli brakuje UUID lub pewnego odnośnika albo ta sama
+tożsamość występuje wielokrotnie w jednym eksporcie, wpisy są zachowywane osobno.
+Nazwa pliku nie służy do porównania.
+
+Pierwotne artefakty zachowują swoje pochodzenie. Audyt zapisuje sumę ponownie importowanego
+eksportu i osobne liczniki `duplicates_exact` (identyczna zawartość i pozycja) oraz
+`duplicates_incremental` (pewne powtórzenie w zmienionym eksporcie). Pozostałe silniki
+zachowują dotychczasowe zasady importu.
 
 ## Audyt pokrycia LogonTracer i YARA-X
 
