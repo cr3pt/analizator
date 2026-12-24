@@ -13,6 +13,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from analizator.contracts.types import FileEntry
+from analizator.fs.export_xattr import ExportXattr, XattrRef
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import ImageSource
@@ -171,14 +172,19 @@ class ApfsFileSystem:
         n = min(size, max(0, int(e.get_size() or 0) - offset))
         return bytes(e.read_buffer_at_offset(n, offset)) if n else b""
 
-    def xattrs(self, path: str) -> dict[str, bytes]:
+    def _xattr_refs(self, path: str) -> Iterator[XattrRef]:
         e = self._get(path)
-        out: dict[str, bytes] = {}
         for i in range(e.get_number_of_extended_attributes()):
             a = e.get_extended_attribute(i)
-            n = min(int(a.get_size() or 0), MAX_ATTR)
-            out[str(a.get_name())] = bytes(a.read_buffer_at_offset(n, 0)) if n else b""
-        return out
+            yield XattrRef(str(a.get_name()), int(a.get_size() or 0),
+                           lambda n, attr=a: attr.read_buffer_at_offset(n, 0))
+
+    def xattrs(self, path: str) -> dict[str, bytes]:
+        return {ref.name: ref.preview(MAX_ATTR) for ref in self._xattr_refs(path)}
+
+    def export_xattrs(self, entry: FileEntry, maximum: int) -> Iterator[ExportXattr]:
+        for ref in self._xattr_refs(entry.path):
+            yield ref.export(maximum)
 
     def added_time_ns(self, path: str) -> int | None:
         """macOS 'date added' (SPEC: added time); not part of FileEntry yet."""

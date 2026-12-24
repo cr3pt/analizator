@@ -103,9 +103,8 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
     try:
         results, skipped = external.parse(a.engine, raw, db.iter_evtx(), str(path))
         prior = db.artifacts(external.KIND)
-        existing = {r["data"].get("key") for r in prior}
         groups = {r["data"].get("group_key") for r in prior}
-        new = [art for art in results if art.data["key"] not in existing]
+        new, duplicates_exact, duplicates_incremental = external.new_detections(a.engine, results, prior)
         shared = 0
         for art in new:
             group = art.data.get("group_key")
@@ -115,6 +114,7 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
         summary: dict[str, object] = {
             "engine": a.engine, "found": len(results), "skipped_rows": skipped,
             "linked": sum("artifact_id" in art.data for art in results), "shared_rule_event": shared,
+            "duplicates_exact": duplicates_exact, "duplicates_incremental": duplicates_incremental,
             "stored": len(new) if case else 0, "audit_ok": res.ok,
         }
         if case:
@@ -124,6 +124,7 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
                               sha256=hashlib.sha256(raw).hexdigest(), details=summary)
     finally:
         db.close()
+    dedup = f", {duplicates_incremental} already known from earlier exports" if duplicates_incremental else ""
     print(json.dumps(summary) if a.json else f"{len(results)} findings, {summary['stored']} new, "
-          f"{summary['linked']} linked, {skipped} skipped" + ("" if res.ok else " (audit chain BROKEN)"))
+          f"{summary['linked']} linked, {skipped} skipped" + dedup + ("" if res.ok else " (audit chain BROKEN)"))
     return EXIT_OK if res.ok else EXIT_INTEGRITY

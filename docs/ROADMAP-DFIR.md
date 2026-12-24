@@ -1,0 +1,105 @@
+# Analizator: plan rozwoju DFIR
+
+Punkt odniesienia: [main po #309](https://github.com/cr3pt/analizator/commit/64cfa1edabda0a686cc664ee11d6905a0f048ff4).
+Cel: od zabezpieczonego materiału przejść do wniosku, który drugi analityk może sprawdzić. Wynik ma wskazywać źródło, sposób uzyskania i ograniczenia. Alert to hipoteza, a brak trafienia nie dowodzi braku aktywności.
+
+Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70). Numery opisują kolejność i kryteria, nie wymuszają sztucznego dzielenia kodu. Każdy punkt zaczyna się od sprawdzenia main, otwartych PR i historii. Gdy funkcja już działa, zalicz lukę jako pokrytą, nie dopisuj drugiej implementacji. Zależne zadanie z niedostępną platformą, próbką lub niepotwierdzonym formatem oznacz jako zablokowane; kontynuuj niezależne. Jeżeli nie ma wystarczającej liczby wartościowych zmian, zakończ wcześniej.
+
+## A. Przyjęcie dowodu i niezmienność (01–10)
+
+- [ ] **01** Domknij istniejący #302: wybór lokalnego NTFS przez wspólne okno Qt bez natywnego podglądu; anulowanie nie startuje zadania. Nie zmieniaj reguł zapisu CLI.
+- [ ] **02** Komunikat GUI po odrzuceniu niedozwolonego celu rozpakowania: zachowaj źródło i umożliw wybór innego katalogu; bez automatycznych prób zapisu.
+- [ ] **03** Zrób odczytowy przegląd statusu dowodów sprawy: oddziel materiał zweryfikowany, niezweryfikowany i niedostępny; nie zmieniaj wcześniejszych wpisów.
+- [ ] **04** Pokaż, czego dotyczy skrót (nośnik logiczny, kontener, segment lub plik wyjściowy), także gdy jest tylko jeden wynik.
+- [ ] **05** Wskaż brakujące elementy zestawu wieloczęściowego przed analizą, tam gdzie format pozwala je ustalić; brak nie daje statusu „poprawny”.
+- [ ] **06** Pokaż zmianę lokalizacji lub niedostępność dowodu po ponownym otwarciu sprawy; nie rozpoznawaj dowodu po samej nazwie.
+- [ ] **07** Przy odczycie rozróżnij udokumentowane zastąpienie nieczytelnych sektorów od pełnego odczytu; zachowaj zakresy, jeśli źródło je podało.
+- [ ] **08** Dla dostępnych ADS/xattr odsyłaj z manifestu eksportu do jednoznacznego wpisu źródłowego; nie myl pustego strumienia z niedostępnym.
+- [ ] **09** Uruchom regresję przyjęcia, odczytu i eksportu na znanej próbce z niezależnym skrótem przed i po; nie oznaczaj pętli testowej jako natywnej izolacji.
+- [ ] **10** Sprawdź scenariusz przerwania i ponownego otwarcia sprawy po niepełnym przyjęciu materiału; brak fałszywej rejestracji jako zweryfikowany.
+
+**Odbiór:** kopia częściowa, brakujący segment i pełny, zweryfikowany obraz nigdy nie mają tego samego statusu.
+
+## B. Import detekcji i pochodzenie (11–20)
+
+- [ ] **11** Ustal udokumentowane profile eksportu Zircolite na podstawie kodu wydania i próbek; rozróżnij członków korelacji od samej liczności grupy.
+- [ ] **12** Importuj alert korelacyjny Zircolite tylko dla potwierdzonego profilu; bez listy członków zachowaj podsumowanie bez fikcyjnych rekordów.
+- [ ] **13** Dla profilu podającego członków użyj wspólnego, ścisłego dopasowania EVTX dla każdego członka; nie podstawiaj czasu grupy za czas zdarzenia.
+- [ ] **14** Wersjonuj parsery importu i zapisz wersję/profil oraz sumę eksportu przy imporcie, oddzielnie od wersji zewnętrznego silnika.
+- [ ] **15** Dodaj odczytowy podgląd importu: policz możliwe dopasowania, nieobsługiwane wiersze i powody; bez zapisu do SQLite i audytu.
+- [ ] **16** Uczyń zapis jednego importu atomowym w SQLite; próba przerwana w połowie nie pozostawia części zapisanych trafień.
+- [ ] **17** Uzgodnij wynik importu z audytem po przerwaniu, wykorzystując istniejący mechanizm finalizacji tam, gdzie pasuje; bez przepisywania zdarzeń audytu.
+- [ ] **18** Rozróżnij powtórzenie pozycji, potwierdzony nakład eksportów i brak pewnego powiązania w podsumowaniu GUI i CLI.
+- [ ] **19** Pozwól ręcznie ponowić próbę dopasowania po późniejszym skanie EVTX; zapisz nową relację obok źródłowego trafienia, nie nadpisuj go.
+- [ ] **20** Zestaw małe, legalne próbki eksportów i przypadki graniczne w jednej regresji od CLI do zapisanej sprawy; uwzględnij ponowny import.
+
+**Odbiór:** można wytłumaczyć, skąd pochodzi każde trafienie, dlaczego jest powiązane i dlaczego ewentualnie nie utworzono nowego wpisu.
+
+## C. Oś czasu i korelacje (21–30)
+
+- [ ] **21** Pokaż oryginalny czas, przeliczenie na UTC i nieznaną strefę jako odrębne informacje; nie podstawiaj lokalnej strefy analityka do śladu.
+- [ ] **22** Oznacz precyzję i podstawę daty w szczegółach wyniku; brak czasu nie trafia na oś jako epoka uniksowa.
+- [ ] **23** Oznacz odzyskany rekord odrębnie od żywego także w widoku powiązań i eksporcie osi.
+- [ ] **24** Z widoku korelacji prowadź do każdego źródłowego rekordu i dowodu, nie tylko do najnowszego zdarzenia.
+- [ ] **25** Pokaż przesłanki i warunki, które nie mogły zostać sprawdzone, dla istniejących reguł korelacji logowań.
+- [ ] **26** Uzupełnij regresję o niespójny zegar i nieznaną strefę; wynik nie łączy hostów wyłącznie na podstawie IP, konta lub czasu.
+- [ ] **27** Pokaż pokrycie źródłowe: przedział logów, kanały i brakujące materiały rozdzielone według źródeł, nie według samej nazwy komputera.
+- [ ] **28** Zweryfikuj istniejącą korelację na autoryzowanych rzeczywistych dziennikach obu hostów i niezależnym opisie przebiegu, jeśli są dostępne.
+- [ ] **29** Dodaj notatkę analityka o aliasie hosta lub możliwej różnicy zegarów bez zmiany surowej tożsamości albo czasu i bez automatycznego podnoszenia wagi.
+- [ ] **30** Sprawdź deterministyczność kolejności osi i relacji przy ponownym otwarciu tej samej sprawy; równe czasy nie gubią rekordów.
+
+**Odbiór:** każda relacja wraca do materiału, a niepewność jest widoczna przed wyciągnięciem wniosku.
+
+## D. Reguły, pokrycie i limity (31–40)
+
+- [ ] **31** Porównaj przypięty i licencyjnie dopuszczalny zestaw reguł Sigma z niezależnym wzorcem; podziel rozbieżności na parser, profil, dane i dopasowanie.
+- [ ] **32** Pokaż powody pomijania reguł w stabilnych kategoriach nadających się do porównań między uruchomieniami.
+- [ ] **33** Domknij najważniejszą potwierdzoną rozbieżność Sigma na podstawie 31; test dodatni, ujemny i brak pola.
+- [ ] **34** Porównaj wspólny podzbiór Hayabusa/Chainsaw na tym samym materiale i tych samych wejściach; różne reguły nie stają się równoważne po tytule.
+- [ ] **35** Domknij jedną potwierdzoną rozbieżność lokalnego Chainsaw albo Hayabusa według wpływu na rzeczywiste trafienia.
+- [ ] **36** Porównaj lokalne plany Zircolite z wersjonowanym wzorcem dla brakujących pól i okien czasowych; uzupełnij jedną uzasadnioną różnicę.
+- [ ] **37** Zachowaj identyfikator i skrót zestawu reguł przy wyniku uruchomienia; zmiana reguł nie zmienia wcześniejszych wyników.
+- [ ] **38** Porównaj YARA-X na granicach bloków i przy dużych plikach; raportuj rzeczywiście sprawdzony zakres oraz skróconą listę trafień.
+- [ ] **39** Oddziel w YARA-X limity archiwum, dane nieprzydzielone i błąd odczytu; żadnej z tych sytuacji nie przedstawiaj jako pełnej analizy.
+- [ ] **40** Wykonaj pomiar czasu i pamięci na tym samym wejściu; optymalizuj tylko wykazane wąskie gardło pod warunkiem zgodności wyników.
+
+**Odbiór:** liczba trafień ma kontekst wersji reguł, materiału, błędów i zakresów pominiętych.
+
+## E. Praca analityka i przekazanie wyników (41–50)
+
+- [ ] **41** Pokaż w szczegółach artefaktu identyfikator dowodu, lokalizator i pochodzenie pola; „nieznane” pozostaje jawne.
+- [ ] **42** Pozwól skopiować odnośnik w obrębie sprawy bez ujawniania pełnej ścieżki hosta.
+- [ ] **43** Zestawienia filtrowane odróżnij od pełnej sprawy; w eksporcie zapisz zastosowane filtry i zakres czasu.
+- [ ] **44** W raporcie pokaż wniosek analityka oddzielnie od alertu narzędzia oraz dołącz źródła i ograniczenia.
+- [ ] **45** Zapisuj parametry uruchomienia istotne dla powtarzalności raportu; nigdy nie zapisuj haseł, kluczy ani sekretów środowiska.
+- [ ] **46** Dodaj wersjonowany manifest przekazania wybranych wyników z sumami plików i opisem zakresu; bez automatycznego dołączania obrazów i pamięci.
+- [ ] **47** Sprawdzaj manifest przekazania w trybie odczytu; brak lub inny skrót pliku ma osobny wynik, a zgodność nie dowodzi autentyczności.
+- [ ] **48** Dodaj podgląd zawartości przed eksportem zawierającym dane osobowe, notatki lub ścieżki lokalne; użyj istniejących wyborów raportu.
+- [ ] **49** Porównaj semantyczną zgodność HTML/PDF/JSON dla tych samych danych, w tym brak czasu, tekst z dowodu i status audytu.
+- [ ] **50** Sprawdź odtworzenie przykładowego wniosku przez niezależny odczyt raportu, manifestu i oryginalnych rekordów; uzupełnij instrukcję.
+
+**Odbiór:** odbiorca wie, co dostał, czego nie dostał i jak sprawdzić wybrany wniosek bez zaufania do samego alertu.
+
+## F. Stabilność wydania (51–60)
+
+- [ ] **51** Uporządkuj macierz weryfikacji per platforma: test jednostkowy, pętla testowa, natywny worker i gotowy pakiet nie są zamienne.
+- [ ] **52** Dodaj lub odśwież powtarzalny skrypt krótkiej regresji CLI na zaufanym materiale; zapisz wyniki, w tym pominięcia.
+- [ ] **53** Przygotuj/uruchom scenariusz Linux z realnym Landlock: otwarcie sprawy i AD1 przez worker bez rozluźniania polityki.
+- [ ] **54** Przygotuj/uruchom natywny scenariusz Windows na NTFS: wybór celu, odmowa złego celu, manifest i wybranie wyniku bieżącego zadania.
+- [ ] **55** Przygotuj/uruchom natywny scenariusz macOS: odczyt z workera i lokalny eksport w granicach polityki platformy.
+- [ ] **56** Zweryfikuj gotowy AppImage: uruchom GUI i realne zadanie workera w środowisku z Landlock, nie tylko `--version`.
+- [ ] **57** Sprawdź otwarcie sprawy z poprzedniego wydania i regresję po aktualizacji; nie obiecuj powrotu do starszej wersji bez sprawdzenia.
+- [ ] **58** Sprawdź pojemną sprawę i ograniczony dysk: komunikat odróżnia niepełny zapis od końcowego raportu; dowód się nie zmienia.
+- [ ] **59** Zaktualizuj tabelę możliwości oraz FIX/VALIDATION o rzeczywiste wyniki; nie oznaczaj niedostępnych platform ani bibliotek jako zaliczonych.
+- [ ] **60** Zrób końcową próbę „dowód → analiza → raport”, porównaj wyniki z punktem wyjścia i opublikuj stan planu wraz z blokadami. Nie publikuj wydania automatycznie.
+
+**Odbiór:** procedura działa na wskazanych platformach albo jawnie mówi, czego nie potwierdzono.
+
+## Zasady scalania i śledzenia
+
+- Jeden cel PR i zgodne z nim testy. Istotna zmiana w zachowaniu wymaga regresji przez właściwe wejście GUI/CLI lub wskazania konkretnej brakującej platformy. Dla zmian platformowych brak próby podczas developmentu nie oznacza, że można ogłosić ich walidację.
+- Przed scaleniem: sprawdź bazę, dokładny HEAD, diff, testy i stan dostępnych kontroli GitHub. Nie omijaj ochrony gałęzi i nie scalaj po nieudanych wymaganych kontrolach. Jeśli repo nie uruchamia CI, podaj rzeczywistą weryfikację lokalną. Nie zmieniaj zaufanych domyślnych ustawień izolacji ani polityki prywatności.
+- Oznacz PR numerem planu, a status zapisuj tutaj lub w łatwo rozpoznawalnym PR/commicie. Łącz bliskie punkty, rozdzielaj większe tylko gdy oba kroki są użyteczne. Nie licz zmian osób trzecich ani pustych aktualizacji statusu jako własnej realizacji.
+- Nie wykonuj działań na żywych celach. Testuj na materiałach publicznych, syntetycznych lub wyraźnie autoryzowanych. Nie wysyłaj dowodów poza sprawę i nie uruchamiaj niezaufanych plików. Nie zastępuj nieznanej wartości domysłem tylko dla lepszego pokrycia.
+- Historyczne [PLAN](PLAN.md), [FIX](../FIX.md) i zadania [zamknięte](ZAMKNIETE.md) zachowują własny zakres. #215 nie jest częścią tej serii. Rozwój w Rust albo kolejny format jest środkiem, nie celem.
+- Zakończ po rozliczeniu etapów, osiągnięciu 70 użytecznych commitów albo gdy zostaną wyłącznie rzeczy zablokowane. W podsumowaniu wymień zmiany na main, odstępstwa i nieuruchomione próby, nie sam licznik.

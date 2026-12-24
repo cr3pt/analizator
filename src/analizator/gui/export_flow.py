@@ -40,6 +40,10 @@ class ExportDialog(QDialog):
         self.keep_names = QCheckBox(tr("Keep names (cleaned; default: numbered .bin files and a manifest)"))
         lay.addWidget(self.recursive)
         lay.addWidget(self.keep_names)
+        self.include_ads = QCheckBox(tr("Include NTFS alternate data streams (ADS)"))
+        lay.addWidget(self.include_ads)
+        self.include_xattrs = QCheckBox(tr("Include extended attributes (ext2/3/4, APFS, HFS+)"))
+        lay.addWidget(self.include_xattrs)
         lay.addWidget(QLabel(tr("Files are written read-only into the case folder, exported/.")))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
@@ -66,7 +70,8 @@ def export_selected(win: MainWindow) -> int:
         return 1
     assert win.case is not None
     job = jobs.export_job(str(win.case.dir), target, path, is_dir and dlg.recursive.isChecked(),
-                          dlg.keep_names.isChecked(), win.examiner)
+                          dlg.keep_names.isChecked(), win.examiner, include_ads=dlg.include_ads.isChecked(),
+                          include_xattrs=dlg.include_xattrs.isChecked())
     return win.run_background(job)
 
 

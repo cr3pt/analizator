@@ -13,6 +13,10 @@ PL: dict[str, str] = {
     "Outside the case. File hashes do not verify the entire image.":
         "Poza sprawą. Sumy plików nie potwierdzają integralności całego obrazu.",
     "Same rule and event": "Ta sama reguła i zdarzenie",
+    "Mapped rules and same event": "Powiązane reguły i to samo zdarzenie",
+    "Load rule aliases…": "Wczytaj mapę reguł…",
+    "Clear rule aliases": "Wyczyść mapę reguł",
+    "Could not load rule aliases": "Nie udało się wczytać mapy reguł",
     "Logon succeeded": "Udane logowanie",
     "Logon failed": "Odmowa logowania",
     "Pre-authentication failed": "Błąd wstępnego uwierzytelnienia",
@@ -375,6 +379,8 @@ PL: dict[str, str] = {
     "not in disk history": "brak w historii na dysku",
     # T-064 export and hash list
     "Export files...": "Eksportuj pliki...", "Hash list...": "Lista hashy...", "Export...": "Eksportuj...",
+    "Include extended attributes (ext2/3/4, APFS, HFS+)": "Dołącz atrybuty rozszerzone (ext2/3/4, APFS, HFS+)",
+    "Include NTFS alternate data streams (ADS)": "Dołącz alternatywne strumienie danych NTFS (ADS)",
     "Export files": "Eksport plików", "Include subfolders": "Z podfolderami",
     "Keep names (cleaned; default: numbered .bin files and a manifest)":
         "Zachowaj nazwy (oczyszczone; domyślnie numerowane pliki .bin i manifest)",

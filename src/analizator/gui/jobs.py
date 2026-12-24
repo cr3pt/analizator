@@ -210,11 +210,13 @@ def memory_correlate_job(case: str, dump: str, target: Target, examiner: str | N
 
 
 def export_job(case: str, target: Target, path: str, recursive: bool, keep_names: bool,
-               examiner: str | None = None) -> Job:
+               examiner: str | None = None, *, include_ads: bool = False, include_xattrs: bool = False) -> Job:
     """Allocated files out of the evidence into <case>/exported/ (T-064)."""
     args = ["export", *_case(case, examiner), *target.args(), "--path", path]
     args += ["-r"] if recursive else []
     args += ["--keep-names"] if keep_names else []
+    args += ["--include-ads"] if include_ads else []
+    args += ["--include-xattrs"] if include_xattrs else []
     return Job(f"Export {path}", tuple(args), env=target.env())
 
 

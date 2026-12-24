@@ -8,6 +8,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from analizator.contracts.types import FileEntry, Partition
+from analizator.fs.export_xattr import ExportXattr, XattrRef
 from analizator.fs.ext_xattr import ExtXattrError, ExtXattrs
 
 if TYPE_CHECKING:
@@ -59,6 +60,11 @@ def _ts(meta: Any, name: str) -> int | None:
 
 def _norm(path: str) -> str:
     return "/" + path.strip("/")
+
+
+def ntfs_stream_parts(path: str) -> tuple[str, str] | None:
+    base, sep, name = path.rpartition(":")
+    return (base, name) if sep and "/" not in name else None
 
 
 class TskFileSystem:
@@ -153,14 +159,23 @@ class TskFileSystem:
     def _stream(self, path: str) -> tuple[Any, Any | None]:
         """(file, ADS attribute or None). "file:name" addresses a stream only on NTFS, where ':'
         cannot appear in names; elsewhere ':' is an ordinary character."""
-        base, sep, name = path.rpartition(":")
-        if self.fs_type != "ntfs" or not sep or "/" in name:
+        stream = ntfs_stream_parts(path) if self.fs_type == "ntfs" else None
+        if stream is None:
             return self._open(path), None
+        base, name = stream
         f = self._open(base)
         for n, attr in self._named_data(f):
             if n == name:
                 return f, attr
         raise FileNotFoundError(path)
+
+    def alternate_streams(self, entry: FileEntry) -> Iterator[FileEntry]:
+        """List named streams of a selected allocated regular file; not a second directory walk."""
+        if self.fs_type == "ntfs" and entry.allocated and entry.kind == "file" and ntfs_stream_parts(entry.path) is None:
+            try:
+                yield from self._streams(self._open(entry.path), entry)
+            except OSError as exc:
+                self.errors.append(f"cannot open streams of {entry.path}: {exc}")
 
     def _open(self, path: str) -> Any:
         try:
@@ -170,10 +185,14 @@ class TskFileSystem:
 
     def stat(self, path: str) -> FileEntry:
         f, attr = self._stream(path)
-        e = self._entry(_norm(path), f.info.meta)
+        meta = f.info.meta
+        allocated = meta is not None and not (
+            int(meta.flags) & int(self._tsk.TSK_FS_META_FLAG_UNALLOC)
+        )
+        e = self._entry(_norm(path), meta, allocated)
         if attr is None:
             return e
-        return FileEntry(e.path, e.inode, "file", int(attr.info.size), True,
+        return FileEntry(e.path, e.inode, "file", int(attr.info.size), e.allocated,
                          e.mtime_ns, e.atime_ns, e.ctime_ns, e.btime_ns)
 
     def read(self, path: str, offset: int, size: int) -> bytes:
@@ -232,29 +251,52 @@ class TskFileSystem:
             return bytes(f.read_random(0, n, attr.info.type, attr.info.id)) if n else b""
         return None
 
+    def _named_attr_refs(self, f: Any, *, hfs_only: bool = False) -> Iterator[XattrRef]:
+        rsrc = getattr(self._tsk, "TSK_FS_ATTR_TYPE_HFS_RSRC", 0x1101)
+        extended = getattr(self._tsk, "TSK_FS_ATTR_TYPE_HFS_EXT_ATTR", -1)
+        for attr in f:
+            kind, ident, raw = attr.info.type, attr.info.id, attr.info.name
+            if hfs_only and kind not in (rsrc, extended):
+                continue
+            if kind == rsrc and (raw or hfs_only):
+                key = "com.apple.ResourceFork"
+            elif raw:
+                key = raw.decode("utf-8", "backslashreplace") if isinstance(raw, bytes) else str(raw)
+            else:
+                continue
+            if hfs_only or key != "$I30":
+                yield XattrRef(key, int(attr.info.size),
+                               lambda n, t=kind, i=ident: f.read_random(0, n, t, i))
+
     def xattrs(self, path: str) -> dict[str, bytes]:
         f = self._open(path)
-        out: dict[str, bytes] = {}
-        for attr in f:
-            raw = attr.info.name
-            if not raw:
-                continue
-            key = raw.decode("utf-8", "backslashreplace") if isinstance(raw, bytes) else str(raw)
-            if attr.info.type == getattr(self._tsk, "TSK_FS_ATTR_TYPE_HFS_RSRC", 0x1101):
-                key = "com.apple.ResourceFork"  # same name as APFS (libfsapfs) and the macOS xattr API
-            if key == "$I30":
-                continue
-            n = min(int(attr.info.size), MAX_ATTR)
-            out[key] = bytes(f.read_random(0, n, attr.info.type, attr.info.id)) if n else b""
+        out = {ref.name: ref.preview(MAX_ATTR) for ref in self._named_attr_refs(f)}
         if self.fs_type.startswith("ext") and f.info.meta is not None:
             out.update(self._ext_xattrs(path, int(f.info.meta.addr)))
         return out
 
+    def export_xattrs(self, entry: FileEntry, maximum: int) -> Iterator[ExportXattr]:
+        """Only ext and HFS+ xattrs, not NTFS named data or structural attributes."""
+        if self.fs_type == "hfs":
+            for ref in self._named_attr_refs(self._open(entry.path), hfs_only=True):
+                yield ref.export(maximum)
+            return
+        if self.fs_type not in ("ext2", "ext3", "ext4"):
+            return
+        for attr in self._ext_reader().for_export(entry.inode).values():
+            if attr.size > maximum:
+                yield ExportXattr(attr.name, attr.size, None, f"xattr larger than {maximum} bytes")
+            else:
+                yield attr
+
+    def _ext_reader(self) -> ExtXattrs:
+        if self._ext is None:
+            self._ext = ExtXattrs(self._src, self._offset)
+        return self._ext
+
     def _ext_xattrs(self, path: str, inode: int) -> dict[str, bytes]:
         try:
-            if self._ext is None:
-                self._ext = ExtXattrs(self._src, self._offset)
-            return self._ext.read(inode)
+            return self._ext_reader().read(inode)
         except ExtXattrError as exc:
             self.errors.append(f"xattrs of {path}: {exc}")
             return {}

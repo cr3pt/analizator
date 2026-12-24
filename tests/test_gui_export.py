@@ -115,3 +115,32 @@ def test_evidence_paths_in_dialogs_are_plain_text(qapp, monkeypatch):
     assert unpack_flow.confirm(None, "/tmp/<img src=x.png>.zip", "ZIP") is False
     assert len(seen) == 2 and all(fmt == Qt.TextFormat.PlainText for _, fmt in seen)
     parent.deleteLater()
+
+
+def test_gui_export_metadata_opt_in(qapp, monkeypatch):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QWidget
+
+    from analizator.gui import export_flow
+
+    parent = QWidget()
+    target = jobs.Target("/disk.img", 1)
+    captured = []
+    win = SimpleNamespace(case=SimpleNamespace(dir="/c"), examiner=None,
+                          run_background=lambda job: captured.append(job) or 0)
+    monkeypatch.setattr(export_flow, "_selection", lambda _: (target, "/a.txt", False))
+
+    def select(parent_arg, path, is_dir):
+        dialog = actual(parent, path, is_dir)
+        assert not dialog.include_ads.isChecked()
+        assert not dialog.include_xattrs.isChecked()
+        dialog.include_ads.setChecked(True)
+        dialog.include_xattrs.setChecked(True)
+        return dialog
+
+    actual = export_flow.ExportDialog
+    monkeypatch.setattr(actual, "exec", lambda self: 1)
+    monkeypatch.setattr(export_flow, "ExportDialog", select)
+    assert export_flow.export_selected(win) == 0
+    assert captured[0].args[-4:] == ("--path", "/a.txt", "--include-ads", "--include-xattrs")
