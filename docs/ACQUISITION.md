@@ -226,3 +226,25 @@ analizator memory info /mnt/dowody/host.lime
 
 Pamięć zmienia się podczas odczytu. Program wypełnia nieczytelne strony zerami.
 Zachowaj podsumowanie i odnotuj braki przed interpretacją wyników.
+
+## Przegląd stanu dowodów w zapisanej sprawie
+
+```sh
+analizator evidence-status --case sprawa.noindex --json
+analizator evidence-status --case sprawa.noindex --check-paths
+```
+
+Polecenie odczytuje bazę i audyt bez migracji i bez dopisywania wpisów. Rozdziela
+dowody zarejestrowane w bazie od wyników akwizycji widocznych tylko w audycie,
+w tym jawnego braku weryfikacji i niezgodności. Zapisany skrót sam nie jest
+potwierdzeniem weryfikacji. Status `verified_at_acquisition` oznacza udokumentowany
+historyczny odczyt kontrolny; powiązanie z pozycją w bazie wymaga jednoznacznej
+zgodności ścieżki, formatu, rozmiaru i SHA-256. Liczba uszkodzonych sektorów,
+jeśli ją zapisano, pozostaje dostępna w JSON. Przy niespójnym audycie polecenie
+nie przypisuje statusów z audytu i zwraca błąd integralności.
+
+Opcja `--check-paths` sprawdza metadane zapisanych bezwzględnych ścieżek, więc używaj
+jej tylko w zaufanej sprawie. Ścieżki względne, sieciowe UNC, dowiązania końcowe
+i specjalne pliki nie są potwierdzane. `path_present` nie oznacza, że plik ma ten
+sam skrót lub że dostępne są wszystkie segmenty. Polecenie nie otwiera zawartości
+dowodu ani samo nie wykonuje ponownej weryfikacji.

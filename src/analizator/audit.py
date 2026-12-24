@@ -6,6 +6,7 @@ import re
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
 from analizator.contracts.types import AuditEvent
@@ -45,7 +46,9 @@ def read_head(path: str) -> str | None:
     return h or None
 
 
-def verify(path: str, *, check_sidecar: bool = True) -> VerifyResult:
+def verify(path: str, *, check_sidecar: bool = True,
+           on_event: Callable[[int, AuditEvent], None] | None = None) -> VerifyResult:
+    """Visit intact entries in order; consumers must trust them only if the final result is OK."""
     head, n, previous = GENESIS, 0, None
     if not os.path.exists(path):
         res = VerifyResult(True, 0, head)
@@ -63,6 +66,8 @@ def verify(path: str, *, check_sidecar: bool = True) -> VerifyResult:
             if event_hash(ev) != stored:
                 return VerifyResult(False, n - 1, head, "entry hash mismatch", n)
             previous, head = head, stored
+            if on_event is not None:
+                on_event(n, ev)
     res = VerifyResult(True, n, head, previous=previous)
     return _with_sidecar(res, path) if check_sidecar else res
 
