@@ -31,7 +31,23 @@ MAX_PARAMS = 64 * 1024
 READ_ENV = "ANALIZATOR_WORKER_READ"
 
 
-def _sandbox() -> None:
+def _clamav_db(module: str, params: dict[str, object] | None, reads: list[str]) -> str | None:
+    """Only these ClamAV entry points need to resolve the already permitted database path."""
+    if params is None:
+        return None
+    if module == "analizator.worker.tasks.clamav_check":
+        cfg: object = params
+    elif module == "analizator.worker.tasks.fs" and params.get("op") == "scan":
+        cfg = params.get("clamav")
+    elif module == "analizator.worker.tasks.documents" and params.get("tool") == "clamav":
+        cfg = params.get("config")
+    else:
+        return None
+    db = cfg.get("db") if isinstance(cfg, dict) else None
+    return db if isinstance(db, str) and db in reads else None
+
+
+def _sandbox(module: str = "", params: dict[str, object] | None = None) -> None:
     from analizator.worker.gate import require_worker_sandbox
 
     require_worker_sandbox()  # unknown host: fail closed, even with --unsafe-no-sandbox
@@ -45,18 +61,23 @@ def _sandbox() -> None:
         return
     from analizator.worker.sandbox_linux import LandlockError
 
-    if sys.platform == "darwin":
-        from analizator.worker.sandbox_macos import apply_sandbox
-    else:
-        from analizator.worker.sandbox_linux import apply_sandbox
-
     tmpdir = os.environ.get(TMP_ENV, "")
     if not tmpdir or not os.path.isabs(tmpdir):
         raise LandlockError(f"{TMP_ENV} is not set to an absolute path")
     extra = [p for p in os.environ.get(READ_ENV, "").split(os.pathsep) if p]
     if any(not os.path.isabs(p) for p in extra):
         raise LandlockError(f"{READ_ENV} must list absolute paths")
-    apply_sandbox(tmpdir, extra)
+    if sys.platform == "darwin":
+        from analizator.worker.sandbox_macos import apply_sandbox
+
+        if db := _clamav_db(module, params, extra):
+            apply_sandbox(tmpdir, extra, lookup_dir=db)
+        else:
+            apply_sandbox(tmpdir, extra)
+    else:
+        from analizator.worker.sandbox_linux import apply_sandbox
+
+        apply_sandbox(tmpdir, extra)
 
 
 def main(argv: list[str]) -> int:
@@ -78,7 +99,7 @@ def main(argv: list[str]) -> int:
     if sys.platform != "win32":  # Windows: the Job Object carries the limits (worker/win/spawn.py)
         apply_rlimits(limits)
     try:
-        _sandbox()
+        _sandbox(argv[2], params)
     except Exception as exc:  # noqa: BLE001 - any sandbox failure is a hard error
         print(f"sandbox error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return SANDBOX_EXIT

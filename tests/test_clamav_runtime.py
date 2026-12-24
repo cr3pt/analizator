@@ -145,3 +145,24 @@ def test_vendor_runtime_rejects_writable_or_non_system_components():
     for uid, mode, accepted in ((0, 0o755, True), (501, 0o755, False), (0, 0o775, False), (0, 0o757, False)):
         path = SimpleNamespace(lstat=lambda uid=uid, mode=mode: SimpleNamespace(st_uid=uid, st_mode=stat.S_IFDIR | mode))
         assert rt._safe_metadata(path, stat.S_IFDIR) is accepted
+
+
+def test_permission_denial_does_not_trigger_database_redownload(tmp_path):
+    previous, stage = tmp_path / "previous", tmp_path / "stage"
+    previous.mkdir()
+    stage.mkdir()
+    for path in (previous, stage):
+        (path / "daily.cld").write_bytes(b"unchanged")
+    denied = RuntimeError(f"{stage / 'daily.cld'}: Broken or not a CVD file; Invalid CVD file path: "
+                          "Operation not permitted (os error 1)")
+    with (patch.object(sys, "platform", "linux"), patch.object(clamav, "run_freshclam") as freshclam,
+          patch.object(clamav, "find_library", return_value="/lib"), patch.object(clamav, "certs_dir", return_value=None),
+          patch.object(clamav, "check_in_worker", side_effect=denied) as check):
+        try:
+            clamav.build_clamav(stage, previous, True, lambda _: None)
+        except RuntimeError as err:
+            assert err is denied
+        else:
+            raise AssertionError("a permission denial must remain an error")
+    assert freshclam.call_count == check.call_count == 1
+    assert (previous / "daily.cld").read_bytes() == (stage / "daily.cld").read_bytes() == b"unchanged"

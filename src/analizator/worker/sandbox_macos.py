@@ -69,7 +69,16 @@ def _real_dirs(paths: Iterable[str]) -> list[str]:
     return out
 
 
-def apply_sandbox(tmpdir: str, extra_read: Iterable[str] = ()) -> str:
+def _metadata_parents(extras: list[str], reads: list[str], lookup_dir: str | None) -> list[str]:
+    lookup = _real_dirs((lookup_dir,)) if lookup_dir is not None else []
+    # ClamAV canonicalizes the database and CA paths before opening the files.
+    # Exact parent metadata lets it traverse them without listing any parent.
+    roots = [path for path in extras if path in lookup or os.path.isfile(os.path.join(path, "clamav.crt"))]
+    return sorted({str(parent) for path in roots for parent in Path(path).parents
+                   if str(parent) != "/" and str(parent) not in reads})
+
+
+def apply_sandbox(tmpdir: str, extra_read: Iterable[str] = (), *, lookup_dir: str | None = None) -> str:
     """Seatbelt (required on macOS, SPEC 4.6). Returns a description for the audit log."""
     if not os.path.isdir(tmpdir):
         raise LandlockError(f"tmpdir does not exist: {tmpdir}")
@@ -81,9 +90,7 @@ def apply_sandbox(tmpdir: str, extra_read: Iterable[str] = ()) -> str:
     extras = _real_dirs(extra_read)
     reads = _real_dirs((*SYSTEM_READ_PATHS, *python_read_paths(), *extras))
     zoneinfo.reset_tzpath(_real_dirs(("/usr/share/zoneinfo",)))
-    # ClamAV resolves the CA path one component at a time. Grant only stat on exact ancestors.
-    parents = sorted({str(parent) for path in extras if os.path.isfile(os.path.join(path, "clamav.crt"))
-                      for parent in Path(path).parents if str(parent) != "/" and str(parent) not in reads})
+    parents = _metadata_parents(extras, reads, lookup_dir)
     params: list[bytes | None] = [b"TMP", scratch.encode()]
     for i, p in enumerate(reads):
         params += [f"READ{i}".encode(), p.encode()]

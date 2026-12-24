@@ -180,3 +180,96 @@ def test_real_worker_parses_an_image_under_seatbelt(tmp_path, capsys):
     img.write_bytes(gzip.decompress((Path(__file__).parent / "data" / "ext2.qcow2.gz").read_bytes()))
     assert main(["ls", str(img), "--json"]) == 0
     assert "passwords.txt" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("task", "params"), [
+    ("clamav_check", {"db": "/case/rules"}),
+    ("fs", {"op": "scan", "clamav": {"db": "/case/rules"}}),
+    ("documents", {"tool": "clamav", "config": {"db": "/case/rules"}}),
+])
+def test_clamav_lookup_is_limited_to_a_read_root(task, params):
+    from analizator.worker.bootstrap import _clamav_db
+
+    module = f"analizator.worker.tasks.{task}"
+    assert _clamav_db(module, params, ["/case/rules", "/some/certs"]) == "/case/rules"
+    assert _clamav_db(module, params, ["/case", "/some/certs"]) is None
+    assert _clamav_db("analizator.worker.tasks.other", params, ["/case/rules"]) is None
+
+
+def test_clamav_metadata_is_only_for_exact_parents(tmp_path):
+    base = tmp_path.resolve()
+    stage = base / "Application Support/rules/.stage"
+    certs = base / "vendor/etc/certs"
+    unrelated = base / "other/rules"
+    for path in (stage, certs, unrelated):
+        path.mkdir(parents=True)
+    (certs / "clamav.crt").write_bytes(b"fixture")
+
+    extras = list(map(str, (stage, certs, unrelated)))
+    meta = sm._metadata_parents(extras, extras, str(stage))
+    assert str(stage.parent) in meta
+    assert str(certs.parent) in meta
+    assert str(unrelated.parent) not in meta
+    assert "/" not in meta and not set(meta) & set(extras)
+    assert str(unrelated.parent) not in sm._metadata_parents(extras, extras, str(unrelated.parent))
+    policy = sm.profile(len(extras), n_meta=len(meta))
+    for i, line in enumerate(line for line in policy.splitlines() if 'param "META' in line):
+        assert line == f'(allow file-read-metadata (literal (param "META{i}")))'
+
+
+@macos_only
+def test_cvd_canonicalization_does_not_allow_reading_parent(tmp_path):
+    base = tmp_path.resolve()
+    rules = base / "Library/Application Support/analizator/rules"
+    stage = rules / ".staging"
+    stage.mkdir(parents=True)
+    (stage / "daily.cvd").write_bytes(b"fixture")
+    unrelated = rules / "outside.txt"
+    unrelated.write_bytes(b"private")
+    work = base / "scratch"
+    work.mkdir()
+    script = textwrap.dedent(f"""
+        import ctypes
+        import os
+        from analizator.worker.sandbox_macos import apply_sandbox
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        realpath = libc.realpath
+        realpath.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        realpath.restype = ctypes.c_void_p
+        output = ctypes.create_string_buffer(4096)
+        stage = {str(stage)!r}
+        assert apply_sandbox({str(work)!r}, [stage], lookup_dir=stage) == "seatbelt"
+        assert realpath(os.fsencode(stage + "/daily.cvd"), output), ctypes.get_errno()
+        assert open(output.value, "rb").read() == b"fixture"
+        for operation, path in [(lambda p: open(p, "rb"), {str(unrelated)!r}),
+                                (os.listdir, {str(rules)!r})]:
+            try:
+                operation(path)
+            except PermissionError:
+                pass
+            else:
+                raise AssertionError("unrelated directory data was readable")
+    """)
+    result = subprocess.run([sys.executable, "-P", "-c", script], cwd=str(work), capture_output=True,
+                            text=True, timeout=60, env={**os.environ, "PYTHONPATH": SRC}, check=False)
+    assert result.returncode == 0, result.stderr
+
+
+def test_bootstrap_passes_only_the_clamav_database_as_lookup_dir(tmp_path, monkeypatch):
+    from analizator.worker import bootstrap
+
+    db, libs = str(tmp_path / "rules"), str(tmp_path / "lib")
+    calls = []
+
+    def capture(scratch, reads, **kwargs):
+        calls.append((scratch, reads, kwargs))
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.delenv(bootstrap.NO_SANDBOX_ENV, raising=False)
+    monkeypatch.setenv(bootstrap.TMP_ENV, str(tmp_path))
+    monkeypatch.setenv(bootstrap.READ_ENV, os.pathsep.join((db, libs)))
+    monkeypatch.setattr(sm, "apply_sandbox", capture)
+    bootstrap._sandbox("analizator.worker.tasks.clamav_check", {"db": db, "lib": libs})
+    bootstrap._sandbox("analizator.worker.tasks.documents", {"tool": "yara", "config": {"db": db}})
+    assert calls == [(str(tmp_path), [db, libs], {"lookup_dir": db}), (str(tmp_path), [db, libs], {})]
