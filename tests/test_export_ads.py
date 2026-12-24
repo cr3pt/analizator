@@ -90,9 +90,16 @@ def _fixture(tmp_path):
     return image, contents
 
 
-def _loopback(module, limits, on_read, *, params, sandbox, on_artifact, **kwargs):
-    """Run the actual worker task with a local channel on the generated image, not OS isolation."""
-    from analizator.ipc.messages import WORKER_TO_PARENT, ArtifactMsg, ReadRequest, decode, encode
+def _loopback(module, limits, on_read, *, params, sandbox, on_artifact, on_entry=None, **kwargs):
+    """Run the actual filesystem task with a test-only local channel, not OS isolation."""
+    from analizator.ipc.messages import (
+        WORKER_TO_PARENT,
+        ArtifactMsg,
+        EntryMsg,
+        ReadRequest,
+        decode,
+        encode,
+    )
     from analizator.worker.supervisor import WorkerResult
 
     assert sandbox and module == "analizator.worker.tasks.fs"
@@ -106,6 +113,11 @@ def _loopback(module, limits, on_read, *, params, sandbox, on_artifact, **kwargs
             message = decode(encode(ArtifactMsg(artifact)), WORKER_TO_PARENT)
             assert isinstance(message, ArtifactMsg)
             on_artifact(message.artifact)
+
+        def entry(self, entry):
+            message = decode(encode(EntryMsg(entry)), WORKER_TO_PARENT)
+            assert on_entry is not None and isinstance(message, EntryMsg)
+            on_entry(message.entry)
 
         def error(self, detail):
             errors.append(detail)

@@ -129,3 +129,26 @@ W próbie lokalnej na Linux x86_64 (CPython 3.15.3, Rust 1.100.1, maturin 1.16.0
 wykonano 10 par odczytów tej samej próbki R1 z pamięci, zmieniając kolejność wariantów.
 Mediana czasu dekodowania wyniosła 368,15 ms w Pythonie i 326,43 ms z rozszerzeniem.
 Wynik dotyczy tej próbki i hosta. Pozostałe etapy dekodera działają w Pythonie.
+
+
+## DFIR-09: od akwizycji RAW do manifestu eksportu
+
+`tests/test_dfir_ingest_export.py` używa istniejącej, publicznej próbki dfvfs
+`tests/data/ext4.raw.gz` (Apache-2.0, zob. [pochodzenie próbek](../tests/data/README.md)).
+CLI przyjmuje kopię do sprawy, odczytuje katalog i eksportuje plik razem z xattr.
+Test sprawdza SHA-256 źródła i kopii przed eksportem i po nim, bajty eksportu, powiązanie
+xattr z wierszem właściciela, zapis w rejestrze sprawy oraz skrót manifestu w audycie.
+
+Wzorce policzono niezależnie od Analizatora: `gzip -dc` i `sha256sum` dla obrazu;
+`debugfs` 1.47.2 w trybie odczytu (`stat`, `dump`, `ea_get -f`) i `sha256sum`
+dla pliku `/a_directory/a_file` (i-węzeł 13) oraz jego `user.myxattr`.
+Wzorcowe skróty są przypięte w teście, więc jego uruchomienie nie wymaga `debugfs` ani sieci.
+
+```sh
+python -m pytest -q 'tests/test_dfir_ingest_export.py::test_known_raw_acquire_read_and_export[loopback]'
+ANALIZATOR_TEST_DFIR_SANDBOX=1 python -m pytest -q 'tests/test_dfir_ingest_export.py::test_known_raw_acquire_read_and_export[sandbox]'
+```
+
+Pierwszy wariant używa rzeczywistych dekoderów i kodeka komunikatów w ramach testu
+jednego procesu. Sprawdza zachowanie aplikacji, nie izolację systemową. Drugi wymaga
+działającego natywnego workera i nie zmienia ustawień sandboxa.
