@@ -21,6 +21,7 @@
 | Otworzyć zapisane wyniki bez obrazu lub przebudować indeks | [Powrót do analizy](WYNIKI.md#powrót-do-analizy) |
 
 ## Rozwój i wydania
+- [Bieżący plan rozwoju DFIR](ROADMAP-DFIR.md)
 
 - [Stan projektu](STATE.md), [plan z kryteriami odbioru](PLAN.md) i [zadania zamknięte bez pełnego wdrożenia](ZAMKNIETE.md)
 - [Specyfikacja](SPEC.md) i [interfejsy modułów](INTERFACES.md)
