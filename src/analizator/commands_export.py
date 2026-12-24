@@ -32,9 +32,11 @@ def _exported(rec: dict[str, Any], out_rel: str, part: Partition) -> Artifact:
     sev = "info" if rec["error"] is None else "low"
     data = {k: rec[k] for k in ("inode", "size", "md5", "sha1", "sha256", "error", *TIME_KEYS)}
     if "stream_name" in rec:
-        data.update(stream_name=rec["stream_name"], source_file=rec["source_file"])
+        data.update(stream_name=rec["stream_name"], stream_size=rec["stream_size"], source_file=rec["source_file"])
     if "xattr_name" in rec:
         data.update(xattr_name=rec["xattr_name"], xattr_size=rec["xattr_size"])
+    if "source_entry" in rec:
+        data.update(source_entry=rec["source_entry"], read_status=rec["read_status"])
     return Artifact("fs.export", "exported_file", rec["path"], rec.get("mtime_ns"),
                     {"severity": sev, **data, "exported_to": f"{out_rel}/{rec['file']}" if rec["file"] else None})
 

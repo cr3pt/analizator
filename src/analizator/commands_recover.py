@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import time
 from collections.abc import Callable
@@ -16,7 +17,7 @@ from analizator.commands import EXIT_OK, _case
 from analizator.commands_fs import _evidence_sha, _sandbox, _warn, opened, printable
 from analizator.contracts.types import Artifact, Partition
 from analizator.private_output import private_opener
-from analizator.recover import RecoveryWriter
+from analizator.recover import RecoveryWriter, link_export_sources
 from analizator.unlock import audit_details
 
 _CARVED = re.compile(r"^carved/([a-z]+)@(\d+)$")
@@ -41,9 +42,12 @@ def _carved(rec: dict[str, Any], out_rel: str, part: Partition) -> Artifact:
                      **data, "exported_to": f"{out_rel}/{rec['file']}" if rec["file"] else None})
 
 
-def _manifest(out_dir: str, a: argparse.Namespace, records: list[dict[str, Any]]) -> str:
-    body = json.dumps({"image": a.image, "partition": a.partition, "tool_version": __version__,
-                       "files": records}, indent=2, ensure_ascii=False).encode()
+def _manifest(out_dir: str, a: argparse.Namespace, records: list[dict[str, Any]],
+              source_view: dict[str, Any] | None = None) -> str:
+    manifest = {"image": a.image, "partition": a.partition, "tool_version": __version__, "files": records}
+    if source_view is not None:
+        manifest["source_view"] = source_view
+    body = json.dumps(manifest, indent=2, ensure_ascii=False).encode()
     path = Path(out_dir) / "manifest.json"
     with open(path, "xb", opener=private_opener) as fh:
         fh.write(body)
@@ -72,8 +76,14 @@ def export(a: argparse.Namespace, action: str, details: dict[str, Any], call: Ca
     assert case is not None
     out_rel = _free_dir(a.case, OUT_DIRS[action] + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
     out_dir = str(Path(a.case) / out_rel)
+    source_view = None
     try:
         with opened(a) as (_, fs, part):
+            if action == "export":
+                source_view = {"image_path": os.path.abspath(a.image), "partition_index": part.index,
+                               "partition_offset": part.offset, "partition_length": part.length,
+                               "volume_index": getattr(a, "volume", 0) or 0,
+                               "snapshot": getattr(a, "snapshot", None), "shadow": getattr(a, "shadow", None)}
             case.audit.append(case.examiner, f"{action}_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, **details, "max_size": a.max_size,
                                        "max_total": a.max_total, "out": out_rel, "tool_version": __version__,
@@ -90,7 +100,9 @@ def export(a: argparse.Namespace, action: str, details: dict[str, Any], call: Ca
                 errors = call(fs, sink)
             finally:
                 writer.close()
-        msha = _manifest(out_dir, a, writer.records)
+        if source_view is not None:
+            link_export_sources(writer.records)
+        msha = _manifest(out_dir, a, writer.records, source_view)
         case.audit.append(case.examiner, f"{action}_done", f"{out_rel}/manifest.json", sha256=msha,
                           details={"files": sum(1 for r in writer.records if r["file"]), "bytes": writer.total,
                                    "skipped": sum(1 for r in writer.records if not r["file"]),

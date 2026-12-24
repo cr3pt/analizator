@@ -72,8 +72,11 @@ def test_xattrs_of_selected_directory_and_missing_records(tmp_path):
     assert errors == []
     assert (first["path"], first["xattr_name"], first["file"]) == ("/a", "user.label/../x", "xattrs/000001.bin")
     assert (tmp_path / "out" / first["file"]).read_bytes() == b""
+    assert first["source_entry"] == {"path": "/a", "inode": 1} and first["read_status"] == "complete"
     assert second["path"] == skipped["path"] == "/a/dir"
     assert skipped["file"] is None and skipped["xattr_size"] == 123 and skipped["error"]
+    assert skipped["sha256"] is None and skipped["read_status"] == "unavailable"
+    assert skipped["source_entry"] == {"path": "/a/dir", "inode": 2}
     assert not (tmp_path / "out" / "xattrs" / "000003.bin").exists()
 
 
@@ -139,6 +142,9 @@ def test_cli_export_xattrs_from_reference_image(tmp_path, capsys, monkeypatch, f
     if fixture == "hfsplus.raw.gz":
         assert {r["xattr_name"] for r in result["files"] if "xattr_name" in r} == {name}
     assert row["path"] == source and row["xattr_size"] == len(expected)
+    owner, = [r for r in result["files"] if r["path"] == source and "xattr_name" not in r]
+    assert row["source_entry"] == {"path": source, "inode": owner["inode"]}
+    assert row["source_record_seq"] == owner["seq"] and row["read_status"] == "complete"
     assert row["error"] is None and row["sha256"] == hashlib.sha256(expected).hexdigest()
     assert Path(row["file"]).parent == Path("xattrs") and (dest / row["file"]).read_bytes() == expected
     assert json.loads((dest / "manifest.json").read_text(encoding="utf-8"))["files"] == result["files"]
@@ -164,3 +170,37 @@ def test_apfs_snapshot_exports_original_attributes():
     assert quarantine.size == len(quarantine.value)
     limited = {a.name: a for a in fs.export_xattrs(fs.stat(path), 1)}
     assert limited[quarantine.name].value is None and "larger" in limited[quarantine.name].error
+
+
+def test_manifest_keeps_partition_volume_and_snapshot_separate(noindex_dir, monkeypatch, capsys):
+    from contextlib import contextmanager
+
+    from analizator import commands_recover
+    from analizator.cli import main
+    from analizator.contracts.types import Partition
+
+    class Fs:
+        def export(self, _path, _recursive, _limit, sink, **flags):
+            assert flags["include_xattrs"]
+            sink(msg(1, "/doc", 0, last=True, inode=77, xattr_name="user.empty", xattr_size=0))
+            return []
+
+    @contextmanager
+    def opened(args):
+        assert (args.partition, args.volume, args.snapshot) == (3, 2, "revision")
+        yield None, Fs(), Partition(3, 4096, 8192, "gpt", "apfs")
+
+    monkeypatch.setattr(commands_recover, "opened", opened)
+    image = noindex_dir / "image.raw"
+    case = noindex_dir / "case.noindex"
+    assert main(["export", str(image), "--case", str(case), "--partition", "3", "--volume", "2",
+                 "--snapshot", "revision", "--include-xattrs", "--json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    manifest = json.loads((case / result["out"] / "manifest.json").read_text())
+    assert manifest["source_view"] == {
+        "image_path": str(image), "partition_index": 3, "partition_offset": 4096,
+        "partition_length": 8192, "volume_index": 2, "snapshot": "revision", "shadow": None,
+    }
+    rec, = manifest["files"]
+    assert rec["source_entry"] == {"path": "/doc", "inode": 77}
+    assert rec["source_record_seq"] is None and rec["read_status"] == "complete"
