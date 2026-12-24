@@ -587,7 +587,8 @@ def test_bad_segment_sets(tmp_path, monkeypatch, failure):
             }[failure]
             struct.pack_into("<I", data, at, value)
         path.write_bytes(data)
-    with pytest.raises((OSError, ValueError)):
+    match = rf"missing case\.ad2 \(part 2 of {len(parts)} declared" if failure == "missing" else None
+    with pytest.raises((OSError, ValueError), match=match):
         session.IsolatedAD1(str(parts[0]))
 
 

@@ -65,7 +65,13 @@ class _Segments:
         try:
             for number in range(2, count + 1):
                 sibling = source.with_suffix(source.suffix[:-1] + str(number))
-                info = sibling.lstat()
+                try:
+                    info = sibling.lstat()
+                except FileNotFoundError as exc:
+                    raise ValueError(
+                        f"AD1: incomplete segment set; missing {sibling.name} "
+                        f"(part {number} of {count} declared by the first segment)"
+                    ) from exc
                 if not stat.S_ISREG(info.st_mode) or sibling.is_symlink() or sibling.is_junction():
                     raise ValueError("AD1: unsafe segment path")
                 part = FileBlob(str(sibling), regular_only=True)

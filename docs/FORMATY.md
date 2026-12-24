@@ -23,6 +23,12 @@ W kreatorze **Otwórz dowód** wybierz obraz dysku lub zrzut RAM we właściwym 
 
 **Granice obsługi.** [Obrazy logiczne L01, Lx01 i AD1](ZAMKNIETE.md) są rozpoznawane po sygnaturze. Kreator i czytnik dysków odrzucają je przed analizą partycji. Dla nieszyfrowanego AD1 v4 (1–128 części) wskaż pierwszy plik `.ad1`. Wybierz **Sprawa → Przeglądaj obraz (bez sprawy)**, aby zobaczyć drzewo plików i podgląd szesnastkowy. Dla RAM w E01 lub AFF4 przygotuj eksport RAW. Czytnik RAM nie dekompresuje `hiberfil.sys`.
 
+**Brak segmentu przed analizą.** Trzymaj części E01/Ex01 lub AD1 w jednym katalogu i otwieraj pierwszy plik.
+Jeśli ostatni dostępny dla czytnika segment E01/Ex01 ma rozpoznany znacznik kontynuacji, Analizator przerwie otwieranie.
+Nie podaje liczby brakujących plików EWF, bo sam znacznik jej nie określa.
+Dla AD1 v4 komunikat podaje pierwszy brakujący plik i liczbę części z nagłówka.
+Nieczytelny lub nierozpoznany znacznik ani samo otwarcie obrazu nie potwierdzają jego kompletności lub integralności.
+
 ### Partycje i systemy plików
 
 | Warstwa | Obsługa |
