@@ -64,6 +64,32 @@ Importer szuka jednego żywego rekordu o zgodnym komputerze, kanale, EventID i n
 
 Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Ponowny import identycznego pliku tym samym silnikiem pomija istniejące pozycje. Zmieniony eksport jest nowym źródłem. Wspólny UUID reguły i ID artefaktu dają wspólny group_key. Licznik shared_rule_event pokazuje kolejne trafienia w takiej grupie. Zachowujemy osobne artefakty external_detection. Import wykonaj po skanie EVTX, ponieważ ponowny import nie zmienia wcześniejszych powiązań.
 
+### Porównanie różnych identyfikatorów reguł
+
+W zakładce **Korelacje** wybierz **Wczytaj mapę reguł…** i wskaż lokalny plik JSON. Używaj
+mapy, którą wcześniej sprawdziłeś pod kątem równoważności warunków. Przykład z fikcyjnymi ID:
+
+```json
+{
+  "version": 1,
+  "groups": [{
+    "id": "nazwa-porownania",
+    "rules": [
+      {"engine": "hayabusa", "rule_id": "id-reguly-A"},
+      {"engine": "chainsaw", "rule_id": "id-reguly-B"}
+    ]
+  }]
+}
+```
+
+Dostępne silniki importu: `hayabusa`, `chainsaw`, `zircolite`. Każde połączenie silnika i ID
+może należeć tylko do jednej grupy. Identyfikatory inne niż UUID rozróżniają wielkość liter.
+Nowe grupy wymagają różnych ID z co najmniej dwóch silników i zgodnego odnośnika do tego samego
+nieodzyskanego zdarzenia EVTX w bieżącej sprawie. Przy porównaniu sprawdzane są też czas, host,
+kanał, EventID i numer rekordu. Sam tytuł ani znacznik czasu nie wystarcza do połączenia.
+Żadne trafienie nie jest usuwane ani zmieniane. Mapa działa tylko w bieżącym widoku i nie jest
+zapisywana do sprawy. Zwykłe grupowanie po identycznym UUID działa nadal bez mapy.
+
 ## Audyt pokrycia LogonTracer i YARA-X
 
 ### LogonTracer
@@ -113,8 +139,8 @@ Na YARA-X 1.25.0 sprawdzono skompilowaną regułę `foobar` na tym samym ciągu 
 
 1. **Korelacja** — dostępnych jest pięć reguł i rekonstrukcja zakończonych sesji. Dalej walidacja na wielohostowych sprawach. Sam typ 3 nie rozstrzyga protokołu.
 2. **Graf logowań** — dostępne drzewo w GUI, filtr dat, zdarzenia Kerberos i przejście do osi czasu. Widoki sesji i możliwych przejść prowadzą do rekordów źródłowych.
-3. **Sigma** — dodano `cidr` dla IPv4 i IPv6 oraz `base64` dla tekstu UTF-8 z rozróżnianiem wielkości liter. Dalej agregacje i korelacje czasowe z testami zgodności. Polecenie correlate działa niezależnie od Sigma.
-4. **Hayabusa i Chainsaw** — działają lokalne podzbiory filtrów i import podstawowych profili. Dalej testy na rzeczywistych eksportach, obsługa agregatów i porównanie czasu.
+3. **Sigma** — dodano `cidr` dla IPv4 i IPv6 oraz `base64` dla tekstu UTF-8 z rozróżnianiem wielkości liter. Dostępne są także agregacje i korelacje czasowe w obsługiwanym podzbiorze. Dalsza praca to porównanie pokrycia na szerszym zestawie reguł. Polecenie correlate działa niezależnie od Sigma.
+4. **Hayabusa i Chainsaw** — działają lokalne podzbiory filtrów i import podstawowych profili. Lokalny Chainsaw ma obsługę wybranych agregacji. Import nadal wymaga obsługiwanych wierszy eksportu; zagregowanych wyników importu nie należy utożsamiać z lokalną obsługą reguł.
 5. **YARA-X** — skaner dyskowy zapisuje do 20 lokalizacji na regułę i oznacza skróconą listę polem `matches_truncated`. Dalej sprawdzić duże pliki, archiwa z limitami zasobów i przestrzeń nieprzydzieloną.
 6. **Zircolite** — działa lokalny parser wybranych predykatów oraz import pojedynczych trafień. Dalej obsługa alertów korelacyjnych i wersjonowanie profili.
-7. **Scalanie wyników** — dostępne grupy w GUI dla wspólnej reguły i zdarzenia. Dalej analiza równoważnych reguł z różnymi identyfikatorami.
+7. **Scalanie wyników** — dostępne grupy w GUI dla wspólnej reguły i zdarzenia. Dla importowanych trafień o różnych ID dostępna jest jawna mapa reguł; nie wnioskujemy o równoważności bez mapy.
