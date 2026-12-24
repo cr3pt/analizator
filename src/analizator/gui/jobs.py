@@ -175,7 +175,8 @@ def artifact_job(case: str, ident: int, out: str, examiner: str | None = None) -
 
 def scan_job(case: str, target: Target, disabled: list[str], examiner: str | None = None,
              hashdb: str | None = None, yara: str | None = None, tz: str | None = None,
-             clamav: str | None = None, *, rescan: bool = False) -> Job:
+             clamav: str | None = None, *, rescan: bool = False, clamav_preflight: str | None = None,
+             clamav_skipped: bool = False) -> Job:
     known = set(detector_help())
     bad = [d for d in disabled if d not in known]
     if bad:
@@ -187,6 +188,10 @@ def scan_job(case: str, target: Target, disabled: list[str], examiner: str | Non
     args += ["--hashdb", hashdb] if hashdb else []
     args += ["--yara", yara] if yara else []
     args += ["--clamav", clamav] if clamav else []
+    if clamav and clamav_preflight:
+        args += ["--gui-clamav-preflight", clamav_preflight]
+    if clamav_skipped:
+        args.append("--gui-clamav-skipped")
     if rescan:
         args.append("--rescan")
     title = "Rescan" if rescan else "Scan"

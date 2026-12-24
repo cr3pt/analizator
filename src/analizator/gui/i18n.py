@@ -35,6 +35,7 @@ EN = {
                       "Nothing is overwritten; a manifest with hashes is written in the output folder.",
     "UNPACK_CONFIRM_WINDOWS": "{name} is a {fmt} archive, not a disk image.\n\n"
                               "Choose a local NTFS folder for the files and manifest. Continue?",
+    "SCAN_WITHOUT_CLAMAV": "ClamAV could not start. After OK the scan will continue without ClamAV.",
     "UNPACK_RETRY_DESTINATION": "This folder cannot be used. Choose an accessible local NTFS folder "
                                 "without links, outside the application and Python directories. Choose another?",
     "MEMORY_DETECTED": "{name} is a memory dump ({fmt}), not a disk image. It goes to the Memory tab: "

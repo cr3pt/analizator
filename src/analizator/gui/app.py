@@ -5,7 +5,9 @@ Reading evidence goes through gui/model.Session (sandboxed worker). Every change
 the matching CLI command in a child process (gui/jobs.py, gui/runner.py), so the audit log is the
 same as in the terminal. Every QLabel is PLAIN text; evidence strings never reach rich text.
 """
+import json
 import re
+import secrets
 import shlex
 import sys
 from collections.abc import Callable
@@ -570,9 +572,10 @@ class MainWindow(QMainWindow):
         if self.scanning:
             self._error(tr("A scan is already running. Wait for it or cancel it first."))
             return 1
+        clamav_token = secrets.token_hex(16) if clamav else None
         try:
             job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz, clamav,
-                                rescan=rescan)
+                                rescan=rescan, clamav_preflight=clamav_token)
         except ValueError as exc:
             self._error(str(exc))
             return 1
@@ -586,6 +589,27 @@ class MainWindow(QMainWindow):
             if then:
                 then(code)
 
+        def retry_without_clamav(bg: BackgroundJob, code: int) -> bool:
+            marker = "clamav-preflight-failed: " + json.dumps(clamav_token)
+            if code <= 0 or clamav_token is None or bg.output.count(marker) != 1:
+                return False
+            if self.case is None or self.case.dir != scan_case or self.target() != target:
+                return False
+            try:
+                fallback = jobs.scan_job(str(scan_case), target, disabled, self.examiner, hashdb, yara, self.tz,
+                                         rescan=rescan, clamav_skipped=True)
+            except ValueError:
+                return False  # no remaining detector: show the original failure, never run an empty scan
+            detail = "\n".join(line for line in bg.output[-15:] if line != marker)[-1500:]
+            self._error(tr("SCAN_WITHOUT_CLAMAV") + ("\n\n" + detail if detail else ""))
+            if self.case is not None and self.case.dir == scan_case and self.target() == target and not self.scanning:
+                self.run_background(fallback, complete)
+            elif then:
+                then(code)
+            return True
+
+        if clamav_token:
+            return self.run_background(job, complete, intercept=retry_without_clamav)
         return self.run_background(job, complete)
 
     def show_index(self) -> None:
@@ -662,7 +686,8 @@ class MainWindow(QMainWindow):
 
         return convert_image(self, out, whole)
 
-    def run_background(self, job: jobs.Job, then: Callable[[int], object] | None = None) -> int:
+    def run_background(self, job: jobs.Job, then: Callable[[int], object] | None = None, *,
+                       intercept: Callable[[BackgroundJob, int], bool] | None = None) -> int:
         """One case-writing job at a time in the background (scan, memory scan, correlate)."""
         assert self.case is not None
         if self.scanning:
@@ -673,15 +698,18 @@ class MainWindow(QMainWindow):
         self.scan_case = self.case.dir
         self.scan_status.watch(bg)
         bg.start()
-        on_finish(bg, lambda code: self._scan_done(bg, code, then))
+        on_finish(bg, lambda code: self._scan_done(bg, code, then, intercept))
         self._update_actions()
-        return bg.code or 0
+        return (self.scan_job.code if intercept is not None and self.scan_job is not None else bg.code) or 0
 
-    def _scan_done(self, bg: BackgroundJob, code: int, then: Callable[[int], object] | None) -> None:
+    def _scan_done(self, bg: BackgroundJob, code: int, then: Callable[[int], object] | None,
+                   intercept: Callable[[BackgroundJob, int], bool] | None = None) -> None:
         self._log(f"[{bg.job.title}]")
         for line in bg.output:
             self._log(line)
         self._log(f"exit {code}\n")
+        if intercept is not None and intercept(bg, code):
+            return
         same_case = self.case is not None and self.case.dir == self.scan_case
         if same_case:
             self.ct.refresh()
