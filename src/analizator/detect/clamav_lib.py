@@ -1,7 +1,7 @@
 # FILE: src/analizator/detect/clamav_lib.py
 """libclamav through ctypes (T-046a). No Python binding has wheels for 3.15; the C ABI is stable.
 
-The library is the private macOS runtime or host ClamAV, never anything from the
+The library is the signed vendor macOS runtime or host ClamAV, never anything from the
 evidence. Engine is used only inside the sandboxed worker: signatures are loaded from a directory
 the sandbox may read, temporary files go to the worker's per-run directory, bytecode signatures
 run in the interpreter (no JIT: no executable memory), and every buffer is passed as an fmap.
@@ -30,8 +30,6 @@ DB_SUFFIXES = (".cvd", ".cld", ".cud", ".hdb", ".hsb", ".mdb", ".msb", ".ndb", "
 _CERTS = ("/etc/clamav/certs", "/opt/homebrew/etc/clamav/certs", "/usr/local/etc/clamav/certs",
           r"C:\Program Files\ClamAV\certs")
 _CANDIDATES = {
-    "darwin": ("/opt/homebrew/lib/libclamav.dylib", "/usr/local/lib/libclamav.dylib",
-               "/opt/local/lib/libclamav.dylib"),
     "win32": (r"C:\Program Files\ClamAV\libclamav.dll", r"C:\Program Files (x86)\ClamAV\libclamav.dll"),
     "linux": ("/usr/lib/x86_64-linux-gnu/libclamav.so.12", "/usr/lib/aarch64-linux-gnu/libclamav.so.12",
               "/usr/lib64/libclamav.so.12", "/usr/lib/libclamav.so.12", "/usr/local/lib/libclamav.so.12"),
@@ -48,7 +46,7 @@ class ScanOptions(ctypes.Structure):
 
 
 def find_library() -> str:
-    """Private macOS engine or host library on other platforms."""
+    """Signed Cisco engine on macOS, or the host library on other platforms."""
     if sys.platform == "darwin":
         from analizator.rules.clamav_runtime import locate, root
 
@@ -89,6 +87,8 @@ def library_dirs(lib: str) -> list[str]:
     Homebrew links every dependency from its own keg: the whole prefix is needed."""
     real = Path(lib).resolve()
     dirs = [str(Path(lib).parent), str(real.parent)]
+    if sys.platform == "darwin" and real.parent == Path("/usr/local/clamav/lib"):
+        return list(dict.fromkeys(dirs))
     for prefix in ("/opt/homebrew", "/usr/local", "/opt/local"):
         if sys.platform == "darwin" and str(real).startswith(prefix + "/"):
             dirs.append(prefix)

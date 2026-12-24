@@ -107,8 +107,10 @@ def run_freshclam(staged: Path, previous: Path | None, say: Callable[[str], None
     _freshclam_conf(conf, staged)
     say(f"clamav: running {exe} (database.clamav.net)")
     try:
+        env = ({k: v for k, v in os.environ.items() if not k.startswith(("DYLD_", "LD_"))}
+               if sys.platform == "darwin" else None)
         proc = subprocess.run([exe, f"--config-file={conf}", f"--datadir={staged}", "--stdout"],
-                              capture_output=True, text=True, timeout=FRESHCLAM_TIMEOUT, check=False)
+                              capture_output=True, text=True, timeout=FRESHCLAM_TIMEOUT, check=False, env=env)
     finally:
         conf.unlink(missing_ok=True)
     log = (proc.stdout + proc.stderr)[-4000:]
