@@ -26,7 +26,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **12** [Import podsumowań alertów Zircolite](ZIRCOLITE-EXPORT.md#wniosek-dla-importu-analizatora) z domyślnego JSON, bez przypisywania do EVTX i bez fikcyjnych członków.
 - [x] **13** [Dopasowanie członków Zircolite](ZIRCOLITE-EXPORT.md#wniosek-dla-importu-analizatora) używa ścisłej ścieżki EVTX współdzielonej z Chainsaw i własnego czasu członka, nigdy czasu alertu.
 - [x] **14** [Pochodzenie importu](DETEKCJA.md#pochodzenie-importu) zapisuje wersję parsera, rozpoznany profil i SHA-256 eksportu oddzielnie od wersji silnika.
-- [ ] **15** Dodaj odczytowy podgląd importu: policz możliwe dopasowania, nieobsługiwane wiersze i powody; bez zapisu do SQLite i audytu.
+- [x] **15** [Podgląd importu w CLI](DETEKCJA.md#podgląd-importu) liczy możliwe dopasowania, duplikaty i przyczyny pominięcia wierszy bez zapisu do SQLite i audytu.
 - [ ] **16** Uczyń zapis jednego importu atomowym w SQLite; próba przerwana w połowie nie pozostawia części zapisanych trafień.
 - [ ] **17** Uzgodnij wynik importu z audytem po przerwaniu, wykorzystując istniejący mechanizm finalizacji tam, gdzie pasuje; bez przepisywania zdarzeń audytu.
 - [ ] **18** Rozróżnij powtórzenie pozycji, potwierdzony nakład eksportów i brak pewnego powiązania w podsumowaniu GUI i CLI.

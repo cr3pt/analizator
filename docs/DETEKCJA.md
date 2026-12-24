@@ -64,6 +64,22 @@ Importer szuka jednego żywego rekordu o zgodnym komputerze, kanale, EventID i n
 
 Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Ponowny import identycznego pliku tym samym silnikiem pomija istniejące pozycje. Zmieniony eksport jest nowym źródłem. Dla Chainsaw pewne powtórzenia z wcześniejszego eksportu można dodatkowo pominąć (patrz poniżej). Wspólny UUID reguły i ID artefaktu dają wspólny group_key. Licznik shared_rule_event pokazuje kolejne trafienia w takiej grupie. Zachowujemy osobne artefakty external_detection. Import wykonaj po skanie EVTX, ponieważ ponowny import nie zmienia wcześniejszych powiązań.
 
+### Podgląd importu
+
+```sh
+analizator import-detections --case sprawa.noindex --engine zircolite --input detected_events.json --preview --json
+```
+
+Podgląd używa tego samego parsera, dopasowania i deduplikacji co import, ale otwiera
+istniejącą bazę tylko do odczytu. Nie migruje bazy ani nie dopisuje audytu.
+`linked` liczy wykryte powiązania, `would_store` nowe pozycje, które można by
+zapisać, a `skipped_reasons` podaje jedną przyczynę na wiersz bez obsłużonego trafienia.
+`stored` ma zawsze wartość 0. Wynik może się zmienić, jeśli później dojdą wyniki
+skanu lub inny import. Uszkodzony audyt zwraca kod 3 i `would_store: 0`.
+Bazę przestawioną przez inne narzędzie na tryb WAL podgląd odrzuca, aby SQLite
+nie musiał tworzyć plików pomocniczych; standardowe sprawy Analizatora używają
+dziennika wycofywania.
+
 ### Pochodzenie importu
 
 Nowe artefakty, wyjście `--json` i wpis audytu przechowują ten sam SHA-256

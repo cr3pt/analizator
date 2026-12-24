@@ -58,7 +58,10 @@ MIGRATIONS = [
 
 
 class CaseDB:
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, *, readonly: bool = False) -> None:
+        if readonly:
+            self._open_readonly(Path(path))
+            return
         if path and path != ":memory:":
             private_file(Path(path))
         # In legacy mode executescript commits any pending transaction before running.
@@ -71,6 +74,25 @@ class CaseDB:
             self._db.autocommit = sqlite3.LEGACY_TRANSACTION_CONTROL
         except BaseException:
             self._db.close()  # SQLite rolls back any uncommitted schema changes.
+            raise
+
+    def _open_readonly(self, path: Path) -> None:
+        # Even a read-only SQLite connection may create WAL sidecars. Cases use rollback journals.
+        with path.open("rb") as file:
+            header = file.read(20)
+        if not header.startswith(b"SQLite format 3\0") or len(header) != 20:
+            raise ValueError("not an existing SQLite case database")
+        if header[18:20] != b"\x01\x01":
+            raise ValueError("read-only case access requires a rollback-journal database (not WAL)")
+        self._db = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, autocommit=True)
+        try:
+            self._db.row_factory = sqlite3.Row
+            self._db.execute("PRAGMA trusted_schema = OFF")
+            self._db.execute("PRAGMA query_only = ON")
+            self._db.execute("BEGIN")
+            self._migration_start()  # Check version without migrating; establishes the read snapshot.
+        except BaseException:
+            self._db.close()
             raise
 
     def _migration_start(self) -> int:
