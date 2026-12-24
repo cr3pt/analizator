@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from analizator import __version__
-from analizator.hashing import Digests, hash_chunks
+from analizator.hashing import CONTAINER_FILE, OUTPUT_FILE, Digests, hash_chunks
 from analizator.imageio.archive import HEAD_BYTES, archive_format
 from analizator.imageio.blob import FileBlob
 from analizator.private_output import prepare_unpack, unpack_folder
@@ -181,6 +181,7 @@ def _write_manifest(r: UnpackResult, password_used: bool, started: float, *, win
     body = {"tool": "analizator unpack", "tool_version": __version__, "archive": r.archive,
             "format": r.format, "archive_size": r.archive_digests.size, "archive_md5": r.archive_digests.md5,
             "archive_sha1": r.archive_digests.sha1, "archive_sha256": r.archive_digests.sha256,
+            "archive_digest_scope": CONTAINER_FILE, "file_digest_scope": OUTPUT_FILE,
             "password_used": password_used, "out_dir": r.out_dir, "started": stamp(started),
             "finished": stamp(time.time()),
             "status": "partial" if r.errors or any(f["error"] for f in r.files) else "complete",

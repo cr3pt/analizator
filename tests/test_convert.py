@@ -108,3 +108,14 @@ def test_bitlocker_partition_written_decrypted(noindex_dir, capsys, monkeypatch)
     assert info["decrypted"] is True and open(dec, "rb").read()[:len(plain)] == plain
     start = json.loads(open(os.path.join(case, "audit.jsonl")).readline())["event"]
     assert start["details"]["unlock"]["legal_basis"] == "test"
+
+
+def test_single_raw_conversion_labels_logical_digest(noindex_dir, capsys):
+    source, output, case = (noindex_dir / name for name in ("source.dd", "result.dd", "case.noindex"))
+    source.write_bytes(bytes(range(256)) * 8)
+    assert main(["convert", str(source), "--out", str(output), "--case", str(case), "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["digest_scope"] == "logical_media" and data["verified"] is True
+    assert data["digests"]["sha256"] == _sha(source) == _sha(output)
+    event = json.loads((case / "audit.jsonl").read_text().splitlines()[-1])["event"]
+    assert event["details"]["digest_scope"] == "logical_media"

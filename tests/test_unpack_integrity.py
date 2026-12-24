@@ -51,9 +51,30 @@ def test_unpack_manifest_matches_archive_and_saved_file(tmp_path, kind):
     saved = Path(result.unpacked[0]).read_bytes()
     assert saved == PAYLOAD
     assert manifest["status"] == "complete"
+    assert manifest["archive_digest_scope"] == "container_file"
+    assert manifest["file_digest_scope"] == "output_file"
     assert manifest["archive_sha256"] == hashlib.sha256(archive.read_bytes()).hexdigest()
     assert manifest["files"][0]["size"] == len(saved)
     assert manifest["files"][0]["sha256"] == hashlib.sha256(saved).hexdigest()
+
+
+def test_single_unpack_cli_distinguishes_container_and_written_bytes(tmp_path, capsys):
+    from analizator.cli import main
+
+    archive = tmp_path / "disk.raw.gz"
+    archive.write_bytes(gzip.compress(PAYLOAD))
+    case = tmp_path / "case.noindex"
+    with patch("analizator.worker.supervisor.run_worker", _loopback):
+        assert main(["unpack", str(archive), "--case", str(case), "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["archive_digest_scope"] == "container_file"
+    assert data["archive_sha256"] == hashlib.sha256(archive.read_bytes()).hexdigest()
+    assert data["file_digest_scope"] == "output_file"
+    output, = data["files"]
+    assert output["sha256"] == hashlib.sha256(PAYLOAD).hexdigest() != data["archive_sha256"]
+    event = json.loads((case / "audit.jsonl").read_text().splitlines()[-1])["event"]
+    assert event["details"]["digest_scope"] == "container_file"
+    assert event["details"]["file_digest_scope"] == "output_file"
 
 
 def test_source_changed_status_is_not_certified(tmp_path):

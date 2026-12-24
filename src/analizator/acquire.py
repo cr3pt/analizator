@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from analizator.hashing import CHUNK, Digests, hash_image
+from analizator.hashing import CHUNK, LOGICAL_MEDIA, Digests, hash_image
 from analizator.imageio.ewf_writer import DEFAULT_SEGMENT, EwfMeta, EwfWriter
 from analizator.private_output import private_opener
 from analizator.worker.gate import require_worker_sandbox
@@ -45,7 +45,7 @@ class AcquireResult:
     finished_ns: int = 0
 
     def to_json(self) -> dict[str, object]:
-        return asdict(self)
+        return {**asdict(self), "digest_scope": LOGICAL_MEDIA}
 
 
 def source_geometry(fd: int) -> tuple[int, int, bool]:

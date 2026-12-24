@@ -16,6 +16,7 @@ from analizator.case_index import Results, stamp
 from analizator.casedb import CaseDB
 from analizator.cli_output import print_row, printable
 from analizator.detect.hashlist import HashDB
+from analizator.hashing import LOGICAL_MEDIA
 from analizator.isolated import media_digests, open_evidence, partition_table
 from analizator.private_output import private_directory, private_file, private_opener
 
@@ -102,17 +103,18 @@ def cmd_hash(a: argparse.Namespace) -> int:
             case.db.add_evidence(info, d)
             case.audit.append(case.examiner, "hash_mismatch" if mismatch else "hash_done", info.path,
                               sha256=d.sha256, details={"md5": d.md5, "sha1": d.sha1, "size": d.size,
-                                                        "stored": stored})
+                                                        "stored": stored, "digest_scope": LOGICAL_MEDIA})
     finally:
         if case:
             case.close()
     out = {"path": a.image, "format": info.format, "size": d.size, "md5": d.md5, "sha1": d.sha1,
-           "sha256": d.sha256}
+           "sha256": d.sha256, "digest_scope": LOGICAL_MEDIA}
     if a.json:
         _dump({**out, "expect_match": None if not expect else not exp_bad,
                "stored": {k: {"value": v, "match": getattr(d, k) == v} for k, v in stored.items()}})
     else:
         print(f"{'size':8}{d.size}\n{'md5':8}{d.md5}\n{'sha1':8}{d.sha1}\n{'sha256':8}{d.sha256}")
+        print(f"digest_scope={LOGICAL_MEDIA}")
         for k, v in stored.items():
             print(f"{'stored':8}{k}={v} {'OK' if getattr(d, k) == v else 'MISMATCH'}")
     if exp_bad:

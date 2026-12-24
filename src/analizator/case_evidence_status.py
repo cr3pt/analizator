@@ -2,13 +2,14 @@
 import re
 import sqlite3
 import stat
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 from analizator.audit import verify
 from analizator.contracts.types import AuditEvent
+from analizator.hashing import LOGICAL_MEDIA, MEMORY_FILE, PHYSICAL_SEGMENTS
 
 _OUTCOMES = {
     "acquire_done": ("verified_at_acquisition", True),
@@ -50,16 +51,28 @@ def inventory(case: Path, *, check_paths: bool = False) -> dict[str, Any]:
         raise ValueError(f"cannot read an existing case database: {exc}") from exc
 
     acquisitions: list[dict[str, Any]] = []
+    observed_scopes: dict[tuple[str, int, str], set[tuple[str | None, str]]] = defaultdict(set)
 
     def collect(line: int, event: AuditEvent) -> None:
-        outcome = _OUTCOMES.get(event.action) if isinstance(event.action, str) else None
         d = event.details
-        if outcome is None or not isinstance(d, dict) or d.get("verified", ...) is not outcome[1]:
+        if not isinstance(d, dict) or not isinstance(event.target, str) or not event.target:
             return
         fmt, size = d.get("format"), d.get("size")
-        if (not isinstance(event.target, str) or not event.target or not isinstance(fmt, str)
-                or type(size) is not int or size < 0 or not isinstance(event.sha256, str)
+        if (type(size) is not int or size < 0 or not isinstance(event.sha256, str)
                 or not re.fullmatch(r"[a-f0-9]{64}", event.sha256)):
+            return
+        outcome = _OUTCOMES.get(event.action) if isinstance(event.action, str) else None
+        if outcome is not None or event.action in ("convert_done", "convert_mismatch"):
+            scope = LOGICAL_MEDIA
+        elif event.action in ("ad1_added", "ad1_duplicate"):
+            fmt, scope = "ad1", PHYSICAL_SEGMENTS
+        elif event.action in ("hash_done", "hash_mismatch"):
+            scope = MEMORY_FILE if fmt == "memory" else LOGICAL_MEDIA
+        else:
+            return
+        observed_scopes[event.target, size, event.sha256].add((fmt if isinstance(fmt, str) else None, scope))
+
+        if outcome is None or not isinstance(fmt, str) or d.get("verified", ...) is not outcome[1]:
             return
         bad = d.get("bad_sectors")
         acquisitions.append({"evidence_id": None, "path": event.target, "format": fmt, "size": size,
@@ -69,6 +82,7 @@ def inventory(case: Path, *, check_paths: bool = False) -> dict[str, Any]:
     audit = verify(str(case / "audit.jsonl"), on_event=collect)
     if not audit.ok:
         acquisitions.clear()
+        observed_scopes.clear()
     verified = {_key(row): row for row in acquisitions if row["verification"] == "verified_at_acquisition"}
     counts = Counter(_key(row) for row in rows)
     linked_lines = set()
@@ -81,7 +95,10 @@ def inventory(case: Path, *, check_paths: bool = False) -> dict[str, Any]:
             linked_lines.add(found["audit_line"])
     rows.extend(row for row in acquisitions if row["audit_line"] not in linked_lines)
     for row in rows:
-        path = row["path"]
+        path, fmt, size, sha = row["path"], row["format"], row["size"], row["sha256"]
+        scopes = {scope for recorded_format, scope in observed_scopes.get((path, size, sha), ())
+                  if recorded_format == fmt or recorded_format is None and fmt not in ("memory", "ad1")}
+        row["digest_scope"] = (next(iter(scopes)) if len(scopes) == 1 else "unknown") if sha else None
         row["availability"] = _availability(path) if check_paths and isinstance(path, str) else "not_checked"
     return {"audit": {"ok": audit.ok, "entries": audit.entries, "error": audit.error},
             "content_rechecked": False, "evidence": rows}
