@@ -10,6 +10,7 @@ from typing import Any
 from analizator.audit import verify
 from analizator.contracts.types import AuditEvent
 from analizator.hashing import LOGICAL_MEDIA, MEMORY_FILE, PHYSICAL_SEGMENTS
+from analizator.sector_ranges import MAX_BAD_LOGGED
 
 _OUTCOMES = {
     "acquire_done": ("verified_at_acquisition", True),
@@ -36,6 +37,40 @@ def path_availability(path: str) -> str:
     if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
         return "not_checked"
     return "path_present"
+
+
+_UNKNOWN_READ = dict(bad_sectors=None, sector_size=None, zero_filled_ranges=None,
+                     ranges_complete=None, read_status="unknown")
+
+
+def _read_details(details: dict, size: int) -> dict[str, Any]:
+    """Accept only internally consistent acquisition metadata; old events may have only a count."""
+    sector = details.get("sector_size")
+    sector = sector if type(sector) is int and 0 < sector <= 1 << 20 else None
+    limit = (size + sector - 1) // sector if sector else size
+    bad = details.get("bad_sectors")
+    bad = bad if type(bad) is int and 0 <= bad <= limit else None
+    result: dict[str, Any] = {**_UNKNOWN_READ, "bad_sectors": bad, "sector_size": sector}
+    ranges = details.get("zero_filled_ranges")
+    if bad == 0 and (ranges is None or ranges == []):
+        result.update(zero_filled_ranges=[], ranges_complete=True, read_status="full_read_at_acquisition")
+    if bad is None or bad == 0:
+        return result
+    result["read_status"] = "zero_filled_at_acquisition"
+    if not sector or not isinstance(ranges, list) or not ranges or len(ranges) > MAX_BAD_LOGGED:
+        return result
+    previous_end = recorded = 0
+    for span in ranges:
+        if not isinstance(span, list) or len(span) != 2 or any(type(n) is not int for n in span):
+            return result
+        start, length = span
+        if start < previous_end or length <= 0 or start + length > limit:
+            return result
+        previous_end = start + length
+        recorded += length
+    if recorded <= min(MAX_BAD_LOGGED, bad):
+        result.update(zero_filled_ranges=ranges, ranges_complete=recorded == bad)
+    return result
 
 
 def inventory(case: Path, *, check_paths: bool = False) -> dict[str, Any]:
@@ -75,24 +110,27 @@ def inventory(case: Path, *, check_paths: bool = False) -> dict[str, Any]:
 
         if outcome is None or not isinstance(fmt, str) or d.get("verified", ...) is not outcome[1]:
             return
-        bad = d.get("bad_sectors")
         acquisitions.append({"evidence_id": None, "path": event.target, "format": fmt, "size": size,
                              "sha256": event.sha256, "verification": outcome[0], "audit_line": line,
-                             "bad_sectors": bad if type(bad) is int and bad >= 0 else None})
+                             **_read_details(d, size)})
 
     audit = verify(str(case / "audit.jsonl"), on_event=collect)
     if not audit.ok:
         acquisitions.clear()
         observed_scopes.clear()
-    verified = {_key(row): row for row in acquisitions if row["verification"] == "verified_at_acquisition"}
+    verified: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
+    for row in acquisitions:
+        if row["verification"] == "verified_at_acquisition":
+            verified[_key(row)].append(row)
     counts = Counter(_key(row) for row in rows)
     linked_lines = set()
     for row in rows:
         key = _key(row)
-        found = verified.get(key) if counts[key] == 1 else None
-        row.update(verification="not_verified", audit_line=None, bad_sectors=None)
-        if found is not None:
-            row.update({name: found[name] for name in ("verification", "audit_line", "bad_sectors")})
+        candidates = verified.get(key, [])
+        row.update(verification="not_verified", audit_line=None, **_UNKNOWN_READ)
+        if counts[key] == 1 and len(candidates) == 1:
+            found = candidates[0]
+            row.update({name: found[name] for name in ("verification", "audit_line", *_UNKNOWN_READ)})
             linked_lines.add(found["audit_line"])
     rows.extend(row for row in acquisitions if row["audit_line"] not in linked_lines)
     for row in rows:

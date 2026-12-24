@@ -161,3 +161,45 @@ def test_acquire_case_only_registers_verified_output(
     assert events[-1]["action"] == event and events[-1]["details"]["verification_status"] == status
     with sqlite3.connect(case / "case.db") as db:
         assert db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0] == registered
+
+
+@pytest.mark.parametrize(("fmt", "max_logged"), [("raw", 2), ("raw", 10_000), ("e01", 10_000)])
+def test_cli_read_status_preserves_only_documented_ranges(noindex_dir, capsys, monkeypatch, fmt, max_logged):
+    if fmt == "e01":
+        pytest.importorskip("pyewf")
+    src = noindex_dir / "source.bin"
+    out = noindex_dir / ("output.E01" if fmt == "e01" else "output.dd")
+    case = noindex_dir / "case.noindex"
+    # RAW exercises a partial final sector; E01 needs full sectors.
+    data = b"x" * (5 * 512 if fmt == "e01" else 4 * 512 + 17)
+    src.write_bytes(data)
+    original_read = aq._read_chunk
+
+    def simulate_source_read(_read, off, count, sector, result):
+        return original_read(faulty(data, {1, 2, 4}), off, count, sector, result)
+
+    monkeypatch.setattr(aq, "_read_chunk", simulate_source_read)
+    monkeypatch.setattr(aq, "MAX_BAD_LOGGED", max_logged)
+    assert main(["acquire", str(src), "--out", str(out), "--format", fmt, "--case", str(case), "--json"]) == 0
+    sidecar = json.loads(capsys.readouterr().out)
+    truncated = max_logged < 3
+    expected_ranges = [[1, 2]] if truncated else [[1, 2], [4, 1]]
+    assert sidecar["verified"] is True
+    assert sidecar["digests"]["sha256"] == sha(b"x" * 512 + bytes(1024) + b"x" * 512 + bytes(len(data) - 2048))
+    assert sidecar["read_status"] == "zero_filled_at_acquisition"
+    assert sidecar["zero_filled_ranges"] == expected_ranges
+    assert sidecar["ranges_complete"] is not truncated
+    assert json.loads(out.with_suffix(out.suffix + ".json").read_text()) == sidecar
+
+    # Read a saved case even when the evidence is offline.
+    out.rename(out.with_suffix(out.suffix + ".offline"))
+    assert main(["evidence-status", "--case", str(case), "--check-paths", "--json"]) == 0
+    row, = json.loads(capsys.readouterr().out)["evidence"]
+    assert row["verification"] == "verified_at_acquisition"
+    assert row["availability"] == "unavailable"
+    assert row["bad_sectors"] == 3 and row["sector_size"] == 512
+    assert row["read_status"] == "zero_filled_at_acquisition"
+    assert row["zero_filled_ranges"] == expected_ranges
+    assert row["ranges_complete"] is not truncated
+    assert main(["evidence-status", "--case", str(case)]) == 0
+    assert "zero_filled_at_acquisition" in capsys.readouterr().out

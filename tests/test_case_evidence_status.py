@@ -107,3 +107,43 @@ def test_scope_is_based_on_bound_audit_event_not_on_file_name(tmp_path, capsys):
     rows = json.loads(capsys.readouterr().out)["evidence"]
     assert [row["digest_scope"] for row in rows] == ["physical_segments", "logical_media", "memory_file",
                                                       "unknown", None]
+
+
+def test_legacy_and_invalid_range_metadata_remain_explicit(tmp_path, capsys):
+    db = CaseDB(str(tmp_path / "case.db"))
+    log = AuditLog(str(tmp_path / "audit.jsonl"))
+    for name, metadata in (
+        ("legacy", {"bad_sectors": 3}),
+        ("invalid", {"bad_sectors": 3, "sector_size": 512, "zero_filled_ranges": [[512, 3]]}),
+        ("full", {"bad_sectors": 0}),
+        ("unknown", {}),
+    ):
+        path = str(tmp_path / name)
+        db.add_evidence(ImageInfo(path, 2048, "raw", 512), DIGEST)
+        log.append("examiner", "acquire_done", path, sha256=DIGEST.sha256,
+                   details={"size": 2048, "format": "raw", "verified": True, **metadata})
+    db.close()
+    assert main(["evidence-status", "--case", str(tmp_path), "--json"]) == 0
+    rows = json.loads(capsys.readouterr().out)["evidence"]
+    assert [r["read_status"] for r in rows] == ["zero_filled_at_acquisition", "zero_filled_at_acquisition",
+                                               "full_read_at_acquisition", "unknown"]
+    assert [r["zero_filled_ranges"] for r in rows] == [None, None, [], None]
+    assert [r["ranges_complete"] for r in rows] == [None, None, True, None]
+
+
+def test_two_matching_acquisitions_do_not_attribute_coverage(tmp_path, capsys):
+    path = tmp_path / "same-zero-copy.dd"
+    db = CaseDB(str(tmp_path / "case.db"))
+    _registered(db, path)
+    db.close()
+    log = AuditLog(str(tmp_path / "audit.jsonl"))
+    _record(log, "acquire_done", path, True)
+    log.append("examiner", "acquire_done", str(path), sha256=DIGEST.sha256, details={
+        "format": "raw", "size": 4, "verified": True, "bad_sectors": 1,
+        "sector_size": 512, "zero_filled_ranges": [[0, 1]],
+    })
+    assert main(["evidence-status", "--case", str(tmp_path), "--json"]) == 0
+    registered, first, second = json.loads(capsys.readouterr().out)["evidence"]
+    assert registered["read_status"] == "unknown" and registered["audit_line"] is None
+    assert first["evidence_id"] is None and first["read_status"] == "full_read_at_acquisition"
+    assert second["evidence_id"] is None and second["zero_filled_ranges"] == [[0, 1]]

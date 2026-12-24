@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import BinaryIO
 
 from analizator.private_output import private_opener
+from analizator.sector_ranges import sector_runs
 
 SIGNATURE = b"EVF\x09\x0d\x0a\xff\x00"
 DESCRIPTOR = 76
@@ -171,7 +172,7 @@ class EwfWriter:
             self.buf.clear()
         if self.group:
             self._end_group()
-        runs = _runs(bad_sectors or [])
+        runs = sector_runs(bad_sectors or [])
         if runs:
             head = struct.pack("<I", len(runs)) + bytes(512)
             entries = b"".join(struct.pack("<II", s, n) for s, n in runs)
@@ -187,13 +188,3 @@ class EwfWriter:
         self.fh.close()
         self.fh = None
         return self.segments
-
-
-def _runs(sectors: list[int]) -> list[tuple[int, int]]:
-    out: list[list[int]] = []
-    for s in sorted(set(sectors)):
-        if out and out[-1][0] + out[-1][1] == s:
-            out[-1][1] += 1
-        else:
-            out.append([s, 1])
-    return [(s, n) for s, n in out]

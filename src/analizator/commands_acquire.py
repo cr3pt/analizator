@@ -55,7 +55,8 @@ def cmd_acquire(a: argparse.Namespace) -> int:
                                        "size": res.size, "bad_sectors": res.bad_sector_count,
                                        "verified": res.verified, "verification_status": status,
                                        "source_mounted": res.source_mounted,
-                                       "format": res.format, "files": res.files, "digest_scope": LOGICAL_MEDIA})
+                                       "format": res.format, "files": res.files, "digest_scope": LOGICAL_MEDIA,
+                                       **res.read_details()})
     finally:
         if case:
             case.close()
@@ -65,6 +66,9 @@ def cmd_acquire(a: argparse.Namespace) -> int:
         d = res.digests
         print(f"{printable(a.out)}: {d.size} bytes, bad sectors {res.bad_sector_count}, "
               f"verification {status}\nMD5 {d.md5}\nSHA1 {d.sha1}\nSHA256 {d.sha256}\ndigest_scope={LOGICAL_MEDIA}")
+        if res.bad_sector_count:
+            print("warning: unreadable sectors were replaced with zeros; verification compares the copy, "
+                  "not the missing source bytes")
         if res.source_mounted:
             print("warning: source (or a partition of it) was mounted; contents may have changed")
     return EXIT_INTEGRITY if res.verified is False else EXIT_OK
