@@ -9,13 +9,13 @@ Punkt odniesienia: [przegląd statyczny main, 23.12.2026](https://github.com/cr3
 | 3 | Średni | FIX-03: zapis wyłącznie w zatwierdzonym katalogu |
 | 4 | Średni | FIX-04: świadoma zgoda na przekazanie kontekstu sprawy do LLM |
 
-## Stan wdrożenia — 23.12.2026
+## Stan wdrożenia — 24.12.2026
 
 | Pozycja | Co jest na `main` | Co pozostało |
 | --- | --- | --- |
 | FIX-01 | Jeden uchwyt źródła i rozliczanie faktycznie zapisanych bajtów ([#290](https://github.com/cr3pt/analizator/pull/290)); GUI używa wyniku bieżącego zadania ([#294](https://github.com/cr3pt/analizator/pull/294)). | Sprawdzenie z rzeczywistym workerem systemowym. |
 | FIX-02 | Trwały stan finalizacji i odzyskanie przerwanej aktualizacji audytu ([#291](https://github.com/cr3pt/analizator/pull/291), [#294](https://github.com/cr3pt/analizator/pull/294)). | Testy obejmują kontrolowane przerwania zapisu, nie utratę zasilania ani naprawę historycznych uszkodzeń. |
-| FIX-03 | Prywatny katalog i zapis względem uchwytów na POSIX ([#292](https://github.com/cr3pt/analizator/pull/292)); atomowa publikacja manifestu ([#295](https://github.com/cr3pt/analizator/pull/295)). | Równoważna ochrona katalogu rozpakowania na Windows i jej natywny test. |
+| FIX-03 | Zapis względem uchwytów na POSIX ([#292](https://github.com/cr3pt/analizator/pull/292)) i atomowa publikacja manifestu ([#295](https://github.com/cr3pt/analizator/pull/295)). Na Windows zapis względem uchwytów, bez nadpisywania, wyłącznie w lokalnym katalogu NTFS ([#300](https://github.com/cr3pt/analizator/pull/300)). | Dwa testy natywne na Windows 11 / NTFS: zapis i zgodność manifestu oraz wybór wyniku bieżącego zadania w GUI. Nie uruchomiono ich przed scaleniem. Zob. [instrukcję testów](docs/INTERFACES.md#rozpakowywanie-archiwow-t-048-pakiet-unpack). |
 | FIX-04 | Zgoda i wybór kategorii kontekstu ([#293](https://github.com/cr3pt/analizator/pull/293)); prywatny plik tymczasowy przy zapisie klucza ([#295](https://github.com/cr3pt/analizator/pull/295)). | Lokalna historia nadal zachowuje wysłany prompt i odpowiedź. Adres lokalny nie gwarantuje pracy offline. |
 
 Po ponownym audycie [#295](https://github.com/cr3pt/analizator/pull/295) rozróżnia również wyniki akwizycji zweryfikowane, niezweryfikowane i niezgodne oraz sprawdza sumy składników budowy AppImage. Pełny AppImage x86-64 zbudowano, sprawdzono jego sumę i uruchomiono `--version`; to nie pełna próba GUI ani workera. Otwarte pozostają natywne próby aktualnego wydania na Linuxie z Landlock, macOS i Windows oraz aktualizacja Pillow, gdy będą dostępne zgodne pakiety z poprawką.
