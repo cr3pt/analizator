@@ -65,3 +65,77 @@ def test_timeline_either_embeds_members_or_refers_to_source_rows():
     assert [events[key]["RecordID"] for key in alert["EvidenceRefs"]] == [10, 11]
     # The source records behind the correlation did not match a standalone rule.
     assert [events[key]["MatchCount"] for key in alert["EvidenceRefs"]] == [0, 0]
+
+
+def test_import_alert_does_not_link_even_with_accidental_locator():
+    from analizator.detect.external import parse
+
+    rules = json.loads((FIXTURES / "detections.json").read_bytes())
+    alert = rules[0]["matches"][0]
+    # Even coincidentally event-shaped fields must not turn a summary into an event.
+    alert.update(Computer="LAB-01", Channel="Application", EventID=9001, EventRecordID=11)
+    alert.pop("evidence")
+    row = {"id": 8, "timestamp_ns": 1767225601235000000,
+           "data": {"computer": "lab-01", "channel": "Application", "event_id": 9001, "record_id": 11}}
+    hits, skipped = parse("zircolite", json.dumps(rules).encode(), [row], "export.json")
+    assert len(hits) == 2 and skipped == 0
+    data = hits[0].data
+    assert data["detection_kind"] == "correlation_summary"
+    assert data["correlation_summary"] == {"alert_id": alert["alert_id"], "reported_event_count": 2}
+    assert data["source_time"] == alert["SystemTime"] and data["locator"] is None
+    assert hits[0].timestamp_ns is None and not {"artifact_id", "group_key"}.intersection(data)
+
+
+def test_partial_markers_do_not_fall_back_to_event_or_shift_export_positions():
+    from analizator.detect.external import parse
+
+    correlation, ordinary = json.loads((FIXTURES / "detections.json").read_bytes())
+    alert = correlation["matches"][0]
+    event = ordinary["matches"][0]
+    without_inner_marker = {k: v for k, v in alert.items() if k != "result_type"}
+    rules = [{**correlation, "matches": [without_inner_marker]}, {**ordinary, "matches": [alert, event]}]
+    (hit,), skipped = parse("zircolite", json.dumps(rules).encode(), [], "export.json")
+    assert skipped == 1
+    assert hit.data["row"] == hit.data["match"] == 2
+    raw = json.dumps(correlation).encode() + b"\n" + json.dumps(ordinary).encode()
+    (hit,), skipped = parse("zircolite", raw, [], "export.jsonl")
+    assert skipped == 1 and hit.data["title"] == ordinary["title"]
+
+
+def test_import_stock_json_through_cli_is_idempotent(tmp_path, capsys):
+    import hashlib
+
+    from analizator.audit import verify
+    from analizator.casedb import CaseDB
+    from analizator.cli import main
+    from analizator.commands import Case
+    from analizator.contracts.types import Artifact
+
+    case_path = tmp_path / "test.noindex"
+    export = FIXTURES / "detections.json"
+    case = Case(str(case_path), "exam", False)
+    try:
+        for record, event in ((10, 9001), (11, 9001), (12, 9002)):
+            case.db.add_artifact(Artifact("windows.evtx", "evtx_event", "Application.evtx", record, {
+                "computer": "LAB-01", "channel": "Application", "event_id": event, "record_id": record,
+            }))
+    finally:
+        case.close()
+
+    argv = ["import-detections", "--case", str(case_path), "--engine", "zircolite", "--input", str(export), "--json"]
+    for expected in (2, 0):
+        assert main(argv) == 0
+        summary = json.loads(capsys.readouterr().out)
+        assert summary["found"] == 2 and summary["linked"] == 1
+        assert summary["stored"] == expected and summary["duplicates_exact"] == 2 - expected
+    db = CaseDB(str(case_path / "case.db"))
+    try:
+        detections = db.artifacts("external_detection")
+        alert, = [a for a in detections if a["data"].get("detection_kind") == "correlation_summary"]
+        ordinary, = [a for a in detections if "artifact_id" in a["data"]]
+        assert alert["data"]["sha256"] == hashlib.sha256(export.read_bytes()).hexdigest()
+        assert alert["data"]["row"] == alert["data"]["match"] == 1
+        assert alert["timestamp_ns"] is None and ordinary["timestamp_ns"] == 12
+    finally:
+        db.close()
+    assert verify(str(case_path / "audit.jsonl")).ok
