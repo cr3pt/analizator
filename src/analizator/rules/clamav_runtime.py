@@ -133,6 +133,29 @@ def _relocate(staged: Path, runtime: Runtime) -> None:
         _check("/usr/bin/codesign", "--verify", "--strict", str(binary))
 
 
+def _check_dependencies(binary: Path, output: str) -> None:
+    """Read dependency rows under each Mach-O architecture header, not the headers themselves."""
+    header = re.compile(re.escape(str(binary)) + r"(?: \(architecture [A-Za-z0-9_]+\))?:")
+    in_slice = False
+    rows = 0
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        if header.fullmatch(line):
+            if in_slice and not rows:
+                raise RuntimeError(f"No dependency rows in ClamAV Mach-O slice: {binary.name}")
+            in_slice, rows = True, 0
+            continue
+        dep, version, _ = line.strip().rpartition(" (compatibility version ")
+        if not in_slice or not line[0].isspace() or not version or not dep:
+            raise RuntimeError(f"Unexpected ClamAV dependency listing: {binary.name}")
+        rows += 1
+        if dep.startswith("/") and not dep.startswith(("/usr/lib/", "/System/Library/")):
+            raise RuntimeError(f"ClamAV requires non-private library {dep}")
+    if not in_slice or not rows:
+        raise RuntimeError(f"No dependency rows for ClamAV binary: {binary.name}")
+
+
 def ensure(say: Callable[[str], None]) -> Runtime:
     if sys.platform != "darwin":
         raise RuntimeError("macOS package required")
@@ -151,13 +174,7 @@ def ensure(say: Callable[[str], None]) -> Runtime:
         runtime = _assemble(tree, staged)
         _relocate(staged, runtime)
         for binary in (runtime.lib, runtime.updater):
-            deps = _check("/usr/bin/otool", "-L", str(binary)).splitlines()[1:]
-            for line in deps:
-                if binary == runtime.lib and line == deps[0]:
-                    continue  # install name of the library itself
-                dep = line.strip().split(" (", 1)[0]
-                if dep.startswith("/") and not dep.startswith(("/usr/lib/", "/System/Library/")):
-                    raise RuntimeError(f"ClamAV requires non-private library {dep}")
+            _check_dependencies(binary, _check("/usr/bin/otool", "-arch", "all", "-L", str(binary)))
         version = _check(str(runtime.updater), "--version")
         if not re.search(r"\bClamAV " + re.escape(VERSION) + r"(?:/|\s|$)", version):
             raise RuntimeError("Unexpected freshclam version")

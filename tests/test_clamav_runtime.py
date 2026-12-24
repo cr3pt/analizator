@@ -36,12 +36,34 @@ def signed_package_layout(base):
             (root / "lib/libclamav.12.dylib").symlink_to("libclamav.12.1.0.dylib")
 
 
+def otool_listing(binary, *, library=False, second_dep="/usr/lib/libSystem.B.dylib"):
+    result = []
+    for arch, dep in (("x86_64", "/usr/lib/libSystem.B.dylib"), ("arm64", second_dep)):
+        result.append(f"{binary} (architecture {arch}):")
+        if library:
+            result.append("\t@rpath/libclamav.12.dylib (compatibility version 12.0.0, current version 12.1.0)")
+        result.append(f"\t{dep} (compatibility version 1.0.0, current version 1.0.0)")
+    return "\n".join(result)
+
+
 class PrivateClamAV(TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.target = self.root / rt.TAG
+
+    def test_universal_otool_headers_do_not_count_as_external_libraries(self):
+        for name, library in (("freshclam", False), ("libclamav.12.1.0.dylib", True)):
+            binary = self.root / "Application Support" / name
+            rt._check_dependencies(binary, otool_listing(binary, library=library))
+            output = otool_listing(binary, library=library, second_dep="/usr/local/clamav/lib/external.dylib")
+            with self.assertRaisesRegex(RuntimeError, "requires non-private library /usr/local/"):
+                rt._check_dependencies(binary, output)
+
+    def test_invalid_otool_output_is_not_accepted(self):
+        with self.assertRaisesRegex(RuntimeError, "No dependency rows"):
+            rt._check_dependencies(self.root / "freshclam", "")
 
     def test_isolated_package(self):
         payload(self.target)
@@ -73,6 +95,9 @@ class PrivateClamAV(TestCase):
         def command(*args):
             if "--expand-full" in args:
                 signed_package_layout(Path(args[-1]))
+            if args[0] == "/usr/bin/otool":
+                binary = Path(args[-1])
+                return otool_listing(binary, library=binary.suffix == ".dylib")
             if "--version" in args:
                 return "ClamAV " + rt.VERSION
             return rt.VERSION
