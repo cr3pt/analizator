@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -84,6 +85,54 @@ def _check(*cmd: str) -> str:
     return result.stdout
 
 
+def _assemble(expanded: Path, staged: Path) -> Runtime:
+    """Combine the two verified 1.5.5 component payloads, copying only runtime files."""
+    def component(kind: str) -> Path:
+        path = expanded / f"{TAG}.macos.universal-{kind}.pkg/Payload/usr/local/clamav"
+        if not path.is_dir() or not path.resolve().is_relative_to(expanded.resolve()):
+            raise RuntimeError(f"ClamAV package lacks the expected {kind} payload")
+        return path.resolve()
+
+    programs, libraries = component("programs"), component("libraries")
+    for folder in ("bin", "lib", "certs"):
+        (staged / folder).mkdir(parents=True, mode=0o700, exist_ok=True)
+
+    def regular(source: Path, base: Path, dest: Path) -> None:
+        if source.is_symlink() or not source.is_file() or not source.resolve().is_relative_to(base):
+            raise RuntimeError(f"ClamAV package lacks a regular {source.name}")
+        shutil.copy2(source, dest)
+
+    regular(programs / "bin/freshclam", programs, staged / "bin/freshclam")
+    regular(programs / "etc/certs/clamav.crt", programs, staged / "certs/clamav.crt")
+    bundled = libraries / "lib"
+    if not bundled.is_dir() or bundled.is_symlink() or not bundled.resolve().is_relative_to(libraries):
+        raise RuntimeError("ClamAV package lacks the expected library directory")
+    for source in sorted(bundled.glob("*.dylib")):
+        dest = staged / "lib" / source.name
+        if source.is_symlink():
+            link = source.readlink()
+            if link.name != str(link) or link.suffix != ".dylib" or not source.resolve().is_relative_to(bundled):
+                raise RuntimeError(f"Unexpected ClamAV library link {source.name}")
+            dest.symlink_to(link)
+        else:
+            regular(source, bundled, dest)
+    return locate(staged)
+
+
+def _relocate(staged: Path, runtime: Runtime) -> None:
+    """Replace the vendor's system-only runpath before any private binary is loaded."""
+    bins = [runtime.updater, *(p for p in (staged / "lib").glob("*.dylib") if not p.is_symlink())]
+    for binary in bins:
+        rpath = "@loader_path/../lib" if binary == runtime.updater else "@loader_path"
+        _check("/usr/bin/install_name_tool", "-rpath", "/usr/local/clamav/lib", rpath, str(binary))
+        # The change invalidates the package's original Mach-O signature. Sign only the staged copy;
+        # the signed installer and its downloaded hash were checked before extraction.
+        _check("/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none",
+               "--preserve-metadata=identifier,entitlements,flags,runtime,launch-constraints,library-constraints",
+               str(binary))
+        _check("/usr/bin/codesign", "--verify", "--strict", str(binary))
+
+
 def ensure(say: Callable[[str], None]) -> Runtime:
     if sys.platform != "darwin":
         raise RuntimeError("macOS package required")
@@ -98,7 +147,9 @@ def ensure(say: Callable[[str], None]) -> Runtime:
         _check("/usr/sbin/pkgutil", "--check-signature", str(package))
         _check("/usr/sbin/spctl", "--assess", "--type", "install", str(package))
         _check("/usr/sbin/pkgutil", "--expand-full", str(package), str(tree))
-        runtime = locate(tree)
+        staged = Path(tmp) / "runtime"
+        runtime = _assemble(tree, staged)
+        _relocate(staged, runtime)
         for binary in (runtime.lib, runtime.updater):
             deps = _check("/usr/bin/otool", "-L", str(binary)).splitlines()[1:]
             for line in deps:
@@ -114,6 +165,6 @@ def ensure(say: Callable[[str], None]) -> Runtime:
                   "lib.cl_retver.restype=ctypes.c_char_p; print(lib.cl_retver().decode())")
         if _check(sys.executable, "-I", "-c", script, str(runtime.lib)).strip() != VERSION:
             raise RuntimeError("Unexpected libclamav version")
-        (tree / "source.json").write_text(json.dumps({"release": RELEASE, "digest": digest}))
-        tree.rename(target)
+        (staged / "source.json").write_text(json.dumps({"release": RELEASE, "digest": digest, "relocated": True}))
+        staged.rename(target)
     return locate(target)
