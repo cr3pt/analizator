@@ -69,9 +69,14 @@ Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Po
 Jeden import zapisuje wszystkie nowe trafienia w tej samej transakcji SQLite.
 Błąd przed zatwierdzeniem nie pozostawia części trafień. Przy równoczesnych
 importach ponowne sprawdzenie duplikatów następuje pod blokadą zapisu,
-bez pomijania przyrostowej deduplikacji Chainsaw. Osobny plik audytu jest
-uzupełniany po zatwierdzeniu bazy; ta transakcja nie zapewnia odzyskania
-brakującego wpisu audytu po przerwaniu między tymi operacjami.
+bez pomijania przyrostowej deduplikacji Chainsaw.
+
+Razem z wynikami baza utrwala dane oczekującego wpisu audytu. Jeśli program
+przerwie pracę po zatwierdzeniu bazy, ponowne otwarcie sprawy do zapisu
+uzupełni wpis bez ponownego odczytu eksportu. Jeśli wpis był już dopisany,
+nie zostanie zdublowany. Dziennikowany zapis sumy końcowej audytu można
+dokończyć, ale uszkodzonej historii Analizator nie przepisuje i nie uznaje
+oczekującego wpisu za odnotowany. Podgląd nie uruchamia odzyskiwania.
 
 ### Podgląd importu
 

@@ -5,11 +5,12 @@ import hashlib
 import json
 import os
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 from analizator import report, report_pdf
-from analizator.audit import verify
+from analizator.audit import recover_pending_head, verify
 from analizator.casedb import CaseDB
 from analizator.cli_output import printable
 from analizator.commands import EXIT_INTEGRITY, EXIT_OK, _case
@@ -34,13 +35,17 @@ def read_audit(path: str) -> list[dict[str, Any]]:
     return out
 
 
-def _open(a: argparse.Namespace, what: str) -> tuple[Any, CaseDB, Any, str]:
+def _open(a: argparse.Namespace, what: str, *, recover_head: bool = False) -> tuple[Any, CaseDB, Any, str]:
     if not a.case:
         raise ValueError(f"--case is required for {what}")
     if not (Path(a.case) / "case.db").is_file():
         raise ValueError(f"no case database in {a.case}")
     audit_path = str(Path(a.case) / "audit.jsonl")
     res = verify(audit_path)
+    if recover_head and res.error == "sidecar head mismatch":
+        with suppress(ValueError):  # Invalid transitions leave the normal integrity failure in place.
+            recover_pending_head(audit_path)
+            res = verify(audit_path)
     # A broken audit log is never appended to: the output is still written, without an entry.
     case = _case(a) if res.ok else None
     return case, (case.db if case else CaseDB(str(Path(a.case) / "case.db"))), res, audit_path

@@ -121,24 +121,18 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
     if a.preview:
         case, db, res = _open_import_preview(a.case)
     else:
-        case, db, res, _ = _open(a, "import-detections")
+        case, db, res, _ = _open(a, "import-detections", recover_head=True)
     try:
         parsed = external.parse_export(a.engine, raw, db.iter_evtx(), str(path), allow_empty=a.preview)
         results, skipped = parsed.artifacts, parsed.skipped
-        plan = (db.append_external_results(a.engine, results) if case
+        plan = (db.append_external_results(parsed, actor=case.examiner, target=str(path)) if case
                 else external.plan_import(a.engine, results, db.artifacts(external.KIND)))
-        summary: dict[str, object] = {
-            **parsed.provenance, "found": len(results), "skipped_rows": skipped,
-            "linked": sum("artifact_id" in art.data for art in results), "shared_rule_event": plan.shared_rule_event,
-            "duplicates_exact": plan.duplicates_exact, "duplicates_incremental": plan.duplicates_incremental,
-            "stored": len(plan.new) if case else 0, "audit_ok": res.ok,
-        }
+        summary = external.import_summary(parsed, plan, stored=len(plan.new) if case else 0, audit_ok=res.ok)
         if a.preview:
             summary.update(preview=True, would_store=len(plan.new) if res.ok else 0,
                            skipped_reasons=parsed.skipped_reasons)
         if case:
-            case.audit.append(case.examiner, "import_detections", str(path),
-                              sha256=parsed.provenance["sha256"], details=summary)
+            case.recover_import_audit()
     except sqlite3.Error as exc:
         action = "preview" if a.preview else "import detections into"
         raise ValueError(f"cannot {action} the case database: {exc}") from exc

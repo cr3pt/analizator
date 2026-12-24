@@ -7,12 +7,13 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from analizator.private_output import private_file
 
 if TYPE_CHECKING:
     from analizator.contracts.types import Artifact, ImageInfo
-    from analizator.detect.external import ImportPlan
+    from analizator.detect.external import ImportPlan, ParsedExport
     from analizator.hashing import Digests
     from analizator.isolated_ad1 import LogicalItem
 
@@ -288,16 +289,28 @@ class CaseDB:
         with self._db:
             return self._insert_artifact(a)
 
-    def append_external_results(self, engine: str, hits: list[Artifact]) -> ImportPlan:
-        """Check duplicates and store every new finding in one writer transaction."""
+    def append_external_results(self, parsed: ParsedExport, *, actor: str, target: str) -> ImportPlan:
+        """Commit findings and the pending audit record in the same writer transaction."""
         from analizator.detect import external
 
         with self._db:
             self._db.execute("BEGIN IMMEDIATE")
-            plan = external.plan_import(engine, hits, self.artifacts(external.KIND))
+            plan = external.plan_import(parsed.provenance["engine"], parsed.artifacts, self.artifacts(external.KIND))
             for artifact in plan.new:
                 self._insert_artifact(artifact)
+            details = external.import_summary(parsed, plan, stored=len(plan.new), audit_ok=True)
+            receipt = {"actor": actor, "target": target, "sha256": parsed.provenance["sha256"], "details": details}
+            self._db.execute("INSERT INTO case_meta VALUES (?, ?)",
+                             (f"import-audit:{uuid4().hex}", json.dumps(receipt)))
         return plan
+
+    def pending_import_audit(self) -> list[tuple[str, dict[str, Any]]]:
+        rows = self._db.execute("SELECT key,value FROM case_meta WHERE key GLOB 'import-audit:*' ORDER BY rowid")
+        return [(row["key"].removeprefix("import-audit:"), json.loads(row["value"])) for row in rows]
+
+    def acknowledge_import_audit(self, import_id: str) -> None:
+        with self._db:
+            self._db.execute("DELETE FROM case_meta WHERE key=?", (f"import-audit:{import_id}",))
 
     def append_logon_results(self, results: Iterable[Artifact]) -> tuple[int, int]:
         """Serialize concurrent runs, keeping existing findings and their annotations intact."""
