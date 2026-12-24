@@ -64,6 +64,21 @@ Importer szuka jednego żywego rekordu o zgodnym komputerze, kanale, EventID i n
 
 Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Ponowny import identycznego pliku tym samym silnikiem pomija istniejące pozycje. Zmieniony eksport jest nowym źródłem. Dla Chainsaw pewne powtórzenia z wcześniejszego eksportu można dodatkowo pominąć (patrz poniżej). Wspólny UUID reguły i ID artefaktu dają wspólny group_key. Licznik shared_rule_event pokazuje kolejne trafienia w takiej grupie. Zachowujemy osobne artefakty external_detection. Import wykonaj po skanie EVTX, ponieważ ponowny import nie zmienia wcześniejszych powiązań.
 
+### Pochodzenie importu
+
+Nowe artefakty, wyjście `--json` i wpis audytu przechowują ten sam SHA-256
+surowych bajtów eksportu, wybrany silnik, `parser_version` Analizatora i
+`export_profile` rozpoznany z zawartości (nie z rozszerzenia). Dla Hayabusy
+i Chainsaw profile to `json-array` i `jsonl`. Dla Zircolite: `grouped-json`
+oraz `legacy-grouped-jsonl` dla wcześniej obsługiwanych obiektów z listą `matches`
+w osobnych wierszach. Ten drugi profil nie oznacza obsługi spłaszczonego NDJSON.
+[Semantyka korelacji Zircolite](ZIRCOLITE-EXPORT.md) jest osobna.
+
+`engine_version` ma wartość `null`: obsługiwane profile nie zapewniają
+wiarygodnego pola z wersją programu generującego plik. Wersja parsera opisuje
+interpretację formatu, a nie wersję zewnętrznego narzędzia. Te metadane nie
+zmieniają tożsamości trafień i nie są dopisywane wstecz do starszych zapisów.
+
 ### Porównanie różnych identyfikatorów reguł
 
 W zakładce **Korelacje** wybierz **Wczytaj mapę reguł…** i wskaż lokalny plik JSON. Używaj

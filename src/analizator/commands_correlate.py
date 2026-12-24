@@ -101,7 +101,8 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
         raw = fh.read(external.MAX_BYTES + 1)
     case, db, res, _ = _open(a, "import-detections")
     try:
-        results, skipped = external.parse(a.engine, raw, db.iter_evtx(), str(path))
+        parsed = external.parse_export(a.engine, raw, db.iter_evtx(), str(path))
+        results, skipped = parsed.artifacts, parsed.skipped
         prior = db.artifacts(external.KIND)
         groups = {r["data"].get("group_key") for r in prior}
         new, duplicates_exact, duplicates_incremental = external.new_detections(a.engine, results, prior)
@@ -112,7 +113,7 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
                 shared += int(group in groups)
                 groups.add(group)
         summary: dict[str, object] = {
-            "engine": a.engine, "found": len(results), "skipped_rows": skipped,
+            **parsed.provenance, "found": len(results), "skipped_rows": skipped,
             "linked": sum("artifact_id" in art.data for art in results), "shared_rule_event": shared,
             "duplicates_exact": duplicates_exact, "duplicates_incremental": duplicates_incremental,
             "stored": len(new) if case else 0, "audit_ok": res.ok,
@@ -121,7 +122,7 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
             for art in new:
                 db.add_artifact(art)
             case.audit.append(case.examiner, "import_detections", str(path),
-                              sha256=hashlib.sha256(raw).hexdigest(), details=summary)
+                              sha256=parsed.provenance["sha256"], details=summary)
     finally:
         db.close()
     dedup = f", {duplicates_incremental} already known from earlier exports" if duplicates_incremental else ""
