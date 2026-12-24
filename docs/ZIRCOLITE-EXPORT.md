@@ -34,9 +34,14 @@ nie może go zastąpić: w próbce alert ma czas `.235Z`, a należące do niego
 zdarzenie `.2345678Z`. Tytuły, liczności, lokalne identyfikatory SQLite i numery
 odnośników osi nie są podstawą do wiązania zdarzeń ze sprawą.
 
-DFIR-11 dokumentuje format i sprawdza jego próbki. Nie włącza importu korelacji,
-CSV, osi ani nowego wariantu NDJSON. Osobne profile wymagają osobnego rozpoznania
-i testów. Pola `sigma` oraz inne teksty z pliku traktujemy jako dane, nigdy jako kod.
+Analizator importuje jawnie oznaczony alert z domyślnej tablicy JSON jako jedno
+`correlation_summary`: zachowuje identyfikator alertu, jego własny czas, pozycję i SHA-256
+eksportu oraz deklarowaną liczność, jeśli istnieje. Liczność nie jest liczbą
+zweryfikowanych rekordów. Podsumowanie nie jest zdarzeniem na osi ani powiązaniem
+z EVTX; członkowie są osobnym etapem (DFIR-13). Zapisane wcześniej wyniki pozostają
+bez zmian, a ponowne wczytanie tych samych bajtów nie dodaje duplikatu.
+Nie dodano obsługi CSV, osi ani spłaszczonego NDJSON. Pola `sigma` oraz inne teksty
+z pliku traktujemy jako dane, nigdy jako kod.
 
 ## Odtworzenie próbek
 

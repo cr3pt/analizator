@@ -55,6 +55,7 @@ class Hit:
     source_time: str
     aggregate: bool = False
     document_path: str = ""
+    correlation_summary: Record | None = None
 
 
 def _hit(row: Record, title: str, rule: str, level: str, event: Record) -> Hit:
@@ -66,7 +67,7 @@ def _chainsaw_system(doc: Record) -> Record:
     return _object(_object(_object(doc.get("data")).get("Event")).get("System"))
 
 
-def _events(engine: str, row: Record) -> Iterator[Hit]:
+def _events(engine: str, row: Record, grouped_json: bool) -> Iterator[Hit | None]:
     if engine == "hayabusa":
         yield _hit(row, "RuleTitle", "RuleID", "Level", row)
     elif engine == "chainsaw":
@@ -83,8 +84,24 @@ def _events(engine: str, row: Record) -> Iterator[Hit]:
                 yield Hit(title, rule, level, event, stamp, True, _str(doc.get("path")))
     elif engine == "zircolite" and isinstance(row.get("matches"), list):
         for match in row["matches"]:
-            if isinstance(match, dict):
+            if not isinstance(match, dict):
+                continue
+            rule_is_alert = row.get("result_type") == "correlation"
+            match_is_alert = match.get("result_type") == "correlation"
+            if not (rule_is_alert or match_is_alert):
                 yield _hit(row, "title", "id", "rule_level", match)
+                continue
+            alert_id = _str(match.get("alert_id"))
+            if not (grouped_json and rule_is_alert and match_is_alert and alert_id):
+                # Do not let partial markers become events or shift later positions.
+                yield None
+                continue
+            summary: Record = {"alert_id": alert_id}
+            count = match.get("event_count")
+            if type(count) is int and 0 <= count <= 2**63 - 1:
+                summary["reported_event_count"] = count
+            yield Hit(_str(row.get("title")), _str(row.get("id")), _str(row.get("rule_level")), {},
+                      _str(match.get("SystemTime")), correlation_summary=summary)
 
 
 def _nanoseconds(stamp: str) -> int | None:
@@ -110,18 +127,18 @@ def _lookup(locator: Locator | None, hit: Hit) -> Lookup | None:
     return (locator, stamp) if stamp is not None else None
 
 
-def _records(raw: bytes) -> Iterator[Record]:
+def _records(raw: bytes) -> Iterator[tuple[Record, bool]]:
     if len(raw) > MAX_BYTES:
         raise ValueError("export exceeds 16 MiB")
     text = raw.decode("utf-8-sig").strip()
     try:
         if text.startswith("["):
             for item in json.loads(text):
-                yield _object(item)
+                yield _object(item), True
         else:
             for line in text.split("\n"):
                 if line.strip():
-                    yield _object(json.loads(line))
+                    yield _object(json.loads(line)), False
     except RecursionError as exc:
         raise ValueError("excessive JSON nesting") from exc
 
@@ -131,10 +148,10 @@ def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple
     pending: list[tuple[int, int, Hit, Locator | None, Lookup | None, str]] = []
     index: dict[Lookup, tuple[int, int | None] | None] = {}
     skipped = 0
-    for i, row in enumerate(_records(raw)):
+    for i, (row, grouped_json) in enumerate(_records(raw)):
         accepted = False
-        for j, hit in enumerate(_events(engine, row)):
-            if not hit.title or not hit.event:
+        for j, hit in enumerate(_events(engine, row, grouped_json)):
+            if hit is None or not hit.title or (not hit.event and hit.correlation_summary is None):
                 continue
             accepted = True
             locator = _locator(hit.event)
@@ -174,6 +191,8 @@ def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple
                         "sha256": digest, "row": i + 1, "match": j + 1, "key": f"{engine}:{digest}:{i}:{j}"}
         if hit.aggregate:
             data.update(detection_kind="aggregate", aggregate_time=aggregate_time, document_path=hit.document_path)
+        if hit.correlation_summary is not None:
+            data.update(detection_kind="correlation_summary", correlation_summary=hit.correlation_summary)
         if link:
             data["artifact_id"] = link[0]
             try:
