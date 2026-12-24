@@ -109,9 +109,31 @@ python3 -m pytest -q tests/test_yara.py
 
 Na YARA-X 1.25.0 sprawdzono skompilowaną regułę `foobar` na tym samym ciągu bajtów w pliku i w warstwie pamięci z przesunięciem plikowym 512 B i bazą fizyczną 4 GiB. Cztery lokalizacje obejmują początek zakładki i wzorzec przecinający granicę 16 MiB. Test porównuje dokładne przesunięcia, jednokrotne zgłoszenie trafień i wynik po wznowieniu skanu. Osobne przypadki dla 20 i 21 wystąpień sprawdzają flagę skrócenia w obu skanerach.
 
+## Walidacja sprawy wielohostowej
+
+`python -m pytest -q tests/test_multihost_case.py` generuje osobne syntetyczne pliki
+`Security.evtx` dla trzech lub czterech hostów. Test używa dekodera EVTX, poleceń `scan`
+i `correlate`, bazy SQLite oraz dziennika audytu. Dane plików podaje testowy adapter
+systemu plików, bez uruchamiania natywnego workera i bez dostępu do komputerów.
+
+- Gdy istnieje jedno pasujące aktywne źródło, alert odsyła do trzech właściwych rekordów.
+  Logowanie innego hosta z tym samym kontem, czasem i GUID nie tworzy drugiego alertu.
+- Gdy dwie aktywne sesje na różnych hostach pasują do jednego zdarzenia docelowego,
+  test oczekuje braku alertu. Powtórny skan tego samego pliku nie usuwa oryginałów
+  ani nie sprawia, że różne źródła z tym samym numerem rekordu stają się jednym.
+- Ponowne polecenie `correlate` nie dopisuje alertu ani sesji drugi raz; pliki źródłowe
+  pozostają niezmienione.
+
+Ta próba potwierdza przejście od odczytu plików do wyniku w sprawie. Nie potwierdza,
+że dany typ logowania lub konfiguracja Windows wytwarza komplet takich zdarzeń.
+[Publiczny dziennik referencyjny](../tests/test_evtx_public.py) ma osobne próby zgodności
+dekodera, ale nie jest dodatnim wzorcem tej reguły. Pozostaje porównanie z autoryzowanymi,
+zarejestrowanymi logami z obu końców tego samego połączenia, z niezależnie znanym
+powiązaniem zdarzeń. Bez tego alert pozostaje wskazówką do sprawdzenia, nie dowodem przejścia.
+
 ## Plan rozbudowy detekcji
 
-1. **Korelacja** — dostępnych jest pięć reguł i rekonstrukcja zakończonych sesji. Dalej walidacja na wielohostowych sprawach. Sam typ 3 nie rozstrzyga protokołu.
+1. **Korelacja** — dostępnych jest pięć reguł i rekonstrukcja zakończonych sesji. Próba syntetyczna od plików do sprawy jest gotowa; pozostaje dodatni wzorzec z rzeczywistych logów obu hostów. Sam typ 3 nie rozstrzyga protokołu.
 2. **Graf logowań** — dostępne drzewo w GUI, filtr dat, zdarzenia Kerberos i przejście do osi czasu. Widoki sesji i możliwych przejść prowadzą do rekordów źródłowych.
 3. **Sigma** — dodano `cidr` dla IPv4 i IPv6 oraz `base64` dla tekstu UTF-8 z rozróżnianiem wielkości liter. Dalej agregacje i korelacje czasowe z testami zgodności. Polecenie correlate działa niezależnie od Sigma.
 4. **Hayabusa i Chainsaw** — działają lokalne podzbiory filtrów i import podstawowych profili. Dalej testy na rzeczywistych eksportach, obsługa agregatów i porównanie czasu.
