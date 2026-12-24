@@ -124,9 +124,12 @@ def test_import_stock_json_through_cli_is_idempotent(tmp_path, capsys):
         case.close()
 
     argv = ["import-detections", "--case", str(case_path), "--engine", "zircolite", "--input", str(export), "--json"]
+    provenance = {"engine": "zircolite", "export_profile": "grouped-json", "parser_version": 1,
+                  "engine_version": None, "sha256": hashlib.sha256(export.read_bytes()).hexdigest()}
     for expected in (4, 0):
         assert main(argv) == 0
         summary = json.loads(capsys.readouterr().out)
+        assert {k: summary[k] for k in provenance} == provenance
         assert summary["found"] == 4 and summary["linked"] == 3
         assert summary["stored"] == expected and summary["duplicates_exact"] == 4 - expected
     db = CaseDB(str(case_path / "case.db"))
@@ -144,12 +147,19 @@ def test_import_stock_json_through_cli_is_idempotent(tmp_path, capsys):
             assert data["locator"][-1] == record and member["timestamp_ns"] == stamp
             source, = [a for a in db.artifacts("evtx_event") if a["id"] == data["artifact_id"]]
             assert source["data"]["record_id"] == record
-        assert alert["data"]["sha256"] == hashlib.sha256(export.read_bytes()).hexdigest()
+        assert all({k: a["data"][k] for k in provenance} == provenance for a in detections)
         assert alert["data"]["row"] == alert["data"]["match"] == 1
         assert alert["timestamp_ns"] is None and ordinary["timestamp_ns"] == 12
     finally:
         db.close()
-    assert verify(str(case_path / "audit.jsonl")).ok
+    events = []
+    audit = verify(str(case_path / "audit.jsonl"), on_event=lambda _, event: events.append(event))
+    assert audit.ok
+    imports = [event for event in events if event.action == "import_detections"]
+    assert len(imports) == 2
+    for event in imports:
+        assert event.sha256 == provenance["sha256"]
+        assert {k: event.details[k] for k in provenance} == provenance
 
 
 def test_member_link_uses_no_alert_time_or_ambiguous_or_recovered_event():

@@ -14,6 +14,8 @@ from analizator.timeutil import NS
 
 MAX_BYTES = 16 * 1024 * 1024
 KIND = "external_detection"
+# Versions refer to the semantics of our importer, not the generating tool.
+PARSER_VERSIONS = {"hayabusa": 1, "chainsaw": 1, "zircolite": 1}
 Record = dict[str, Any]
 Locator = tuple[str, str, int, int]
 IncrementalKey = tuple[str, int, Locator, int, str, str]  # rule, case ID, event, time, kind, level
@@ -146,28 +148,43 @@ def _lookup(locator: Locator | None, hit: Hit) -> Lookup | None:
     return (locator, stamp) if stamp is not None else None
 
 
-def _records(raw: bytes) -> Iterator[tuple[Record, bool]]:
-    if len(raw) > MAX_BYTES:
-        raise ValueError("export exceeds 16 MiB")
-    text = raw.decode("utf-8-sig").strip()
+def _records(text: str, grouped_json: bool) -> Iterator[Record]:
     try:
-        if text.startswith("["):
+        if grouped_json:
             for item in json.loads(text):
-                yield _object(item), True
+                yield _object(item)
         else:
             for line in text.split("\n"):
                 if line.strip():
-                    yield _object(json.loads(line)), False
+                    yield _object(json.loads(line))
     except RecursionError as exc:
         raise ValueError("excessive JSON nesting") from exc
 
 
-def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple[list[Artifact], int]:
+@dataclass(frozen=True, slots=True)
+class ParsedExport:
+    artifacts: list[Artifact]
+    skipped: int
+    provenance: Record
+
+
+def parse_export(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> ParsedExport:
+    if len(raw) > MAX_BYTES:
+        raise ValueError("export exceeds 16 MiB")
+    if engine not in PARSER_VERSIONS:
+        raise ValueError("unknown detection engine")
+    text = raw.decode("utf-8-sig").strip()
+    grouped_json = text.startswith("[")
+    profile = ("grouped-json" if grouped_json else "legacy-grouped-jsonl") if engine == "zircolite" else (
+        "json-array" if grouped_json else "jsonl"
+    )
     digest = hashlib.sha256(raw).hexdigest()
+    provenance = {"engine": engine, "parser_version": PARSER_VERSIONS[engine], "export_profile": profile,
+                  "engine_version": None, "sha256": digest}
     pending: list[tuple[int, int, int | None, Hit, Locator | None, Lookup | None, str]] = []
     index: dict[Lookup, tuple[int, int | None] | None] = {}
     skipped = 0
-    for i, (row, grouped_json) in enumerate(_records(raw)):
+    for i, row in enumerate(_records(text, grouped_json)):
         accepted = False
         for j, hit in enumerate(_events(engine, row, grouped_json)):
             if hit is None or not hit.title or (not hit.event and hit.correlation_summary is None):
@@ -208,10 +225,10 @@ def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple
         severity = {"critical": "high", "crit": "high", "high": "high", "med": "medium",
                     "medium": "medium", "low": "low"}.get(hit.level.casefold(), "info")
         position_key = f"{engine}:{digest}:{i}:{j}"
-        data: Record = {"engine": engine, "title": hit.title, "rule_id": hit.rule, "severity": severity,
+        data: Record = {**provenance, "title": hit.title, "rule_id": hit.rule, "severity": severity,
                         "level": hit.level, "computer": _str(hit.event.get("Computer")),
                         "source_time": hit.source_time, "locator": locator,
-                        "sha256": digest, "row": i + 1, "match": j + 1, "key": position_key}
+                        "row": i + 1, "match": j + 1, "key": position_key}
         if hit.aggregate:
             data.update(detection_kind="aggregate", aggregate_time=aggregate_time, document_path=hit.document_path)
         if hit.correlation_summary is not None:
@@ -226,7 +243,13 @@ def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple
             except ValueError:
                 pass
         out.append(Artifact("detect.external", KIND, source, link[1] if link else None, data))
-    return out, skipped
+    return ParsedExport(out, skipped, provenance)
+
+
+def parse(engine: str, raw: bytes, rows: Iterable[Record], source: str) -> tuple[list[Artifact], int]:
+    """Compatibility entry point for callers that only need findings and the skip count."""
+    result = parse_export(engine, raw, rows, source)
+    return result.artifacts, result.skipped
 
 
 def _chainsaw_identity(data: Record, timestamp_ns: object) -> IncrementalKey | None:

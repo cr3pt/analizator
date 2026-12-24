@@ -60,3 +60,23 @@ class TestExternal(TestCase):
         self.assertEqual(len(groups), 1)
         self.assertEqual((groups[0]["sources"], groups[0]["count"]), (3, 4))
         self.assertEqual(groups[0]["scope"], "#10")
+
+
+def test_import_provenance_measures_original_bytes_not_suffix_or_export_claims():
+    import hashlib
+
+    from analizator.detect.external import parse_export
+
+    for engine, row in EXPORTS.items():
+        row = dict(row, engine_version="not-a-trusted-version", parser_version=999)
+        for array in (False, True):
+            raw = b"\xef\xbb\xbf\n" + json.dumps([row] if array else row).encode() + b"\n"
+            result = parse_export(engine, raw, [ROW], "misleading.csv")
+            profile = (("grouped-json" if array else "legacy-grouped-jsonl") if engine == "zircolite"
+                       else ("json-array" if array else "jsonl"))
+            meta = {"engine": engine, "parser_version": 1, "export_profile": profile, "engine_version": None,
+                    "sha256": hashlib.sha256(raw).hexdigest()}
+            assert result.provenance == meta
+            (hit,) = result.artifacts
+            assert {k: hit.data[k] for k in meta} == meta
+            assert hit.data["key"] == f"{engine}:{meta['sha256']}:0:0"
