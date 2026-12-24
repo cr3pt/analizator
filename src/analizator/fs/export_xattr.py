@@ -28,3 +28,19 @@ class ExportXattr:
         if len(value) != size:
             return cls(name, size, None, f"short xattr read: {len(value)} of {size} bytes")
         return cls(name, size, value)
+
+
+@dataclass(frozen=True, slots=True)
+class XattrRef:
+    """One reader shared by preview (prefix allowed) and export (complete value only)."""
+
+    name: str
+    size: int
+    read: Callable[[int], bytes]
+
+    def preview(self, maximum: int) -> bytes:
+        n = min(max(self.size, 0), maximum)
+        return bytes(self.read(n)) if n else b""
+
+    def export(self, maximum: int) -> ExportXattr:
+        return ExportXattr.read(self.name, self.size, maximum, self.read)

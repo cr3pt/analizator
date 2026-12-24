@@ -63,7 +63,7 @@ def export_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, errors
     from analizator.fs.tsk import ntfs_stream_parts
 
     fs_type = getattr(fs, "fs_type", "unknown")
-    xattrs = include_xattrs and fs_type in ("ext2", "ext3", "ext4", "apfs")
+    xattrs = include_xattrs and fs_type in ("ext2", "ext3", "ext4", "apfs", "hfs")
     if include_xattrs and not xattrs:
         errors.append(f"xattr export is not supported on {fs_type}")
     seq = 0

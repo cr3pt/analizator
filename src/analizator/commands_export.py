@@ -118,7 +118,7 @@ def add_parser(sub: Any, parents: list[argparse.ArgumentParser]) -> None:
     ex.add_argument("--keep-names", action="store_true",
                     help="recreate the tree under files/ with cleaned names (default: <seq>.bin + manifest)")
     ex.add_argument("--include-ads", action="store_true", help="include NTFS alternate data streams")
-    ex.add_argument("--include-xattrs", action="store_true", help="copy extended attributes from ext2/3/4 or APFS")
+    ex.add_argument("--include-xattrs", action="store_true", help="copy extended attributes from ext2/3/4, APFS or HFS+")
     ex.add_argument("--max-size", type=int, default=4 << 30, help="per-file limit in bytes (default 4 GiB)")
     ex.add_argument("--max-total", type=int, default=64 << 30, help="total output limit (default 64 GiB)")
     ex.add_argument("--json", action="store_true")

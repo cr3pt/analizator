@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from analizator.contracts.types import FileEntry
-from analizator.fs.export_xattr import MAX_XATTR_EXPORT, ExportXattr
+from analizator.fs.export_xattr import MAX_XATTR_EXPORT, ExportXattr, XattrRef
 from analizator.recover import RecoveryError, RecoveryWriter, export_messages
 from analizator.worker.tasks import fs as task
 from tests.test_export_ads import _loopback
@@ -24,6 +24,15 @@ def test_loss_aware_values_check_size_before_reading():
     truncated = ExportXattr.read("user.truncated", 10, MAX_XATTR_EXPORT, read)
     assert truncated.value is None and truncated.size == 10 and "short" in truncated.error
     assert ExportXattr.read("user.empty", 0, MAX_XATTR_EXPORT, read).value == b""
+
+
+def test_preview_and_export_share_reader_but_not_truncation_policy():
+    read = Mock(side_effect=lambda n: b"abcd"[:n])
+    ref = XattrRef("attr", 4, read)
+    assert ref.preview(2) == b"ab"
+    assert ref.export(2).value is None
+    read.assert_called_once_with(2)
+    assert ref.export(4).value == b"abcd"
 
 
 def test_ext_external_inode_is_not_an_empty_attribute():
@@ -94,6 +103,8 @@ def test_xattr_export_flag_worker_and_unsupported_filesystem():
 @pytest.mark.parametrize(("fixture", "module", "source", "name", "expected"), [
     ("ext4.raw.gz", "pytsk3", "/a_directory/a_file", "user.myxattr", b"My extended attribute"),
     ("apfs.raw.gz", "pyfsapfs", "/a_directory/a_resourcefork", "com.apple.ResourceFork", b"My resource fork\n"),
+    ("hfsplus.raw.gz", "pytsk3", "/a_directory/a_file", "myxattr", b"My extended attribute"),
+    ("hfsplus.raw.gz", "pytsk3", "/a_directory/a_resourcefork", "com.apple.ResourceFork", b"My resource fork\n"),
 ])
 @pytest.mark.integration
 @pytest.mark.parametrize("native", [False, pytest.param(True, marks=pytest.mark.skipif(
@@ -125,6 +136,8 @@ def test_cli_export_xattrs_from_reference_image(tmp_path, capsys, monkeypatch, f
     result = json.loads(capsys.readouterr().out)
     dest = case / result["out"]
     row, = [r for r in result["files"] if r.get("xattr_name") == name]
+    if fixture == "hfsplus.raw.gz":
+        assert {r["xattr_name"] for r in result["files"] if "xattr_name" in r} == {name}
     assert row["path"] == source and row["xattr_size"] == len(expected)
     assert row["error"] is None and row["sha256"] == hashlib.sha256(expected).hexdigest()
     assert Path(row["file"]).parent == Path("xattrs") and (dest / row["file"]).read_bytes() == expected

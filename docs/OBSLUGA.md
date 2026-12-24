@@ -57,7 +57,7 @@ Wyniki znajdziesz w `exported/` w katalogu sprawy. ADS trafiają do zwykłych pl
 
 ### Eksport atrybutów rozszerzonych (xattr)
 
-Na obrazie ext2/3/4 lub APFS zaznacz **Dołącz atrybuty rozszerzone** w oknie eksportu. W terminalu dodaj flagę `--include-xattrs`. Opcja obejmuje zwykłe pliki i katalogi wybrane w tym eksporcie, w tym katalog źródłowy.
+Na obrazie ext2/3/4, APFS lub HFS+ zaznacz **Dołącz atrybuty rozszerzone** w oknie eksportu. W terminalu dodaj flagę `--include-xattrs`. Opcja obejmuje zwykłe pliki i katalogi wybrane w tym eksporcie, w tym katalog źródłowy.
 
 Wartości trafiają do zwykłych plików `xattrs/*.bin`. Manifest wskazuje ścieżkę źródłową, nazwę atrybutu, deklarowany rozmiar i sumy zapisanej wartości. Analizator nie ustawia tych atrybutów w systemie plików komputera. Limit na wartość wynosi 1 MiB lub mniej, jeśli ustawisz mniejsze `--max-size`. Zbyt duże wartości oraz nieobsługiwane wartości przechowywane w zewnętrznym i-węźle ext mają wpis z błędem bez pliku, a nie pusty wynik.
 

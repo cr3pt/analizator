@@ -42,7 +42,7 @@ class ExportDialog(QDialog):
         lay.addWidget(self.keep_names)
         self.include_ads = QCheckBox(tr("Include NTFS alternate data streams (ADS)"))
         lay.addWidget(self.include_ads)
-        self.include_xattrs = QCheckBox(tr("Include extended attributes (ext2/3/4 and APFS)"))
+        self.include_xattrs = QCheckBox(tr("Include extended attributes (ext2/3/4, APFS, HFS+)"))
         lay.addWidget(self.include_xattrs)
         lay.addWidget(QLabel(tr("Files are written read-only into the case folder, exported/.")))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
