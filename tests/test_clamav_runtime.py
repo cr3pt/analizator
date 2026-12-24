@@ -50,7 +50,8 @@ class VendorClamAV(TestCase):
         for call in calls[:-1]:
             self.assertEqual(call[0], "/usr/bin/codesign")
             self.assertIn("--verify", call)
-            self.assertIn(rt._TEAM, call[-2])
+            self.assertEqual(call[-3], "--test-requirement")
+            self.assertEqual(call[-2], f'=anchor apple generic and certificate leaf[subject.OU] = "{rt._TEAM}"')
         self.assertEqual(before, {rel: (self.target / rel).read_bytes() for rel in rt._FILES})
 
     def test_changed_binary_does_not_run_updater(self):

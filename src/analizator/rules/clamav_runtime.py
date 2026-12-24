@@ -94,7 +94,8 @@ def ensure(say: Callable[[str], None]) -> Runtime:
     """Validate the installed vendor binaries without downloading or installing software."""
     base = root()
     runtime = locate(base)
-    requirement = f'anchor apple generic and certificate leaf[subject.OU] = "{_TEAM}"'
+    # codesign reads a file unless a literal requirement starts with '='.
+    requirement = f'=anchor apple generic and certificate leaf[subject.OU] = "{_TEAM}"'
     for relative in _FILES:
         if relative.endswith(".dylib") or relative == "bin/freshclam":
             _check("/usr/bin/codesign", "--verify", "--strict", "--test-requirement", requirement,
