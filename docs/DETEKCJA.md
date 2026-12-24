@@ -58,7 +58,7 @@ analizator import-detections --case sprawa.noindex --engine chainsaw --input cha
 analizator import-detections --case sprawa.noindex --engine zircolite --input detected_events.json --json
 ```
 
-Obsługiwane są [Hayabusa](https://github.com/Yamato-Security/hayabusa/blob/main/config/profiles.yaml) z RuleTitle, [Chainsaw hunt](https://github.com/WithSecureOpenSource/chainsaw/blob/master/src/cli.rs) z kind individual i document.data.Event.System oraz [Zircolite](https://github.com/wagga40/Zircolite/blob/master/docs/Usage.md) z title i listą matches. Limity na plik wynoszą 16 MiB oraz 50 000 trafień. Podziel większe eksporty na kompletne dokumenty. Licznik skipped_rows obejmuje wiersze bez obsługiwanego trafienia.
+Obsługiwane są [Hayabusa](https://github.com/Yamato-Security/hayabusa/blob/main/config/profiles.yaml) z RuleTitle, [Chainsaw hunt](https://github.com/WithSecureOpenSource/chainsaw/blob/master/src/cli.rs) z `kind: individual` oraz `kind: aggregate` (członkowie EVTX w `documents[]`) oraz [Zircolite](https://github.com/wagga40/Zircolite/blob/master/docs/Usage.md) z title i listą matches. Limity na plik wynoszą 16 MiB oraz 50 000 trafień. Podziel większe eksporty na kompletne dokumenty. Licznik skipped_rows obejmuje wiersze bez obsługiwanego trafienia.
 
 Importer szuka jednego żywego rekordu o zgodnym komputerze, kanale, EventID i numerze rekordu. Takie skojarzenie wymaga sprawdzenia czasu, zwłaszcza po wyczyszczeniu dziennika. Przy braku jednoznacznego dopasowania zachowuje wynik bez czasu na osi i bez artifact_id. Oryginalny czas, jeśli dostępny jako tekst, trafia do source_time.
 
@@ -89,6 +89,19 @@ nieodzyskanego zdarzenia EVTX w bieżącej sprawie. Przy porównaniu sprawdzane 
 kanał, EventID i numer rekordu. Sam tytuł ani znacznik czasu nie wystarcza do połączenia.
 Żadne trafienie nie jest usuwane ani zmieniane. Mapa działa tylko w bieżącym widoku i nie jest
 zapisywana do sprawy. Zwykłe grupowanie po identycznym UUID działa nadal bez mapy.
+
+### Agregaty Chainsaw
+
+Importer zapisuje oddzielne trafienie dla każdego obsługiwanego członka EVTX z eksportu
+`hunt --json` lub `--jsonl`. Rekord zachowuje pozycję wiersza i członka, ścieżkę dokumentu
+z eksportu, czas członka i oddzielny czas agregatu. Zgłoszenie kilku członków nie oznacza
+kilku niezależnych alertów. Format odpowiada [Chainsaw v2.18.1](https://github.com/WithSecureOpenSource/chainsaw/blob/a9501263afe05c6ecc7bb9d04e492f9492dfadb4/src/hunt.rs#L83-L130).
+
+Członka można powiązać z osią czasu tylko wtedy, gdy host, kanał, EventID, numer rekordu
+i jego własny czas z `Event.System.TimeCreated_attributes.SystemTime` wskazują dokładnie jeden
+nieodzyskany wpis. Brak czasu, brak zgodności lub kilka pasujących wpisów oznacza trafienie
+bez powiązania. Czas całego agregatu nie zastępuje czasu zdarzenia. Brak ID reguły nie jest
+uzupełniany tytułem. Ponowny import tego samego pliku nie tworzy duplikatów.
 
 ## Audyt pokrycia LogonTracer i YARA-X
 
@@ -162,7 +175,7 @@ powiązaniem zdarzeń. Bez tego alert pozostaje wskazówką do sprawdzenia, nie 
 1. **Korelacja** — dostępnych jest pięć reguł i rekonstrukcja zakończonych sesji. Próba syntetyczna od plików do sprawy jest gotowa; pozostaje dodatni wzorzec z rzeczywistych logów obu hostów. Sam typ 3 nie rozstrzyga protokołu.
 2. **Graf logowań** — dostępne drzewo w GUI, filtr dat, zdarzenia Kerberos i przejście do osi czasu. Widoki sesji i możliwych przejść prowadzą do rekordów źródłowych.
 3. **Sigma** — dodano `cidr` dla IPv4 i IPv6 oraz `base64` dla tekstu UTF-8 z rozróżnianiem wielkości liter. Dostępne są także agregacje i korelacje czasowe w obsługiwanym podzbiorze. Dalsza praca to porównanie pokrycia na szerszym zestawie reguł. Polecenie correlate działa niezależnie od Sigma.
-4. **Hayabusa i Chainsaw** — działają lokalne podzbiory filtrów i import podstawowych profili. Lokalny Chainsaw ma obsługę wybranych agregacji. Import nadal wymaga obsługiwanych wierszy eksportu; zagregowanych wyników importu nie należy utożsamiać z lokalną obsługą reguł.
+4. **Hayabusa i Chainsaw** — działają lokalne podzbiory filtrów i import podstawowych profili. Lokalny Chainsaw ma obsługę wybranych agregacji. Importer Chainsaw odczytuje także członków agregatów EVTX, niezależnie od lokalnej obsługi reguł.
 5. **YARA-X** — skaner dyskowy zapisuje do 20 lokalizacji na regułę i oznacza skróconą listę polem `matches_truncated`. Dalej sprawdzić duże pliki, archiwa z limitami zasobów i przestrzeń nieprzydzieloną.
 6. **Zircolite** — działa lokalny parser wybranych predykatów oraz import pojedynczych trafień. Dalej obsługa alertów korelacyjnych i wersjonowanie profili.
 7. **Scalanie wyników** — dostępne grupy w GUI dla wspólnej reguły i zdarzenia. Dla importowanych trafień o różnych ID dostępna jest jawna mapa reguł; nie wnioskujemy o równoważności bez mapy.
