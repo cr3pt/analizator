@@ -1,7 +1,6 @@
 """Use the unmodified Cisco macOS package at its supported installation path."""
 import hashlib
 import os
-import re
 import stat
 import subprocess
 from collections.abc import Callable
@@ -100,8 +99,7 @@ def ensure(say: Callable[[str], None]) -> Runtime:
         if relative.endswith(".dylib") or relative == "bin/freshclam":
             _check("/usr/bin/codesign", "--verify", "--strict", "--test-requirement", requirement,
                    str(base / relative))
-    version = _check(str(runtime.updater), "--version")
-    if not re.search(r"\bClamAV " + re.escape(VERSION) + r"(?:/|\s|$)", version):
-        raise RuntimeError("Unexpected freshclam version")
+    # The pinned file hashes identify the release. Even --version can require
+    # freshclam.conf, so execute freshclam only with the generated update config.
     say(f"clamav: using the original signed {VERSION} package at {base}")
     return runtime
