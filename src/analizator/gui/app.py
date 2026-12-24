@@ -270,7 +270,7 @@ class MainWindow(QMainWindow):
             self.add_image(path)
 
     def _unpacked(self, path: str) -> str | None:
-        """path itself, or for an archive (zip, gzip, ...) the image unpacked next to it (T-048)."""
+        """path itself, or for an archive (zip, gzip, ...) the image unpacked from it (T-048)."""
         from analizator.gui import unpack_flow
         from analizator.gui.unpack_model import archive_kind
 

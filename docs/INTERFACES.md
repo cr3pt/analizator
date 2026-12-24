@@ -301,6 +301,9 @@ Container readers (DmgImage, VmdkImage, Qcow2Image, VhdImage, VhdxImage, SparseI
 - Worker `analizator.worker.tasks.unpack`: params `{format, size}`, haslo w env; wiadomosci `worker.unpack/unpack_data` {seq, offset, b64, last[, size, mtime, error]} (source_path = nazwa czlonu, "" = pojedynczy strumien) i `unpack_skip` {seq, reason}.
 - CLI `unpack ARCHIWUM [--out DIR] [--password-env VAR | --password-prompt] [--max-total B] [--unsafe-no-sandbox] [--json] [--case C]` (audyt `unpack`/`unpack_failed`, bez hasla); postep `progress: unpacked X GiB` na stderr.
 - GUI: `jobs.unpack_job(archive, password=None)`; `gui.unpack_model`: `archive_kind`, `zip_encrypted`, `password_problem(lines)`, `latest_manifest`, `unpacked_image(archive)` (pierwszy segment E01, potem kontenery, potem RAW); `gui.unpack_flow`: `confirm`, `ask_password`, `unpack(parent, archive, run=None, ask=None) -> str|None`; `MainWindow._unpacked(path)`.
+- Na Windows zarówno dodawanie obrazu, jak i kreator pozwalają wybrać istniejący lokalny
+  katalog NTFS. Archiwum pozostaje w miejscu; GUI przekazuje wybór do CLI jako `--out`
+  i otwiera wyłącznie wynik bieżącego zadania z wybranego katalogu. Anulowanie wyboru nie uruchamia zadania.
 - Próba natywna na Windows 11 / NTFS, z zainstalowanymi pakietami i zwykłym sandboxem:
   ustaw `$env:ANALIZATOR_TEST_WINDOWS_UNPACK = '1'`, następnie uruchom
   `python -m pytest -q tests/test_unpack_windows_output.py::test_native_windows_zip_output tests/test_gui_unpack.py::test_windows_gui_opens_only_the_current_unpack_result`.

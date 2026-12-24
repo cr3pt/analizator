@@ -32,7 +32,9 @@ EN = {
     "CORRELATE_HINT": "Open the disk image and partition of the same system in Files, then link the memory dump "
                       "with them.",
     "UNPACK_CONFIRM": "{name} is a {fmt} archive, not a disk image.\n\nUnpack it into {folder}? "
-                      "Nothing is overwritten; a manifest with the hashes is written next to the archive.",
+                      "Nothing is overwritten; a manifest with hashes is written in the output folder.",
+    "UNPACK_CONFIRM_WINDOWS": "{name} is a {fmt} archive, not a disk image.\n\n"
+                              "Choose a local NTFS folder for the files and manifest. Continue?",
     "MEMORY_DETECTED": "{name} is a memory dump ({fmt}), not a disk image. It goes to the Memory tab: "
                        "memory scan runs in the background.",
     "MEMORY_NO_CASE": "{name} is a memory dump ({fmt}), not a disk image. Memory dumps are analysed in a "
@@ -45,7 +47,7 @@ EN = {
                      "(Ctrl+M).\n\nDetails: {detail}",
     "WIZARD_MEMORY_HINT": "Optional: a RAM dump of the same system. It is scanned after the disk and "
                           "linked with it (memory correlate).",
-    "ARCHIVE_DETECTED": "{fmt} archive: press Unpack... to unpack it next to the archive",
+    "ARCHIVE_DETECTED": "{fmt} archive: press Unpack... to extract the image",
     "START_HINT": "Open evidence... walks through every step: a new or existing case, the disk image or "
                   "device, encryption, partition and scan. You can also open a case you already have, "
                   "or browse an image without recording anything.",
