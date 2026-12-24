@@ -13,6 +13,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from analizator.contracts.types import FileEntry
+from analizator.fs.export_xattr import ExportXattr
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import ImageSource
@@ -179,6 +180,13 @@ class ApfsFileSystem:
             n = min(int(a.get_size() or 0), MAX_ATTR)
             out[str(a.get_name())] = bytes(a.read_buffer_at_offset(n, 0)) if n else b""
         return out
+
+    def export_xattrs(self, entry: FileEntry, maximum: int) -> Iterator[ExportXattr]:
+        e = self._get(entry.path)
+        for i in range(e.get_number_of_extended_attributes()):
+            a = e.get_extended_attribute(i)
+            yield ExportXattr.read(str(a.get_name()), int(a.get_size() or 0), maximum,
+                                   lambda n, attr=a: attr.read_buffer_at_offset(n, 0))
 
     def added_time_ns(self, path: str) -> int | None:
         """macOS 'date added' (SPEC: added time); not part of FileEntry yet."""

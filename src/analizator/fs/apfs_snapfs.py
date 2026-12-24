@@ -15,6 +15,7 @@ from analizator.fs.apfs_decmpfs import UF_COMPRESSED, DecmpfsError, decmpfs_size
 from analizator.fs.apfs_obj import ApfsFormatError
 from analizator.fs.apfs_snap import ApfsContainer, Snapshot
 from analizator.fs.apfs_tree import ROOT_INO, XATTR_STREAM, FsTree, Inode, Records
+from analizator.fs.export_xattr import ExportXattr
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import ImageSource
@@ -165,6 +166,15 @@ class ApfsSnapshotFileSystem:
                 continue
             out[name] = self._xattr_data(rec, name, 0, MAX_ATTR)
         return out
+
+    def export_xattrs(self, entry: FileEntry, maximum: int) -> Iterator[ExportXattr]:
+        _, rec = self._resolve(entry.path)
+        for name, (flags, data) in rec.xattrs.items():
+            if flags & XATTR_STREAM and len(data) < 16:
+                yield ExportXattr(name, 0, None, "invalid xattr stream reference")
+                continue
+            size = int.from_bytes(data[8:16], "little") if flags & XATTR_STREAM else len(data)
+            yield ExportXattr.read(name, size, maximum, lambda n, key=name: self._xattr_data(rec, key, 0, n))
 
     def meta_tree(self) -> FsTree:
         return self.tree

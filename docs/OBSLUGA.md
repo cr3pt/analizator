@@ -55,6 +55,12 @@ analizator export obraz.E01 --case sprawa.noindex --path /Users -r --include-ads
 
 Wyniki znajdziesz w `exported/` w katalogu sprawy. ADS trafiają do zwykłych plików `streams/*.bin`, także po włączeniu zachowywania oryginalnych nazw. W `manifest.json` sprawdź plik źródłowy, nazwę strumienia, sumy i ewentualny błąd odczytu. Analizator nie odtwarza ADS w systemie plików komputera.
 
+### Eksport atrybutów rozszerzonych (xattr)
+
+Na obrazie ext2/3/4 lub APFS zaznacz **Dołącz atrybuty rozszerzone** w oknie eksportu. W terminalu dodaj flagę `--include-xattrs`. Opcja obejmuje zwykłe pliki i katalogi wybrane w tym eksporcie, w tym katalog źródłowy.
+
+Wartości trafiają do zwykłych plików `xattrs/*.bin`. Manifest wskazuje ścieżkę źródłową, nazwę atrybutu, deklarowany rozmiar i sumy zapisanej wartości. Analizator nie ustawia tych atrybutów w systemie plików komputera. Limit na wartość wynosi 1 MiB lub mniej, jeśli ustawisz mniejsze `--max-size`. Zbyt duże wartości oraz nieobsługiwane wartości przechowywane w zewnętrznym i-węźle ext mają wpis z błędem bez pliku, a nie pusty wynik.
+
 ## 4. Ustal kolejność zdarzeń
 
 W panelu incydentu zaznacz datowany wpis i wybierz **Pokaż na osi czasu**. Jeśli go nie widzisz, wyczyść filtry i sprawdź strefę czasową. Porównaj zdarzenia z sąsiednich minut, w tym historię przeglądarki i polecenia powłoki.

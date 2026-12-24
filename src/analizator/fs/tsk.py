@@ -8,6 +8,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from analizator.contracts.types import FileEntry, Partition
+from analizator.fs.export_xattr import ExportXattr
 from analizator.fs.ext_xattr import ExtXattrError, ExtXattrs
 
 if TYPE_CHECKING:
@@ -267,6 +268,16 @@ class TskFileSystem:
         if self.fs_type.startswith("ext") and f.info.meta is not None:
             out.update(self._ext_xattrs(path, int(f.info.meta.addr)))
         return out
+
+    def export_xattrs(self, entry: FileEntry, maximum: int) -> Iterator[ExportXattr]:
+        """Only ext attributes here, not NTFS named data or structural attributes."""
+        if self._ext is None:
+            self._ext = ExtXattrs(self._src, self._offset)
+        for attr in self._ext.for_export(entry.inode).values():
+            if attr.size > maximum:
+                yield ExportXattr(attr.name, attr.size, None, f"xattr larger than {maximum} bytes")
+            else:
+                yield attr
 
     def _ext_xattrs(self, path: str, inode: int) -> dict[str, bytes]:
         try:

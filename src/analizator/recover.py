@@ -17,6 +17,7 @@ from functools import partial
 from typing import Any
 
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.fs.export_xattr import MAX_XATTR_EXPORT
 
 META_MODULE = "worker.fs"
 KIND = "recover_data"
@@ -56,29 +57,53 @@ def recover_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, error
         yield from _file(seq, e, size, partial(fs.read_inode, e.inode))
 
 
-def export_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, errors: list[str]) -> Iterator[Artifact]:
-    """Allocated files and explicitly included named NTFS streams, read by path."""
+def export_messages(fs: Any, entries: Iterable[FileEntry], max_size: int, errors: list[str], *,
+                    include_xattrs: bool = False) -> Iterator[Artifact]:
+    """Export allocated files, requested ADS and a loss-aware copy of requested xattrs."""
     from analizator.fs.tsk import ntfs_stream_parts
 
-    ntfs = getattr(fs, "fs_type", None) == "ntfs"
+    fs_type = getattr(fs, "fs_type", "unknown")
+    xattrs = include_xattrs and fs_type in ("ext2", "ext3", "ext4", "apfs")
+    if include_xattrs and not xattrs:
+        errors.append(f"xattr export is not supported on {fs_type}")
     seq = 0
     for e in entries:
-        if not e.allocated or e.kind != "file":
+        if not e.allocated or e.kind not in ("file", "dir"):
             continue
-        if seq >= MAX_FILES:
-            errors.append(f"export: limit of {MAX_FILES} files reached")
-            return
-        seq += 1
-        stream = ntfs_stream_parts(e.path) if ntfs else None
-        meta = {"stream_name": stream[1]} if stream else {}
-        if e.size > max_size:
-            yield _msg(seq, e, offset=0, b64="", last=True, error=f"larger than {max_size} bytes", **meta)
-            continue
-        yield from _file(seq, e, e.size, partial(fs.read, e.path), **meta)
+        stream = ntfs_stream_parts(e.path) if fs_type == "ntfs" else None
+        if e.kind == "file":
+            if seq >= MAX_FILES:
+                errors.append(f"export: limit of {MAX_FILES} records reached")
+                return
+            seq += 1
+            meta = {"stream_name": stream[1]} if stream else {}
+            if e.size > max_size:
+                yield _msg(seq, e, offset=0, b64="", last=True, error=f"larger than {max_size} bytes", **meta)
+            else:
+                yield from _file(seq, e, e.size, partial(fs.read, e.path), **meta)
+        if xattrs:
+            try:
+                for attr in fs.export_xattrs(e, min(max_size, MAX_XATTR_EXPORT)):
+                    if seq >= MAX_FILES:
+                        errors.append(f"export: limit of {MAX_FILES} records reached")
+                        return
+                    seq += 1
+                    meta_x = {"xattr_name": attr.name, "xattr_size": attr.size}
+                    if attr.value is None:
+                        yield _msg(seq, e, offset=0, b64="", last=True,
+                                   error=attr.error or "xattr unreadable", **meta_x)
+                    else:
+                        yield from _file(seq, e, attr.size, partial(_slice, attr.value), **meta_x)
+            except (OSError, ValueError, RuntimeError) as exc:
+                errors.append(f"could not list xattrs of {e.path}: {exc}"[:300])
+
+
+def _slice(value: bytes, offset: int, length: int) -> bytes:
+    return value[offset:offset + length]
 
 
 def _file(seq: int, e: FileEntry, size: int, read: Callable[[int, int], bytes],
-          **meta: str) -> Iterator[Artifact]:
+          **meta: str | int) -> Iterator[Artifact]:
     off = 0
     try:
         while off < size:
@@ -124,15 +149,25 @@ class RecoveryWriter:
         if self.records and seq <= self.records[-1]["seq"]:
             raise RecoveryError(f"recover stream out of order at {seq}")
         stream = a.data.get("stream_name")
-        stream_meta = {}
-        if stream is not None:
+        xattr = a.data.get("xattr_name")
+        meta: dict[str, Any] = {}
+        if xattr is not None:
+            size = a.data.get("xattr_size")
+            if (stream is not None or not isinstance(xattr, str) or not 0 < len(xattr) <= 1024
+                    or type(size) is not int or size < 0 or not a.source_path.startswith("/")):
+                raise RecoveryError("malformed xattr metadata")
+            name = f"xattrs/{seq_name(seq, '')}"
+            meta = {"xattr_name": xattr, "xattr_size": size}
+        elif a.data.get("xattr_size") is not None:
+            raise RecoveryError("xattr size without a name")
+        elif stream is not None:
             base, sep, name = a.source_path.rpartition(":")
             if (not isinstance(stream, str) or not 0 < len(stream) <= 1024 or
                     not sep or name != stream or "/" in stream or not base.startswith("/") or base.endswith("/")):
                 raise RecoveryError("malformed NTFS stream metadata")
             # No evidence-controlled name on the host, even with --keep-names.
             name = f"streams/{seq_name(seq, '')}"
-            stream_meta = {"stream_name": stream, "source_file": base}
+            meta = {"stream_name": stream, "source_file": base}
         else:
             name = self._namer(seq, a.source_path)
         if os.path.dirname(name):
@@ -140,7 +175,7 @@ class RecoveryWriter:
         fd = os.open(os.path.join(self.out_dir, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL
                      | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
         return {"seq": seq, "inode": a.data.get("inode"), "path": a.source_path, "file": name, "fd": fd,
-                "written": 0, "h": [hashlib.md5(), hashlib.sha1(), hashlib.sha256()], **stream_meta}
+                "written": 0, "h": [hashlib.md5(), hashlib.sha1(), hashlib.sha256()], **meta}
 
     def feed(self, a: Artifact) -> dict[str, Any] | None:
         """Consume one message; returns the finished record after the last chunk of a file."""
@@ -154,7 +189,7 @@ class RecoveryWriter:
                 raise RecoveryError(f"file {cur['seq']} not finished")
             cur = self._cur = self._open(seq, a)
         if (off != cur["written"] or a.source_path != cur["path"]
-                or d.get("stream_name") != cur.get("stream_name")):
+                or any(d.get(k) != cur.get(k) for k in ("stream_name", "xattr_name", "xattr_size"))):
             raise RecoveryError(f"recover stream inconsistent at file {seq}")
         try:
             data = base64.b64decode(b64, validate=True)
@@ -164,7 +199,11 @@ class RecoveryWriter:
         return self._finish(cur, d) if d.get("last") is True else None
 
     def _write(self, cur: dict[str, Any], data: bytes) -> None:
-        if len(data) > CHUNK or cur["written"] + len(data) > self.max_size:
+
+        limit = self.max_size
+        if "xattr_size" in cur:
+            limit = min(limit, cur["xattr_size"], MAX_XATTR_EXPORT)
+        if len(data) > CHUNK or cur["written"] + len(data) > limit:
             raise RecoveryError(f"file {cur['seq']} exceeds the size limit")
         if self.total + len(data) > self.max_total:
             raise RecoveryError(f"total recovered size would exceed {self.max_total} bytes")
@@ -185,7 +224,9 @@ class RecoveryWriter:
         size = cur.pop("written")
         path = os.path.join(self.out_dir, cur["file"])
         err = d.get("error")
-        if size or (self._keep_empty and not ("stream_name" in cur and err)):
+        if "xattr_size" in cur and size != cur["xattr_size"] and not err:
+            err = f"short xattr write: {size} of {cur['xattr_size']} bytes"
+        if size or (self._keep_empty and not (err and ("stream_name" in cur or "xattr_name" in cur))):
             os.chmod(path, 0o400)
         else:
             os.remove(path)

@@ -40,7 +40,7 @@ META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
-         "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor"}
+         "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -55,7 +55,7 @@ def validate(params: Any) -> dict[str, Any]:
     p = {"path": "/", "recursive": True, "detectors": [], "max_size": 1 << 30, "volume": 0,
          "offset": 0, "length": 0, "patterns": None, "max_hits": 10_000, "types": ["jpeg"], "scope": "unallocated", "secret_kind": None,
          "container": None, "window": None, "clamav": None, "plugin": "auto", "page": 0, "query": "", "snapshot": None,
-         "key_id": None, "shadow": None, "progress": False, "include_ads": False, **params}
+         "key_id": None, "shadow": None, "progress": False, "include_ads": False, "include_xattrs": False, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -65,8 +65,9 @@ def validate(params: Any) -> dict[str, Any]:
             raise TaskParamsError(f"{name} must be a non-negative integer")
     if type(p["path"]) is not str or not p["path"].startswith("/") or type(p["recursive"]) is not bool:
         raise TaskParamsError("path must be absolute and recursive a bool")
-    if "include_ads" in params and (p["op"] != "export" or type(p["include_ads"]) is not bool):
-        raise TaskParamsError("include_ads must be a bool for export")
+    for option in ("include_ads", "include_xattrs"):
+        if option in params and (p["op"] != "export" or type(p[option]) is not bool):
+            raise TaskParamsError(f"{option} must be a bool for export")
     if type(p["progress"]) is not bool:
         raise TaskParamsError("progress must be a bool")
     if "index_bytes" in p or "cursor" in p:
@@ -176,7 +177,8 @@ def children(fs: Any, path: str) -> Iterator[FileEntry]:
         yield e
 
 
-def export_entries(fs: Any, path: str, recursive: bool, include_ads: bool = False) -> Iterator[FileEntry]:
+def export_entries(fs: Any, path: str, recursive: bool, include_ads: bool = False, *,
+                   include_xattrs: bool = False) -> Iterator[FileEntry]:
     """Export a file or directory; implicitly included NTFS streams require opt-in."""
     from analizator.fs.tsk import ntfs_stream_parts
 
@@ -187,6 +189,8 @@ def export_entries(fs: Any, path: str, recursive: bool, include_ads: bool = Fals
         if ntfs and include_ads and ntfs_stream_parts(top.path) is None:
             yield from fs.alternate_streams(top)
         return
+    if include_xattrs:
+        yield top  # the selected directory can have its own xattrs
     entries = fs.walk(path) if recursive else children(fs, path)
     for entry in entries:
         if include_ads or not ntfs or ntfs_stream_parts(entry.path) is None:
@@ -407,8 +411,9 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     elif p["op"] == "export":
         from analizator.recover import export_messages
 
-        entries = export_entries(fs, p["path"], p["recursive"], p["include_ads"])
-        for a in export_messages(fs, entries, p["max_size"], errors):
+        entries = export_entries(fs, p["path"], p["recursive"], p["include_ads"],
+                                 include_xattrs=p["include_xattrs"])
+        for a in export_messages(fs, entries, p["max_size"], errors, include_xattrs=p["include_xattrs"]):
             ch.artifact(a)
     else:
         tracker = _tracker(ch) if p["progress"] else None

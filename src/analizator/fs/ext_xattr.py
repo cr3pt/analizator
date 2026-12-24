@@ -10,6 +10,8 @@ Every offset is bounds-checked: the image is hostile.
 import struct
 from typing import TYPE_CHECKING
 
+from analizator.fs.export_xattr import ExportXattr
+
 if TYPE_CHECKING:
     from analizator.contracts.protocols import ImageSource
 
@@ -26,19 +28,23 @@ class ExtXattrError(ValueError):
 
 
 def parse_entries(buf: bytes, start: int, base: int) -> dict[str, bytes]:
-    """Entries from buf[start:], values at buf[base + value_offs]."""
-    out: dict[str, bytes] = {}
+    """Legacy preview of entries; external-value inodes are represented by empty bytes."""
+    return {k: v.value or b"" for k, v in _export_entries(buf, start, base).items()}
+
+
+def _export_entries(buf: bytes, start: int, base: int) -> dict[str, ExportXattr]:
+    out: dict[str, ExportXattr] = {}
     pos = start
     while pos + _ENTRY.size <= len(buf) and buf[pos:pos + 4] != bytes(4):
         name_len, index, voff, vinum, vsize, _ = _ENTRY.unpack_from(buf, pos)
         name = buf[pos + 16:pos + 16 + name_len].decode("utf-8", "backslashreplace")
         key = PREFIX.get(index, f"index{index}.") + name
         if vinum:
-            out[key] = b""  # value stored in another inode (ea_inode): not followed
+            out[key] = ExportXattr(key, vsize, None, "external xattr value inode is not supported")
         elif base + voff + vsize > len(buf):
             raise ExtXattrError(f"xattr {key!r} value outside its block")
         else:
-            out[key] = buf[base + voff:base + voff + vsize]
+            out[key] = ExportXattr(key, vsize, buf[base + voff:base + voff + vsize])
         pos += (16 + name_len + 3) & ~3
     return out
 
@@ -80,17 +86,20 @@ class ExtXattrs:
         return self._read(table * self._bs + index * self._isize, self._isize)
 
     def read(self, ino: int) -> dict[str, bytes]:
+        return {k: v.value or b"" for k, v in self.for_export(ino).items()}
+
+    def for_export(self, ino: int) -> dict[str, ExportXattr]:
         raw = self._inode(ino)
-        out: dict[str, bytes] = {}
+        out: dict[str, ExportXattr] = {}
         if self._isize > 128:
             extra, = struct.unpack_from("<H", raw, 128)
             start = 128 + extra
             if start + 4 <= len(raw) and struct.unpack_from("<I", raw, start)[0] == MAGIC:
-                out.update(parse_entries(raw, start + 4, start + 4))
+                out.update(_export_entries(raw, start + 4, start + 4))
         acl = struct.unpack_from("<I", raw, 0x68)[0] | struct.unpack_from("<H", raw, 0x76)[0] << 32
         if acl:
             block = self._read(acl * self._bs, self._bs)
             if struct.unpack_from("<I", block, 0)[0] != MAGIC:
                 raise ExtXattrError(f"inode {ino}: xattr block {acl} has no magic")
-            out.update(parse_entries(block, 32, 0))
+            out.update(_export_entries(block, 32, 0))
         return out
