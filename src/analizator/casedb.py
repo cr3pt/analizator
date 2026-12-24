@@ -12,6 +12,7 @@ from analizator.private_output import private_file
 
 if TYPE_CHECKING:
     from analizator.contracts.types import Artifact, ImageInfo
+    from analizator.detect.external import ImportPlan
     from analizator.hashing import Digests
     from analizator.isolated_ad1 import LogicalItem
 
@@ -272,16 +273,31 @@ class CaseDB:
     def list_bookmarks(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self._db.execute("SELECT * FROM bookmarks ORDER BY id")]
 
-    def add_artifact(self, a: Artifact) -> int:
+    def _insert_artifact(self, a: Artifact) -> int:
+        """Insert using the caller's transaction; do not commit here."""
         a = a.normalized_time()
-        with self._db:
-            cur = self._db.execute(
-                "INSERT INTO artifacts (module, kind, source_path, timestamp_ns, data, attack)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (a.module, a.kind, a.source_path, a.timestamp_ns,
-                 json.dumps(a.data, sort_keys=True), json.dumps(list(a.attack))),
-            )
+        cur = self._db.execute(
+            "INSERT INTO artifacts (module, kind, source_path, timestamp_ns, data, attack)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (a.module, a.kind, a.source_path, a.timestamp_ns,
+             json.dumps(a.data, sort_keys=True), json.dumps(list(a.attack))),
+        )
         return int(cur.lastrowid or 0)
+
+    def add_artifact(self, a: Artifact) -> int:
+        with self._db:
+            return self._insert_artifact(a)
+
+    def append_external_results(self, engine: str, hits: list[Artifact]) -> ImportPlan:
+        """Check duplicates and store every new finding in one writer transaction."""
+        from analizator.detect import external
+
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            plan = external.plan_import(engine, hits, self.artifacts(external.KIND))
+            for artifact in plan.new:
+                self._insert_artifact(artifact)
+        return plan
 
     def append_logon_results(self, results: Iterable[Artifact]) -> tuple[int, int]:
         """Serialize concurrent runs, keeping existing findings and their annotations intact."""

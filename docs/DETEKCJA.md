@@ -64,6 +64,15 @@ Importer szuka jednego żywego rekordu o zgodnym komputerze, kanale, EventID i n
 
 Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Ponowny import identycznego pliku tym samym silnikiem pomija istniejące pozycje. Zmieniony eksport jest nowym źródłem. Dla Chainsaw pewne powtórzenia z wcześniejszego eksportu można dodatkowo pominąć (patrz poniżej). Wspólny UUID reguły i ID artefaktu dają wspólny group_key. Licznik shared_rule_event pokazuje kolejne trafienia w takiej grupie. Zachowujemy osobne artefakty external_detection. Import wykonaj po skanie EVTX, ponieważ ponowny import nie zmienia wcześniejszych powiązań.
 
+### Zapis importu
+
+Jeden import zapisuje wszystkie nowe trafienia w tej samej transakcji SQLite.
+Błąd przed zatwierdzeniem nie pozostawia części trafień. Przy równoczesnych
+importach ponowne sprawdzenie duplikatów następuje pod blokadą zapisu,
+bez pomijania przyrostowej deduplikacji Chainsaw. Osobny plik audytu jest
+uzupełniany po zatwierdzeniu bazy; ta transakcja nie zapewnia odzyskania
+brakującego wpisu audytu po przerwaniu między tymi operacjami.
+
 ### Podgląd importu
 
 ```sh

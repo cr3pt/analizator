@@ -125,36 +125,27 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
     try:
         parsed = external.parse_export(a.engine, raw, db.iter_evtx(), str(path), allow_empty=a.preview)
         results, skipped = parsed.artifacts, parsed.skipped
-        prior = db.artifacts(external.KIND)
-        groups = {r["data"].get("group_key") for r in prior}
-        new, duplicates_exact, duplicates_incremental = external.new_detections(a.engine, results, prior)
-        shared = 0
-        for art in new:
-            group = art.data.get("group_key")
-            if group:
-                shared += int(group in groups)
-                groups.add(group)
+        plan = (db.append_external_results(a.engine, results) if case
+                else external.plan_import(a.engine, results, db.artifacts(external.KIND)))
         summary: dict[str, object] = {
             **parsed.provenance, "found": len(results), "skipped_rows": skipped,
-            "linked": sum("artifact_id" in art.data for art in results), "shared_rule_event": shared,
-            "duplicates_exact": duplicates_exact, "duplicates_incremental": duplicates_incremental,
-            "stored": len(new) if case else 0, "audit_ok": res.ok,
+            "linked": sum("artifact_id" in art.data for art in results), "shared_rule_event": plan.shared_rule_event,
+            "duplicates_exact": plan.duplicates_exact, "duplicates_incremental": plan.duplicates_incremental,
+            "stored": len(plan.new) if case else 0, "audit_ok": res.ok,
         }
         if a.preview:
-            summary.update(preview=True, would_store=len(new) if res.ok else 0,
+            summary.update(preview=True, would_store=len(plan.new) if res.ok else 0,
                            skipped_reasons=parsed.skipped_reasons)
         if case:
-            for art in new:
-                db.add_artifact(art)
             case.audit.append(case.examiner, "import_detections", str(path),
                               sha256=parsed.provenance["sha256"], details=summary)
     except sqlite3.Error as exc:
-        if not a.preview:
-            raise
-        raise ValueError(f"cannot preview the case database: {exc}") from exc
+        action = "preview" if a.preview else "import detections into"
+        raise ValueError(f"cannot {action} the case database: {exc}") from exc
     finally:
         db.close()
-    dedup = f", {duplicates_incremental} already known from earlier exports" if duplicates_incremental else ""
+    overlap = plan.duplicates_incremental
+    dedup = f", {overlap} already known from earlier exports" if overlap else ""
     if a.json:
         print(json.dumps(summary))
     else:
