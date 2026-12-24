@@ -203,3 +203,84 @@ def test_cli_read_status_preserves_only_documented_ranges(noindex_dir, capsys, m
     assert row["ranges_complete"] is not truncated
     assert main(["evidence-status", "--case", str(case)]) == 0
     assert "zero_filled_at_acquisition" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fmt", ["raw", "e01"])
+def test_interrupted_retry_preserves_fragments_and_reopens_case(noindex_dir, monkeypatch, capsys, fmt):
+    import random
+
+    if fmt == "e01":
+        pytest.importorskip("pyewf")
+    from analizator.audit import verify
+
+    source = noindex_dir / "source.raw"
+    output = noindex_dir / ("capture.E01" if fmt == "e01" else "capture.dd")
+    case = noindex_dir / "case.noindex"
+    args = ["acquire", str(source), "--out", str(output), "--format", fmt, "--segment-size", "1",
+            "--case", str(case), "--json"]
+    read_case = ["evidence-status", "--case", str(case), "--check-paths", "--json"]
+    actual_copy = aq.copy
+
+    def stop_after_prefix(count):
+        if count >= 1536 << 10:
+            raise KeyboardInterrupt
+
+    def interrupt(read, size, sector, sink, res, chunk, progress):
+        return actual_copy(read, size, sector, sink, res, 64 << 10, stop_after_prefix)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(aq, "copy", interrupt)
+        for attempt in range(2):
+            source.write_bytes(random.Random(attempt).randbytes(2 << 20))
+            with pytest.raises(KeyboardInterrupt):
+                main(args)
+            assert not output.exists() and not output.with_suffix(output.suffix + ".json").exists()
+            assert main(read_case) == 0
+            status = json.loads(capsys.readouterr().out)
+            assert status["evidence"] == [] and status["audit"]["ok"]
+            if not attempt:
+                originals = {p: p.read_bytes() for p in noindex_dir.glob("capture*.incomplete")}
+                assert len(originals) == (2 if fmt == "e01" else 1)
+                assert all(originals.values())
+            else:
+                assert all(p.read_bytes() == data for p, data in originals.items())
+                assert all(p.with_suffix(".1.incomplete").exists() for p in originals)
+
+    # Reading an existing case does not change it; retrying the acquisition can still finish.
+    audit = case / "audit.jsonl"
+    assert [json.loads(line)["event"]["action"] for line in audit.read_text().splitlines()] == [
+        "acquire_start", "acquire_interrupted", "acquire_start", "acquire_interrupted",
+    ]
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["verified"] is True
+    assert main(read_case) == 0
+    row, = json.loads(capsys.readouterr().out)["evidence"]
+    assert row["verification"] == "verified_at_acquisition" and row["sha256"] == sha(source.read_bytes())
+    assert verify(str(audit)).ok
+
+
+def test_reopen_after_interrupt_before_completion_event(noindex_dir, monkeypatch, capsys):
+    from analizator.audit import AuditLog
+
+    source = noindex_dir / "source.bin"
+    output = noindex_dir / "verified-but-not-recorded.dd"
+    case = noindex_dir / "case.noindex"
+    source.write_bytes(DATA)
+    append = AuditLog.append
+
+    def interrupt(log, examiner, action, target, **kw):
+        if action == "acquire_done":
+            raise KeyboardInterrupt
+        return append(log, examiner, action, target, **kw)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AuditLog, "append", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            main(["acquire", str(source), "--out", str(output), "--case", str(case)])
+    assert output.read_bytes() == DATA
+    assert main(["evidence-status", "--case", str(case), "--json"]) == 0
+    inventory = json.loads(capsys.readouterr().out)
+    row, = inventory["evidence"]
+    assert inventory["audit"]["ok"] and inventory["audit"]["entries"] == 1
+    assert row["sha256"] == sha(DATA) and row["path"] == str(output)
+    assert row["verification"] == "not_verified" and row["audit_line"] is None

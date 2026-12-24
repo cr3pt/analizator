@@ -163,6 +163,21 @@ def mounted(source_rdev: int, mountinfo: str = "/proc/self/mountinfo") -> bool |
     return False
 
 
+def _retain_incomplete(path: str) -> None:
+    """Reserve a marker without overwriting a previous interrupted attempt."""
+    for attempt in range(10_000):
+        suffix = f".{attempt}" if attempt else ""
+        partial = path + suffix + ".incomplete"
+        try:
+            with open(partial, "xb", opener=private_opener):
+                pass
+        except FileExistsError:
+            continue
+        os.replace(path, partial)
+        return
+    raise FileExistsError("too many incomplete acquisition copies; choose a different output name")
+
+
 def _write_raw(output: str, run: Callable[[Any], Digests]) -> tuple[Digests, list[str]]:
     with open(output, "xb", opener=private_opener) as out:
         try:
@@ -171,7 +186,7 @@ def _write_raw(output: str, run: Callable[[Any], Digests]) -> tuple[Digests, lis
             os.fsync(out.fileno())
         except BaseException:
             out.close()
-            os.replace(output, output + ".incomplete")
+            _retain_incomplete(output)
             raise
     return d, [output]
 
@@ -188,7 +203,7 @@ def _write_e01(output: str, res: AcquireResult, meta: EwfMeta | None, segment_si
         if w.fh is not None:
             w.fh.close()
         for name in w.segments:
-            os.replace(name, name + ".incomplete")
+            _retain_incomplete(name)
         raise
 
 

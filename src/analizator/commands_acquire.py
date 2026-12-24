@@ -36,9 +36,11 @@ def cmd_acquire(a: argparse.Namespace) -> int:
                            f"an {__version__}", f"{platform.system()} {platform.release()}")
             res = acquire(a.source, a.out, fmt=a.format, meta=meta, segment_size=a.segment_size << 20,
                           verify=not a.no_verify)
-        except Exception as exc:
+        except (Exception, KeyboardInterrupt) as exc:
             if case:
-                case.audit.append(case.examiner, "acquire_failed", a.source, details={"error": str(exc)[:500]})
+                action = "acquire_interrupted" if isinstance(exc, KeyboardInterrupt) else "acquire_failed"
+                case.audit.append(case.examiner, action, a.source,
+                                  details={"output": a.out, "error": str(exc)[:500] or type(exc).__name__})
             raise
         status = "verified" if res.verified is True else "mismatch" if res.verified is False else "unverified"
         info = {**res.to_json(), "verification_status": status, "tool_version": __version__,
