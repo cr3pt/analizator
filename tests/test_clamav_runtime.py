@@ -21,6 +21,21 @@ def payload(base):
         target.chmod(0o700)
 
 
+def signed_package_layout(base):
+    for kind, members in (
+        ("programs", ("bin/freshclam", "etc/certs/clamav.crt")),
+        ("libraries", ("lib/libclamav.12.1.0.dylib", "lib/libfreshclam.4.0.0.dylib", "lib/libclamav_rust.a")),
+    ):
+        root = base / f"{rt.TAG}.macos.universal-{kind}.pkg/Payload/usr/local/clamav"
+        for rel in members:
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture")
+            path.chmod(0o755)
+        if kind == "libraries":
+            (root / "lib/libclamav.12.dylib").symlink_to("libclamav.12.1.0.dylib")
+
+
 class PrivateClamAV(TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -57,7 +72,7 @@ class PrivateClamAV(TestCase):
     def test_publish_only_after_package_checks(self):
         def command(*args):
             if "--expand-full" in args:
-                payload(Path(args[-1]))
+                signed_package_layout(Path(args[-1]))
             if "--version" in args:
                 return "ClamAV " + rt.VERSION
             return rt.VERSION
@@ -68,8 +83,18 @@ class PrivateClamAV(TestCase):
             with self.assertRaisesRegex(RuntimeError, "signature"):
                 rt.ensure(lambda _: None)
             self.assertFalse(self.target.exists())
-            with patch.object(rt, "_check", side_effect=command):
+            with patch.object(rt, "_check", side_effect=command) as checked:
                 self.assertTrue(rt.ensure(lambda _: None).updater.is_file())
+                calls = [call.args for call in checked.call_args_list]
+                self.assertEqual(len([c for c in calls if c[0] == "/usr/bin/install_name_tool"]), 3)
+                original = next(i for i, c in enumerate(calls) if "--check-signature" in c)
+                signed = next(i for i, c in enumerate(calls) if "--verify" in c)
+                version = next(i for i, c in enumerate(calls) if "--version" in c)
+                self.assertLess(original, signed)
+                self.assertLess(signed, version)
+                self.assertFalse((self.target / "lib/libclamav_rust.a").exists())
+                self.assertEqual((self.target / "lib/libclamav.12.dylib").readlink(),
+                                 Path("libclamav.12.1.0.dylib"))
                 self.assertTrue((self.target / "source.json").is_file())
 
     def test_repair_only_staging(self):
