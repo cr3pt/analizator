@@ -229,6 +229,12 @@ Zachowaj podsumowanie i odnotuj braki przed interpretacją wyników.
 
 ## Przegląd stanu dowodów w zapisanej sprawie
 
+Po ponownym otwarciu sprawy GUI oznacza niedostępną zapisaną ścieżkę wybranego
+dowodu. Zachowane wyniki i Indeks sprawy pozostają dostępne. W panelu **Sprawa**
+otwórz **Lokalizacje dowodów… → Sprawdź zapisane ścieżki**, aby sprawdzić także
+pozostałe pozycje, w tym zrzuty pamięci. To kontrola metadanych. Nie wyszukuje
+przeniesionego pliku ani nie podstawia pliku o tej samej nazwie.
+
 ```sh
 analizator evidence-status --case sprawa.noindex --json
 analizator evidence-status --case sprawa.noindex --check-paths

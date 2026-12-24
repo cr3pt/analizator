@@ -51,6 +51,8 @@ EN = {
     "WIZARD_MEMORY_HINT": "Optional: a RAM dump of the same system. It is scanned after the disk and "
                           "linked with it (memory correlate).",
     "ARCHIVE_DETECTED": "{fmt} archive: press Unpack... to extract the image",
+    "EVIDENCE_LOCATION_HINT": "Only check paths in a trusted case. A path being present does not verify "
+                              "its contents or all segments. No replacement is found or linked by name.",
     "START_HINT": "Open evidence... walks through every step: a new or existing case, the disk image or "
                   "device, encryption, partition and scan. You can also open a case you already have, "
                   "or browse an image without recording anything.",

@@ -9,6 +9,8 @@ from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -21,8 +23,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analizator.case_evidence_status import path_availability
 from analizator.commands_fs import printable
+from analizator.gui.casedata import Evidence
 from analizator.gui.i18n import tr
+from analizator.gui.tables import FilterTable
 
 
 def label(text: str = "", role: str = "", wrap: bool = True) -> QLabel:
@@ -51,6 +56,7 @@ class CasePanel(QWidget):
         self.setMinimumWidth(280)
         self.case_name = label(tr("No case open"), "heading")
         self.examiner = label("", "muted")
+        self.locations = QPushButton(tr("Evidence locations…"))
         self.evidence = QListWidget()
         self.evidence.setAlternatingRowColors(True)
         self.evidence_empty = label(tr("No evidence yet. Use Case > Add image... "
@@ -79,6 +85,7 @@ class CasePanel(QWidget):
         lay.addWidget(_line())
         lay.addWidget(label(tr("Evidence"), "heading"))
         lay.addWidget(self.evidence_stack, 1)
+        lay.addWidget(self.locations)
         lay.addWidget(_line())
         lay.addWidget(label(tr("File system"), "heading"))
         lay.addLayout(form)
@@ -97,6 +104,7 @@ class CasePanel(QWidget):
     def show_case(self, name: str | None, examiner: str) -> None:
         self.case_name.setText(printable(name) if name else tr("No case open"))
         self.examiner.setText(f"{tr('Examiner')}: {printable(examiner)}" if examiner else "")
+        self.locations.setEnabled(name is not None)
         self.update_empty()
 
     def update_empty(self) -> None:
@@ -137,3 +145,46 @@ class StartPage(QWidget):
         row.addStretch(1)
         outer.addLayout(row)
         outer.addStretch(2)
+
+
+def location_status(status: str) -> str:
+    return tr({
+        "unavailable": "Recorded path unavailable",
+        "path_present": "Recorded path present",
+        "not_checked": "Location not checked",
+    }[status])
+
+
+class EvidenceLocations(QDialog):
+    """Read-only check of the locations registered in a case, including memory and AD1."""
+
+    def __init__(self, parent: QWidget, evidence: list[Evidence]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tr("Evidence locations…"))
+        self.resize(820, 480)
+        self.evidence = evidence
+        self.table = FilterTable([("id", "ID"), ("format", "Format"), ("path", "Path"),
+                                  ("location", "Location status")])
+        self.check = QPushButton(tr("Check recorded paths"))
+        self.check.setAutoDefault(False)
+        self.check.setEnabled(bool(evidence))
+        self.check.clicked.connect(self.refresh)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addWidget(label(tr("EVIDENCE_LOCATION_HINT"), "muted"))
+        lay.addWidget(self.check)
+        lay.addWidget(self.table, 1)
+        lay.addWidget(buttons)
+        self._show(False)
+        self.table.view.setColumnWidth(2, 380)
+
+    def _show(self, check: bool) -> None:
+        self.table.set_rows([
+            {"id": ev.id, "format": printable(ev.format), "path": printable(ev.path),
+             "location": location_status(path_availability(ev.path) if check else "not_checked")}
+            for ev in self.evidence
+        ])
+
+    def refresh(self) -> None:
+        self._show(True)
