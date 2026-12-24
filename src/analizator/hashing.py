@@ -11,6 +11,13 @@ if TYPE_CHECKING:
 CHUNK = 1 << 20
 
 
+LOGICAL_MEDIA = "logical_media"  # decoded disk/image bytes, not its container encoding
+CONTAINER_FILE = "container_file"
+PHYSICAL_SEGMENTS = "physical_segments"
+OUTPUT_FILE = "output_file"
+MEMORY_FILE = "memory_file"
+
+
 @dataclass(frozen=True, slots=True)
 class Digests:
     size: int

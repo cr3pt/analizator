@@ -248,3 +248,14 @@ jej tylko w zaufanej sprawie. Ścieżki względne, sieciowe UNC, dowiązania ko�
 i specjalne pliki nie są potwierdzane. `path_present` nie oznacza, że plik ma ten
 sam skrót lub że dostępne są wszystkie segmenty. Polecenie nie otwiera zawartości
 dowodu ani samo nie wykonuje ponownej weryfikacji.
+
+Pole `digest_scope` określa, jakie bajty opisuje SHA-256, również przy jednym
+wyniku. `logical_media` obejmuje odczytany lub zapisany strumień nośnika, nie
+kompresję ani nagłówki E01. W akwizycji i konwersji jest to skrót strumienia
+przekazanego do zapisu; zgodność odczytu jest osobnym wynikiem. `physical_segments`
+dla AD1 obejmuje fizyczne bajty zestawu segmentów, a nie skrót logiczny FTK.
+`memory_file` obejmuje plik zrzutu, nie zrekonstruowaną przestrzeń adresową.
+Niepotwierdzone pochodzenie istniejącej sumy ma wartość `unknown`, brak sumy
+ma wartość `null`. W rozpakowaniu `archive_digest_scope=container_file` oznacza
+bajty pliku archiwum, a `file_digest_scope=output_file` odnosi się do każdej sumy
+zapisanych plików w `files`. Polecenia nie zmieniają sposobu liczenia skrótów.

@@ -13,7 +13,7 @@ from analizator.commands import EXIT_OK, _case
 from analizator.commands_fs import _evidence_sha, _sandbox, _warn, _yara
 from analizator.commands_search import patterns
 from analizator.contracts.types import Artifact, ImageInfo
-from analizator.hashing import hash_image
+from analizator.hashing import MEMORY_FILE, hash_image
 from analizator.imageio.raw import RawImage
 from analizator.memory.parallel import plan_scan, scan_parallel
 from analizator.memory.run import run_memory
@@ -69,7 +69,8 @@ def _register(case: Any, path: str) -> str:
         d = hash_image(img)
         case.db.add_evidence(ImageInfo(path, d.size, "memory", 4096), d)
     case.audit.append(case.examiner, "hash_done", path, sha256=d.sha256,
-                      details={"md5": d.md5, "sha1": d.sha1, "size": d.size, "format": "memory"})
+                      details={"md5": d.md5, "sha1": d.sha1, "size": d.size, "format": "memory",
+                               "digest_scope": MEMORY_FILE})
     return d.sha256
 
 

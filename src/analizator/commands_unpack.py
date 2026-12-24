@@ -10,6 +10,7 @@ from typing import Any
 
 from analizator.commands import EXIT_OK, _case
 from analizator.commands_fs import printable
+from analizator.hashing import CONTAINER_FILE, OUTPUT_FILE
 from analizator.unpack import UnpackError, UnpackResult, unpack_archive
 
 PROGRESS_EVERY_S = 5.0
@@ -61,6 +62,7 @@ def cmd_unpack(a: argparse.Namespace) -> int:
         raise ValueError(printable(f"{exc.code}: {exc}" if exc.code else str(exc))) from exc
     _audit(a, "unpack", r.archive, r.archive_digests.sha256, manifest=r.manifest, out=r.out_dir,
            files=[{k: f.get(k) for k in ("path", "size", "sha256", "error")} for f in r.files][:1000],
+           digest_scope=CONTAINER_FILE, file_digest_scope=OUTPUT_FILE,
            skipped=len(r.skipped), errors=r.errors[:20], password_used=password is not None)
     _print(a, r)
     return EXIT_OK
@@ -75,6 +77,7 @@ def _print(a: argparse.Namespace, r: UnpackResult) -> None:
         return
     if a.json:
         print(json.dumps({"archive": r.archive, "format": r.format, "archive_sha256": r.archive_digests.sha256,
+                          "archive_digest_scope": CONTAINER_FILE, "file_digest_scope": OUTPUT_FILE,
                           "out": r.out_dir, "manifest": r.manifest, "unpacked": r.unpacked, "files": r.files,
                           "skipped": r.skipped, "errors": r.errors}, indent=2, ensure_ascii=True))
         return
@@ -84,6 +87,7 @@ def _print(a: argparse.Namespace, r: UnpackResult) -> None:
     for s in r.skipped:
         print("skipped", printable(s["member"]), printable(s["reason"]), sep="\t")
     print(f"unpacked={len(r.unpacked)} out={printable(r.out_dir)} manifest={printable(r.manifest)}")
+    print(f"archive_sha256={r.archive_digests.sha256} archive_digest_scope={CONTAINER_FILE} file_digest_scope={OUTPUT_FILE}")
     for e in r.errors:
         print(f"warning: {printable(e)}", file=sys.stderr)
 

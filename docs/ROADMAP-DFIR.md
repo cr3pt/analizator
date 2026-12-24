@@ -10,7 +10,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **01** Wybór lokalnego NTFS przez wspólne okno Qt bez natywnego podglądu ([#302](https://github.com/cr3pt/analizator/pull/302)); natywna próba pozostaje w DFIR-54.
 - [x] **02** Windows GUI po odrzuceniu katalogu przed rozpakowaniem pozwala wybrać inny, zachowując wskazane archiwum. Bez automatycznej zmiany celu.
 - [x] **03** Odczytowe `evidence-status` rozdziela wynik historycznej weryfikacji od dostępności ścieżki; nie modyfikuje zapisów sprawy.
-- [ ] **04** Pokaż, czego dotyczy skrót (nośnik logiczny, kontener, segment lub plik wyjściowy), także gdy jest tylko jeden wynik.
+- [x] **04** Zakres skrótów jest jawny w CLI, audycie i nowych manifestach rozpakowania; przegląd sprawy nie domyśla się pochodzenia.
 - [ ] **05** Wskaż brakujące elementy zestawu wieloczęściowego przed analizą, tam gdzie format pozwala je ustalić; brak nie daje statusu „poprawny”.
 - [ ] **06** Pokaż zmianę lokalizacji lub niedostępność dowodu po ponownym otwarciu sprawy; nie rozpoznawaj dowodu po samej nazwie.
 - [ ] **07** Przy odczycie rozróżnij udokumentowane zastąpienie nieczytelnych sektorów od pełnego odczytu; zachowaj zakresy, jeśli źródło je podało.

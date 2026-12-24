@@ -47,6 +47,7 @@ def test_hash_text_and_json_match_hashlib(image, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["sha256"] == hashlib.sha256(data).hexdigest() and out["md5"] == hashlib.md5(data).hexdigest()
     assert out["size"] == len(data) and out["expect_match"] is None
+    assert out["digest_scope"] == "logical_media"
     assert main(["hash", image]) == 0
     assert hashlib.sha1(data).hexdigest() in capsys.readouterr().out
 

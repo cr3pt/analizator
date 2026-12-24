@@ -25,7 +25,7 @@ from analizator.commands_acquire import _sidecar
 from analizator.commands_fs import _evidence_sha, select_partition
 from analizator.contracts.types import ImageInfo, Partition
 from analizator.fsbackend import WorkerFs
-from analizator.hashing import CHUNK, Digests
+from analizator.hashing import CHUNK, LOGICAL_MEDIA, Digests
 from analizator.imageio.ewf_writer import EwfMeta
 from analizator.isolated import IsolatedImage, open_evidence
 from analizator.unlock import audit_details, key_id, secret
@@ -128,7 +128,7 @@ def cmd_convert(a: argparse.Namespace) -> int:
             case.audit.append(case.examiner, "convert_mismatch" if bad else "convert_done", a.out, sha256=d.sha256,
                               details={"source": a.image, "md5": d.md5, "sha1": d.sha1, "size": d.size,
                                        "verified": res.verified, "source_stored_md5_match": stored_ok,
-                                       "files": res.files})
+                                       "files": res.files, "digest_scope": LOGICAL_MEDIA})
     finally:
         if case:
             case.close()
@@ -136,7 +136,7 @@ def cmd_convert(a: argparse.Namespace) -> int:
         _dump(info)
     else:
         print(f"{printable(a.out)}: {d.size} bytes, verified {res.verified}, source stored MD5 match {stored_ok}\n"
-              f"MD5 {d.md5}\nSHA1 {d.sha1}\nSHA256 {d.sha256}")
+              f"MD5 {d.md5}\nSHA1 {d.sha1}\nSHA256 {d.sha256}\ndigest_scope={LOGICAL_MEDIA}")
     return EXIT_INTEGRITY if bad else EXIT_OK
 
 

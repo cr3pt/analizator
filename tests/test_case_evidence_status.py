@@ -50,12 +50,14 @@ def test_evidence_status_separates_historical_verification_and_availability(tmp_
     data = json.loads(capsys.readouterr().out)
     rows = {r["path"]: r for r in data["evidence"]}
     assert data["audit"]["ok"] and not data["content_rechecked"]
+    assert rows[str(present)]["digest_scope"] == "logical_media"
     assert (rows[str(present)]["evidence_id"], rows[str(present)]["verification"],
             rows[str(present)]["availability"]) == (first, "verified_at_acquisition", "path_present")
     assert (rows[str(missing)]["evidence_id"], rows[str(missing)]["verification"],
             rows[str(missing)]["availability"]) == (second, "verified_at_acquisition", "unavailable")
     other = rows[str(tmp_path / "other" / present.name)]
     assert other["evidence_id"] == different and other["verification"] == "not_verified"
+    assert other["digest_scope"] == "unknown"
     assert rows[str(unverified)]["verification"] == "unverified" and rows[str(unverified)]["evidence_id"] is None
     assert rows[str(mismatch)]["verification"] == "mismatch" and rows[str(mismatch)]["audit_line"] == 4
     assert _snapshot(case) == before
@@ -78,9 +80,30 @@ def test_broken_audit_does_not_confer_verification_and_creates_nothing(tmp_path,
     assert not data["audit"]["ok"]
     row, = data["evidence"]
     assert row["verification"] == "not_verified" and row["audit_line"] is None
+    assert row["digest_scope"] == "unknown"
     assert _snapshot(tmp_path) == before
 
 
 def test_inventory_does_not_create_database(tmp_path, capsys):
     assert main(["evidence-status", "--case", str(tmp_path), "--json"]) != 0
     assert not list(tmp_path.iterdir())
+
+def test_scope_is_based_on_bound_audit_event_not_on_file_name(tmp_path, capsys):
+    db = CaseDB(str(tmp_path / "case.db"))
+    log = AuditLog(str(tmp_path / "audit.jsonl"))
+    for name, fmt, action, details in (
+        ("misleading.dd", "ad1", "ad1_added", {}),
+        ("misleading.ad1", "raw", "hash_done", {}),
+        ("misleading.e01", "memory", "hash_done", {"format": "memory"}),
+        ("no-provenance.ad1", "ad1", None, {}),
+        ("no-digest.raw", "raw", None, {}),
+    ):
+        path = str(tmp_path / name)
+        db.add_evidence(ImageInfo(path, 4, fmt, 512), DIGEST if name != "no-digest.raw" else None)
+        if action:
+            log.append("examiner", action, path, sha256=DIGEST.sha256, details={"size": 4, **details})
+    db.close()
+    assert main(["evidence-status", "--case", str(tmp_path), "--json"]) == 0
+    rows = json.loads(capsys.readouterr().out)["evidence"]
+    assert [row["digest_scope"] for row in rows] == ["physical_segments", "logical_media", "memory_file",
+                                                      "unknown", None]

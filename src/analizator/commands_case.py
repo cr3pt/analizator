@@ -306,7 +306,8 @@ def cmd_evidence_status(a: argparse.Namespace) -> int:
         print_row("audit", "ok" if audit["ok"] else "failed", audit["entries"], audit["error"] or "-")
         print("Evidence content was not rechecked.")
         for row in result["evidence"]:
-            print_row(row["evidence_id"] or "audit-only", row["verification"], row["availability"], row["path"])
+            print_row(row["evidence_id"] or "audit-only", row["verification"], row["availability"],
+                      row["digest_scope"] or "-", row["sha256"] or "-", row["path"])
     return EXIT_OK if result["audit"]["ok"] else EXIT_INTEGRITY
 
 

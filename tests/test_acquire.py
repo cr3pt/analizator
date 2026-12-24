@@ -86,9 +86,11 @@ def test_cli_acquire_with_case(noindex_dir, capsys):
     assert main(["acquire", str(src), "--out", out, "--case", case, "--json"]) == 0
     meta = json.loads(capsys.readouterr().out)
     assert meta["digests"]["sha256"] == sha(DATA) and meta["verified"] is True
+    assert meta["digest_scope"] == "logical_media"
     assert json.load(open(out + ".json"))["digests"] == meta["digests"]
     events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
     assert [e["action"] for e in events] == ["acquire_start", "acquire_done"] and events[1]["sha256"] == sha(DATA)
+    assert events[1]["details"]["digest_scope"] == "logical_media"
     assert main(["acquire", str(src), "--out", out, "--case", case]) == 1
     events = [json.loads(x)["event"] for x in open(os.path.join(case, "audit.jsonl"))]
     assert events[-1]["action"] == "acquire_failed"
