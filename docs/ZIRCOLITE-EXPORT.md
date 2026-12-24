@@ -38,8 +38,13 @@ Analizator importuje jawnie oznaczony alert z domyślnej tablicy JSON jako jedno
 `correlation_summary`: zachowuje identyfikator alertu, jego własny czas, pozycję i SHA-256
 eksportu oraz deklarowaną liczność, jeśli istnieje. Liczność nie jest liczbą
 zweryfikowanych rekordów. Podsumowanie nie jest zdarzeniem na osi ani powiązaniem
-z EVTX; członkowie są osobnym etapem (DFIR-13). Zapisane wcześniej wyniki pozostają
-bez zmian, a ponowne wczytanie tych samych bajtów nie dodaje duplikatu.
+z EVTX. Każdy rzeczywisty obiekt w `evidence[].event` staje się osobnym wpisem
+`correlation_member` ze wskazaniem podsumowania i oryginalnej pozycji. Analizator
+wiąże go tylko z jednym nieodzyskanym rekordem EVTX zgodnym pod względem hosta,
+kanału, identyfikatora zdarzenia, numeru rekordu i pełnego czasu ze strefą. Przy
+braku lub niejednoznaczności dopasowania zachowuje członka bez odsyłacza.
+Zapisane wcześniej wyniki pozostają bez zmian. Po aktualizacji z DFIR-12 ponowny
+import tego samego pliku może dodać brakujących członków, nie dublując podsumowania.
 Nie dodano obsługi CSV, osi ani spłaszczonego NDJSON. Pola `sigma` oraz inne teksty
 z pliku traktujemy jako dane, nigdy jako kod.
 
