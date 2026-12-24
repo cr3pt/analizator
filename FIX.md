@@ -1,6 +1,6 @@
 # FIX.md — plan poprawek bezpieczeństwa Analizatora
 
-Punkt odniesienia: [przegląd statyczny main, 23.12.2026](https://github.com/cr3pt/analizator/commit/496ce1fd16ce0b30338266231a1a828afdb872b1). Poniższe pozycje są do wdrożenia, nie oznaczają incydentu ani potwierdzonego wyniku testów uruchomieniowych. Przed każdym PR-em sprawdź bieżący main i otwarte zmiany, aby nie dublować prac.
+Punkt odniesienia: [przegląd statyczny main, 23.12.2026](https://github.com/cr3pt/analizator/commit/496ce1fd16ce0b30338266231a1a828afdb872b1). Poniżej zachowano pierwotny plan i kryteria akceptacji. Stan wdrożenia znajduje się w osobnej tabeli. Wyniki przeglądu nie oznaczają incydentu ani potwierdzenia działania na wszystkich platformach. Przed każdym PR-em sprawdź bieżący main i otwarte zmiany, aby nie dublować prac.
 
 | Kolejność | Priorytet | Zadanie |
 | --- | --- | --- |
@@ -8,6 +8,17 @@ Punkt odniesienia: [przegląd statyczny main, 23.12.2026](https://github.com/cr3
 | 2 | Wysoki | FIX-02: spójne zakończenie skanu i wpisu w audycie |
 | 3 | Średni | FIX-03: zapis wyłącznie w zatwierdzonym katalogu |
 | 4 | Średni | FIX-04: świadoma zgoda na przekazanie kontekstu sprawy do LLM |
+
+## Stan wdrożenia — 23.12.2026
+
+| Pozycja | Co jest na `main` | Co pozostało |
+| --- | --- | --- |
+| FIX-01 | Jeden uchwyt źródła i rozliczanie faktycznie zapisanych bajtów ([#290](https://github.com/cr3pt/analizator/pull/290)); GUI używa wyniku bieżącego zadania ([#294](https://github.com/cr3pt/analizator/pull/294)). | Sprawdzenie z rzeczywistym workerem systemowym. |
+| FIX-02 | Trwały stan finalizacji i odzyskanie przerwanej aktualizacji audytu ([#291](https://github.com/cr3pt/analizator/pull/291), [#294](https://github.com/cr3pt/analizator/pull/294)). | Testy obejmują kontrolowane przerwania zapisu, nie utratę zasilania ani naprawę historycznych uszkodzeń. |
+| FIX-03 | Prywatny katalog i zapis względem uchwytów na POSIX ([#292](https://github.com/cr3pt/analizator/pull/292)); atomowa publikacja manifestu ([#295](https://github.com/cr3pt/analizator/pull/295)). | Równoważna ochrona katalogu rozpakowania na Windows i jej natywny test. |
+| FIX-04 | Zgoda i wybór kategorii kontekstu ([#293](https://github.com/cr3pt/analizator/pull/293)); prywatny plik tymczasowy przy zapisie klucza ([#295](https://github.com/cr3pt/analizator/pull/295)). | Lokalna historia nadal zachowuje wysłany prompt i odpowiedź. Adres lokalny nie gwarantuje pracy offline. |
+
+Po ponownym audycie [#295](https://github.com/cr3pt/analizator/pull/295) rozróżnia również wyniki akwizycji zweryfikowane, niezweryfikowane i niezgodne oraz sprawdza sumy składników budowy AppImage. Pełny AppImage x86-64 zbudowano, sprawdzono jego sumę i uruchomiono `--version`; to nie pełna próba GUI ani workera. Otwarte pozostają natywne próby aktualnego wydania na Linuxie z Landlock, macOS i Windows oraz aktualizacja Pillow, gdy będą dostępne zgodne pakiety z poprawką.
 
 ## FIX-01 — Manifest rozpakowania
 
