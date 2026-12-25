@@ -229,3 +229,23 @@ Po skanie obu źródeł w jednej oddzielnej sprawie porównaj wynik `analizator 
 z notatką i konkretnymi rekordami każdego hosta. Zapisz obserwowane daty, identyfikatory źródłowe,
 brakujące pola oraz powód ewentualnej rozbieżności. Nie traktuj zgodności samego konta i czasu
 jako potwierdzenia przejścia. Nie publikuj plików zawierających dane osób lub infrastruktury.
+
+
+## DFIR-58: Raport przy braku miejsca
+
+Raport zapisuje się najpierw pod roboczą nazwą w prywatnym katalogu
+`.analizator-output-*.partial` obok pliku docelowego. Dopiero po pełnym zapisie
+i opróżnieniu buforów narzędzie publikuje wynik. Nie podmienia istniejącego pliku
+bez `--force`. Z `--force` poprzedni raport pozostaje dostępny, dopóki nowy nie jest
+gotowy. Na POSIX publikacja bez podmiany wymaga obsługi dowiązań twardych przez
+system plików katalogu docelowego; nie ma awaryjnego zapisu wprost do pliku końcowego.
+Po przerwaniu procesu katalog z końcówką `.partial` może pozostać i nie jest raportem.
+
+W teście CLI na Linuksie sprawa zawierała 2500 syntetycznych artefaktów, raport
+przekraczał 1 MiB, a test zgłaszał `ENOSPC` po rzeczywistym zapisie 64 KiB do pliku
+roboczego. Bez `--force` plik docelowy nie powstał; z `--force` poprzedni wynik
+pozostał niezmieniony. Nie dopisano eksportu do audytu. Po udanej próbie JSON
+zawierał 2500 rekordów, SHA-256 wyniku zgadzał się z wpisem audytu, a SHA-256
+dowodu się nie zmienił. Osobny test odróżnił poprawnie zapisany raport od
+niepotwierdzonego wpisu audytu. Próba nie zapełniała fizycznie dysku i nie była
+natywnym testem macOS ani Windows.

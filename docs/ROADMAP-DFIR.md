@@ -89,7 +89,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **55** [Natywny scenariusz macOS](VALIDATION.md#stan-macos): worker Seatbelt, lokalny eksport i audyt w czystej instalacji CLI na macOS 15.8.3 arm64.
 - **56 (poza zakresem)** Nie budujemy, nie publikujemy i nie walidujemy gotowego AppImage w ramach planu. Nie liczymy tego jako zaliczonej próby; sprawdzamy zwykłą instalację i natywny worker osobno.
 - **57 (poza zakresem)** Nie sprawdzamy zgodności wstecznej ani otwierania spraw ze starszych wersji przed rozpoczęciem użytkowania produktu. Sprawa utworzona na czystej instalacji bieżącej wersji pozostaje częścią testu końcowego (60).
-- [ ] **58** Sprawdź pojemną sprawę i ograniczony dysk: komunikat odróżnia niepełny zapis od końcowego raportu; dowód się nie zmienia.
+- [x] **58** [Raport przy braku miejsca](VALIDATION.md#dfir-58-raport-przy-braku-miejsca): 2500 artefaktów, zasymulowane ENOSPC po częściowym zapisie, brak uszkodzonego raportu i niezmieniony dowód.
 - [ ] **59** Zaktualizuj tabelę możliwości oraz FIX/VALIDATION o rzeczywiste wyniki; nie oznaczaj niedostępnych platform ani bibliotek jako zaliczonych.
 - [ ] **60** Zrób końcową próbę „dowód → analiza → raport”, porównaj wyniki z punktem wyjścia i opublikuj stan planu wraz z blokadami. Nie publikuj wydania automatycznie.
 
