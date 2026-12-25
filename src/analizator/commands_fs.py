@@ -534,15 +534,32 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                           clam[0] if clam and "clamav" in items else None,
                                           on_progress=report(0), cursor=mark, **options))
 
+                from analizator.parallel_scan_groups import divide
+
                 choose_plan = getattr(fs, "detector_plan", None)
+                choose_groups = getattr(fs, "group_plan", None)
                 tail = [name for name in ("clamav", "yara") if name in dets]
+                prefix = [name for name in dets if name not in tail]
                 configs = {name: choose_plan(name) for name in tail} if choose_plan and not streaming else {}
-                if not any(configs.values()):
+                group_config = choose_groups() if choose_groups and len(prefix) > 1 and not streaming and not cursor else None
+                lanes = divide(prefix, group_config.workers) if group_config else []
+                parallel_prefix = group_config is not None and len(lanes) > 1
+                if not any(configs.values()) and not parallel_prefix:
                     serial(dets, cursor)
                     return
 
-                prefix = [name for name in dets if name not in tail]
-                if prefix:
+                if group_config is not None and parallel_prefix:
+                    line.show(f"scanning independent detectors with {len(lanes)} workers", force=True)
+
+                    def begin_group() -> Callable[[dict[str, Any]], None]:
+                        nonlocal eta, metrics, tick
+                        eta = ScanEta(estimate=False)
+                        metrics = ScanMetrics()
+                        tick = _progress(line, counts, eta, metrics)
+                        return report(0)
+
+                    fs.scan_groups(lanes, group_config, accept, begin_group, errors.extend, priority)
+                elif prefix:
                     serial(prefix, cursor)
                 for name in tail:
                     config = configs.get(name)
@@ -608,6 +625,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             if hdb is not None and not preliminary:
                 if completed:
                     job.publish(saved_state(errors))
+                if not eta.estimate:
+                    eta, metrics = ScanEta(), ScanMetrics()
+                    tick = _progress(line, counts, eta, metrics)
                 tick("hashes", force=True)
                 scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), scope_view(a))
                 known = record_hashes(case.db, scope, fs, hdb, store("hashes"), errors,
