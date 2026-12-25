@@ -88,7 +88,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [ ] **54** Przygotuj/uruchom natywny scenariusz Windows na NTFS: wybór celu, odmowa złego celu, manifest i wybranie wyniku bieżącego zadania.
 - [ ] **55** Przygotuj/uruchom natywny scenariusz macOS: odczyt z workera i lokalny eksport w granicach polityki platformy.
 - **56 (poza zakresem)** Nie budujemy, nie publikujemy i nie walidujemy gotowego AppImage w ramach planu. Nie liczymy tego jako zaliczonej próby; sprawdzamy zwykłą instalację i natywny worker osobno.
-- [ ] **57** Sprawdź otwarcie sprawy z poprzedniego wydania i regresję po aktualizacji; nie obiecuj powrotu do starszej wersji bez sprawdzenia.
+- **57 (poza zakresem)** Nie sprawdzamy zgodności wstecznej ani otwierania spraw ze starszych wersji przed rozpoczęciem użytkowania produktu. Sprawa utworzona na czystej instalacji bieżącej wersji pozostaje częścią testu końcowego (60).
 - [ ] **58** Sprawdź pojemną sprawę i ograniczony dysk: komunikat odróżnia niepełny zapis od końcowego raportu; dowód się nie zmienia.
 - [ ] **59** Zaktualizuj tabelę możliwości oraz FIX/VALIDATION o rzeczywiste wyniki; nie oznaczaj niedostępnych platform ani bibliotek jako zaliczonych.
 - [ ] **60** Zrób końcową próbę „dowód → analiza → raport”, porównaj wyniki z punktem wyjścia i opublikuj stan planu wraz z blokadami. Nie publikuj wydania automatycznie.
