@@ -381,6 +381,15 @@ PL: dict[str, str] = {
     "Time zone": "Strefa czasowa",
     "Scan with detectors (persistence, malware, artifacts)": "Skanuj detektorami (persystencja, malware, artefakty)",
     "Disabled: {detectors}": "Wyłączone: {detectors}",
+    "Analyst note": "Notatka analityka",
+    "Possible host alias": "Możliwy alias hosta",
+    "Possible clock difference": "Możliwa różnica zegarów",
+    "Record #{}": "Rekord #{}",
+    "Which names might refer to the same host, and why?": "Które nazwy mogą oznaczać ten sam host i dlaczego?",
+    "Which clocks differ, by how much and in which direction?":
+        "Które zegary się różnią, o ile i w którą stronę?",
+    "This is an analyst hypothesis. The timestamps, host IDs and correlations stay unchanged.":
+        "To hipoteza analityka. Czasy, identyfikatory hostów i korelacje pozostają bez zmian.",
     "EVTX coverage": "Zakres dzienników EVTX",
     "Recorded evidence": "Zapisany dowód", "Scan source ID": "Identyfikator źródła skanu",
     "Partition / volume / snapshot": "Partycja / wolumen / migawka", "EVTX channel": "Kanał EVTX",

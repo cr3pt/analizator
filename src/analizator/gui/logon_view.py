@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QHBoxLayout,
     QLineEdit,
+    QMenu,
     QPushButton,
     QSpinBox,
     QSplitter,
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.gui import jobs
-from analizator.gui.dialogs import message, pick_dir, pick_open
+from analizator.gui.dialogs import ask_text, message, pick_dir, pick_open
 from analizator.gui.evtx_coverage import COLUMNS as COVERAGE_COLUMNS
 from analizator.gui.evtx_coverage import coverage
 from analizator.gui.i18n import tr
@@ -132,6 +133,14 @@ class Logons(QWidget):
         self.why = QPushButton(tr("Show correlation basis"))
         self.why.clicked.connect(self._basis)
         self.members.toolbar.addWidget(self.why)
+        self.note_btn = QPushButton(tr("Analyst note"))
+        menu = QMenu(self.note_btn)
+        menu.addAction(tr("Possible host alias"), lambda: self._add_note(
+            "Possible host alias", "Which names might refer to the same host, and why?"))
+        menu.addAction(tr("Possible clock difference"), lambda: self._add_note(
+            "Possible clock difference", "Which clocks differ, by how much and in which direction?"))
+        self.note_btn.setMenu(menu)
+        self.members.toolbar.addWidget(self.note_btn)
         self.source_note = plain()
         self.source_note.hide()
         self.members.box.insertWidget(1, self.source_note)
@@ -285,7 +294,25 @@ class Logons(QWidget):
             return row
         return None
 
+    def _note_target(self) -> int | None:
+        row = self.members.selected()
+        if row and (self._selected_evtx() is not None or row.get("module") == "detect.logons"):
+            ident = row.get("id")
+            if type(ident) is int and ident > 0:
+                return ident
+        return None
+
+    def _add_note(self, topic: str, prompt: str) -> None:
+        case, ident = self.win.case, self._note_target()
+        if case is None or ident is None:
+            return
+        text = ask_text(self, tr(topic), tr("Record #{}").format(ident) + "\n" + tr(prompt) + "\n"
+                        + tr("This is an analyst hypothesis. The timestamps, host IDs and correlations stay unchanged."))
+        if self.win.case is case and text and text.strip():
+            self.win.ct.annotate("note", f"{tr(topic)}: {text.strip()}", target=("artifact", str(ident)))
+
     def _selection(self) -> None:
+        self.note_btn.setEnabled(self.win.case is not None and self._note_target() is not None)
         show = self._selected_evtx() is not None
         self.record.setEnabled(show)
         self.evidence.setEnabled(show)
