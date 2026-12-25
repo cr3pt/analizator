@@ -511,6 +511,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
             applied = apply_rules(case, pack, a.evtx_rules)
             counts["evtx_rules"] += applied["stored"]
+            coverage["evtx_rule_skips"] = {"schema": applied["skipped_categories_schema"],
+                                          "categories": applied["skipped_categories"]}
             severity.update(applied["by_severity"])
             if applied["skipped"]:
                 errors.append(f"EVTX rules skipped: {applied['skipped']}")

@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, closing
 from dataclasses import dataclass, field
+from enum import StrEnum
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
@@ -27,13 +28,73 @@ from analizator.detect.hayabusa_fields import DEFAULTS, native_view, read_aliase
 from analizator.detect.sigma_match import SEVERITY
 from analizator.detect.sigma_rule import Event, Matcher, Rule, Unsupported
 from analizator.detect.sigma_windows import to_fields
-from analizator.detect.windows_correlation import Evidence, Plan, Scan, chainsaw, correlation, legacy
-from analizator.detect.windows_sigma import ALIASES, Patterns, compile_windows, expand, read_patterns, selection_ids
-from analizator.detect.zircolite_plan import CHANNELS, Pipeline, Projection, keyword, read_sources, timestamp
+from analizator.detect.windows_correlation import (
+    Evidence,
+    Plan,
+    Scan,
+    chainsaw,
+    correlation,
+    legacy,
+)
+from analizator.detect.windows_sigma import (
+    ALIASES,
+    MissingExpansion,
+    Patterns,
+    compile_windows,
+    expand,
+    read_patterns,
+    selection_ids,
+)
+from analizator.detect.zircolite_plan import (
+    CHANNELS,
+    Pipeline,
+    Projection,
+    keyword,
+    read_sources,
+    timestamp,
+)
 from analizator.detect.zircolite_rules import Parser, TimeParts, event_columns
 
 MODULE = "detect.evtx_rules"
 KIND = "evtx_rule_match"
+SKIP_SCHEMA_VERSION = 1
+
+
+class SkipCategory(StrEnum):
+    """Stable identifiers. Human-readable diagnostic wording is not part of this schema."""
+
+    INACTIVE_RULE = "inactive_rule"
+    DUPLICATE_RULE = "duplicate_rule"
+    UNSUPPORTED_SOURCE = "unsupported_source"
+    UNSUPPORTED_FEATURE = "unsupported_feature"
+    INVALID_RULE = "invalid_rule"
+    INVALID_FILE_FORMAT = "invalid_file_format"
+    INPUT_UNREADABLE = "input_unreadable"
+    RESOURCE_LIMIT = "resource_limit"
+    DEPENDENCY_UNAVAILABLE = "dependency_unavailable"
+    CORRELATION_DEPENDENCY = "correlation_dependency"
+
+
+class _Skip(Unsupported):
+    def __init__(self, category: SkipCategory, reason: str) -> None:
+        super().__init__(reason)
+        self.category = category
+
+
+def _exception_category(exc: BaseException, *, file: bool) -> SkipCategory:
+    if isinstance(exc, _Skip):
+        return exc.category
+    if isinstance(exc, MissingExpansion):
+        return SkipCategory.DEPENDENCY_UNAVAILABLE
+    if isinstance(exc, Unsupported):
+        return SkipCategory.UNSUPPORTED_FEATURE
+    if isinstance(exc, OSError):
+        return SkipCategory.INPUT_UNREADABLE
+    if isinstance(exc, (RecursionError, OverflowError)):
+        return SkipCategory.RESOURCE_LIMIT
+    return SkipCategory.INVALID_FILE_FORMAT if file else SkipCategory.INVALID_RULE
+
+
 BUILTIN = [
     ("rdp", "Remote interactive logon", "low", "Security", 4624, {"LogonType": 10}, "t1021.001"),
     ("audit", "Security log cleared", "high", "Security", 1102, {}, "t1070.001"),
@@ -101,26 +162,39 @@ class Pack:
     clock: TimeParts = field(default_factory=TimeParts)
     query_columns: set[str] = field(default_factory=set)
     malformed: int = 0
+    _skip_codes: dict[str, SkipCategory] = field(default_factory=dict)
+
+    def skip(self, path: str, exc: BaseException, *, file: bool = False) -> None:
+        self.skipped[path] = str(exc)[:180]
+        self._skip_codes[path] = _exception_category(exc, file=file)
+
+    def reason_codes(self) -> dict[str, str]:
+        return {name: self._skip_codes.get(name, SkipCategory.UNSUPPORTED_FEATURE).value
+                for name in sorted(self.skipped)}
+
+    def skipped_categories(self) -> dict[str, int]:
+        counts = Counter(self._skip_codes.get(name, SkipCategory.UNSUPPORTED_FEATURE).value for name in self.skipped)
+        return dict(sorted(counts.items()))
 
     def _bind(self, target: Entry, sources: list[Entry]) -> None:
         plan = target.plan
         assert plan is not None
         if len({s.digest for s in sources}) != len(sources):
-            raise Unsupported("multiple references to the same rule")
+            raise _Skip(SkipCategory.CORRELATION_DEPENDENCY, "multiple references to the same rule")
         depth = 1 + max(s.depth for s in sources)
         if depth > 32:
-            raise Unsupported("correlation chain exceeds 32 levels")
+            raise _Skip(SkipCategory.RESOURCE_LIMIT, "correlation chain exceeds 32 levels")
         for index, source in enumerate(sources):
             child = source.plan
             if child is None:
                 continue
             if not child.refs or not source.depth:
-                raise Unsupported("unresolved or non-Sigma aggregate")
+                raise _Skip(SkipCategory.CORRELATION_DEPENDENCY, "unresolved or non-Sigma aggregate")
             if (not set(plan.group_fields(index)).issubset(child.groups)
                     or (plan.distinct and plan.distinct not in child.groups)):
-                raise Unsupported("parent field outside child group keys")
+                raise _Skip(SkipCategory.CORRELATION_DEPENDENCY, "parent field outside child group keys")
             if plan.kind.endswith("_count") and len(sources) != 1:
-                raise Unsupported("nested count requires a single correlation source")
+                raise _Skip(SkipCategory.UNSUPPORTED_FEATURE, "nested count requires a single correlation source")
         target.depth = depth
         target.dependencies = tuple(s.digest for s in sources)
         lineage = target.digest + "".join(s.lineage or s.digest for s in sources)
@@ -154,14 +228,14 @@ class Pack:
                 assert target.plan is not None
                 try:
                     if len(inputs[key]) != len(target.plan.refs):
-                        raise Unsupported("unknown or ambiguous correlation reference")
+                        raise _Skip(SkipCategory.CORRELATION_DEPENDENCY, "unknown or ambiguous correlation reference")
                     self._bind(target, inputs[key])
                 except Unsupported as exc:
-                    self.skipped[target.rule.path] = str(exc)
+                    self.skip(target.rule.path, exc)
                     self.fingerprints.discard(key)
             graph.done(*ready)
         for key, target in pending.items():
-            self.skipped[target.rule.path] = "cyclic correlation dependency"
+            self.skip(target.rule.path, _Skip(SkipCategory.CORRELATION_DEPENDENCY, "cyclic correlation dependency"))
             self.fingerprints.discard(key)
         # Rejected entries must not make a later retry ambiguous.
         rejected = {entry.digest for entry in self.pending if not entry.depth}
@@ -173,11 +247,11 @@ class Pack:
     def add(self, doc: Any, path: str, builtin: bool = False) -> None:
         try:
             if not isinstance(doc, dict) or not (doc.get("title") or doc.get("name")):
-                raise Unsupported("expected a named rule")
+                raise _Skip(SkipCategory.INVALID_RULE, "expected a named rule")
             if "aggregate" in doc and "filter" not in doc:
-                raise Unsupported("aggregate requires Chainsaw filter")
+                raise _Skip(SkipCategory.INVALID_RULE, "aggregate requires Chainsaw filter")
             if doc.get("status") in ("deprecated", "unsupported") or doc.get("enabled") is False:
-                raise Unsupported("inactive rule")
+                raise _Skip(SkipCategory.INACTIVE_RULE, "inactive rule")
             engine = "builtin" if builtin else "hayabusa_sigma"
             data = dict(doc)
             native = str(doc.get("ruletype", "")).lower() == "hayabusa"
@@ -211,13 +285,13 @@ class Pack:
                 needs_text = keyword(doc)
                 queries = doc["rule"]
                 if not isinstance(queries, list) or not queries or not all(isinstance(q, str) for q in queries):
-                    raise Unsupported("expected rule array")
+                    raise _Skip(SkipCategory.INVALID_RULE, "expected rule array")
                 if not needs_text and any("_sigma_fulltext" in q.lower() for q in queries):
-                    raise Unsupported("missing fulltext requirement")
+                    raise _Skip(SkipCategory.INVALID_RULE, "missing fulltext requirement")
                 parsers = [Parser(q, self.clock, strict=doc.get("schema_version") == 5) for q in queries]
                 tests = [parser.compile() for parser in parsers]
                 if set().union(*(p.functions for p in parsers)) != set(doc.get("required_sql_functions", [])):
-                    raise Unsupported("SQL function declarations do not match predicates")
+                    raise _Skip(SkipCategory.INVALID_RULE, "SQL function declarations do not match predicates")
                 for parser in parsers:
                     self.query_columns.update(parser.columns)
                 if not needs_text and all(parser.event_ids for parser in parsers):
@@ -233,7 +307,7 @@ class Pack:
             else:
                 det = doc.get("detection")
                 if not isinstance(det, dict):
-                    raise Unsupported("expected single-event detection")
+                    raise _Skip(SkipCategory.INVALID_RULE, "expected single-event detection")
                 if "|expand" in str(det):
                     det = expand(det, self.expansions)
                     doc = dict(doc, detection=det)
@@ -246,14 +320,14 @@ class Pack:
 
                 def resolve_list(key: str) -> Patterns:
                     if self.pattern_root is None:
-                        raise Unsupported("pattern list requires a local rule pack")
+                        raise _Skip(SkipCategory.DEPENDENCY_UNAVAILABLE, "pattern list requires a local rule pack")
                     if key not in self.pattern_cache:
                         if len(self.pattern_cache) >= 128:
-                            raise Unsupported("too many pattern lists")
+                            raise _Skip(SkipCategory.RESOURCE_LIMIT, "too many pattern lists")
                         try:
                             self.pattern_cache[key] = read_patterns(self.pattern_root, key)
                         except OSError as exc:
-                            raise Unsupported(f"cannot read {key}") from exc
+                            raise _Skip(SkipCategory.DEPENDENCY_UNAVAILABLE, f"cannot read {key}") from exc
                     dependencies[key], patterns = self.pattern_cache[key]
                     return patterns
 
@@ -268,17 +342,17 @@ class Pack:
                 routes = json.dumps(pipeline.routes, sort_keys=True)
                 digest = hashlib.sha256((digest + routes).encode()).hexdigest()
             if digest in self.fingerprints:
-                raise Unsupported("duplicate rule")
+                raise _Skip(SkipCategory.DUPLICATE_RULE, "duplicate rule")
             data.setdefault("title", doc.get("name"))
             data["id"] = str(doc.get("id") or digest)
             data["level"] = str(doc.get("level", "medium")).lower()
             if data["level"] == "info":
                 data["level"] = "informational"
             if data["level"] not in SEVERITY:
-                raise Unsupported("unknown level")
+                raise _Skip(SkipCategory.INVALID_RULE, "unknown level")
             ls = data.get("logsource") or {}
             if not isinstance(ls, dict) or str(ls.get("product", "windows")).lower() != "windows":
-                raise Unsupported("not a Windows log source")
+                raise _Skip(SkipCategory.UNSUPPORTED_SOURCE, "not a Windows log source")
             rule = Rule(data["id"], str(data["title"])[:300], data["level"], str(doc.get("status", "")),
                         {k: str(v).lower() for k, v in ls.items() if k in ("service", "category")},
                         [tag for tag in (doc.get("tags") or []) if isinstance(tag, str)], matcher, path)
@@ -307,7 +381,7 @@ class Pack:
             else:
                 self.general.append(entry)
         except (ValueError, KeyError, TypeError, RecursionError, re.error, OverflowError) as exc:
-            self.skipped[path] = str(exc)[:180]
+            self.skip(path, exc)
 
     def match(self, rows: Iterable[dict[str, Any]]) -> Iterator[Artifact]:
         self.resolve()
@@ -530,7 +604,7 @@ def load(root: str) -> Pack:
                     pack.expansions[item.stem] = [v.strip() for v in item.read_text(encoding="utf-8-sig").splitlines()
                                                   if v.strip() and not v.lstrip().startswith("#")]
             except (OSError, UnicodeError) as exc:
-                pack.skipped[str(item)] = str(exc)[:180]
+                pack.skip(str(item), exc, file=True)
     for path in sorted(base.rglob("*")) if base.is_dir() else [base]:
         if path == folder.parent / "zircolite_sources.json":
             continue
@@ -540,7 +614,7 @@ def load(root: str) -> Pack:
         name = str(path.relative_to(base) if base.is_dir() else path.name)
         try:
             if path.stat().st_size > (64 << 20 if ext == ".json" else 1 << 20):
-                raise Unsupported("rule file too large")
+                raise _Skip(SkipCategory.RESOURCE_LIMIT, "rule file too large")
             text = path.read_text(encoding="utf-8-sig")
             docs = json.loads(text) if ext == ".json" else yaml.safe_load_all(text)
             if isinstance(docs, dict):
@@ -548,6 +622,6 @@ def load(root: str) -> Pack:
             for i, doc in enumerate(docs, 1):
                 pack.add(doc, f"{name}#{i}")
         except (ValueError, OSError, TypeError, RecursionError, yaml.YAMLError) as exc:
-            pack.skipped[name] = str(exc)[:180]
+            pack.skip(name, exc, file=True)
     pack.resolve()
     return pack

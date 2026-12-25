@@ -205,6 +205,27 @@ eksportu i osobne liczniki `duplicates_exact` (identyczna zawartość i pozycja)
 `duplicates_incremental` (pewne powtórzenie w zmienionym eksporcie). Pozostałe silniki
 zachowują dotychczasowe zasady importu.
 
+## Powody pomijania reguł EVTX
+
+`analizator evtx-rules` zwraca `skipped_categories_schema: 1` i liczniki
+`skipped_categories`, także w audycie uruchomienia. Zliczają po jednej
+głównej przyczynie na pominiętą pozycję z dotychczasowego `skipped`; suma
+liczników jest równa `skipped`. Opcja `--show-skipped` zachowuje opis
+`reasons` i dodaje mapę pozycji na kod `reason_codes`. Przy skanie z
+`--evtx-rules` wyniki JSON i wpis `scan_done` zawierają
+`evtx_rule_skips: {schema, categories}`.
+
+Kody wersji 1:
+
+- `inactive_rule`, `duplicate_rule`: reguła nieaktywna lub duplikat.
+- `unsupported_source`, `unsupported_feature`: nieobsługiwane źródło lub konstrukcja.
+- `invalid_rule`, `invalid_file_format`, `input_unreadable`: niepoprawna reguła, błędny format pliku lub brak odczytu.
+- `resource_limit`, `dependency_unavailable`, `correlation_dependency`: limit, niespełniona zależność zestawu lub nierozwiązane odwołanie korelacji.
+
+Porównuj wyniki w tej samej wersji schematu. Puste liczniki nie potwierdzają
+pokrycia danych. Brak wartości źródłowych i wadliwe zdarzenia są liczone osobno
+i nie zmieniają powyższych kategorii.
+
 ## Audyt pokrycia LogonTracer i YARA-X
 
 ### LogonTracer
