@@ -111,6 +111,13 @@ Gdy czytnik nie zapisał tej informacji, status jest nieznany. To pochodzenie za
 potwierdzenie autentyczności ani zmiana warunków korelacji. Eksport CSV/JSON przechowuje
 `evtx_record_status` (`active`, `recovered`, `unknown`; brak wartości dla innych typów rekordów).
 
+FILETIME ma jednostkę 100 ns; pole **TimeCreated** i zapasowy czas z nagłówka
+rekordu EVTX są rozróżniane w nowo odczytanych zapisach. Nie oznacza to,
+że zegar był tak dokładny. Dla źródła tekstowego rozdzielczość wynika
+z zapisu, nie z liczby cyfr wyświetlanych przez Analizator. Brak podstawy
+lub rozdzielczości pozostaje jawny. Brak daty nie jest epoką uniksową:
+prawdziwy znacznik równy zero pozostaje na osi.
+
 ### Rekordy źródłowe korelacji
 
 W **Logowaniach sieciowych** wybierz sesję, możliwe przejście między hostami, trafienie reguły
@@ -123,12 +130,21 @@ Nowy skan wiąże EVTX z wpisem tylko wtedy, gdy ścieżka skanowanego obrazu ma
 rejestrację w sprawie. To pochodzenie zapisu, nie ponowna weryfikacja bajtów. Wpis pozostaje
 widoczny po odłączeniu obrazu; starsze rekordy bez zapisanego powiązania nie są dopasowywane
 na podstawie nazwy dziennika ani aktualnie otwartego obrazu.
-FILETIME ma jednostkę 100 ns; pole **TimeCreated** i zapasowy czas z nagłówka
-rekordu EVTX są rozróżniane w nowo odczytanych zapisach. Nie oznacza to,
-że zegar był tak dokładny. Dla źródła tekstowego rozdzielczość wynika
-z zapisu, nie z liczby cyfr wyświetlanych przez Analizator. Brak podstawy
-lub rozdzielczości pozostaje jawny. Brak daty nie jest epoką uniksową:
-prawdziwy znacznik równy zero pozostaje na osi.
+
+
+### Przesłanki korelacji logowań
+
+Dla nowych sesji i alertów przycisk **Pokaż przesłanki korelacji** oddziela warunki, które
+zostały spełnione, od tego, czego reguła nie weryfikuje (np. zgodności zegarów lub kompletności
+logów). Wersjonowane pole `basis` jest też w wyniku `correlate --json`; raport HTML pokazuje
+wyjaśnienie tekstowo. To nie jest ocena, czy logowanie było autoryzowane. Starsze zapisane wyniki
+bez przesłanek pozostają bez zmian. Ponowne uruchomienie `correlate --json` może wyjaśnić bieżący
+wynik na tym samym materiale, ale nie dopisuje przesłanek do wcześniejszego alertu.
+
+`unavailable_checks` liczy przypadki, w których wybranych warunków nie dało się sprawdzić:
+np. brak czasu, użytecznego zdalnego IP, identyfikatora sesji lub pasującej sesji źródłowej.
+Liczniki opisują rekordy dostępne w sprawie. Nie są liczbą wykrytych alertów ani dowodem, że
+brakujących zdarzeń nie było. Jeden rekord może zasilić więcej niż jeden licznik.
 
 
 

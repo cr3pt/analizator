@@ -7,6 +7,7 @@ from ipaddress import IPv6Address, ip_address
 from typing import Any
 
 from analizator.contracts.types import Artifact
+from analizator.detect.logon_basis import finding_basis
 from analizator.detect.windows_sessions import Sessions
 
 KIND = "logon_alert"
@@ -22,6 +23,7 @@ class Result:
     skipped: int = 0
     sessions: list[Artifact] = field(default_factory=list)
     validations: Counter[Validation] = field(default_factory=Counter)
+    unavailable_checks: Counter[str] = field(default_factory=Counter)
 
 
 def _text(value: object) -> str:
@@ -76,7 +78,7 @@ def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int 
     if not 1 <= window <= 86400 or not 2 <= threshold <= 1000:
         raise ValueError("window must be 1..86400 seconds and threshold 2..1000")
     tracker = Sessions(window)
-    result = Result(sessions=tracker.closed, alerts=tracker.leads)
+    result = Result(sessions=tracker.closed, alerts=tracker.leads, unavailable_checks=tracker.unavailable)
     # Latest failures for each account and latest failure per distinct account.
     attempts: dict[tuple[Group, str], deque[tuple[int, int]]] = {}
     accounts: dict[Group, dict[str, tuple[int, int]]] = {}
@@ -97,6 +99,11 @@ def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int 
             item = validation(d)
             stamp = row["timestamp_ns"]
             if item is None or d.get("recovered") or type(stamp) is not int:
+                if not d.get("recovered"):
+                    if type(stamp) is not int:
+                        result.unavailable_checks["ntlm_time_missing"] += 1
+                    if item is None:
+                        result.unavailable_checks["ntlm_identity_missing"] += 1
                 result.skipped += 1
                 continue
             if stamp != validation_ts:
@@ -117,6 +124,17 @@ def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int 
         principal = identity(d)
         ts, rid = row["timestamp_ns"], row["id"]
         if not principal or ts is None or d.get("recovered"):
+            fields = d.get("fields")
+            mode = fields.get("LogonType") if isinstance(fields, dict) else None
+            if not d.get("recovered"):
+                if mode in (None, "", "-", "?"):
+                    result.unavailable_checks["logon_type_missing"] += 1
+                elif str(mode) in ("3", "10"):
+                    if ts is None:
+                        result.unavailable_checks["network_logon_time_missing"] += 1
+                    if not principal:
+                        # Some values are missing, malformed, or ineligible for a remote logon.
+                        result.unavailable_checks["network_identity_unavailable"] += 1
             if eid == 4624:
                 tracker.observe(row)
             result.skipped += 1
@@ -169,6 +187,7 @@ def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int 
                 reported[pair] = (ts, frozenset(hosts))
                 result.alerts.append(Artifact("detect.logons", KIND, row["source_path"], ts, {
                     "rule": "multiple_hosts", "severity": "medium", "source_ip": ip,
+                    "basis": finding_basis("multiple_hosts"),
                     "trigger_user": user, "computers": sorted(hosts), "window_seconds": window,
                     "threshold": threshold, "artifact_ids": [i for _, i in sorted(hosts.values())],
                     "key": f"v1:multiple_hosts:{rid}:{window}:{threshold}",
@@ -195,6 +214,7 @@ def correlate(rows: Iterable[dict[str, Any]], window: int = 300, threshold: int 
                 continue
         result.alerts.append(Artifact("detect.logons", KIND, row["source_path"], ts, {
             "rule": rule, "severity": "high" if eid == 4624 else "medium",
+            "basis": finding_basis(rule),
             "source_ip": ip, "computer": host, "logon_type": mode, "trigger_user": user,
             "artifact_ids": ids, "window_seconds": window, "threshold": threshold,
             "key": f"v1:{rule}:{rid}:{window}:{threshold}",

@@ -68,7 +68,8 @@ def test_logon_source_navigation_uses_exact_ids_without_opening_images(tmp_path,
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     widgets = pytest.importorskip("PySide6.QtWidgets")
-    from analizator.gui import case_tabs
+    from analizator.detect.logon_basis import finding_basis
+    from analizator.gui import case_tabs, logon_view
     from analizator.gui.app import MainWindow
 
     app = widgets.QApplication.instance() or widgets.QApplication([])
@@ -83,7 +84,7 @@ def test_logon_source_navigation_uses_exact_ids_without_opening_images(tmp_path,
             }))
         case.db.add_artifact(Artifact("detect.logons", "logon_alert", "/Security.evtx", 2 * 10**9, {
             "rule": "multiple_hosts", "source_ip": "192.0.2.1", "trigger_user": "lab\\user",
-            "artifact_ids": [2, 1, 999],
+            "artifact_ids": [2, 1, 999], "basis": finding_basis("multiple_hosts"),
         }))
     finally:
         case.close()
@@ -115,7 +116,13 @@ def test_logon_source_navigation_uses_exact_ids_without_opening_images(tmp_path,
         win.ct.timeline.predicate = lambda row: row["id"] == 3
         win.ct.timeline.apply()
         tab.members.view.selectRow(0)
+        explanations = []
+        monkeypatch.setattr(logon_view, "message", lambda _win, msg, **_kw: explanations.append(msg))
+        tab.why.click()
+        assert "Threshold of distinct host names" in explanations[0]
+        assert "Accuracy or agreement of the source clocks" in explanations[0]
         tab.sources.click()
+        assert not tab.why.isEnabled()
         assert [r["id"] for r in tab.members.all_rows] == [2, 1]
         assert "999" in tab.source_note.text()
         captured = []

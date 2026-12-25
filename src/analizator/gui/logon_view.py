@@ -24,6 +24,7 @@ from analizator.gui.logon_model import (
     Paths,
     Route,
     Row,
+    correlation_basis,
     derived_route,
     evidence,
     source_refs,
@@ -121,6 +122,9 @@ class Logons(QWidget):
         self.evidence.clicked.connect(self._evidence)
         self.members.toolbar.addWidget(self.record)
         self.members.toolbar.addWidget(self.evidence)
+        self.why = QPushButton(tr("Show correlation basis"))
+        self.why.clicked.connect(self._basis)
+        self.members.toolbar.addWidget(self.why)
         self.source_note = plain()
         self.source_note.hide()
         self.members.box.insertWidget(1, self.source_note)
@@ -277,6 +281,13 @@ class Logons(QWidget):
         show = self._selected_evtx() is not None
         self.record.setEnabled(show)
         self.evidence.setEnabled(show)
+        row = self.members.selected()
+        self.why.setEnabled(row is not None and row.get("module") == "detect.logons")
+
+    def _basis(self) -> None:
+        row = self.members.selected()
+        if row is not None and row.get("module") == "detect.logons":
+            message(self.win, correlation_basis(row), warning=False)
 
     def _record(self) -> None:
         if row := self._selected_evtx():

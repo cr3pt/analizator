@@ -4,7 +4,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from analizator.detect.logon_basis import basis_labels
 from analizator.detect.logons import identity, validation
+from analizator.gui.i18n import tr
 
 Row = dict[str, Any]
 Route = tuple[str, str, str, str, int]
@@ -99,6 +101,20 @@ def derived_route(row: Row) -> Route | None:
         return (str(d.get("source_ip") or ""), str(d.get("trigger_user") or ""),
                 str(d.get("computer") or "—"), str(d.get("rule") or ""), -4)
     return None
+
+
+def correlation_basis(row: Row) -> str:
+    try:
+        data = json.loads(row["detail"])
+    except (ValueError, KeyError, TypeError, RecursionError):
+        data = None
+    basis = basis_labels(data.get("basis")) if isinstance(data, dict) else None
+    if basis is None:
+        return tr("No recorded explanation for this result.")
+    checked, limits = basis
+    return (tr("Checks that matched") + "\n" + "\n".join(f"• {tr(label)}" for label in checked) +
+            "\n\n" + tr("Not verified by this correlation") + "\n" +
+            "\n".join(f"• {tr(label)}" for label in limits))
 
 
 def source_refs(selected: Row) -> list[int]:

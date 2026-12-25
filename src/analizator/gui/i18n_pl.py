@@ -1,7 +1,13 @@
 # FILE: src/analizator/gui/i18n_pl.py
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
+from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
+    **LOGON_BASIS_PL,
+    "Show correlation basis": "Pokaż przesłanki korelacji",
+    "Checks that matched": "Spełnione warunki",
+    "Not verified by this correlation": "Czego korelacja nie weryfikuje",
+    "No recorded explanation for this result.": "Nie zapisano wyjaśnienia dla tego wyniku.",
     "Compare saved AD1 hashes...": "Porównaj zapisane sumy AD1...",
     "Compare with hash database": "Porównaj z bazą sum",
     "Next match": "Następne trafienie",
