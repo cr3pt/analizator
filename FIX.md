@@ -9,7 +9,7 @@ Punkt odniesienia: [przegląd statyczny main, 23.12.2026](https://github.com/cr3
 | 3 | Średni | FIX-03: zapis wyłącznie w zatwierdzonym katalogu |
 | 4 | Średni | FIX-04: świadoma zgoda na przekazanie kontekstu sprawy do LLM |
 
-## Stan wdrożenia — 24.12.2026
+## Stan wdrożenia — 25.12.2026
 
 | Pozycja | Co jest na `main` | Co pozostało |
 | --- | --- | --- |
@@ -21,6 +21,8 @@ Punkt odniesienia: [przegląd statyczny main, 23.12.2026](https://github.com/cr3
 Po ponownym audycie [#295](https://github.com/cr3pt/analizator/pull/295) rozróżnia wyniki akwizycji zweryfikowane, niezweryfikowane i niezgodne. Historyczny test gotowego AppImage obejmował kompilację i `--version`; zgodnie z [aktualnym zakresem](docs/ROADMAP-DFIR.md#f-stabilność-wydania-5160) nie budujemy ani nie walidujemy gotowego AppImage.
 
 25.12.2026 [natywna próba CLI na macOS 15.8.3 arm64](docs/VALIDATION.md#stan-macos) potwierdziła czystą instalację, odczyt qcow2/ext2 przez Seatbelt, lokalny eksport, raport i audyt. Nie była to próba rozpakowania archiwum z FIX-01/FIX-03, natywnego GUI ani Windows. Oddzielnie pozostają m.in. natywna próba Linux/AD1 z Landlock, Windows/NTFS oraz aktualizacja Pillow, gdy będą dostępne zgodne pakiety z poprawką.
+
+[DFIR-58](docs/VALIDATION.md#dfir-58-raport-przy-braku-miejsca) sprawdził ochronę poprzedniego raportu przy zasymulowanym braku miejsca. Nie jest to próba utraty zasilania ani natywny test rozpakowania. [Macierz DFIR-59](docs/VALIDATION.md#dfir-59-macierz-potwierdzonych-możliwości) rozdziela wdrożone funkcje, testowe I/O oraz potwierdzoną izolację systemową.
 
 ## FIX-01 — Manifest rozpakowania
 
