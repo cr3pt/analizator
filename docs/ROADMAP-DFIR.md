@@ -61,7 +61,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **37** [Pochodzenie zestawu reguł EVTX](DETEKCJA.md#zestaw-reguł-zapisany-przy-wyniku-evtx): identyfikator i SHA-256 przy nowych trafieniach, w JSON i audycie bez nadpisywania historii.
 - [x] **38** YARA-X na granicy bloku i pliku 64 MiB: te same pozycje co bezpośrednio w YARA-X, zakres i skrócone listy raportowane.
 - [x] **39** Zakres YARA-X w JSON i audycie: osobno limity, brak analizy wnętrza archiwów i surowej nieprzydzielonej przestrzeni oraz błędy odczytu.
-- [ ] **40** Wykonaj pomiar czasu i pamięci na tym samym wejściu; optymalizuj tylko wykazane wąskie gardło pod warunkiem zgodności wyników.
+- [x] **40** [Pomiar i ograniczenie szczytowej pamięci YARA-X](DFIR-40-YARA-POMIAR.md): 37,5% mniej RSS na identycznym pliku 64 MiB, identyczne trafienia i pokrycie.
 
 **Odbiór:** liczba trafień ma kontekst wersji reguł, materiału, błędów i zakresów pominiętych.
 
