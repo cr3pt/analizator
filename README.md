@@ -59,7 +59,7 @@ analizator report --case APFS-Demo.noindex --out APFS-Demo.noindex/raport.html -
 analizator audit-verify APFS-Demo.noindex/audit.jsonl
 ```
 
-[Instrukcja ze zrzutami ekranu](docs/OBSLUGA.md) opisuje wybór detektorów, przegląd wyników, analizę RAM i kontrolę raportu.
+[Instrukcja ze zrzutami ekranu](docs/OBSLUGA.md) opisuje wybór detektorów, przegląd wyników, analizę RAM i kontrolę raportu. [Wnioski analityka](docs/WNIOSKI-RAPORT.md) można zapisać osobno od alertów narzędzia.
 
 ## Praca ze sprawą
 

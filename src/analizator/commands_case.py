@@ -219,8 +219,14 @@ def cmd_note(a: argparse.Namespace) -> int:
     try:
         ttype, target = _target(case, a)
         body = _text(a.text, "note", TEXT_MAX)
-        nid = case.db.add_note(ttype, target, body, case.examiner)
-        case.audit.append(case.examiner, "note_added", f"{ttype}:{target}", details={"note_id": nid})
+        limit_text = getattr(a, "limitations", None)
+        limitations = _text(limit_text, "conclusion limitations", TEXT_MAX) if limit_text is not None else None
+        nid = case.db.add_note(ttype, target, body, case.examiner, limitations=limitations)
+        details = {"note_id": nid}
+        if limitations is not None:
+            case.audit.append(case.examiner, "conclusion_added", f"{ttype}:{target}", details=details)
+        else:
+            case.audit.append(case.examiner, "note_added", f"{ttype}:{target}", details=details)
         print(nid)
         return EXIT_OK
     finally:
@@ -268,7 +274,10 @@ def annotations(db: Any) -> dict[str, Any]:
 
 def _print_text(ann: dict[str, Any]) -> None:
     for n in ann["notes"]:
-        print_row(f"note #{n['id']}", f"{n['target_type']}:{n['target']}", n["author"], n["body"])
+        if (limits := n.get("limitations")) is not None:
+            print_row(f"conclusion #{n['id']}", f"{n['target_type']}:{n['target']}", n["author"], n["body"], limits)
+        else:
+            print_row(f"note #{n['id']}", f"{n['target_type']}:{n['target']}", n["author"], n["body"])
     for t in ann["tags"]:
         print_row("tag", f"{t['target_type']}:{t['target']}", t["name"])
     for b in ann["bookmarks"]:
@@ -336,6 +345,8 @@ def add_parsers(sub: Any, case: argparse.ArgumentParser) -> None:
 
     no = sub.add_parser("note", parents=[case], help="attach a note to an artifact, file or evidence")
     target_opts(no)
+    no.add_argument("--limitations", metavar="TEXT",
+                    help="record an explicit examiner conclusion with limits; needs --artifact or --evidence without --file")
     no.add_argument("text")
     no.set_defaults(func=cmd_note)
     tg = sub.add_parser("tag", parents=[case], help="tag an artifact, file or evidence")
