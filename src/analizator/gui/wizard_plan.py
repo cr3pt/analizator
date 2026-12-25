@@ -236,7 +236,7 @@ class Plan:
             job = self.memory_job()
             assert job is not None
             return "\n".join([f"Case: {self.case} ({'new' if self.new_case else 'existing'})",
-                              *([tr("Case storage: encrypted disk image")] if self.vault_mount else []),
+                              *([tr("Case storage: encrypted volume")] if self.vault_mount else []),
                               f"Examiner: {self.examiner}",
                               f"Memory dump: {self.memory}" + (f" ({mo.kind_name(kind)})" if kind else ""),
                               f"Time zone: {self.tz or 'UTC'}", "", "Commands:",
@@ -244,7 +244,7 @@ class Plan:
         lines = [f"Case: {self.case} ({'new' if self.new_case else 'existing'})", f"Examiner: {self.examiner}",
                  f"Evidence: {self.image}" + (f" ({FORMAT_NAMES.get(self.kind, self.kind)})" if self.kind else "")]
         if self.vault_mount is not None:
-            lines.insert(1, tr("Case storage: encrypted disk image"))
+            lines.insert(1, tr("Case storage: encrypted volume"))
         if self.source == "device":
             lines.append(f"Acquire: {self.device} -> {self.image} ({self.acq_format.upper()}, verified)")
         if self.unlock:

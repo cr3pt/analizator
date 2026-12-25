@@ -99,15 +99,17 @@ class CasePage(Page):
         self.existing = QRadioButton(tr("Open existing case"))
         self.new.setChecked(True)
         self.fields = NewCaseFields()
-        self.vault = QCheckBox(tr("Store the new case on an encrypted disk image (macOS)"))
-        self.vault.setVisible(sys.platform == "darwin")
+        self.vault = QCheckBox(tr("Store the new case on an encrypted volume"))
+        self.vault.setVisible(sys.platform in case_vault.SUPPORTED)
         self.vault_setup = QWidget()
         vault_layout = QVBoxLayout(self.vault_setup)
         vault_layout.setContentsMargins(0, 0, 0, 0)
-        vault_layout.addWidget(plain(tr("CASE_VAULT_SETUP")))
-        disk_utility = QPushButton(tr("Open Disk Utility"))
-        disk_utility.clicked.connect(self._disk_utility)
-        vault_layout.addWidget(disk_utility)
+        setup = "CASE_VAULT_SETUP" if sys.platform == "darwin" else "CASE_VAULT_SETUP_LINUX"
+        vault_layout.addWidget(plain(tr(setup)))
+        if sys.platform == "darwin":
+            disk_utility = QPushButton(tr("Open Disk Utility"))
+            disk_utility.clicked.connect(self._disk_utility)
+            vault_layout.addWidget(disk_utility)
         self.vault_setup.hide()
         self.vault.toggled.connect(self._vault_toggle)
         self.path = QLineEdit()
@@ -135,11 +137,13 @@ class CasePage(Page):
 
     def _case_mode(self, existing: bool) -> None:
         self.stack.setCurrentIndex(1 if existing else 0)
-        self.vault.setVisible(not existing and sys.platform == "darwin")
-        self.vault_setup.setVisible(not existing and self.vault.isChecked() and sys.platform == "darwin")
+        self.vault.setVisible(not existing and sys.platform in case_vault.SUPPORTED)
+        self.vault_setup.setVisible(not existing and self.vault.isChecked() and sys.platform in case_vault.SUPPORTED)
 
     def _vault_toggle(self, enabled: bool) -> None:
         self.vault_setup.setVisible(enabled and self.new.isChecked())
+        if sys.platform != "darwin":
+            return
         location = Path(self.fields.location.text().strip()).expanduser()
         if enabled and location.parent != case_vault.VOLUMES:
             self.fields.location.setText(str(case_vault.VOLUMES))
