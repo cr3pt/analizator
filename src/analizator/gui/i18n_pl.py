@@ -375,6 +375,22 @@ PL: dict[str, str] = {
     "Time zone": "Strefa czasowa",
     "Scan with detectors (persistence, malware, artifacts)": "Skanuj detektorami (persystencja, malware, artefakty)",
     "Disabled: {detectors}": "Wyłączone: {detectors}",
+    "EVTX coverage": "Zakres dzienników EVTX",
+    "Recorded evidence": "Zapisany dowód", "Scan source ID": "Identyfikator źródła skanu",
+    "Partition / volume / snapshot": "Partycja / wolumen / migawka", "EVTX channel": "Kanał EVTX",
+    "First observed (UTC)": "Pierwszy zapis (UTC)", "Last observed (UTC)": "Ostatni zapis (UTC)",
+    "Records without time": "Rekordy bez czasu", "Records": "Rekordy",
+    "Unattributed records": "Rekordy bez przypisania do źródła",
+    "No recorded evidence link": "Brak zapisanego powiązania z dowodem",
+    "Evidence without linked EVTX records: {}": "Dowody bez powiązanych rekordów EVTX: {}",
+    "… and {} more": "… i jeszcze {}",
+    "No saved EVTX records in this case.": "W sprawie nie ma zapisanych rekordów EVTX.",
+    "Observed saved EVTX records in the whole case, regardless of timeline filters. "
+    "Missing channels and dates outside an observed interval are not checked; "
+    "the interval does not establish log completeness or absence of activity.":
+        "Zapisane rekordy EVTX z całej sprawy, niezależnie od filtrów osi. "
+        "Brakujące kanały i daty poza widocznym przedziałem nie są sprawdzone. "
+        "Przedział nie potwierdza kompletności logów ani braku aktywności.",
     "Detectors, hash database, YARA, ClamAV...": "Detektory, baza hashy, YARA, ClamAV...", "All detectors.": "Wszystkie detektory.",
     "Build the MACB timeline after the scan": "Zbuduj oś czasu MACB po skanowaniu", "Summary": "Podsumowanie",
     "Finish runs these steps in order; each one opens a progress window and stops the chain if it fails.":

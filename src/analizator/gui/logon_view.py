@@ -6,6 +6,8 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
     QHBoxLayout,
     QLineEdit,
     QPushButton,
@@ -19,6 +21,8 @@ from PySide6.QtWidgets import (
 
 from analizator.gui import jobs
 from analizator.gui.dialogs import message, pick_dir, pick_open
+from analizator.gui.evtx_coverage import COLUMNS as COVERAGE_COLUMNS
+from analizator.gui.evtx_coverage import coverage
 from analizator.gui.i18n import tr
 from analizator.gui.logon_model import (
     Paths,
@@ -78,6 +82,9 @@ class Logons(QWidget):
         imports.addWidget(plain(tr("Optional report import"), wrap=False))
         imports.addWidget(self.engine)
         imports.addWidget(self.import_btn)
+        self.coverage_btn = QPushButton(tr("EVTX coverage"))
+        self.coverage_btn.clicked.connect(self._coverage)
+        imports.addWidget(self.coverage_btn)
         imports.addStretch()
         box.addLayout(imports)
         self.search = QLineEdit()
@@ -156,6 +163,7 @@ class Logons(QWidget):
         self.filtered = []
         self._render()
         self.pending = iter(self.win.artifacts.all_rows)
+        self.coverage_btn.setEnabled(self.win.case is not None)
         self.run_btn.setEnabled(self.win.case is not None)
         self.import_btn.setEnabled(self.win.case is not None)
         self.apply_btn.setEnabled(self.win.case is not None)
@@ -301,6 +309,33 @@ class Logons(QWidget):
         row = self.members.selected()
         if row:
             self.win.ct.locate_event(row["id"])
+
+    def _coverage(self) -> None:
+        if not (case := self.win.case):
+            return
+        rows, missing = coverage(self.win.artifacts.all_rows, case.evidence())
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("EVTX coverage"))
+        dialog.resize(1080, 480)
+        box = QVBoxLayout(dialog)
+        box.addWidget(plain(tr("Observed saved EVTX records in the whole case, regardless of timeline filters. "
+                               "Missing channels and dates outside an observed interval are not checked; "
+                               "the interval does not establish log completeness or absence of activity.")))
+        if missing:
+            items = ", ".join(f"#{ident}" for ident in missing[:20])
+            if len(missing) > 20:
+                items += " " + tr("… and {} more").format(len(missing) - 20)
+            box.addWidget(plain(tr("Evidence without linked EVTX records: {}").format(items)))
+        if not rows:
+            box.addWidget(plain(tr("No saved EVTX records in this case.")))
+        table = FilterTable(COVERAGE_COLUMNS)
+        table.set_rows(rows)
+        box.addWidget(table, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dialog.reject)
+        box.addWidget(buttons)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _run(self) -> None:
         if self.win.case:

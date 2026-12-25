@@ -232,6 +232,17 @@ widoczny po odłączeniu obrazu; starsze rekordy bez zapisanego powiązania nie 
 na podstawie nazwy dziennika ani aktualnie otwartego obrazu.
 
 
+### Zakres dzienników EVTX
+
+W **Logowaniach** przycisk **Zakres dzienników EVTX** pokazuje zapisane rekordy całej sprawy,
+niezależnie od filtrów osi. Wiersz rozróżnia zapisany dowód, identyfikator źródła skanu,
+partycję/wolumen/migawkę, plik, i-węzeł, kanał oraz status rekordu. Przedział UTC
+to najwcześniejszy i najpóźniejszy zapis w danej grupie, nie zakres kompletnego pozyskania.
+Rekordy aktywne i odzyskane mają oddzielne wiersze. Brak czasu i brak powiązania z dowodem
+są jawne; starsze rekordy bez identyfikatora źródła nie dostają wspólnego przedziału.
+Lista dowodów bez powiązanych rekordów nie rozstrzyga, czy kanał był niedostępny,
+pominięty, pusty czy jeszcze nie został zeskanowany.
+
 ### Przesłanki korelacji logowań
 
 Dla nowych sesji i alertów przycisk **Pokaż przesłanki korelacji** oddziela warunki, które
