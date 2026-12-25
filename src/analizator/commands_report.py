@@ -74,7 +74,12 @@ def cmd_report(a: argparse.Namespace) -> int:
             case.audit.append(case.examiner, "report_export", a.out,
                               sha256=hashlib.sha256(data).hexdigest(),
                               details={"audit_ok": res.ok, "audit_entries": res.entries, "format": fmt,
-                                       "include_llm": a.include_llm})
+                                       "include_llm": a.include_llm,
+                                       "report_parameters": {"schema": 1, "format": fmt, "timezone": a.tz or "UTC",
+                                                             "artifact_row_limit": a.max_rows,
+                                                             "llm_included": a.include_llm,
+                                                             "input_audit_head": res.head,
+                                                             "generated_ns": kw["generated_ns"]}})
     finally:
         db.close()
     print(f"{printable(a.out)}: {len(data)} bytes, audit chain {'OK' if res.ok else 'BROKEN'}")

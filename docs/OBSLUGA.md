@@ -338,3 +338,17 @@ analizator audit-verify APFS-Demo.noindex/audit.jsonl
 ```
 
 Wynik `OK` dotyczy łańcucha wpisów audytu. Integralność obrazu sprawdzaj osobno, porównując sumy z rejestracji. Przy błędzie zachowaj dziennik i komunikat diagnostyczny. Przed przekazaniem raportu sprawdź zakres danych, autorstwo [reguł zewnętrznych](LICENCJE.md) i ewentualne pominięcia.
+
+### Parametry raportu i skanu
+
+Raport pokazuje strefę czasu, limit szczegółowych wierszy artefaktów i stan
+opcji LLM. Wpis audytu `report_export` zapisuje też format, czas wygenerowania
+i głowę audytu zweryfikowaną przed eksportem. Łącznie z sumą wyjściowego
+pliku ułatwia to powtórzenie ustawień, nie obiecuje identycznego pliku bajt w bajt.
+
+Z zapisanego audytu raport może odtworzyć bezpieczny podzbiór ustawień skanów
+dyskowych: partycję, wolumen, sposób odczytu, włączone detektory, znany skrót
+reguł YARA i limit ClamAV. Nie kopiuje poleceń, ścieżek programów, nazw migawek,
+argumentów ani sekretów ze środowiska. Gdy audyt się nie weryfikuje,
+zestawienie parametrów nie jest pokazywane. Ustawienia startu same nie dowodzą,
+że skan został dokończony.

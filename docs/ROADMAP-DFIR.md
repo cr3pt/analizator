@@ -71,7 +71,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **42** Odnośnik `artifact:ID` kopiuje tylko identyfikator artefaktu w danej sprawie, bez nazwy ani ścieżki dowodu.
 - [ ] **43** Zestawienia filtrowane odróżnij od pełnej sprawy; w eksporcie zapisz zastosowane filtry i zakres czasu.
 - [ ] **44** W raporcie pokaż wniosek analityka oddzielnie od alertu narzędzia oraz dołącz źródła i ograniczenia.
-- [ ] **45** Zapisuj parametry uruchomienia istotne dla powtarzalności raportu; nigdy nie zapisuj haseł, kluczy ani sekretów środowiska.
+- [x] **45** [Parametry raportu i skanu](OBSLUGA.md#parametry-raportu-i-skanu): ustawienia eksportu w audycie, wybrane ustawienia skanu w raporcie bez poleceń, ścieżek programów i sekretów.
 - [ ] **46** Dodaj wersjonowany manifest przekazania wybranych wyników z sumami plików i opisem zakresu; bez automatycznego dołączania obrazów i pamięci.
 - [ ] **47** Sprawdzaj manifest przekazania w trybie odczytu; brak lub inny skrót pliku ma osobny wynik, a zgodność nie dowodzi autentyczności.
 - [ ] **48** Dodaj podgląd zawartości przed eksportem zawierającym dane osobowe, notatki lub ścieżki lokalne; użyj istniejących wyborów raportu.
