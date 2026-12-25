@@ -31,7 +31,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **17** [Odzyskiwanie audytu importu](DETEKCJA.md#zapis-importu): oczekujący wpis zapisuje się razem z wynikami i jest dopisywany raz po przerwaniu, bez przepisywania historii.
 - [x] **18** [Liczniki importu w GUI i CLI](DETEKCJA.md#liczniki-importu) odróżniają powtórzone pozycje, potwierdzone powtórzenia z wcześniejszych eksportów i brak pewnego powiązania.
 - [x] **19** [Ponowne dopasowanie po skanie EVTX](DETEKCJA.md#ponowne-dopasowanie-po-skanie-evtx) zapisuje osobną relację bez zmiany źródłowego trafienia.
-- [ ] **20** Zestaw małe, legalne próbki eksportów i przypadki graniczne w jednej regresji od CLI do zapisanej sprawy; uwzględnij ponowny import.
+- [x] **20** [Regresja całej ścieżki importu](DETEKCJA.md#regresja-całej-ścieżki-importu) łączy skan binarnych EVTX, trzy profile eksportu, podgląd, ponowny import i weryfikację zapisanej sprawy.
 
 **Odbiór:** można wytłumaczyć, skąd pochodzi każde trafienie, dlaczego jest powiązane i dlaczego ewentualnie nie utworzono nowego wpisu.
 

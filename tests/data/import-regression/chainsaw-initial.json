@@ -1,0 +1,28 @@
+[
+  {
+    "kind": "aggregate",
+    "name": "Synthetic aggregate",
+    "level": "high",
+    "id": "6b04be23-549c-4c38-9b48-7d3451ccff6e",
+    "timestamp": "2026-01-01T00:00:02.3456789Z",
+    "documents": [
+      {
+        "kind": "evtx",
+        "path": "Application.evtx",
+        "data": {
+          "Event": {
+            "System": {
+              "Computer": "LAB-01",
+              "Channel": "Application",
+              "EventID": 9001,
+              "EventRecordID": 10,
+              "TimeCreated_attributes": {
+                "SystemTime": "2026-01-01T00:00:00.1234567Z"
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+]
