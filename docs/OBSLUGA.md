@@ -164,6 +164,13 @@ wyjaśnienie tekstowo. To nie jest ocena, czy logowanie było autoryzowane. Star
 bez przesłanek pozostają bez zmian. Ponowne uruchomienie `correlate --json` może wyjaśnić bieżący
 wynik na tym samym materiale, ale nie dopisuje przesłanek do wcześniejszego alertu.
 
+Analizator nie koryguje automatycznie rozbieżności zegarów między hostami. Dla alertu o
+możliwym przejściu między hostami czas użycia poświadczeń musi poprzedzać czas logowania
+docelowego według zapisanych czasów; remis, odwrotna kolejność i przekroczenie okna nie
+spełniają tego warunku. Zgodność IP i nazwy konta to osobna obserwacja, nie dowód przejścia.
+Członek agregatu Chainsaw bez przesunięcia strefy pozostaje bez powiązania czasowego,
+nawet jeśli czas podsumowania agregatu podaje UTC.
+
 `unavailable_checks` liczy przypadki, w których wybranych warunków nie dało się sprawdzić:
 np. brak czasu, użytecznego zdalnego IP, identyfikatora sesji lub pasującej sesji źródłowej.
 Liczniki opisują rekordy dostępne w sprawie. Nie są liczbą wykrytych alertów ani dowodem, że
