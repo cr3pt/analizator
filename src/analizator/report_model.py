@@ -11,6 +11,7 @@ from typing import Any
 from analizator import __version__
 from analizator.audit import VerifyResult
 from analizator.detect.attack import summarize
+from analizator.report_parameters import scan_parameter_blocks
 from analizator.timeutil import to_iso
 
 Block = tuple[Any, ...]
@@ -59,9 +60,14 @@ def blocks(*, case_name: str, examiner: str, generated_ns: int, evidence: list[d
     kind, line = audit_line(verify)
     out: list[Block] = [
         ("h1", f"Case report: {case_name}"),
-        ("table", ["Generated", "Examiner", "Tool", "Time zone"],
-         [[_ts(generated_ns, tz), examiner, f"analizator {__version__}", tz or "UTC"]], []),
+        ("table", ["Generated", "Examiner", "Tool", "Time zone", "Artifact row limit", "LLM included"],
+         [[_ts(generated_ns, tz), examiner, f"analizator {__version__}", tz or "UTC", max_rows,
+           "Yes" if llm is not None else "No"]], []),
         ("h2", "Chain of custody"), ("p", line, kind),
+        *(scan_parameter_blocks(audit, verify.entries, tz, max_rows) if verify.ok else [
+            ("h2", "Recorded disk scan parameters"),
+            ("p", "Not shown because the audit chain did not verify.", "bad"),
+        ]),
         ("h2", "Evidence"),
         ("table", ["#", "Path", "Format", "Size", "MD5", "SHA-1", "SHA-256", "Added"],
          [[e["id"], e["path"], e["format"], e["size"], e["md5"], e["sha1"], e["sha256"],
