@@ -125,3 +125,67 @@ def test_open_partition_remembers_after_success_and_never_uses_key_on_other_part
         qt.processEvents()
     finally:
         win.close()
+
+
+@pytest.mark.parametrize("response", ["matching", "cancel", "different-volume"])
+def test_open_case_prompts_for_file_before_opening_saved_partition(specimen, monkeypatch, response):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    widgets = pytest.importorskip("PySide6.QtWidgets")
+    from analizator.case_index import Results
+    from analizator.contracts.types import Partition
+    from analizator.gui import app, case_key_dialog
+    from analizator.gui.i18n import tr
+
+    qt = widgets.QApplication.instance() or widgets.QApplication([])
+    path, (case, _) = specimen
+    original = credentials.scope(case, path, None, 7, META)
+    store = CaseKeyFile.create(case.dir, PASSWORD)
+    assert credentials.save(store, original, Unlock("recovery", SECRET, BASIS, KEY))
+    ciphertext = store.path.read_bytes()
+    Results(case.dir).put("case", "view", "", {"source": [path, 7, 0, None, None]})
+    calls = []
+
+    def prompt(_parent, title, *args, password=False):
+        assert title == tr("Unlock case key file") and password
+        calls.append("file password")
+        return None if response == "cancel" else PASSWORD
+
+    def manual(*_args):
+        calls.append("manual BitLocker")
+        return None
+
+    def open_partition(index, _volume, _snap, **_kwargs):
+        calls.append(("open", index, bool(session.unlock)))
+        if session.unlock != ("recovery", SECRET):
+            raise RuntimeError("BitLocker volume is locked")
+        assert index == 7 and session.key_id == KEY
+        session.partition_index = index
+        session.fs = SimpleNamespace(bitlocker=OPENED)
+        session.fs_type = "ntfs"
+        return "ntfs"
+
+    meta = {**META, "volume_guid": KEY} if response == "different-volume" else META
+    session = SimpleNamespace(
+        image_path=path, img=SimpleNamespace(info=lambda: SimpleNamespace(path=path)), fs=None, fs_type="",
+        partition_index=None, close=lambda: None, reference=lambda: (None, ""), snapshots=lambda _: [],
+        open_partition=open_partition, bitlocker_metadata=lambda index: (index, meta), tz=None, children=lambda _: [],
+        partitions=(Partition(9, 0, 1000, "gpt", ""), Partition(7, 1000, 500, "gpt", "")),
+    )
+    monkeypatch.setattr(case_key_dialog, "ask_text", prompt)
+    monkeypatch.setattr(app, "ask_unlock", manual)
+    monkeypatch.setattr(app, "run_open", lambda _parent, _title, task, _log, *_args: task())
+    monkeypatch.setattr(app.Volume, "current", lambda *_args: None)
+    win = app.MainWindow()
+    try:
+        # Keep failure in the test window; never open a host memory probe or modal dialog.
+        monkeypatch.setattr(win, "_open_session", lambda _path: session)
+        monkeypatch.setattr(win.memory, "open_failed", lambda *_args: None)
+        assert win.open_case(str(case.dir))
+        assert win.parts.currentData() == 7
+        assert calls == ["file password", ("open", 7, False),
+                         ("open", 7, True) if response == "matching" else "manual BitLocker"]
+        assert bool(win.target().unlock) is (response == "matching")
+        assert store.path.read_bytes() == ciphertext
+        qt.processEvents()
+    finally:
+        win.close()
