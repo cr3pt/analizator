@@ -267,3 +267,27 @@ zawierał 2500 rekordów, SHA-256 wyniku zgadzał się z wpisem audytu, a SHA-25
 dowodu się nie zmienił. Osobny test odróżnił poprawnie zapisany raport od
 niepotwierdzonego wpisu audytu. Próba nie zapełniała fizycznie dysku i nie była
 natywnym testem macOS ani Windows.
+
+
+## DFIR-60: porównanie końcowe z bazą
+
+Porównanie buduje dwie osobne instalacje CLI: bieżącą i czystą bazę
+`64cfa1edabda0a686cc664ee11d6905a0f048ff4`. Każda zakłada własną sprawę;
+nie jest to test migracji ani otwierania spraw ze starszych wersji. Na macOS
+próba wymaga Seatbelt, na Linuksie Landlock i seccomp. Nie ma trybu zastępczego.
+
+Wejściem jest ta sama publiczna próbka RAW/ext4 z [DFIR-09](#dfir-09-od-akwizycji-raw-do-manifestu-eksportu).
+Sprawdzamy niezależne SHA-256 źródła i kopii, odczyt i-węzła 13, wynik skanu
+i liczniki artefaktów, 53 bajty eksportu, manifest, wiersz dowodu w raporcie
+HTML i łańcuch audytu. Nie porównujemy całych raportów bajt po bajcie:
+zawierają odrębne ścieżki, czasy i skróty audytu. HTML jest wspólnym formatem
+obu wersji; osobna natywna próba bieżącej wersji obejmuje też JSON (DFIR-55).
+
+```sh
+git worktree add --detach ../analizator-dfir-base 64cfa1edabda0a686cc664ee11d6905a0f048ff4
+python3.15 -I scripts/compare_dfir_baseline.py ../analizator-dfir-base
+```
+
+Ten scenariusz nie obejmuje fizycznego nośnika, TechHive, GUI, AD1/Landlock,
+Windows/NTFS, rzeczywistej pary EVTX ani wydania aplikacji. Te ograniczenia
+pozostają jawne w [planie](ROADMAP-DFIR.md#f-stabilność-wydania-5160).
