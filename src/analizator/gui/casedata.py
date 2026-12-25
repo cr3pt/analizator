@@ -4,6 +4,7 @@
 The database is opened with mode=ro, so the GUI never creates or changes a case by reading it; all
 changes go through CLI jobs (gui/jobs.py). Strings from evidence pass through printable().
 """
+import hashlib
 import json
 import sqlite3
 from collections.abc import Iterable
@@ -76,6 +77,7 @@ class CaseView:
             out.append({
                 **_clock_columns(stamp, raw), **_basis_columns(*basis),
                 "evtx_record_status": _record_status_label(evtx_record_status(module, kind, info)),
+                "_scan_origin": info.get("scan_origin") if (module, kind) == ("windows.evtx", "evtx_event") else None,
                 "id": int(r["id"]), "severity": printable(sev), "module": printable(module),
                 "kind": printable(str(r["kind"])), "path": printable(str(r["source_path"])),
                 "ts_ns": stamp, "time": "" if stamp is None else to_iso(stamp, tz),
@@ -156,6 +158,23 @@ def _basis_columns(basis: object, precision: object, source_precision: object) -
     return {"timestamp_basis": tr(_BASIS_LABELS[selected]),
             "timestamp_precision_ns": precision_label(precision),
             "source_precision_ns": precision_label(source_precision)}
+
+
+def evtx_scan_origin(row: dict[str, Any]) -> dict[str, Any]:
+    """The recorded scan target; never infer it from the currently open image or a basename."""
+    if (row.get("module"), row.get("kind")) != ("windows.evtx", "evtx_event"):
+        return {}
+    origin = row.get("_scan_origin")
+    return origin if isinstance(origin, dict) else {}
+
+
+def registered_evtx_evidence(row: dict[str, Any], evidence: Iterable[Evidence]) -> Evidence | None:
+    origin = evtx_scan_origin(row)
+    ident = origin.get("evidence_id")
+    if type(ident) is not int or ident <= 0:
+        return None
+    return next((e for e in evidence if e.id == ident and origin.get("path_key") ==
+                 hashlib.sha256(e.path.encode("utf-8", "surrogatepass")).hexdigest()), None)
 
 
 def _record_status_label(status: str | None) -> str:

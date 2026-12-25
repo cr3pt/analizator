@@ -95,10 +95,13 @@ def derived_route(row: Row) -> Route | None:
     if row["kind"] == "logon_alert" and d.get("rule") == "possible_lateral_movement":
         return (str(d.get("source_computer")), str(d.get("source_user")), str(d.get("computer")),
                 str(d.get("target_user")), -2)
+    if row["kind"] == "logon_alert":
+        return (str(d.get("source_ip") or ""), str(d.get("trigger_user") or ""),
+                str(d.get("computer") or "—"), str(d.get("rule") or ""), -4)
     return None
 
 
-def source_rows(selected: Row, rows: Iterable[Row]) -> list[Row]:
+def source_refs(selected: Row) -> list[int]:
     try:
         data = json.loads(selected["detail"])
     except (ValueError, KeyError, TypeError, RecursionError):
@@ -109,10 +112,13 @@ def source_rows(selected: Row, rows: Iterable[Row]) -> list[Row]:
             ids = [data.get("artifact_id")]
             if type(data.get("first_artifact_id")) is int:
                 ids.insert(0, data["first_artifact_id"])
-        if all(type(i) is int for i in ids):
-            ids = list(dict.fromkeys(ids))
-    if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+    if not isinstance(ids, list) or not all(type(i) is int and i > 0 for i in ids):
         return []
+    return list(dict.fromkeys(ids))
+
+
+def source_rows(ids: list[int], rows: Iterable[Row]) -> list[Row]:
     wanted = set(ids)
-    by_id = {r["id"]: r for r in rows if r.get("module") == "windows.evtx" and r["id"] in wanted}
+    by_id = {r["id"]: r for r in rows if (r.get("module"), r.get("kind")) == ("windows.evtx", "evtx_event")
+             and r["id"] in wanted}
     return [by_id[i] for i in ids if i in by_id]

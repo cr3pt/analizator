@@ -8,7 +8,7 @@ from analizator.artifacts.evtx_binxml import Node
 from analizator.artifacts.evtx_file import to_event
 from analizator.detect.evtx_rules import Pack, load
 from analizator.detect.hayabusa_fields import render
-from analizator.gui.logon_model import source_rows
+from analizator.gui.logon_model import source_refs, source_rows
 from tests.test_windows_rule_compatibility import row, sigma
 
 
@@ -92,11 +92,11 @@ class HayabusaFields(TestCase):
                 load(temp)
 
     def test_source_rows(self):
-        rows = [{"id": n, "module": "windows.evtx"} for n in range(1, 5)]
+        rows = [{"id": n, "module": "windows.evtx", "kind": "evtx_event"} for n in range(1, 5)]
         selected = {"kind": "evtx_rule_match", "detail": json.dumps({"artifact_ids": [2, 1, 2, 3], "artifact_id": 3})}
-        self.assertEqual([r["id"] for r in source_rows(selected, rows)], [2, 1, 3])
+        self.assertEqual([r["id"] for r in source_rows(source_refs(selected), rows)], [2, 1, 3])
         selected["detail"] = json.dumps({"first_artifact_id": 1, "artifact_id": 3})
-        self.assertEqual([r["id"] for r in source_rows(selected, rows)], [1, 3])
+        self.assertEqual([r["id"] for r in source_rows(source_refs(selected), rows)], [1, 3])
 
     def test_bounded_count_sources(self):
         pack = Pack()

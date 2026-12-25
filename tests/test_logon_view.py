@@ -58,3 +58,74 @@ def test_ntlm_tree(monkeypatch, lang, labels):
             view.deleteLater()
     finally:
         i18n.set_language(previous)
+
+
+def test_logon_source_navigation_uses_exact_ids_without_opening_images(tmp_path, monkeypatch):
+    import hashlib
+
+    from analizator.commands import Case
+    from analizator.contracts.types import Artifact, ImageInfo
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    widgets = pytest.importorskip("PySide6.QtWidgets")
+    from analizator.gui import case_tabs
+    from analizator.gui.app import MainWindow
+
+    app = widgets.QApplication.instance() or widgets.QApplication([])
+    case = Case(str(tmp_path / "source.noindex"), "tester", False)
+    try:
+        for host in ("one", "two"):
+            offline = str(tmp_path / host / "disk.E01")
+            ident = case.db.add_evidence(ImageInfo(offline, 4096, "ewf"))
+            case.db.add_artifact(Artifact("windows.evtx", "evtx_event", "/Security.evtx", 10**9, {
+                "record_id": 1, "scan_origin": {"evidence_id": ident,
+                                              "path_key": hashlib.sha256(offline.encode()).hexdigest()},
+            }))
+        case.db.add_artifact(Artifact("detect.logons", "logon_alert", "/Security.evtx", 2 * 10**9, {
+            "rule": "multiple_hosts", "source_ip": "192.0.2.1", "trigger_user": "lab\\user",
+            "artifact_ids": [2, 1, 999],
+        }))
+    finally:
+        case.close()
+
+    seen = []
+
+    class Locations:
+        def __init__(self, _win, records):
+            seen.append([e.id for e in records])
+
+        def exec(self):
+            pass
+
+        def deleteLater(self):
+            pass
+
+    monkeypatch.setattr(case_tabs, "EvidenceLocations", Locations)
+    win = MainWindow()
+    try:
+        # Even the same filename on a different evidence image cannot become the default source.
+        assert win.open_case(str(case.dir))
+        assert win.session is None
+        tab = win.ct.logons
+        win.tabs.setCurrentWidget(tab)
+        tab.mode.setCurrentIndex(4)
+        win.show()
+        app.processEvents()
+        tab._step()
+        win.ct.timeline.predicate = lambda row: row["id"] == 3
+        win.ct.timeline.apply()
+        tab.members.view.selectRow(0)
+        tab.sources.click()
+        assert [r["id"] for r in tab.members.all_rows] == [2, 1]
+        assert "999" in tab.source_note.text()
+        captured = []
+        monkeypatch.setattr(tab.members, "show_text", lambda row, key: captured.append((row["id"], key)))
+        for index in range(2):
+            tab.members.view.selectRow(index)
+            tab.record.click()
+            tab.evidence.click()
+        assert captured == [(2, "detail"), (1, "detail")]
+        assert seen == [[2], [1]]
+        assert win.session is None and [r["id"] for r in win.ct.timeline.model.rows] == [3]
+    finally:
+        win.close()

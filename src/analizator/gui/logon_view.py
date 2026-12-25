@@ -18,9 +18,17 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.gui import jobs
-from analizator.gui.dialogs import pick_dir, pick_open
+from analizator.gui.dialogs import message, pick_dir, pick_open
 from analizator.gui.i18n import tr
-from analizator.gui.logon_model import Paths, Route, Row, derived_route, evidence, source_rows
+from analizator.gui.logon_model import (
+    Paths,
+    Route,
+    Row,
+    derived_route,
+    evidence,
+    source_refs,
+    source_rows,
+)
 from analizator.gui.tables import FilterTable
 from analizator.gui.wizard_pages import plain
 
@@ -82,7 +90,7 @@ class Logons(QWidget):
         self.page.valueChanged.connect(lambda _: self._render())
         self.mode = QComboBox()
         self.mode.addItems([tr("Logon events"), tr("Completed sessions"), tr("Possible host transitions"),
-                            tr("EVTX rule matches")])
+                            tr("EVTX rule matches"), tr("Other logon alerts")])
         self.mode.currentIndexChanged.connect(lambda _: self.refresh())
         controls = QHBoxLayout()
         for widget in (self.mode, self.search, self.multi, plain(tr("Page"), wrap=False), self.page):
@@ -97,6 +105,7 @@ class Logons(QWidget):
         self.tree.setUniformRowHeights(True)
         self.tree.currentItemChanged.connect(lambda *_: self._select())
         self.members = FilterTable([("time", "Time"), ("id", "ID"), ("severity", "Severity"),
+                                    ("evtx_record_status", "EVTX record status"),
                                     ("path", "Path"), ("detail", "Detail")])
         self.members.opener = lambda row, key: self.win.open_row(self.members, row, key)
         locate = QPushButton(tr("Show on timeline"))
@@ -106,6 +115,18 @@ class Logons(QWidget):
         self.sources.clicked.connect(self._sources)
         self.members.toolbar.addWidget(self.sources)
         self.members.toolbar.addWidget(locate)
+        self.record = QPushButton(tr("Show source record"))
+        self.record.clicked.connect(self._record)
+        self.evidence = QPushButton(tr("Show source evidence"))
+        self.evidence.clicked.connect(self._evidence)
+        self.members.toolbar.addWidget(self.record)
+        self.members.toolbar.addWidget(self.evidence)
+        self.source_note = plain()
+        self.source_note.hide()
+        self.members.box.insertWidget(1, self.source_note)
+        self.members.model.modelReset.connect(self._selection)
+        self.members.view.selectionModel().selectionChanged.connect(self._selection)
+        self._selection()
         split.addWidget(self.tree)
         split.addWidget(self.members)
         split.setSizes([400, 640])
@@ -123,6 +144,8 @@ class Logons(QWidget):
         self.tree.setHeaderLabels([tr("Host → account → host") if index == 2 else tr("IP or workstation → account → host"),
                                    tr("Events")])
         self.search.setPlaceholderText(tr("IP, workstation, account, host, event ID") if not index else tr("Account or host"))
+        if index == 4:
+            self.search.setPlaceholderText(tr("IP, account, host, rule"))
         if index == 3:
             self.tree.setHeaderLabels([tr("Engine → rule → host"), tr("Events")])
             self.search.setPlaceholderText(tr("Rule, host, event ID"))
@@ -175,6 +198,7 @@ class Logons(QWidget):
 
     def _render(self) -> None:
         self.sources.setChecked(False)
+        self.source_note.hide()
         self.groups.clear()
         self.tree.clear()
         self.members.set_rows([])
@@ -188,7 +212,7 @@ class Logons(QWidget):
                           tr("Credentials validated") if mode == "0x00000000" else tr("Validation failed"))
             else:
                 action = {-3: "Event ID", -1: tr("Completed sessions"), -2: tr("Target account"),
-                          4624: tr("Logon succeeded"), 4625: tr("Logon failed"), 4768: "TGT",
+                          -4: tr("Alert"), 4624: tr("Logon succeeded"), 4625: tr("Logon failed"), 4768: "TGT",
                           4769: "TGS", 4771: tr("Pre-authentication failed")}[eid]
             labels = (ip, user, host, f"{mode} · {eid} · {action}" if eid > 0 else f"{action} · {mode}")
             for n in range(1, 5):
@@ -215,6 +239,7 @@ class Logons(QWidget):
 
     def _select(self) -> None:
         self.sources.setChecked(False)
+        self.source_note.hide()
         routes = self.groups.get(id(self.tree.currentItem()), [])
         self.members.set_rows(evidence(self.paths, routes))
 
@@ -226,10 +251,40 @@ class Logons(QWidget):
         if not row or row.get("module") not in ("detect.logons", "detect.evtx_rules"):
             self.sources.setChecked(False)
             return
-        sources = source_rows(row, self.win.artifacts.all_rows)
+        refs = source_refs(row)
+        if not refs:
+            self.sources.setChecked(False)
+            message(self.win, tr("No source records were recorded for this result."))
+            return
+        sources = source_rows(refs, self.win.artifacts.all_rows)
+        available = {source["id"] for source in sources}
+        missing = [str(i) for i in refs if i not in available]
+        self.source_note.setText(tr("Unavailable source records: {}").format(", ".join(missing)))
+        self.source_note.setVisible(bool(missing))
         self.members.filter.clear()
         self.members.clear_column_filters()
         self.members.set_rows(sources)
+        if self.members.model.rowCount():
+            self.members.view.selectRow(0)
+
+    def _selected_evtx(self) -> Row | None:
+        row = self.members.selected()
+        if row and (row.get("module"), row.get("kind")) == ("windows.evtx", "evtx_event"):
+            return row
+        return None
+
+    def _selection(self) -> None:
+        show = self._selected_evtx() is not None
+        self.record.setEnabled(show)
+        self.evidence.setEnabled(show)
+
+    def _record(self) -> None:
+        if row := self._selected_evtx():
+            self.members.show_text(row, "detail")
+
+    def _evidence(self) -> None:
+        if row := self._selected_evtx():
+            self.win.ct.show_record_evidence(row)
 
     def _locate(self) -> None:
         row = self.members.selected()
