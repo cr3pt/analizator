@@ -6,12 +6,33 @@ on:
     paths:
       - ".github/workflows/ewf-perf.yml"
       - "scripts/benchmark_ewf_workers.py"
+      - "scripts/ewf_benchmark_fixture.py"
 
 permissions:
   contents: read
 
 jobs:
+  build-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Install NTFS fixture tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends ntfs-3g
+      - name: Build a synthetic NTFS file without mounting it
+        run: python3 scripts/ewf_benchmark_fixture.py "${RUNNER_TEMP}/ntfs-benchmark"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: synthetic-ntfs
+          path: ${{ runner.temp }}/ntfs-benchmark/ntfs.raw
+          retention-days: 1
+
   compare-macos:
+    needs: build-fixture
     runs-on: macos-15
     timeout-minutes: 12
     steps:
@@ -26,9 +47,15 @@ jobs:
         run: |
           python -m pip install uv==0.13.15
           uv pip install --system ".[fs,e01]"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: synthetic-ntfs
+          path: ${{ runner.temp }}/ntfs-benchmark.noindex
       - name: Compare one, two and four native workers
         run: |
           test "$(uname -s)" = Darwin
           test "$(uname -m)" = arm64
           sw_vers
-          python -I scripts/benchmark_ewf_workers.py
+          unset PYTHONPATH PYTHONHOME
+          python scripts/benchmark_ewf_workers.py
+          python scripts/benchmark_ewf_workers.py --large-ntfs "${RUNNER_TEMP}/ntfs-benchmark.noindex/ntfs.raw"

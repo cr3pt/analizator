@@ -327,6 +327,11 @@ do wspólnego limitu. Próba porównuje osobny proces dla każdej paczki i stał
 workery, które pobierają kolejne paczki bez ponownego otwierania dekodera.
 Skróty muszą być identyczne z przebiegiem seryjnym.
 
+CI buduje także syntetyczny wolumin 160 MiB z 384 małymi plikami oraz 48
+plikami po 2 MiB. Obraz powstaje bez montowania na fizycznym nośniku; dane
+programu porównujemy z niezależnie policzonymi skrótami wsadu. Wariant
+`--large-ntfs` porównuje skan sekwencyjny z trwałą pulą na jednej partycji.
+
 To próba odczytu i haszowania NTFS, nie test kompletnego skanu ani symulacja
 dużej partycji TechHive. Nie mierzy fizycznego transferu z dysku ani
 zachowania antywirusa. Nie odczytuje obrazu użytkownika, nie wyłącza
