@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from analizator import commands_fs, parallel_digests
+from analizator.casedb import CaseDB
 from analizator.cli import main
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.detect.hashlist import HashDB
@@ -105,7 +106,12 @@ def test_preliminary_file_detectors_serial_equal_parallel(detector, noindex_dir,
         output = capsys.readouterr()
         assert rc == 0, output.err
         summary = json.loads(output.out)
-        assert summary["artifacts"][detector] == 1 and summary["known_files"] == 1
+        assert summary["artifacts"][detector] == 2 and summary["known_files"] == 1
+        # The NTFS fixture stores this short file resident in the MFT. Both
+        # views should match: one in the unknown phase, one in the NSRL phase.
+        with closing(CaseDB(str(case / "case.db"), readonly=True)) as case_db:
+            matches = [a["source_path"] for a in case_db.artifacts() if a["module"] == f"detect.{detector}"]
+        assert matches == ["/$MFT", "/passwords.txt"]
         assert (f"{detector.upper()}: scanning with 3 workers" in output.err) == parallel
         if baseline is not None:
             assert summary == baseline
