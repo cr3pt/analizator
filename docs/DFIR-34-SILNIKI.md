@@ -56,3 +56,25 @@ nie dołączamy do repozytorium.
 
 [release]: https://github.com/Yamato-Security/hayabusa/releases/tag/v4.5.2
 [assets]: https://github.com/Yamato-Security/hayabusa/releases/expanded_assets/v4.5.2
+
+## DFIR-35: brakujący a pusty identyfikator użytkownika w regułach Tau
+
+Na tym samym EVTX natywna reguła Chainsaw dla zwykłego 4624 dała w obu
+silnikach rekordy 31794 i 31799. Po dodaniu warunku
+`Event.System.Security_attributes.UserID: ""` rzeczywisty Chainsaw 2.18.1
+nie dał trafień, a Analizator dał dwa: traktował brak atrybutu jako pusty
+tekst używany w widoku rekordu.
+
+Projekcja natywnych reguł Chainsaw pomija teraz pustą wartość zastępczą.
+Jeżeli dekoder zapisał jawny atrybut `UserID`, ten zachowany atrybut nadal
+trafia do reguły, nawet gdy jest pusty. Nie zmieniamy odczytu, prezentacji
+zdarzeń, zwykłych reguł Sigma i wcześniejszych zapisanych trafień.
+
+Po poprawce kontrola 4624 nadal zwraca oba rekordy, a reguła z pustym
+`UserID` nie zwraca żadnego w obu silnikach. Powtórzenie przy zainstalowanym
+Analizatorze i PyYAML oraz przypiętym archiwum z DFIR-31:
+
+```sh
+python scripts/check_chainsaw_optional_field.py \
+  /cache/security_sample.evtx /cache/chainsaw/chainsaw
+```
