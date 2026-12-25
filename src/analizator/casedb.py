@@ -56,6 +56,8 @@ MIGRATIONS = [
         path TEXT NOT NULL, sha256 TEXT NOT NULL, lists TEXT NOT NULL,
         PRIMARY KEY (image, partition, volume, snapshot, path));
     """,
+    # v4: explicit examiner conclusions. NULL is an ordinary note, including every legacy note.
+    "ALTER TABLE notes ADD COLUMN limitations TEXT;",
 ]
 
 
@@ -214,12 +216,15 @@ class CaseDB:
     def list_evidence(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self._db.execute("SELECT * FROM evidence ORDER BY id")]
 
-    def add_note(self, target_type: str, target: str, body: str, author: str) -> int:
+    def add_note(self, target_type: str, target: str, body: str, author: str, *,
+                 limitations: str | None = None) -> int:
+        if limitations is not None and (target_type not in ("artifact", "evidence") or not limitations.strip()):
+            raise ValueError("a conclusion needs an artifact or evidence source and non-empty limitations")
         with self._db:
             cur = self._db.execute(
-                "INSERT INTO notes (target_type, target, body, author, created_ns)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (target_type, target, body, author, time.time_ns()),
+                "INSERT INTO notes (target_type, target, body, author, created_ns, limitations)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (target_type, target, body, author, time.time_ns(), limitations),
             )
         return int(cur.lastrowid or 0)
 

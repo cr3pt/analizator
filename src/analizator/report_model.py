@@ -11,6 +11,7 @@ from typing import Any
 from analizator import __version__
 from analizator.audit import VerifyResult
 from analizator.detect.attack import summarize
+from analizator.report_conclusions import conclusion_blocks
 from analizator.report_parameters import scan_parameter_blocks
 from analizator.timeutil import to_iso
 
@@ -84,13 +85,16 @@ def blocks(*, case_name: str, examiner: str, generated_ns: int, evidence: list[d
           for r in summarize(artifacts)], []),
         *_ad1_blocks(arts, max_rows),
         ("h2", f"Artifacts ({len(shown)} of {len(arts)}, by time)"),
-        ("table", ["Time", "Severity", "Module", "Kind", "Source", "ATT&CK", "Details"],
-         [[_ts(a["timestamp_ns"], tz), a["data"].get("severity", ""), a["module"], a["kind"], a["source_path"],
+        ("p", "Recorded tool output, including alerts, is not an examiner conclusion.", ""),
+        ("table", ["#", "Time", "Severity", "Module", "Kind", "Source", "ATT&CK", "Details"],
+         [[a["id"], _ts(a["timestamp_ns"], tz), a["data"].get("severity", ""), a["module"], a["kind"], a["source_path"],
            ", ".join(a["attack"]), details(a["data"])] for a in shown],
          [f"sev-{a['data'].get('severity', '')}" for a in shown]),
+        *conclusion_blocks(notes, evidence, shown, tz),
         ("h2", "Notes"),
         ("table", ["Created", "Author", "Target", "Note"],
-         [[_ts(n["created_ns"], tz), n["author"], f"{n['target_type']}:{n['target']}", n["body"]] for n in notes], []),
+         [[_ts(n["created_ns"], tz), n["author"], f"{n['target_type']}:{n['target']}", n["body"]]
+          for n in notes if n.get("limitations") is None], []),
         ("h2", "Tags"),
         ("table", ["Tag", "Target"], [[t["name"], f"{t['target_type']}:{t['target']}"] for t in tags or []], []),
         ("h2", "Bookmarks"),

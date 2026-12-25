@@ -31,9 +31,9 @@ def pdf_text(v: Any) -> bytes:
     return b"(" + raw.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)") + b")"
 
 
-def _wrap(text: str, width: int) -> list[str]:
+def _wrap(text: str, width: int, *, cap_cell: bool = True) -> list[str]:
     lines = [text[i : i + width] for i in range(0, len(text), width)] or [""]
-    return lines[:MAX_CELL_LINES - 1] + ["..."] if len(lines) > MAX_CELL_LINES else lines
+    return lines[:MAX_CELL_LINES - 1] + ["..."] if cap_cell and len(lines) > MAX_CELL_LINES else lines
 
 
 def col_widths(headers: Sequence[str], rows: Sequence[Sequence[Any]], total: int) -> list[int]:
@@ -111,7 +111,7 @@ def render(blocks: list[report_model.Block]) -> list[list[bytes]]:
             p.text(MARGIN, b[1], "F2", HEAD[b[0]])
             p.y -= HEAD[b[0]] * 1.2
         elif b[0] == "p":
-            for line in _wrap(str(b[1]), int((PAGE_W - 2 * MARGIN) / CHAR_W)):
+            for line in _wrap(str(b[1]), int((PAGE_W - 2 * MARGIN) / CHAR_W), cap_cell=False):
                 p.need(LEAD)
                 p.text(MARGIN, line, "F2" if b[2] == "bad" else "F1")
                 p.y -= LEAD
