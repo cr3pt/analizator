@@ -74,10 +74,16 @@ class CaseView:
             module, kind = str(r["module"]), str(r["kind"])
             stamp, raw = artifact_clock(module, r["timestamp_ns"], info)
             basis = clock_basis(module, kind, stamp, info)
+            evtx = (module, kind) == ("windows.evtx", "evtx_event")
+            channel = info.get("channel")
             out.append({
                 **_clock_columns(stamp, raw), **_basis_columns(*basis),
                 "evtx_record_status": _record_status_label(evtx_record_status(module, kind, info)),
-                "_scan_origin": info.get("scan_origin") if (module, kind) == ("windows.evtx", "evtx_event") else None,
+                "_scan_origin": info.get("scan_origin") if evtx else None,
+                "_evtx_scan_source": info.get("scan_source") if evtx else None,
+                "_evtx_inode": info.get("source_inode") if evtx else None,
+                "_evtx_channel": channel if evtx and isinstance(channel, str) else "",
+                "_evtx_source_path": str(r["source_path"]) if evtx else "",
                 "id": int(r["id"]), "severity": printable(sev), "module": printable(module),
                 "kind": printable(str(r["kind"])), "path": printable(str(r["source_path"])),
                 "ts_ns": stamp, "time": "" if stamp is None else to_iso(stamp, tz),
