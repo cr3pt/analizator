@@ -318,7 +318,14 @@ różnych kolejnościach po rozgrzaniu pamięci podręcznej. Sprawdzając wynik,
 uwzględnij liczbę procesorów maszyny: wariant 4 jest próbą porównawczą,
 nie zaleceniem uruchomienia czterech workerów na hoście z trzema rdzeniami.
 
+Dodatkowy wariant używa jednego z tych woluminów. Jeden worker dostarcza
+wpisy drzewa, a pozostałe haszują rozłączne paczki w miarę ich udostępniania,
+bez kolejnego przejścia po katalogach. Kolejka i liczba zadań w toku są
+ograniczone. Wariant jednoworkerowy odczytuje metadane i haszuje w jednym
+procesie; warianty z więcej niż jednym workerem liczą proces enumeracji
+do wspólnego limitu. Skróty muszą być identyczne z przebiegiem seryjnym.
+
 To próba odczytu i haszowania NTFS, nie test kompletnego skanu ani symulacja
-jednej dużej partycji TechHive. Nie mierzy fizycznego transferu z dysku ani
+dużej partycji TechHive. Nie mierzy fizycznego transferu z dysku ani
 zachowania antywirusa. Nie odczytuje obrazu użytkownika, nie wyłącza
 izolacji i nie zmienia konfiguracji produkcyjnej.

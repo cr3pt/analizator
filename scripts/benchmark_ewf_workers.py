@@ -8,9 +8,11 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from queue import Empty, Full, Queue
 
 import psutil
 
@@ -18,6 +20,7 @@ from analizator.fsbackend import FS_LIMITS, TASK
 from analizator.imageio.ewf_writer import EwfWriter
 from analizator.known import digests_from
 from analizator.scan_resources import available_memory
+from analizator.worker.digest_batch import BATCH_FILE, pack
 from analizator.worker.evidence import FileSetHandler
 from analizator.worker.supervisor import run_worker
 
@@ -77,7 +80,7 @@ def cpu_seconds():
     return children.ru_utime + children.ru_stime + this.ru_utime + this.ru_stime
 
 
-def compare(path, lanes):
+def compare(path, lanes, *, single=False):
     limit = min(FS_LIMITS.memory_bytes, available_memory() * 4 // 5 // lanes)
     if limit < 256 << 20:
         raise RuntimeError("Not enough available RAM for the benchmark's worker budgets")
@@ -104,7 +107,7 @@ def compare(path, lanes):
     start = time.perf_counter()
     before = cpu_seconds()
 
-    def job(index):
+    def job(index, entries=None):
         records = {}
         meter = ReadMeter(source)
 
@@ -119,20 +122,88 @@ def compare(path, lanes):
                 if not first:
                     first.append(time.perf_counter() - start)
 
-        result = run_worker(TASK, limits, meter, sandbox=True, on_artifact=take,
-                            params={"op": "digests", "container": "e01", "size": NTFS_SIZE,
-                                    "window": [index * NTFS_SIZE, NTFS_SIZE],
-                                    "count_first": False, "max_size": MAX_FILE,
-                                    "ewf_cache_bytes": CACHE_BYTES})
-        if result.status != "ok" or tuple(result.errors) != (EXPECTED_SKIP,) or len(records) != 47:
+        params = {"op": "digests", "container": "e01", "size": NTFS_SIZE,
+                  "window": [index * NTFS_SIZE, NTFS_SIZE], "count_first": False, "max_size": MAX_FILE,
+                  "ewf_cache_bytes": CACHE_BYTES}
+        files = None
+        if entries is not None:
+            params["digest_batch"] = True
+            files = {BATCH_FILE: pack(entries, MAX_FILE)}
+        result = run_worker(TASK, limits, meter, sandbox=True, on_artifact=take, params=params, files=files)
+        expected = 47 if entries is None else len(entries)
+        skips = (EXPECTED_SKIP,) if entries is None else ()
+        if result.status != "ok" or tuple(result.errors) != skips or len(records) != expected:
             raise RuntimeError(f"window {index}: {result.status}, {result.detail}, {result.errors[:3]}")
         return records, meter.requests, meter.bytes_served
+
+    def pipeline(pool):
+        ready = Queue(maxsize=lanes)
+        pending = deque()
+        stopped = threading.Event()
+        results = []
+        meter = ReadMeter(source)
+
+        def publish(entries):
+            while not stopped.is_set():
+                try:
+                    ready.put(entries, timeout=0.1)
+                    return
+                except Full:
+                    continue
+            raise RuntimeError("digest batch consumer stopped")
+
+        def walk():
+            batch = []
+
+            def take(entry):
+                if entry.kind == "file" and entry.allocated and 0 < entry.size <= MAX_FILE:
+                    batch.append(entry)
+                    if len(batch) == 12:
+                        publish(batch.copy())
+                        batch.clear()
+
+            result = run_worker(TASK, limits, meter, sandbox=True, on_entry=take,
+                                params={"op": "walk", "container": "e01", "size": NTFS_SIZE,
+                                        "window": [0, NTFS_SIZE]})
+            if result.status != "ok" or result.errors:
+                raise RuntimeError(f"walker: {result.status}, {result.detail}, {result.errors[:3]}")
+            if batch:
+                publish(batch)
+
+        producer = pool.submit(walk)
+        try:
+            while not producer.done() or not ready.empty():
+                try:
+                    entries = ready.get(timeout=0.05)
+                except Empty:
+                    if producer.done():
+                        break
+                    continue
+                pending.append(pool.submit(job, 0, entries))
+                if len(pending) >= lanes:
+                    results.append(pending.popleft().result())
+            producer.result()
+            results.extend(future.result() for future in pending)
+        finally:
+            stopped.set()
+        merged = {}
+        reads, size = meter.requests, meter.bytes_served
+        for records, n, b in results:
+            if merged.keys() & records.keys():
+                raise RuntimeError("digest batches overlap")
+            merged.update(records)
+            reads += n
+            size += b
+        return [(merged, reads, size)]
 
     sampler = threading.Thread(target=sample_memory, daemon=True)
     sampler.start()
     try:
         with ThreadPoolExecutor(max_workers=lanes) as pool:
-            windows = list(pool.map(job, range(WINDOWS)))
+            if single:
+                windows = pipeline(pool) if lanes > 1 else [job(0)]
+            else:
+                windows = list(pool.map(job, range(WINDOWS)))
     finally:
         stop.set()
         sampler.join()
@@ -141,12 +212,13 @@ def compare(path, lanes):
     cpu = cpu_seconds() - before
     datasets, reads, sizes = zip(*windows, strict=True)
     known = datasets[0]
-    if any(rows != known for rows in datasets):
+    if len(known) != 47 or any(rows != known for rows in datasets):
         raise RuntimeError("NTFS digest coverage differs between windows")
     if known["/d/f1"][0] != 2 or known["/d/f1"][3] != SMALL_FILE_SHA:
         raise RuntimeError("Benchmark did not reach the expected small-file fixture")
-    results = {"lanes": lanes, "seconds": round(wall, 4), "first_digest_s": round(first[0], 4),
-               "files": WINDOWS * len(known), "logical_bytes": WINDOWS * sum(x[0] for x in known.values()),
+    results = {"scenario": "single-volume" if single else "distinct-windows",
+               "lanes": lanes, "seconds": round(wall, 4), "first_digest_s": round(first[0], 4),
+               "files": len(windows) * len(known), "logical_bytes": len(windows) * sum(x[0] for x in known.values()),
                "ipc_reads": sum(reads), "ipc_bytes": sum(sizes), "cpu_s": round(cpu, 4),
                "peak_combined_rss": peak, "worker_memory_limit": limit}
     return results, known
@@ -167,6 +239,12 @@ def main():
                 row, actual = compare(path, lanes)
                 if actual != reference:
                     raise RuntimeError("digest results changed when varying worker count")
+                print(json.dumps({"iteration": iteration, **row}), flush=True)
+        for iteration, order in enumerate(ORDERS, 1):
+            for lanes in order:
+                row, actual = compare(path, lanes, single=True)
+                if actual != reference:
+                    raise RuntimeError("a batch changed coverage on the single NTFS volume")
                 print(json.dumps({"iteration": iteration, **row}), flush=True)
 
 
