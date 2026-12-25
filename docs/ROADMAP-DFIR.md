@@ -38,7 +38,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 ## C. Oś czasu i korelacje (21–30)
 
 - [x] **21** [Czas oryginalny, UTC i strefa źródła](OBSLUGA.md#czas-w-artefaktach-i-na-osi) są rozdzielone w GUI oraz eksporcie; klasyczny syslog i authlog nie otrzymują zgadywanej strefy.
-- [ ] **22** Oznacz precyzję i podstawę daty w szczegółach wyniku; brak czasu nie trafia na oś jako epoka uniksowa.
+- [x] **22** [Podstawa daty i rozdzielczość](OBSLUGA.md#czas-w-artefaktach-i-na-osi) są jawne w szczegółach i eksporcie; prawdziwa epoka odróżnia się od braku czasu.
 - [ ] **23** Oznacz odzyskany rekord odrębnie od żywego także w widoku powiązań i eksporcie osi.
 - [ ] **24** Z widoku korelacji prowadź do każdego źródłowego rekordu i dowodu, nie tylko do najnowszego zdarzenia.
 - [ ] **25** Pokaż przesłanki i warunki, które nie mogły zostać sprawdzone, dla istniejących reguł korelacji logowań.

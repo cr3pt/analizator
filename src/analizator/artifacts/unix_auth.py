@@ -52,7 +52,7 @@ def log_clock(m: re.Match[str], year: int) -> tuple[int | None, dict[str, object
         stamp = parse_rfc3339_ns(ts)
         return stamp, {"source_time": ts}
     original = m.string[m.start("mon"):m.end("hms")]
-    return None, {"source_time": original, "source_year_hint": year}
+    return None, {"source_time": original, "source_year_hint": year, "source_precision_ns": 10**9}
 
 
 def events(lines: Iterable[str], path: str, year: int, mtime_month: int) -> Iterator[Artifact]:

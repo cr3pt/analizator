@@ -133,6 +133,8 @@ def to_event(root: Node) -> dict[str, Any] | None:
         "user_sid": _str(s["Security"].attrs.get("UserID")) if "Security" in s else "",
         "time_ns": t.ns if isinstance(t, FileTime) else None,
     }
+    if isinstance(t, FileTime):
+        ev["timestamp_basis"] = "evtx_time_created"
     # Preserve explicit empty strings separately from the legacy "" defaults.
     empty = [key for key, field in (("Channel", "channel"), ("Computer", "computer"))
              if key in s and not ev[field]]
@@ -181,6 +183,8 @@ def _record(p: Parser, pos: int, limit: int) -> tuple[dict[str, Any] | None, int
         if ev["time_ns"] is None:
             ft = filetime(written)
             ev["time_ns"] = ft.ns if ft else None
+            if ft is not None:
+                ev["timestamp_basis"] = "evtx_record_header"
     return ev, size
 
 

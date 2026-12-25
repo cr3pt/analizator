@@ -80,6 +80,7 @@ def test_scanned_case_explains_every_imported_detection(tmp_path, capsys, monkey
     try:
         evtx = {r["id"]: r for r in db.iter_evtx()}
         assert len(evtx) == 4 and len({r["data"]["scan_source"] for r in evtx.values()}) == 2
+        assert {r["data"]["timestamp_basis"] for r in evtx.values()} == {"evtx_record_header"}
         findings = {r["id"]: r for r in db.artifacts(KIND)}
         assert len(findings) == 9
         positions = {}

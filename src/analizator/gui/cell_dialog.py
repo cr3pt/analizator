@@ -41,7 +41,10 @@ def full_text(value: str) -> str:
 
 
 def row_text(row: dict[str, Any], columns: Sequence[tuple[str, str]]) -> str:
-    return "\n\n".join(f"{tr(header)}:\n{full_text(cell(row, key))}" for key, header in columns)
+    timing = (("timestamp_basis", "Timestamp basis"), ("timestamp_precision_ns", "Event time resolution"),
+              ("source_precision_ns", "Source clock resolution"))
+    shown = [*columns, *((key, label) for key, label in timing if key in row and key not in dict(columns))]
+    return "\n\n".join(f"{tr(header)}:\n{full_text(cell(row, key))}" for key, header in shown)
 
 
 def _viewer(text: str) -> QPlainTextEdit:

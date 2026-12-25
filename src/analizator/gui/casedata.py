@@ -13,7 +13,7 @@ from typing import Any
 
 from analizator.audit import VerifyResult, verify
 from analizator.commands_fs import _check_tz, printable
-from analizator.timeline import artifact_clock, clock_columns
+from analizator.timeline import artifact_clock, clock_basis, clock_columns
 from analizator.timeutil import to_iso
 
 from .i18n import tr
@@ -69,9 +69,12 @@ class CaseView:
             data = _loads(r["data"], {})
             attack = _loads(r["attack"], [])
             sev = str(data.get("severity", "-")) if isinstance(data, dict) else "-"
-            stamp, raw = artifact_clock(str(r["module"]), r["timestamp_ns"], data if isinstance(data, dict) else {})
+            info = data if isinstance(data, dict) else {}
+            module, kind = str(r["module"]), str(r["kind"])
+            stamp, raw = artifact_clock(module, r["timestamp_ns"], info)
+            basis = clock_basis(module, kind, stamp, info)
             out.append({
-                **_clock_columns(stamp, raw), "id": int(r["id"]), "severity": printable(sev), "module": printable(str(r["module"])),
+                **_clock_columns(stamp, raw), **_basis_columns(*basis), "id": int(r["id"]), "severity": printable(sev), "module": printable(str(r["module"])),
                 "kind": printable(str(r["kind"])), "path": printable(str(r["source_path"])),
                 "ts_ns": stamp, "time": "" if stamp is None else to_iso(stamp, tz),
                 "attack": ", ".join(printable(str(x)) for x in attack) if isinstance(attack, list) else "",
@@ -124,6 +127,35 @@ def _clock_columns(stamp: int | None, raw: object) -> dict[str, str]:
     return columns
 
 
+_PRECISIONS = frozenset(10**n for n in range(10))
+_BASIS_LABELS = {
+    "missing": "No established event time",
+    "stored": "Basis not recorded",
+    "filesystem_metadata": "File system metadata (MACB)",
+    "source_clock": "Source timestamp with offset",
+    "evtx_unspecified": "EVTX FILETIME, field not recorded",
+    "evtx_time_created": "EVTX TimeCreated (FILETIME)",
+    "evtx_record_header": "EVTX record header (FILETIME)",
+    "linked_evtx": "Time of linked EVTX record",
+}
+
+
+def _basis_columns(basis: object, precision: object, source_precision: object) -> dict[str, str]:
+    def precision_label(value: object) -> str:
+        # Only the units used by the reader are valid display metadata.
+        if type(value) is not int or value not in _PRECISIONS:
+            return tr("Not recorded")
+        for size, unit in ((10**9, "s"), (10**6, "ms"), (10**3, "µs"), (1, "ns")):
+            if value >= size:
+                return f"{value // size} {unit}"
+        return tr("Not recorded")
+
+    selected = basis if isinstance(basis, str) and basis in _BASIS_LABELS else "stored"
+    return {"timestamp_basis": tr(_BASIS_LABELS[selected]),
+            "timestamp_precision_ns": precision_label(precision),
+            "source_precision_ns": precision_label(source_precision)}
+
+
 def load_timeline(path: str, tz: str | None = None) -> list[dict[str, Any]]:
     """Rows of a `timeline --format json` file, times rendered in tz from ts_ns."""
     _check_tz(tz)
@@ -136,7 +168,11 @@ def load_timeline(path: str, tz: str | None = None) -> list[dict[str, Any]]:
         ts = ev.get("ts_ns") if isinstance(ev, dict) else None
         if not isinstance(ts, int) or isinstance(ts, bool):
             continue
-        out.append({**_clock_columns(ts, ev.get("source_time")), "ts_ns": ts, "time": to_iso(ts, tz), "macb": printable(str(ev.get("macb", ""))),
+        fallback = "filesystem_metadata" if ev.get("source") == "fs" and ev.get("kind") == "macb" else "stored"
+        basis = _basis_columns(ev.get("timestamp_basis", fallback), ev.get("timestamp_precision_ns"),
+                               ev.get("source_precision_ns"))
+        out.append({**_clock_columns(ts, ev.get("source_time")), **basis, "ts_ns": ts, "time": to_iso(ts, tz),
+                    "macb": printable(str(ev.get("macb", ""))),
                     "source": printable(str(ev.get("source", ""))), "kind": printable(str(ev.get("kind", ""))),
                     "path": printable(str(ev.get("path", ""))), "detail": printable(str(ev.get("detail", "")))})
     return out
