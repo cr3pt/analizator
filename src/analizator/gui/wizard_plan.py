@@ -15,6 +15,7 @@ from pathlib import Path
 from analizator.commands_fs import _check_tz
 from analizator.gui import jobs
 from analizator.gui import memory_open as mo
+from analizator.gui.case_vault import VaultMount
 from analizator.gui.i18n import tr
 from analizator.imageio import check_not_archive, check_not_logical, sniff
 
@@ -193,9 +194,10 @@ class Plan:
     memory: str = ""  # memory dump: the evidence itself (source MEMORY) or one more next to the disk image
 
     preview_only: bool = False
+    vault_mount: VaultMount | None = None
 
     def can_preview(self) -> bool:
-        return self.source == "image" and not self.memory and not self.auto_partition
+        return self.vault_mount is None and self.source == "image" and not self.memory and not self.auto_partition
 
     def acquire_job(self) -> jobs.Job | None:
         if self.source != "device":
@@ -231,12 +233,15 @@ class Plan:
             job = self.memory_job()
             assert job is not None
             return "\n".join([f"Case: {self.case} ({'new' if self.new_case else 'existing'})",
+                              *([tr("Case storage: encrypted disk image")] if self.vault_mount else []),
                               f"Examiner: {self.examiner}",
                               f"Memory dump: {self.memory}" + (f" ({mo.kind_name(kind)})" if kind else ""),
                               f"Time zone: {self.tz or 'UTC'}", "", "Commands:",
                               "  analizator " + shlex.join(job.args)])
         lines = [f"Case: {self.case} ({'new' if self.new_case else 'existing'})", f"Examiner: {self.examiner}",
                  f"Evidence: {self.image}" + (f" ({FORMAT_NAMES.get(self.kind, self.kind)})" if self.kind else "")]
+        if self.vault_mount is not None:
+            lines.insert(1, tr("Case storage: encrypted disk image"))
         if self.source == "device":
             lines.append(f"Acquire: {self.device} -> {self.image} ({self.acq_format.upper()}, verified)")
         if self.unlock:

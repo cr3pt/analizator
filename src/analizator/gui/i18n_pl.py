@@ -3,6 +3,30 @@
 from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
+    "Store the new case on an encrypted disk image (macOS)": "Zapisz nową sprawę w zaszyfrowanym obrazie (macOS)",
+    "CASE_VAULT_SETUP": ("W Narzędziu dyskowym utwórz pusty obraz typu pakiet rzadki z APFS i wybierz AES‑256. "
+                         "Otwórz obraz w Finderze, a powyżej wybierz zamontowany wolumin. "
+                         "Hasło wpisz tylko w macOS. Nie zapisuj go w Pęku kluczy, jeśli chcesz odblokowywać ręcznie. "
+                         "Obraz nie chroni istniejących dowodów ani plików zapisanych w innych miejscach."),
+    "Open Disk Utility": "Otwórz Narzędzie dyskowe",
+    "Open Disk Utility from the Applications folder.": "Otwórz Narzędzie dyskowe z katalogu Aplikacje.",
+    "Case storage: encrypted disk image": "Miejsce zapisu sprawy: zaszyfrowany obraz",
+    "Choose the mounted volume of an encrypted disk image.": "Wybierz zamontowany wolumin zaszyfrowanego obrazu.",
+    "Choose the mounted volume itself under /Volumes.": "Wybierz sam zamontowany wolumin w /Volumes.",
+    "The encrypted volume changed. Select it again.": "Zaszyfrowany wolumin się zmienił. Wybierz go ponownie.",
+    "Cannot verify the encrypted disk image with macOS.": "macOS nie potwierdził zaszyfrowanego obrazu.",
+    "An image with a separate write overlay cannot be used for an encrypted case.":
+        "Nie można użyć obrazu z osobną nakładką zapisu do zaszyfrowanej sprawy.",
+    "The case folder must be directly inside the encrypted volume.":
+        "Katalog sprawy musi się znajdować bezpośrednio w zaszyfrowanym woluminie.",
+    "This case directory already exists. Choose a new case name.":
+        "Taki katalog sprawy już istnieje. Wybierz nową nazwę.",
+    "Choose an acquisition destination inside the encrypted volume.":
+        "Wybierz miejsce zapisu akwizycji wewnątrz zaszyfrowanego woluminu.",
+    "For an encrypted case, unpack the image first inside its encrypted volume.":
+        "W przypadku zaszyfrowanej sprawy najpierw rozpakuj obraz w jej zaszyfrowanym woluminie.",
+    "This option requires macOS and must not run as administrator.":
+        "Ta opcja wymaga macOS i uruchomienia bez uprawnień administratora.",
     **LOGON_BASIS_PL,
     "Open a partition from this image": "Otwórz partycję z tego obrazu",
     "This image is already in the case. Choose which partition to open.":
@@ -212,6 +236,18 @@ PL: dict[str, str] = {
     "Bytes covered by marked clusters": "Rozmiar oznaczonych klastrów (B)",
     "Bad-cluster map unavailable": "Mapa uszkodzonych klastrów niedostępna",
     "Reason": "Powód",
+    "Reading BitLocker metadata": "Odczyt metadanych BitLockera",
+    "Remember BitLocker recovery key": "Zapamiętaj klucz odzyskiwania BitLocker",
+    "KEYCHAIN_REMEMBER": "Zapisać sprawdzony klucz BitLockera w Pęku kluczy macOS tylko dla tej sprawy i partycji? Inne aplikacje działające na odblokowanym koncie mogą mieć do niego dostęp.",
+    "KEYCHAIN_FORGET": "Usunąć zapisany klucz tej sprawy i woluminu z Pęku kluczy macOS? Bieżący widok pozostanie otwarty do końca sesji.",
+    "Could not save the key in Keychain. It remains available for this session only.":
+        "Nie udało się zapisać klucza w Pęku kluczy. Jest dostępny tylko w tej sesji.",
+    "Forget saved BitLocker key...": "Zapomnij zapisany klucz BitLocker…",
+    "Select the BitLocker partition to forget its saved key.": "Wybierz partycję BitLocker, aby usunąć jej zapisany klucz.",
+    "No matching BitLocker volume in this case.": "Brak pasującego woluminu BitLocker w tej sprawie.",
+    "No saved key was removed. Check Keychain Access.": "Nie usunięto żadnego klucza. Sprawdź aplikację Dostęp do pęku kluczy.",
+    "Saved key removed. The current view stays open until you close it.":
+        "Usunięto zapisany klucz. Bieżący widok pozostanie otwarty do zamknięcia.",
     "BADCLUS_LOGICAL_SIZE": "Ten strumień systemowy NTFS obejmuje logiczną przestrzeń woluminu. Jego rozmiar nie mówi, ile klastrów oznaczono jako uszkodzone ani czy wystąpiły błędy odczytu obrazu.",
     "CORRELATION_NOTE": "Wspólna wartość to trop. Sprawdź komputer, czas i źródła w obrębie sprawy.",
     "All modules": "Wszystkie moduły", "All ATT&CK techniques": "Wszystkie techniki ATT&CK",

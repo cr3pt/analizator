@@ -4,11 +4,12 @@
 Each page checks its fields with gui/wizard_plan when Next is pressed and shows what to fix in
 a plain-text line; Next does nothing until the page is valid. Labels are PLAIN text only.
 """
+import sys
 from pathlib import Path
 from typing import cast
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QStandardItemModel
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QStandardItemModel
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.commands_fs import printable
+from analizator.gui import case_vault
 from analizator.gui import memory_open as mo
 from analizator.gui import unpack_model as um
 from analizator.gui import wizard_plan as wp
@@ -97,6 +99,17 @@ class CasePage(Page):
         self.existing = QRadioButton(tr("Open existing case"))
         self.new.setChecked(True)
         self.fields = NewCaseFields()
+        self.vault = QCheckBox(tr("Store the new case on an encrypted disk image (macOS)"))
+        self.vault.setVisible(sys.platform == "darwin")
+        self.vault_setup = QWidget()
+        vault_layout = QVBoxLayout(self.vault_setup)
+        vault_layout.setContentsMargins(0, 0, 0, 0)
+        vault_layout.addWidget(plain(tr("CASE_VAULT_SETUP")))
+        disk_utility = QPushButton(tr("Open Disk Utility"))
+        disk_utility.clicked.connect(self._disk_utility)
+        vault_layout.addWidget(disk_utility)
+        self.vault_setup.hide()
+        self.vault.toggled.connect(self._vault_toggle)
         self.path = QLineEdit()
         self.path.setPlaceholderText(str(wp.default_case_root() / "case-2026-001.noindex"))
         existing = QWidget()
@@ -106,17 +119,37 @@ class CasePage(Page):
         self.stack = QStackedWidget()
         self.stack.addWidget(self.fields)
         self.stack.addWidget(existing)
-        self.existing.toggled.connect(lambda on: self.stack.setCurrentIndex(1 if on else 0))
+        self.existing.toggled.connect(self._case_mode)
         self.examiner = QLineEdit(examiner)
         form = QFormLayout()
         form.addRow(self.new)
         form.addRow(self.existing)
         self.body.addLayout(form)
         self.body.addWidget(self.stack)
+        self.body.addWidget(self.vault)
+        self.body.addWidget(self.vault_setup)
         tail = QFormLayout()
         tail.addRow(tr("Examiner"), self.examiner)
         self.body.addLayout(tail)
         self.finish_layout()
+
+    def _case_mode(self, existing: bool) -> None:
+        self.stack.setCurrentIndex(1 if existing else 0)
+        self.vault.setVisible(not existing and sys.platform == "darwin")
+        self.vault_setup.setVisible(not existing and self.vault.isChecked() and sys.platform == "darwin")
+
+    def _vault_toggle(self, enabled: bool) -> None:
+        self.vault_setup.setVisible(enabled and self.new.isChecked())
+        location = Path(self.fields.location.text().strip()).expanduser()
+        if enabled and location.parent != case_vault.VOLUMES:
+            self.fields.location.setText(str(case_vault.VOLUMES))
+        elif not enabled and location == case_vault.VOLUMES:
+            self.fields.location.setText(str(wp.default_case_root()))
+
+    def _disk_utility(self) -> None:
+        app = "/System/Applications/Utilities/Disk Utility.app"
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(app)):
+            self.error.setText(tr("Open Disk Utility from the Applications folder."))
 
     def _browse(self) -> None:
         if path := pick_dir(self, "Open case directory (*.noindex)", self.path.text()):
@@ -125,8 +158,16 @@ class CasePage(Page):
     def check(self) -> None:
         self.plan.new_case = self.new.isChecked()
         self.plan.examiner = wp.check_examiner(self.examiner.text())
+        self.plan.vault_mount = None
         if self.plan.new_case:
+            if self.vault.isChecked():
+                try:
+                    self.plan.vault_mount = case_vault.check_mount(self.fields.location.text())
+                except ValueError as exc:
+                    raise ValueError(tr(str(exc))) from None
             self.plan.case = wp.check_case(self.fields.path(), True)
+            if self.plan.vault_mount is not None and Path(self.plan.case).exists():
+                raise ValueError(tr("This case directory already exists. Choose a new case name."))
         else:
             self.plan.case = wp.check_case(self.path.text(), False)
             self.path.setText(self.plan.case)
@@ -229,6 +270,9 @@ class SourcePage(Page):
         """Archived image (zip, gzip, ...): unpack it and use the unpacked image."""
         from analizator.gui import unpack_flow
 
+        if self.plan.vault_mount is not None:
+            self.detected.setText(tr("For an encrypted case, unpack the image first inside its encrypted volume."))
+            return
         archive = str(Path(self.image.text().strip()).expanduser().absolute())
         try:
             fmt = um.archive_kind(archive) if self.image.text().strip() else None
@@ -279,6 +323,11 @@ class SourcePage(Page):
         else:
             p.acq_format = self.fmt.currentData()
             p.image = wp.check_device(self.device.text(), self.out.text(), p.acq_format)
+            if p.vault_mount is not None:
+                try:
+                    p.image = case_vault.check_output(p.image, p.vault_mount)
+                except ValueError as exc:
+                    raise ValueError(tr(str(exc))) from None
             p.device = self.device.text().strip()
             p.e01_meta = {k: e.text().strip() for k, e in self.meta.items()} if p.acq_format == "e01" else {}
             self.out.setText(p.image)

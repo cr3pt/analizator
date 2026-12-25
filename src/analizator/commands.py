@@ -3,6 +3,7 @@ import argparse
 import getpass
 import json
 import sqlite3
+import stat
 import sys
 import time
 from contextlib import suppress
@@ -28,14 +29,22 @@ _CSV_TOKENS = {"sha-1", "sha1", "md5", "sha-256", "sha256"}
 class Case:
     """Case directory: case.db + audit.jsonl (SPEC 4.3: must not be indexed by Spotlight)."""
 
-    def __init__(self, path: str, examiner: str | None, allow_indexing: bool) -> None:
+    def __init__(self, path: str, examiner: str | None, allow_indexing: bool, *,
+                 expected_directory: tuple[int, int] | None = None) -> None:
         p = Path(path)
         if sys.platform == "darwin" and not p.resolve().name.endswith(".noindex") and not allow_indexing:
             raise ValueError(
                 "on macOS the case directory name must end with .noindex so Spotlight skips it "
                 "(or pass --allow-indexing)"
             )
-        private_directory(p)
+        if expected_directory is None:
+            private_directory(p)
+        else:
+            # The encrypted-case wizard already created this exact directory on a mounted volume.
+            # Do not recreate any missing parent if the volume disappears.
+            existing = p.lstat()
+            if not stat.S_ISDIR(existing.st_mode) or (existing.st_dev, existing.st_ino) != expected_directory:
+                raise ValueError("The encrypted volume changed. Select it again.")
         private_file(p / ".metadata_never_index")
         self.dir = p
         self.examiner = examiner or _os_user()

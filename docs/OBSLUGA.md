@@ -37,6 +37,55 @@ zero. Wynik nie ocenia kondycji dysku i nie jest liczbą błędów odczytu podcz
 na oryginale. Jeśli widać tylko metaplik i katalogi systemowe, sprawdź najpierw, czy wybrano
 właściwą partycję i czy nie są włączone filtry. Sam wpis `$BadClus:$Bad` nie dowodzi uszkodzenia.
 
+### Zaszyfrowana nowa sprawa na macOS
+
+1. W [Narzędziu dyskowym Apple](https://support.apple.com/pl-pl/guide/disk-utility/dskutl11888/mac)
+   wybierz **Plik → Nowy obraz → Pusty obraz**. Ustaw format **APFS**,
+   **AES‑256** i zapisywalny **pakiet rzadki** (*sparse bundle*). Dobierz limit
+   pojemności do materiału. Użyj długiego, unikalnego hasła. Hasło wpisujesz
+   tylko w oknie macOS. Nie zapisuj go w Pęku kluczy, jeśli chcesz odblokowywać ręcznie.
+2. Otwórz obraz w Finderze. W kreatorze Analizatora zaznacz
+   **Zapisz nową sprawę w zaszyfrowanym obrazie (macOS)** i w polu **Zapisz w katalogu**
+   wskaż zamontowany wolumin pod `/Volumes`, nie plik `.sparsebundle`.
+   Analizator sprawdza, czy macOS identyfikuje to montowanie jako obraz szyfrowany;
+   wariant AES wybiera się w Narzędziu dyskowym. Przy braku potwierdzenia nie ma
+   zapisu do innego katalogu.
+3. Po zakończeniu pracy zamknij Analizator i wysuń wolumin w Finderze.
+   Przy następnym użyciu odblokuj obraz i otwórz istniejący katalog sprawy.
+   Kopię zapasową rób z zamkniętego, zaszyfrowanego pakietu.
+
+Chronione na dysku są pliki zapisane **wewnątrz** obrazu, np. baza sprawy,
+notatki, audyt i katalogi wyników tworzone wewnątrz sprawy. Nie jest to
+szyfrowanie pamięci, plików tymczasowych systemu, dowodów przechowywanych
+gdzie indziej ani eksportów skierowanych poza wolumin. Jeśli chcesz chronić
+również materiał źródłowy, rozpakowane kopie lub osobne raporty, zapisuj je
+w zaszyfrowanym miejscu. Kreator wymaga takiego miejsca dla nowej akwizycji.
+Podczas otwarcia obraz jest dostępny dla zalogowanego użytkownika.
+Opcja nie przenosi i nie szyfruje istniejących spraw.
+
+Próba odbiorowa na macOS, bez prawdziwych materiałów: utwórz testowy pakiet
+AES‑256 oraz zwykły obraz bez szyfrowania. Drugi musi zostać odrzucony. Na pierwszym
+utwórz sprawę, zamknij ją i wysuń obraz. Sprawdź, że ponowne otwarcie prosi o hasło,
+a po ponownym zamontowaniu baza i pliki wynikowe nadal są w zamontowanym obrazie. Wysunięcie
+obrazu między krokami kreatora a utworzeniem sprawy ma zakończyć się błędem bez
+zapisu do innego katalogu.
+
+### Zapamiętanie klucza odzyskiwania BitLocker na macOS
+
+Po pierwszym poprawnym otwarciu zarejestrowanej partycji kluczem odzyskiwania Analizator
+zapyta, czy zapisać ten klucz w **Pęku kluczy macOS**. Po zgodzie otworzy ponownie ten sam
+wolumin w tej samej sprawie bez wpisywania klucza w Analizatorze. macOS może nadal poprosić
+o odblokowanie Pęku kluczy lub potwierdzenie dostępu. Klucz nie jest zapisywany w plikach
+sprawy, logu ani raporcie i nie jest przenoszony wraz z kopią sprawy. Zmiana plików obrazu,
+ścieżki sprawy lub komputera może wymagać ponownego wprowadzenia klucza.
+
+Wybierz **Sprawa → Zapomnij zapisany klucz BitLocker**, aby usunąć zapis dla wybranej
+partycji. Bieżące odblokowanie trwa do zamknięcia widoku. Wpisy można także usunąć
+w aplikacji **Dostęp do pęku kluczy**, wyszukując `analizator · BitLocker`.
+Zapamiętywanie dotyczy kluczy odzyskiwania BitLocker, nie klucza szyfrowania sprawy,
+plików .BEK ani innych typów haseł. Pęk kluczy chroni dane w spoczynku, ale nie zastępuje
+ochrony odblokowanego konta systemowego.
+
 ## 2. Wybierz detektory
 
 W kreatorze lub po otwarciu wolumenu wybierz **Skanuj**. Dla historii przeglądarek pozostaw zaznaczone `browsers`, dla historii powłoki `shellhistory`, dla mechanizmów autostartu macOS `launchd`. W przykładzie użyto domyślnego zestawu bez dodatkowych baz.

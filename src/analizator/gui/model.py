@@ -120,12 +120,16 @@ class Session:
         self.fs_type = ""
         self.partition_index: int | None = None  # resolved index of the opened partition
 
+    def bitlocker_metadata(self, index: int | None) -> tuple[int, dict[str, Any]]:
+        """Read only the selected partition's public metadata without passing a volume key."""
+        part = resolve_partition(self.img, index, self.partitions)
+        return part.index, WorkerFs(self.img, part).bitlocker_info()
+
     def bitlocker_ids(self, index: int | None) -> str:
         """Read only the selected partition's public metadata without passing a volume key."""
         from uuid import UUID
 
-        part = resolve_partition(self.img, index, self.partitions)
-        meta = WorkerFs(self.img, part).bitlocker_info()
+        _, meta = self.bitlocker_metadata(index)
         ids = []
         records = meta.get("protectors")
         if not isinstance(records, list):

@@ -7,8 +7,10 @@ failure; what was done so far stays in the case.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
+from analizator.gui.case_vault import check_output, prepare_new_case
 from analizator.gui.i18n import tr
 from analizator.gui.wizard_plan import MEMORY, Plan
 
@@ -22,12 +24,26 @@ def execute(win: MainWindow, plan: Plan) -> bool:
     if not plan.auto_partition and plan.source != MEMORY:
         win.planned_source = (plan.image, plan.partition, plan.volume)
     try:
-        return _execute(win, plan)
+        if plan.vault_mount is not None:
+            if not plan.new_case or plan.preview_only:
+                raise ValueError("Encrypted destination is only for a new case.")
+            if plan.source == "device":
+                plan.image = check_output(plan.image, plan.vault_mount)
+        protect = prepare_new_case(plan.case, plan.vault_mount) if plan.vault_mount is not None else nullcontext()
+        with protect as expected:
+            return _execute(win, plan, expected)
+    except (OSError, ValueError) as exc:
+        if plan.vault_mount is None:
+            raise
+        win._error(tr(str(exc)))
+        return False
     finally:
         win.planned_source = None
+        if plan.unlock and plan.unlock.kind == "recovery" and win.unlocks.get(plan.image) is plan.unlock:
+            win.unlocks.pop(plan.image, None)
 
 
-def _execute(win: MainWindow, plan: Plan) -> bool:
+def _execute(win: MainWindow, plan: Plan, expected: tuple[int, int] | None = None) -> bool:
     if plan.preview_only and (not plan.can_preview() or win.case is not None):
         win._error(tr("PREVIEW_ONLY"))
         return False
@@ -45,7 +61,11 @@ def _execute(win: MainWindow, plan: Plan) -> bool:
         win.tabs.setCurrentWidget(win.files)
         win.status.setText(f"{tr('PREVIEW_ONLY')} · {win.status.text()}")
         return True
-    if not (win.new_case(plan.case) if plan.new_case else win.open_case(plan.case)):
+    if expected is not None:
+        opened = win.new_case(plan.case, expected_directory=expected)
+    else:
+        opened = win.new_case(plan.case) if plan.new_case else win.open_case(plan.case)
+    if not opened:
         return False
     if plan.source == MEMORY:  # a memory dump alone: memory scan in the background (T-059h)
         return win.memory.add_dump(plan.memory) == 0
