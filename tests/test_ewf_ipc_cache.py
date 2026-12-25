@@ -72,3 +72,65 @@ class EwfCache(unittest.TestCase):
         self.assertFalse(self.pages)
         self.channel.read.side_effect = data
         self.assertEqual(self.blob.pread(11, BASE), data(BASE, 11, 0))
+
+
+def test_larger_bounded_cache_reuses_bytes_across_repeated_walk():
+    from analizator.scan_resources import cache_budget, ewf_cache_bytes
+
+    b = cache_budget(2 << 30, 8 << 30)
+    assert b == 512 << 20
+    # Keep the full existing index when memory is available.
+    assert ewf_cache_bytes(b, 384 << 20) == 128 << 20
+    assert ewf_cache_bytes(b) == 512 << 20
+    assert ewf_cache_bytes(cache_budget(2 << 30, 10 << 20), 8 << 20) == 8 << 20
+    assert ewf_cache_bytes(0) == 256 << 10
+
+    def trace(capacity):
+        channel = Mock()
+        channel.read.side_effect = data
+        blob = _EwfBlob(channel, 0, 320 * PAGE, OrderedDict(), capacity)
+        for _ in range(2):
+            for i in range(320):
+                offset = i * PAGE + 29
+                assert blob.pread(64, offset) == data(offset, 64, 0)
+        return channel.read.call_count
+
+    assert trace(_EwfBlob.CAPACITY) == 640
+    assert trace(ewf_cache_bytes(b) // PAGE) == 320
+
+
+def test_worker_applies_extra_cache_only_to_ewf_scan_and_hash(monkeypatch):
+    from pathlib import Path
+
+    import pytest
+
+    from analizator.contracts.types import Partition
+    from analizator.fsbackend import WorkerFs
+    from analizator.isolated import IsolatedImage
+    from analizator.worker import supervisor
+    from analizator.worker.tasks.fs import TaskParamsError, validate
+
+    pytest.importorskip("pyewf")
+    captured = []
+    monkeypatch.setattr("analizator.scan_resources.available_memory", lambda: 8 << 30)
+
+    def fake_run(*args, params, **kwargs):
+        captured.append(validate(params))
+        return supervisor.WorkerResult("ok")
+
+    monkeypatch.setattr(supervisor, "run_worker", fake_run)
+    path = Path(__file__).parent / "data/ext2.E01"
+    with IsolatedImage(str(path), "e01") as image:
+        fs = WorkerFs(image, Partition(0, 0, 123, "none", ""))
+        fs.digests(123, lambda _: None, count_first=False)
+        fs.scan(["signatures"], lambda _: None)
+        fs.scan(["signatures"], lambda _: None, streaming=True)
+        fs.probe()
+    digest, scan, streaming, probe = captured
+    assert digest["ewf_cache_bytes"] == 512 << 20
+    assert (scan["index_bytes"], scan["ewf_cache_bytes"]) == (384 << 20, 128 << 20)
+    assert (streaming["index_bytes"], streaming["ewf_cache_bytes"]) == (0, 16 << 20)
+    assert "ewf_cache_bytes" not in probe
+    for changes in ({"ewf_cache_bytes": True}, {"ewf_cache_bytes": 1 << 30}, {"op": "probe"}):
+        with pytest.raises(TaskParamsError):
+            validate({**digest, **changes})

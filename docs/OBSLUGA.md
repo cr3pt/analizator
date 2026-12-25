@@ -130,6 +130,8 @@ To opcja kolejności, a nie skrót do całego skanu:
 
 Skanowanie wstępne nie zlicza osobno wpisów przed pracą. Pokazuje etap i liczbę
 przetworzonych wpisów, a nie procent ani przewidywany czas do końca.
+Przy odczycie E01 i Ex01 wielkość bufora segmentów zależy od dostępnego RAM-u
+i limitu procesu. Bufor rośnie tylko w miarę odczytu i zachowuje ostatnio używane bloki, nie ładuje całego obrazu do pamięci.
 Zwykłe limity i błędy odczytu nadal obowiązują. Jeśli lista plików do odłożenia
 przekroczy 524 288 wpisów, skan zgłasza to i sprawdza wszystkie pliki w pierwszym
 przebiegu. Odczyty metadanych i obliczanie skrótów nie są skanem detektorów;
