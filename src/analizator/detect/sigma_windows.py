@@ -69,6 +69,15 @@ def _categories(eid: int | None, provider: str, channel: str) -> set[str]:
     return set()
 
 
+def sigma_source_text(d: dict[str, Any]) -> dict[str, Any]:
+    """Use known original spacing, not other Chainsaw-specific scalar conversions."""
+    raw = d.get("fields") or {}
+    replacements = {key: value for key, value in (d.get("tau_data") or {}).items()
+                    if isinstance(value, str) and isinstance(raw.get(key), str)
+                    and value != raw[key] and value.strip() == raw[key]}
+    return {**d, "fields": {**raw, **replacements}} if replacements else d
+
+
 def to_fields(d: dict[str, Any]) -> tuple[set[str], set[str], dict[str, Any]]:
     """(services, categories, fields) of one evtx_event artifact's data."""
     channel, provider = str(d.get("channel", "")).lower(), str(d.get("provider", "")).lower()

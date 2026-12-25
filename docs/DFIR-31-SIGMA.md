@@ -38,7 +38,7 @@ binarki; zaufane pochodzenie samej binarki należy zweryfikować skrótem archiw
 Oba dekodery muszą odczytać wszystkie 10 rekordów (31791–31800). Każda reguła
 jest ładowana i uruchamiana osobno, a identyczność trafień porównywana po
 numerze rekordu z zachowaniem liczby powtórzeń, nie tylko liczby alertów.
-Kod 1 oznacza wykrytą rozbieżność, również udokumentowaną poniżej.
+Kod 1 oznacza wykrytą rozbieżność. Tabela poniżej zachowuje wyniki bazowe sprzed DFIR-33.
 
 ## Wynik
 
@@ -55,9 +55,19 @@ Wszystkie sześć reguł przechodzi oba parsery; odrzucenie ładowania jest
 raportowane oddzielnie od braku trafienia. Różnica w ostatnich dwóch próbach
 występuje **przed dopasowaniem**: Chainsaw zwraca `Advapi` z dwiema końcowymi
 spacjami, natomiast Analizator przekazuje Sigma wartość po przycięciu.
-Dlatego nie jest to podstawa do zmiany ogólnej semantyki porównywania tekstu w
-Sigma. DFIR-33 może naprawić zachowanie w projekcji, nie zmieniając treści
-wyświetlanej w tabeli.
+### DFIR-33: poprawka i powtórzenie porównania
+
+Dla zwykłych reguł Sigma w silniku EVTX używamy zachowanych odstępów, jeżeli
+dekoder zapisał oryginalną wartość i jej skrócenie odpowiada dotychczasowemu
+polu. Nie zmieniamy sposobu porównywania tekstu, widoku rekordu, reguł
+w formacie natywnym Hayabusa ani wyników wcześniejszych uruchomień. Starszy
+rekord bez zachowanych danych nadal korzysta z dostępnego pola.
+
+Po poprawce rzeczywisty Chainsaw 2.18.1 i Analizator dały **6/6 zgodnych prób**:
+oba odrzuciły `"Advapi"`, zwróciły 31794 i 31799 dla `"Advapi  "`
+i nie zwróciły wyniku dla brakującego pola. Dotychczas zapisane trafienia
+pozostają historią; uruchom porównanie w nowej sprawie, by ocenić wyłącznie
+wyniki aktualnego kodu.
 
 Zakres: jeden jawny plik Security i sześć celowo wąskich reguł. Wynik nie
 dowodzi zgodności z całą specyfikacją, produkcyjnymi zestawami reguł, innymi
