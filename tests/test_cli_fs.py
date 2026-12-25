@@ -184,7 +184,7 @@ def test_timeline_csv_json_force_tz_and_audit(blank, factory, tmp_path, capsys):
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == (
         "timestamp,macb,source,kind,path,detail,timestamp_utc,source_time,source_time_utc,source_zone_status,"
-        "timestamp_basis,timestamp_precision_ns,source_precision_ns"
+        "timestamp_basis,timestamp_precision_ns,source_precision_ns,evtx_record_status"
     )
     assert any(",fs,macb,/readme.txt," in x and x.startswith("1970-01-01T01:00:04") for x in lines)
     assert any(",detect.signature,extension_mismatch,/docs/report.pdf," in x for x in lines)

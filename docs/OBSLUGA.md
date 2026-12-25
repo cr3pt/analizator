@@ -110,6 +110,19 @@ odczytany z aktywnej części dziennika od zapisu odzyskanego z wolnego miejsca 
 Gdy czytnik nie zapisał tej informacji, status jest nieznany. To pochodzenie zapisu, nie
 potwierdzenie autentyczności ani zmiana warunków korelacji. Eksport CSV/JSON przechowuje
 `evtx_record_status` (`active`, `recovered`, `unknown`; brak wartości dla innych typów rekordów).
+
+### Rekordy źródłowe korelacji
+
+W **Logowaniach sieciowych** wybierz sesję, możliwe przejście między hostami, trafienie reguły
+EVTX albo pozostały alert. **Rekordy źródłowe** pokazują wszystkie zapisane odnośniki, nie tylko
+najnowsze zdarzenie. Identyfikatory brakujących rekordów są wypisane osobno. **Pokaż rekord
+źródłowy** otwiera szczegóły nawet wtedy, gdy oś czasu ma włączone filtry. W Logowaniach i
+Powiązaniach **Pokaż dowód źródłowy** wyświetla wpis z rejestru sprawy bez otwierania obrazu.
+
+Nowy skan wiąże EVTX z wpisem tylko wtedy, gdy ścieżka skanowanego obrazu ma dokładnie jedną
+rejestrację w sprawie. To pochodzenie zapisu, nie ponowna weryfikacja bajtów. Wpis pozostaje
+widoczny po odłączeniu obrazu; starsze rekordy bez zapisanego powiązania nie są dopasowywane
+na podstawie nazwy dziennika ani aktualnie otwartego obrazu.
 FILETIME ma jednostkę 100 ns; pole **TimeCreated** i zapasowy czas z nagłówka
 rekordu EVTX są rozróżniane w nowo odczytanych zapisach. Nie oznacza to,
 że zegar był tak dokładny. Dla źródła tekstowego rozdzielczość wynika

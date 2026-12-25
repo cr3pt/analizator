@@ -13,8 +13,10 @@ from analizator.artifacts.evtx_file import CHUNK, CHUNK_MAGIC, FILE_MAGIC, HEADE
 from analizator.audit import verify
 from analizator.casedb import CaseDB
 from analizator.cli import main
-from analizator.contracts.types import FileEntry, Partition
+from analizator.commands import Case
+from analizator.contracts.types import FileEntry, ImageInfo, Partition
 from analizator.fsbackend import InProcessFs
+from analizator.gui.casedata import CaseView, registered_evtx_evidence
 
 LOG = "/Windows/System32/winevt/Logs/Security.evtx"
 GUID = "{539BB68A-379F-43E3-9A79-266E25C38067}"
@@ -152,6 +154,14 @@ def test_correlate_multihost_case(tmp_path, capsys, monkeypatch, ambiguous):
         paths[host] = source
         digests[source] = hashlib.sha256(data).digest()
     case = tmp_path / "multihost.noindex"
+    setup = Case(str(case), "synthetic examiner", False)
+    try:
+        registered = {host: setup.db.add_evidence(ImageInfo(str(path), path.stat().st_size, "raw"))
+                      for host, path in paths.items()}
+        other = paths["other"]
+        setup.db.add_evidence(ImageInfo(str(other), other.stat().st_size, "raw"))
+    finally:
+        setup.close()
     flags = [f"--no-{name}" for _, name in commands_fs.SCAN_DETECTORS if name != "evtx"]
     expected = {"files": 1, "other": 1, "jump": 3, "jump2": 2}
 
@@ -177,6 +187,16 @@ def test_correlate_multihost_case(tmp_path, capsys, monkeypatch, ambiguous):
     assert len(events) == sum(expected[host] for host in paths)
     refs = {(r["data"]["computer"].lower(), r["data"]["record_id"]): r for r in events}
     assert len({r["data"]["scan_source"] for r in events}) == len(paths)
+    view = CaseView(str(case))
+    gui = {row["id"]: row for row in view.artifacts()}
+    for (host, _), record in refs.items():
+        linked = registered_evtx_evidence(gui[record["id"]], view.evidence())
+        if host == "other":
+            assert linked is None  # Two registrations, never select the newest by guess.
+        else:
+            assert linked is not None and linked.id == registered[host] and linked.path == str(paths[host])
+            assert str(paths[host]) not in gui[record["id"]]["detail"]
+
     assert refs["files", 1]["data"]["record_offset"] == refs["other", 1]["data"]["record_offset"]
     assert refs["files", 1]["timestamp_ns"] == refs["other", 1]["timestamp_ns"]
     assert refs["files", 1]["source_path"] == refs["other", 1]["source_path"] == LOG

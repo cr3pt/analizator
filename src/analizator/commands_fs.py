@@ -356,6 +356,13 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             source = [a.image, [fingerprint(m) for m in members], part.index, part.offset, part.length,
                       getattr(a, "volume", 0), getattr(a, "snapshot", None), getattr(a, "shadow", None)]
             source_id = hashlib.sha256(json.dumps(source).encode()).hexdigest()
+            # Record the observed scan target and an unambiguous registration, not a byte verification.
+            registrations = [ev["id"] for ev in case.db.list_evidence() if ev["path"] == a.image]
+            evidence_id = registrations[0] if len(registrations) == 1 else None
+            scan_origin = {"partition": part.index, "volume": source[5], "snapshot": source[6], "shadow": source[7],
+                           "evidence_id": evidence_id,
+                           "path_key": hashlib.sha256(a.image.encode("utf-8", "surrogatepass")).hexdigest()
+                           if evidence_id is not None else None}
             inputs = [*source, dets, fingerprint(a.hashdb) if hdb else None, rules[1] if rules else None,
                       [clam[1], fingerprint(clam[1]["dir"])] if clam else None, _sandbox(a), audit_details(a)]
             if skipped:
@@ -445,7 +452,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             def store(name: str) -> Callable[[Artifact], None]:
                 def sink(art: Artifact) -> None:
                     if art.module == "windows.evtx" and art.kind == "evtx_event":
-                        art = replace(art, data={**art.data, "scan_source": source_id})
+                        art = replace(art, data={**art.data, "scan_source": source_id, "scan_origin": scan_origin})
                     job.stage(art)
                     counts[name] += 1
                     severity[str(art.data.get("severity", "-"))] += 1

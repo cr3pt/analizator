@@ -14,6 +14,7 @@ from analizator.gui.tables import FilterTable
 
 class Relations(QSplitter):
     locate = Signal(object)
+    evidence_requested = Signal(object)
 
     def __init__(self) -> None:
         super().__init__(Qt.Orientation.Vertical)
@@ -34,6 +35,10 @@ class Relations(QSplitter):
         self.jump.setEnabled(False)
         self.jump.clicked.connect(self._jump)
         self.members.toolbar.addWidget(self.jump)
+        self.evidence = QPushButton(tr("Show source evidence"))
+        self.evidence.setEnabled(False)
+        self.evidence.clicked.connect(self._evidence)
+        self.members.toolbar.addWidget(self.evidence)
         self.groups.view.selectionModel().selectionChanged.connect(self._group)
         self.groups.model.modelReset.connect(self._group)
         self.members.view.selectionModel().selectionChanged.connect(self._selection)
@@ -104,6 +109,13 @@ class Relations(QSplitter):
     def _selection(self) -> None:
         selected = self.members.selected()
         self.jump.setEnabled(selected is not None and selected["ts_ns"] is not None)
+        self.evidence.setEnabled(selected is not None and
+                                 (selected.get("module"), selected.get("kind")) == ("windows.evtx", "evtx_event"))
+
+    def _evidence(self) -> None:
+        selected = self.members.selected()
+        if selected and (selected.get("module"), selected.get("kind")) == ("windows.evtx", "evtx_event"):
+            self.evidence_requested.emit(selected)
 
     def _jump(self) -> None:
         selected = self.members.selected()

@@ -12,8 +12,8 @@ from zoneinfo import available_timezones
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QTabWidget
 
 from analizator.gui import jobs
-from analizator.gui.case_panel import label
-from analizator.gui.casedata import load_timeline
+from analizator.gui.case_panel import EvidenceLocations, label
+from analizator.gui.casedata import evtx_scan_origin, load_timeline, registered_evtx_evidence
 from analizator.gui.dashboard import Dashboard
 from analizator.gui.datefilter_bar import DateFilterBar
 from analizator.gui.dialogs import ask_text, message, pick_save
@@ -48,6 +48,7 @@ class CaseTabs:
         self.logons = Logons(win)
         self.relations = Relations()
         self.relations.locate.connect(self.locate_event)
+        self.relations.evidence_requested.connect(self.show_record_evidence)
         self.relations.members.opener = lambda row, key: self.win.open_row(self.relations.members, row, key)
         self.dashboard.opener = lambda row, key: self.win.open_row(self.dashboard, row, key)
         self.dates = DateFilterBar(lambda: self.win.tz)  # T-063c: also narrows the artifacts
@@ -98,6 +99,24 @@ class CaseTabs:
                 self.timeline.view.scrollTo(self.timeline.model.index(i, 0))
                 return
         message(self.win, tr("Event hidden by timeline filters."))
+
+    def show_record_evidence(self, row: dict) -> None:
+        case = self.win.case
+        if case is None:
+            return
+        try:
+            target = registered_evtx_evidence(row, case.evidence())
+        except ERRORS as exc:
+            message(self.win, str(exc))
+            return
+        if target is None:
+            hint = ("No matching evidence registration for this scan." if evtx_scan_origin(row)
+                    else "This record has no saved link to the evidence scanned.")
+            message(self.win, tr(hint))
+            return
+        dialog = EvidenceLocations(self.win, [target])
+        dialog.exec()
+        dialog.deleteLater()
 
     # -- time zone and range ------------------------------------------------------------------
     def set_tz(self, tz: str) -> bool:

@@ -380,6 +380,10 @@ class MainWindow(QMainWindow):
     def open_row(self, table: FilterTable, row: dict, key: str) -> None:
         """Double click: the Path cell previews the file in a new window (a directory: selects it in Files);
         any other cell (or a missing file) shows its full text."""
+        if (row.get("module"), row.get("kind")) == ("windows.evtx", "evtx_event"):
+            # A pathname inside EVTX's evidence can also exist in another currently open image.
+            table.show_text(row, key)
+            return
         path = str(row.get("path", ""))
         if key == "path" and (self.files.open_window(path) or self.show_file(path)):
             return

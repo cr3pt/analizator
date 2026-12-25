@@ -83,16 +83,16 @@ class TestWindowsSessions(TestCase):
     def test_source_rows_and_routes(self):
         import json
 
-        from analizator.gui.logon_model import derived_route, source_rows
+        from analizator.gui.logon_model import derived_route, source_refs, source_rows
 
         results = correlate([event(1, 4624), use(2), target(3), event(4, 4634)])
-        rows = [{"id": i, "module": "windows.evtx"} for i in [3, 4, 1, 2]]
+        rows = [{"id": i, "module": "windows.evtx", "kind": "evtx_event"} for i in [3, 4, 1, 2]]
         for art, code in ((results.sessions[0], -1), (results.alerts[0], -2)):
             row = {"module": art.module, "kind": art.kind, "detail": json.dumps(art.data)}
             route = derived_route(row)
             assert route is not None
             self.assertEqual(route[-1], code)
-            self.assertEqual([x["id"] for x in source_rows(row, rows)], art.data["artifact_ids"])
+            self.assertEqual([x["id"] for x in source_rows(source_refs(row), rows)], art.data["artifact_ids"])
 
     def test_duplicate_export_of_same_4648(self):
         step = use(2)

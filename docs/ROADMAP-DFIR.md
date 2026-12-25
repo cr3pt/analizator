@@ -40,7 +40,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **21** [Czas oryginalny, UTC i strefa źródła](OBSLUGA.md#czas-w-artefaktach-i-na-osi) są rozdzielone w GUI oraz eksporcie; klasyczny syslog i authlog nie otrzymują zgadywanej strefy.
 - [x] **22** [Podstawa daty i rozdzielczość](OBSLUGA.md#czas-w-artefaktach-i-na-osi) są jawne w szczegółach i eksporcie; prawdziwa epoka odróżnia się od braku czasu.
 - [x] **23** [Aktywny, odzyskany lub nieznany status EVTX](OBSLUGA.md#czas-w-artefaktach-i-na-osi) jest widoczny w Artefaktach, na osi, w Powiązaniach i w eksporcie CSV/JSON.
-- [ ] **24** Z widoku korelacji prowadź do każdego źródłowego rekordu i dowodu, nie tylko do najnowszego zdarzenia.
+- [x] **24** [Z wyniku korelacji do każdego zapisanego rekordu EVTX i jego dowodu](OBSLUGA.md#rekordy-źródłowe-korelacji); brakujące odnośniki są jawne.
 - [ ] **25** Pokaż przesłanki i warunki, które nie mogły zostać sprawdzone, dla istniejących reguł korelacji logowań.
 - [ ] **26** Uzupełnij regresję o niespójny zegar i nieznaną strefę; wynik nie łączy hostów wyłącznie na podstawie IP, konta lub czasu.
 - [ ] **27** Pokaż pokrycie źródłowe: przedział logów, kanały i brakujące materiały rozdzielone według źródeł, nie według samej nazwy komputera.
