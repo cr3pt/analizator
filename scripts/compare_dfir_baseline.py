@@ -135,9 +135,9 @@ def main():
     with gzip.open(ROOT / "tests/data/ext4.raw.gz", "rb") as fixture:
         media = fixture.read(4194305)
     check(len(media) == 4194304 and hashlib.sha256(media).hexdigest() == IMAGE_SHA, "Wrong test fixture")
-    with tempfile.TemporaryDirectory(prefix="analizator-dfir-60-") as temp:
-        expected = scenario(base, Path(temp) / "baseline", media, sandbox)
-        current = scenario(ROOT, Path(temp) / "current", media, sandbox)
+    with tempfile.TemporaryDirectory(prefix="analizator-dfir-60-", suffix=".noindex") as temp:
+        expected = scenario(base, Path(temp).resolve() / "baseline.noindex", media, sandbox)
+        current = scenario(ROOT, Path(temp).resolve() / "current.noindex", media, sandbox)
     print("Baseline:", json.dumps(expected, sort_keys=True))
     print("Current: ", json.dumps(current, sort_keys=True))
     check(expected == current, "Semantic output changed; inspect both results before approving")
