@@ -481,13 +481,14 @@ class WorkerFs:
         self.digest_workers = config.workers
         errors = run_ordered(workers=config.workers, max_size=max_size, walk=walk, digest=digest,
                              sink=sink, progress=on_progress)
-        self.fs_type = walker.fs_type
+        self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         return errors
 
     def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
                 on_progress: ProgressSink | None = None, *, count_first: bool = True) -> list[str]:
         self.digest_workers = 1
-        if (not count_first and path == "/" and self._sandbox and not self._unlock
+        if (not count_first and path == "/" and self._sandbox
+                and (self._unlock is None or self._unlock[0] in ("password", "recovery", "bek"))
                 and self._shadow is None and self._snapshot is None and not self._volume):
             from pathlib import Path
 
@@ -497,7 +498,9 @@ class WorkerFs:
             # Do not parallelize a live block device. File-backed formats all use the same
             # partition and worker interface; they differ only in their decoder.
             config = plan(self._part.length, self._limits.memory_bytes)
-            if config is not None and (isinstance(self._img, IsolatedImage) or Path(self._img.info().path).is_file()):
+            file_image = (self._img.kind != "encrypted-dmg" if isinstance(self._img, IsolatedImage)
+                          else config is not None and Path(self._img.info().path).is_file())
+            if config is not None and file_image:
                 return self._digests_parallel(max_size, sink, on_progress, config)
         return self._run({"op": "digests", "max_size": max_size, "path": path, "count_first": count_first},
                          on_artifact=sink, on_progress=on_progress)

@@ -69,3 +69,23 @@ def test_parallel_silent_omission_is_not_a_complete_scan():
 
     with pytest.raises(ValueError, match="silently omitted"):
         run_ordered(workers=4, max_size=3, walk=walk, digest=digest, sink=lambda _: None)
+
+
+def test_bitlocker_key_does_not_force_serial_digest(monkeypatch, tmp_path):
+    from analizator import parallel_digests
+    from analizator.contracts.types import Partition
+    from analizator.fsbackend import WorkerFs
+    from analizator.imageio.raw import RawImage
+
+    image = tmp_path / "synthetic.raw"
+    image.write_bytes(b"synthetic test input")
+    requested = []
+    config = parallel_digests.Plan(4, 1 << 30)
+    monkeypatch.setattr(parallel_digests, "plan", lambda *_: config)
+    with RawImage(str(image)) as raw:
+        for kind in ("recovery", "password", "bek", "veracrypt"):
+            fs = WorkerFs(raw, Partition(0, 0, MIN_VOLUME, "none", ""), unlock=(kind, "test"))
+            monkeypatch.setattr(fs, "_digests_parallel", lambda *_, method=kind: requested.append(method) or [])
+            monkeypatch.setattr(fs, "_run", lambda *_, **_kw: [])
+            assert fs.digests(1, lambda _: None, count_first=False) == []
+    assert requested == ["recovery", "password", "bek"]
