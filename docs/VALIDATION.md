@@ -33,7 +33,7 @@ po zakończeniu polecenia.
 | Host | Potwierdzone | Poza potwierdzeniem |
 | --- | --- | --- |
 | Linux x86-64, Python 3.15.3 | Budowa koła, instalacja w świeżym środowisku i `--version`; 33 testy instalatora, profilu i ścieżek (5 natywnych Seatbelt pominiętych) | Próba qcow2 zatrzymała się przed odczytem: `landlock_create_ruleset(version)`, errno 38. Nie uruchomiono bez izolacji. |
-| macOS | Próby użytkownika niżej | Współczesny pełny przebieg na czystej instalacji wymaga wyniku natywnego. |
+| macOS 15.8.3 arm64, Python 3.15.3 | [#373, natywny przebieg CI][dfir55]: czysta instalacja koła, worker Seatbelt, eksport, raport i audyt na małym qcow2/ext2. | Natywny GUI, Intel, macOS 27, E01/AD1, inne systemy plików i próby z ograniczonym dyskiem nie były częścią tego wykonania. |
 | Windows 11 / NTFS | Testy jednostkowe zasad ścieżek | Wciąż wymagany natywny scenariusz NTFS (DFIR-54). |
 
 ### Stan macOS
@@ -42,10 +42,13 @@ po zakończeniu polecenia.
   poprawkach pakietu i Seatbelt (#319) oraz sprawdził podgląd mapy klastrów
   NTFS na partycji 9 TechHive (#343). To potwierdza te przypadki, nie pełny
   skan obrazu ani działanie wersji z bieżącego `main`.
-- **Bieżąca próba czystej instalacji / Seatbelt / eksportu:** środowisko CI
-  przewidziano na macOS arm64; zaliczenie wymaga pełnego przebiegu, nie samego
-  startu workflow lub instalacji. Brak potwierdzonego wyniku bieżącej próby
-  nie jest zaliczeniem DFIR-55.
+- **Bieżąca próba czystej instalacji / Seatbelt / eksportu:** 25 grudnia 2026
+  [GitHub Actions][dfir55] uruchomił scenariusz na macOS 15.8.3 arm64
+  (Python 3.15.3, `uv 0.13.15`). Sprawdzono rzeczywisty odczyt i skan
+  qcow2/ext2, 116-bajtowy eksport z prawami `0400` do sprawy `.noindex`,
+  SHA-256 pliku i manifestu, raport JSON, audyt oraz identyczną sumę
+  wejściowego obrazu przed i po. To natywny test CLI na runnerze, nie próba
+  GUI ani test na komputerze użytkownika.
 - **Osobne próby:** `tests/test_sandbox_macos.py` zawiera testy profilu oraz
   testy warunkowane `sys.platform == "darwin"`; na Linuksie te drugie są
   pomijane. `tests/test_mac_samples.py` używa obrazów utworzonych na macOS,
@@ -53,6 +56,8 @@ po zakończeniu polecenia.
 - Windows/NTFS, Linux/AD1, natywne GUI oraz duża sprawa z małą ilością miejsca
   pozostają osobnymi scenariuszami. Nie ma próby gotowego AppImage ani
   wstecznej kompatybilności w uzgodnionym zakresie (DFIR-56/57).
+
+[dfir55]: https://github.com/cr3pt/analizator/actions/runs/51784230233
 
 ## T-011v: tests/test_tsk_real.py (ext4 zbudowany z plikow syntetycznych przez `mke2fs -d`)
 - spis plikow, rodzaje (dir/symlink), rozmiary, nazwy UTF-8 zgodne ze stanem wzorcowym; brak bledow walk()
