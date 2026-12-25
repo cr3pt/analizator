@@ -281,6 +281,10 @@ def compile_windows(det: dict[str, Any], resolve: Resolver | None = None, *, nat
     return condition(expr, {str(k): _selection(v, resolve, native) for k, v in det.items() if k != "condition"})
 
 
+class MissingExpansion(Unsupported):
+    """A rule needs a local parameter list that is not available."""
+
+
 def expand(body: Any, lists: dict[str, list[str]]) -> Any:
     """Resolve local %names% without interpreting rule values as filesystem paths."""
     if isinstance(body, list):
@@ -308,7 +312,7 @@ def expand(body: Any, lists: dict[str, list[str]]) -> Any:
                 raise Unsupported("expected one expand placeholder per value")
             token = tokens.pop()
             if not lists.get(token):
-                raise Unsupported(f"missing or empty config/expand/{token}.txt")
+                raise MissingExpansion(f"missing or empty config/expand/{token}.txt")
             marker = f"%{token}%"
             count = value.count(marker)
             for item in lists[token]:

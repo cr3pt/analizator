@@ -26,10 +26,13 @@ def cmd_records(a: argparse.Namespace) -> int:
 
 
 def apply_rules(case: Any, pack: Any, root: str) -> dict[str, Any]:
+    from analizator.detect.evtx_rules import SKIP_SCHEMA_VERSION
+
     digest = hashlib.sha256("".join(sorted(pack.fingerprints)).encode()).hexdigest()
     stats = case.db.store_evtx_rules(pack.match(case.db.iter_evtx())) if pack.counts else {}
     summary = {"rules": dict(pack.counts), "skipped": len(pack.skipped), "stored": sum(stats.values()),
-               "by_severity": dict(stats), "rules_sha256": digest}
+               "by_severity": dict(stats), "rules_sha256": digest,
+               "skipped_categories_schema": SKIP_SCHEMA_VERSION, "skipped_categories": pack.skipped_categories()}
     if pack.diagnostics:
         summary["plan_diagnostics"] = dict(pack.diagnostics)
     if pack.incomplete:
@@ -55,6 +58,7 @@ def cmd_evtx_rules(a: argparse.Namespace) -> int:
         summary = apply_rules(case, pack, a.rules)
         if a.show_skipped:
             summary["reasons"] = pack.skipped
+            summary["reason_codes"] = pack.reason_codes()
         print(json.dumps(summary, indent=2))
         if not pack.counts:
             return 1
