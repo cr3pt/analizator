@@ -140,6 +140,11 @@ def describe_progress(text: str, preliminary: bool = False) -> tuple[str, int | 
                   lambda m: tr("{engine}: scanning with {n} workers").format(engine=m[1], n=m[2]), main)
     main = re.sub(r"^scanning independent detectors with (\d+) workers$",
                   lambda m: tr("Independent detectors: {n} workers").format(n=m[1]), main)
+    mixed = re.fullmatch(r"scanning (structural detectors and )?(ClamAV(?: and YARA)?|YARA) together", main)
+    if mixed:
+        engines = mixed[2].replace(" and ", " + ")
+        main = tr("Parallel structural detectors and {engines}" if mixed[1] else "Parallel: {engines}").format(
+            engines=engines)
     readable, pct, left = split_eta(main)
     return readable, pct, left, metrics
 

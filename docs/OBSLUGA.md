@@ -126,12 +126,13 @@ W oknie **Skanuj** wybierz bazę skrótów (np. zainstalowaną NSRL) i zaznacz
 To opcja kolejności, a nie skrót do całego skanu:
 
 1. Analizator oblicza skróty i sprawdza bazę już podczas pierwszego przejścia po
-   plikach. Czyta po jednym pliku naraz, porcjami do 1 MiB. Próg fazy skrótów
-   nadal wynosi 256 MiB na plik.
+   plikach. Na obsługiwanych dużych woluminach pliki trafiają do kilku izolowanych
+   procesów. Próg fazy skrótów wynosi 256 MiB na plik.
 2. Detektory plikowe (sygnatury nagłówków, Mach-O, identyfikatory binariów, ClamAV
    i YARA) najpierw obsługują pliki nierozpoznane, także pominięte przez fazę skrótów.
    Dopasowania do list ostrzegawczych nie trafiają do kolejki z niższym priorytetem.
-   Detektory artefaktów systemu (np. MFT i EVTX) działają raz na całym woluminie.
+   Detektory artefaktów systemu (np. MFT i EVTX) działają raz na całym woluminie,
+   równolegle z pozostałymi, gdy pozwala na to budżet zasobów.
 3. Po pierwszej kolejce wyniki są dostępne w **Artefaktach**, a detektory plikowe
    weryfikują odłożone pliki w tle. Dany plik jest kierowany do jednej z dwóch kolejek
    danego detektora. Rozpoznanie pliku przez NSRL nie wyłącza skanu bezpieczeństwa.
@@ -146,6 +147,31 @@ przebiegu. Odczyty metadanych i obliczanie skrótów nie są skanem detektorów;
 każdy detektor może potrzebować osobnego odczytu zawartości. Tryb nie gwarantuje
 krótszego czasu od początku do końca. Przy wznowieniu Analizator sprawdza
 klasyfikację ponownie, lecz ukończone etapy detektorów pomija.
+
+### Kolejność i równoległość skanowania dysku
+
+- **Szybki podgląd:** otwiera wybraną partycję do przeglądania bez uruchamiania
+  detektorów. Weryfikacja sumy obrazu przy jego rejestracji jest osobną czynnością.
+- **Skanowanie wstępne:** po klasyfikacji NSRL startują detektory systemowe i skan
+  nierozpoznanych plików. Dopiero po tej fazie detektory plikowe biorą pliki odłożone
+  jako rozpoznane; nie skanują ponownie plików obsłużonych w pierwszej kolejce.
+- **Skanowanie pełne:** wybrane detektory przetwarzają materiał bez podziału na
+  kolejki NSRL. Jeśli wybrano bazę skrótów, haszowanie plików rusza po detektorach,
+  bez osobnego zliczania plików. Reguły EVTX, jeśli skonfigurowane, działają dopiero
+  na zapisanych zdarzeniach. Wyniki skanu sprawy są zatwierdzane w ustalonej kolejności.
+
+Na obsługiwanych woluminach od 1 GiB niezależne grupy (np. EVTX, MFT, dziennik NTFS
+i detektory plików) mogą działać w tym samym czasie. YARA i ClamAV mogą pracować
+jednocześnie i rozdzielać swoje pliki między własne procesy. Wspólny budżet takich
+równoległych grup to maksymalnie liczba dostępnych procesorów logicznych minus jeden
+(co najmniej jeden) i do 80% dostępnej pamięci. Gdy zabraknie zasobów na jednoczesne
+uruchomienie grup, Analizator dzieli skan na kolejne partie lub używa trybu
+pojedynczego. To nie jest dzielenie jednego pliku .evtx czy jednego rekordu między
+procesy. Migawki i niektóre inne widoki obrazu pozostają w trybie pojedynczym.
+
+Pliki systemowe NTFS nie są automatycznie wykluczone. Duży logiczny rozmiar
+`/$BadClus:$Bad` może przekroczyć limity YARA, ClamAV lub haszowania. Podgląd tego
+strumienia analizuje mapę klastrów zamiast traktować ją jak zwykły plik z danymi.
 
 ### Zaszyfrowany plik kluczy odzyskiwania BitLocker
 

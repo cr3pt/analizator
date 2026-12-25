@@ -464,13 +464,23 @@ class WorkerFs:
         return self._run({**params, "clamav": clamav}, on_artifact=sink, files=files, limits=limits,
                          read_dirs=read_dirs(clamav), on_progress=on_progress, wrap=wrap)
 
-    def _parallel_plan(self, detector: str | None = None) -> Plan | None:
-        if (not self._sandbox or (self._unlock is not None and self._unlock[0] == "veracrypt")
+    def _eligible_parallel_source(self) -> bool:
+        from analizator.parallel_digests import MIN_VOLUME
+
+        if (self._part.length < MIN_VOLUME or not self._sandbox or (self._unlock is not None and self._unlock[0] == "veracrypt")
                 or self._shadow is not None or self._snapshot is not None or self._volume):
-            return None
+            return False
         from pathlib import Path
 
         from analizator.isolated import IsolatedImage
+
+        if isinstance(self._img, IsolatedImage):
+            return self._img.kind != "encrypted-dmg"
+        return Path(self._img.info().path).is_file()
+
+    def _parallel_plan(self, detector: str | None = None) -> Plan | None:
+        if not self._eligible_parallel_source():
+            return None
         from analizator.parallel_digests import plan
 
         if detector == "clamav":
@@ -481,11 +491,20 @@ class WorkerFs:
             config = plan(self._part.length, self._limits.memory_bytes, scratch_per_lane=64 << 20, min_workers=2)
         else:
             config = plan(self._part.length, self._limits.memory_bytes)
-        if config is None:
-            return None
-        if isinstance(self._img, IsolatedImage):
-            return config if self._img.kind != "encrypted-dmg" else None
-        return config if Path(self._img.info().path).is_file() else None
+        return config
+
+    def mixed_plan(self, structural: int, engines: list[str]) -> dict[str, Plan]:
+        import os
+
+        from analizator.parallel_digests import available_memory, together
+
+        if not self._eligible_parallel_source():
+            return {}
+        try:
+            return together(self._part.length, os.process_cpu_count() or 1, available_memory(),
+                            self._limits.memory_bytes, CLAMAV_MEMORY, structural, tuple(engines))
+        except (ImportError, OSError):
+            return {}
 
     def detector_plan(self, detector: str) -> Plan | None:
         return self._parallel_plan(detector) if detector in ("yara", "clamav") else None
@@ -495,14 +514,14 @@ class WorkerFs:
 
     def scan_groups(self, groups: list[list[str]], config: Plan, sink: ArtifactSink,
                     begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
-                    priority: tuple[str, bytes] | None) -> None:
+                    priority: tuple[str, bytes] | None, *, read_lock: Any = None) -> None:
         from analizator.diagnostics import event
         from analizator.parallel_scan_groups import run
 
         if not 2 <= len(groups) <= config.workers:
             raise ValueError("parallel detector groups exceed the worker budget")
         limits = replace(self._limits, memory_bytes=config.lane_bytes)
-        read_lock = Lock()
+        read_lock = read_lock if read_lock is not None else Lock()
         lanes = [WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
                           snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow) for _ in groups]
 
@@ -518,9 +537,39 @@ class WorkerFs:
         run([task(lane, names) for lane, names in zip(lanes, groups, strict=True)], sink, begin, on_result)
         self.fs_type, self.bitlocker = lanes[-1].fs_type, lanes[-1].bitlocker
 
+    def scan_mixed(self, groups: list[list[str]], configs: dict[str, Plan], sink: ArtifactSink,
+                   begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
+                   yara_rules: bytes | None, clamav: dict[str, Any] | None, priority: tuple[str, bytes] | None) -> None:
+        from analizator.parallel_scan_groups import run
+
+        read_lock = Lock()
+
+        def lane(config: Plan | None = None) -> WorkerFs:
+            limits = self._limits if config is None else replace(self._limits, memory_bytes=config.lane_bytes)
+            return WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox,
+                            unlock=self._unlock, snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
+
+        def engine(name: str, fs: WorkerFs) -> Callable[[ArtifactSink, ProgressSink], list[str]]:
+            def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
+                return fs.scan_parallel(name, configs[name], write, yara_rules if name == "yara" else None,
+                                        clamav if name == "clamav" else None, progress, priority, read_lock=read_lock)
+            return execute
+
+        def structural(names: list[str], fs: WorkerFs) -> Callable[[ArtifactSink, ProgressSink], list[str]]:
+            def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
+                return fs.scan(names, write, on_progress=progress, priority=priority, read_lock=read_lock)
+            return execute
+
+        tasks = [structural(names, lane(configs["groups"])) for names in groups]
+        engines = [(name, lane()) for name in ("clamav", "yara") if name in configs]
+        tasks.extend(engine(name, fs) for name, fs in engines)
+        run(tasks, sink, begin, on_result)
+        fs = engines[-1][1]
+        self.fs_type, self.bitlocker = fs.fs_type, fs.bitlocker
+
     def scan_parallel(self, detector: str, config: Plan, sink: ArtifactSink,
                       yara_rules: bytes | None, clamav: dict[str, Any] | None,
-                      on_progress: ProgressSink, priority: tuple[str, bytes] | None) -> list[str]:
+                      on_progress: ProgressSink, priority: tuple[str, bytes] | None, *, read_lock: Any = None) -> list[str]:
         from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs
         from analizator.detect.yara_scan import RULES_FILE, Coverage, validate_coverage
         from analizator.diagnostics import event
@@ -536,7 +585,8 @@ class WorkerFs:
                          max_file_bytes=TEMP_BYTES if clamav else 0)
         files = {RULES_FILE: yara_rules} if yara_rules is not None else {}
         dirs = read_dirs(clamav) if clamav is not None else ()
-        read_lock, totals_lock = Lock(), Lock()
+        read_lock = read_lock if read_lock is not None else Lock()
+        totals_lock = Lock()
         warnings: list[str] = []
         coverage = Coverage().summary()
         assigned = 0
