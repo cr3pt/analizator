@@ -82,12 +82,12 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 
 ## F. Stabilność wydania (51–60)
 
-- [ ] **51** Uporządkuj macierz weryfikacji per platforma: test jednostkowy, pętla testowa, natywny worker i gotowy pakiet nie są zamienne.
+- [ ] **51** Uporządkuj macierz weryfikacji per platforma: test jednostkowy, pętla testowa, natywny worker i próba zwykłej instalacji nie są zamienne.
 - [ ] **52** Dodaj lub odśwież powtarzalny skrypt krótkiej regresji CLI na zaufanym materiale; zapisz wyniki, w tym pominięcia.
 - [ ] **53** Przygotuj/uruchom scenariusz Linux z realnym Landlock: otwarcie sprawy i AD1 przez worker bez rozluźniania polityki.
 - [ ] **54** Przygotuj/uruchom natywny scenariusz Windows na NTFS: wybór celu, odmowa złego celu, manifest i wybranie wyniku bieżącego zadania.
 - [ ] **55** Przygotuj/uruchom natywny scenariusz macOS: odczyt z workera i lokalny eksport w granicach polityki platformy.
-- [ ] **56** Zweryfikuj gotowy AppImage: uruchom GUI i realne zadanie workera w środowisku z Landlock, nie tylko `--version`.
+- **56 (poza zakresem)** Nie budujemy, nie publikujemy i nie walidujemy gotowego AppImage w ramach planu. Nie liczymy tego jako zaliczonej próby; sprawdzamy zwykłą instalację i natywny worker osobno.
 - [ ] **57** Sprawdź otwarcie sprawy z poprzedniego wydania i regresję po aktualizacji; nie obiecuj powrotu do starszej wersji bez sprawdzenia.
 - [ ] **58** Sprawdź pojemną sprawę i ograniczony dysk: komunikat odróżnia niepełny zapis od końcowego raportu; dowód się nie zmienia.
 - [ ] **59** Zaktualizuj tabelę możliwości oraz FIX/VALIDATION o rzeczywiste wyniki; nie oznaczaj niedostępnych platform ani bibliotek jako zaliczonych.
