@@ -182,7 +182,9 @@ def test_timeline_csv_json_force_tz_and_audit(blank, factory, tmp_path, capsys):
     capsys.readouterr()
     assert main(["timeline", blank, "--case", case, "--tz", "Europe/Warsaw"]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == "timestamp,macb,source,kind,path,detail"
+    assert lines[0] == (
+        "timestamp,macb,source,kind,path,detail,timestamp_utc,source_time,source_time_utc,source_zone_status"
+    )
     assert any(",fs,macb,/readme.txt," in x and x.startswith("1970-01-01T01:00:04") for x in lines)
     assert any(",detect.signature,extension_mismatch,/docs/report.pdf," in x for x in lines)
     stamps = [x.split(",")[0] for x in lines[1:]]
@@ -204,3 +206,54 @@ def test_timeline_without_case_and_with_missing_case(blank, factory, tmp_path, c
     assert "detect." not in capsys.readouterr().out
     assert main(["timeline", blank, "--case", str(tmp_path / "ghost")]) == 1
     assert not (tmp_path / "ghost").exists()
+
+
+def test_timeline_preserves_original_clock_separately_from_view_zone(blank, tmp_path, capsys, monkeypatch):
+    from analizator.commands import Case
+    from analizator.contracts.types import Artifact
+    from analizator.gui.casedata import CaseView
+    from analizator.gui.i18n import language, set_language
+    from tests.test_multihost_case import _fixture_backend
+
+    monkeypatch.setattr(commands_fs, "opened", _fixture_backend)
+    path = str(tmp_path / "source-clock.noindex")
+    case = Case(path, "fictional examiner", False)
+    try:
+        # The imported clock and the linked EVTX clock intentionally differ.
+        case.db.add_artifact(Artifact("detect.external", "external_detection", "explicit.json", 10**9, {
+            "source_time": "1970-01-01T02:00:02.123456789+02:00",
+        }))
+        case.db.add_artifact(Artifact("detect.external", "external_detection", "unknown.json", 2 * 10**9, {
+            "source_time": "1970-01-01T02:00:03",
+        }))
+        case.db.add_artifact(Artifact("linux.syslog", "syslog_entry", "legacy.log", 3 * 10**9, {}))
+        case.db.add_artifact(Artifact("linux.syslog", "syslog_entry", "classic.log", None, {
+            "source_time": "Jan  1 04:00:05", "source_year_hint": 1970,
+        }))
+    finally:
+        case.close()
+
+    argv = ["timeline", blank, "--case", path, "--format", "json"]
+    for zone, view_offset in (("Europe/Warsaw", "+01:00"), ("America/New_York", "-05:00")):
+        assert main([*argv, "--tz", zone]) == 0
+        rows = {r["path"]: r for r in json.loads(capsys.readouterr().out)}
+        explicit = rows["explicit.json"]
+        assert explicit["timestamp"].endswith(view_offset)
+        assert explicit["timestamp_utc"] == "1970-01-01T00:00:01.000000000Z"
+        assert explicit["source_time_utc"] == "1970-01-01T00:00:02.123456789Z"
+        assert explicit["source_time"] == "1970-01-01T02:00:02.123456789+02:00"
+        assert explicit["source_zone_status"] == "explicit_offset"
+        assert rows["unknown.json"]["source_zone_status"] == "unknown"
+        assert rows["unknown.json"]["source_time_utc"] is None
+        assert not {"legacy.log", "classic.log"} & rows.keys()
+
+    previous = language()
+    set_language("pl")
+    try:
+        artifacts = {r["path"]: r for r in CaseView(path).artifacts("Europe/Warsaw")}
+    finally:
+        set_language(previous)
+    assert artifacts["classic.log"]["time"] == ""
+    assert artifacts["classic.log"]["source_time"] == "Jan  1 04:00:05"
+    assert artifacts["classic.log"]["source_zone_status"] == "Nieznana strefa"
+    assert artifacts["legacy.log"]["ts_ns"] is None

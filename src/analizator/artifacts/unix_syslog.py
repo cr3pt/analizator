@@ -3,7 +3,7 @@
 
 Linux /var/log/syslog, messages, kern.log, daemon.log, user.log, cron(.log), mail.log/maillog,
 ufw.log (plain, rotated .N, .gz, .bz2) and macOS /private/var/log/system.log. auth.log/secure stay
-with the `authlog` detector (classified ssh/sudo/su events). Classic syslog lines take the year
+with the `authlog` detector (classified ssh/sudo/su events). Classic lines keep the wall time and get only a year hint
 from the file's mtime, like auth logs. A few messages are tagged on their own (`event`): USB
 devices, OOM kills, segfaults, firewall blocks, promiscuous mode, cron commands, kernel boot.
 Sigma rules with service syslog/<program> see these lines (detect/sigma_match.py).
@@ -14,7 +14,7 @@ from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from analizator.artifacts.unix_auth import _MONTHS, _RFC, _SYSLOG, MAX_FILE, _text, parse_time
+from analizator.artifacts.unix_auth import _MONTHS, _RFC, _SYSLOG, MAX_FILE, _text, log_clock
 from analizator.contracts.types import Artifact, FileEntry
 
 if TYPE_CHECKING:
@@ -70,7 +70,8 @@ def entries_of(lines: Iterable[str], path: str, year: int, mtime_month: int) -> 
         if hit is not None:
             kind, fields, attack, sev = hit
             data.update({"event": kind, "severity": sev, **fields})
-        yield Artifact(module, KIND, path, parse_time(m, y), data, attack)
+        stamp, clock = log_clock(m, y)
+        yield Artifact(module, KIND, path, stamp, {**data, **clock}, attack)
 
 
 def scan_syslog(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:

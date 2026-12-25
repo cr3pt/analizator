@@ -83,6 +83,25 @@ W panelu incydentu zaznacz datowany wpis i wybierz **Pokaż na osi czasu**. Jeś
 
 W trybie **Tylko artefakty sprawy** widać 613 z 614 wpisów. Jeden nie ma daty. Aby uwzględnić też czasy plików, otwórz wolumen i wybierz **Zbuduj oś czasu** lub wskaż istniejący eksport. W notatce zapisz ID, strefę czasową i podstawy wniosku.
 
+### Czas w artefaktach i na osi
+
+Strefa wybrana w GUI oraz `timeline --tz` zmieniają wyłącznie widok pola `timestamp`.
+Obok istniejącego zapisu w CSV/JSON dochodzą cztery pola:
+`timestamp_utc` (czas rekordu na osi), `source_time` (zachowany zapis źródłowy),
+`source_time_utc` (niezależna konwersja tylko z rozpoznanym przesunięciem)
+i `source_zone_status` (podane przesunięcie, nieznana strefa lub brak zapisu).
+Czas trafienia w pliku eksportu może się różnić od czasu powiązanego zdarzenia EVTX;
+nie zastępuj jednego drugim.
+
+Klasyczny syslog i authlog bez przesunięcia zachowują oryginalny zapis, a rok
+z mtime jest tylko wskazówką. Takiego wpisu nie umieszczamy na chronologicznej osi,
+ale jest widoczny w Artefaktach. Stare wpisy tych dwóch parserów bez zapisanego
+czasu źródłowego wymagają ponownego skanu, aby wiarygodnie trafić na oś.
+Nie przepisujemy ich w bazie. Brak czasu tekstowego w pozostałych parserach,
+np. dla natywnych znaczników liczbowych, oznacza brak takiej reprezentacji,
+nie domyślną strefę analityka.
+
+
 ## 5. Dołącz zrzut RAM, jeśli jest dostępny
 
 W kreatorze wybierz zrzut pamięci. Wyniki znajdziesz na karcie **Pamięć**. W terminalu najpierw sprawdź format, a następnie zapisz wyniki w tej samej sprawie.

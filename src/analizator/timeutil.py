@@ -1,4 +1,5 @@
 """Epoch normalization. Everything is converted to int nanoseconds since Unix epoch (UTC)."""
+import re
 from datetime import UTC, datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
@@ -7,6 +8,9 @@ COCOA_OFFSET_S = 978_307_200  # 2001-01-01 -> 1970-01-01
 FILETIME_OFFSET_S = 11_644_473_600  # 1601-01-01 -> 1970-01-01
 HFS_OFFSET_S = 2_082_844_800  # 1904-01-01 -> 1970-01-01
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_RFC3339 = re.compile(
+    r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.([0-9]{1,9}))?(Z|[+-]\d{2}:\d{2})", re.ASCII,
+)
 
 
 def from_unix_s(v: int | float) -> int:
@@ -67,3 +71,31 @@ def _fmt_off(off: timedelta) -> str:
     sign = "+" if minutes >= 0 else "-"
     h, m = divmod(abs(minutes), 60)
     return f"{sign}{h:02d}:{m:02d}"
+
+
+def parse_rfc3339_ns(stamp: str) -> int | None:
+    """Parse an explicit, recognized offset without truncating nanoseconds."""
+    match = _RFC3339.fullmatch(stamp)
+    if not match:
+        return None
+    wall, fraction, zone = match.groups()
+    if zone != "Z" and (int(zone[1:3]) >= 24 or int(zone[4:]) >= 60 or zone == "-00:00"):
+        return None
+    try:
+        elapsed = datetime.fromisoformat(wall + zone) - _EPOCH
+    except (ValueError, OverflowError):
+        return None
+    return (elapsed.days * 86400 + elapsed.seconds) * NS + int((fraction or "").ljust(9, "0"))
+
+
+def source_clock(raw: object) -> tuple[str | None, str | None, str]:
+    """Original text, its independently normalized UTC value, and source offset status."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None, None, "not_recorded"
+    stamp = parse_rfc3339_ns(raw.strip())
+    if stamp is not None:
+        try:
+            return raw, to_iso(stamp), "explicit_offset"
+        except OverflowError:
+            pass
+    return raw, None, "unknown"

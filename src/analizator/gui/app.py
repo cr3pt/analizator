@@ -72,7 +72,8 @@ from analizator.imageio import sniff
 
 ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module"), ("kind", "Kind"),
                     ("path", "Path"), ("time", "Time"), ("attack", "ATT&CK"), ("tags", "Tags"),
-                    ("detail", "Detail")]
+                    ("detail", "Detail"), ("timestamp_utc", "Event UTC"), ("source_time", "Source clock"),
+                    ("source_time_utc", "Source clock in UTC"), ("source_zone_status", "Source offset")]
 EVIDENCE_ROLE = Qt.ItemDataRole.UserRole
 FORMAT_ROLE = EVIDENCE_ROLE + 1
 EVIDENCE_ID_ROLE = EVIDENCE_ROLE + 2
