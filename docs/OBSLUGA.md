@@ -90,6 +90,11 @@ Zapamiętywanie dotyczy kluczy odzyskiwania BitLocker, nie klucza szyfrowania sp
 plików .BEK ani innych typów haseł. Pęk kluczy chroni dane w spoczynku, ale nie zastępuje
 ochrony odblokowanego konta systemowego.
 
+Panel **Sprawa** zwijasz strzałką w jego nagłówku, a przywracasz przyciskiem **Panel sprawy**
+na głównym pasku (lub w menu **Widok**). W karcie **Pliki** strzałka nad drzewem zwęża
+środkowy panel do listy nazw i zostawia więcej miejsca po prawej. Druga strona strzałki
+przywraca wcześniejszy podział, wyszukiwanie i kolumny. Wybrany plik i filtry pozostają bez zmian.
+
 ## 2. Wybierz detektory
 
 W kreatorze lub po otwarciu wolumenu wybierz **Skanuj**. Dla historii przeglądarek pozostaw zaznaczone `browsers`, dla historii powłoki `shellhistory`, dla mechanizmów autostartu macOS `launchd`. W przykładzie użyto domyślnego zestawu bez dodatkowych baz.
