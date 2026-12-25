@@ -502,6 +502,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 line.show("preliminary: hash database", force=True)
                 known = record_hashes(case.db, scope, fs, hdb, sink, hash_errors, report(0),
                                       on_known=order.add, count_first=False)
+                digest_workers = getattr(fs, "digest_workers", 1)
+                if digest_workers > 1:
+                    line.show(f"preliminary: hashes completed with {digest_workers} workers", force=True)
                 packed = order.pack()
                 classification = {"known": known, "order_sha256": hashlib.sha256(packed).hexdigest(),
                                   "deferred": len(packed) // KEY_BYTES, "limit_exceeded": order.overflow}

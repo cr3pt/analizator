@@ -302,6 +302,49 @@ def compare(path, workload, lanes, *, single=False, persistent=False):
     return results, known
 
 
+def verify_cli(raw, e01, workload, directory):
+    """Exercise the actual preliminary CLI and case store on RAW and E01 under Seatbelt."""
+    import io
+    from contextlib import closing, redirect_stderr, redirect_stdout
+    from unittest.mock import patch
+
+    from analizator import commands_fs, known
+    from analizator.cli import main as cli
+    from analizator.detect.hashlist import HashDB
+    from analizator.parallel_digests import Plan
+
+    db = directory / "fixture.db"
+    with closing(HashDB(str(db))) as hashes:
+        hashes.import_lines("synthetic-nsrl", "good", list(workload.expected.values())[:12])
+        hashes.import_lines("synthetic-ioc", "bad", list(workload.expected.values())[-2:])
+    args = ["scan", "--hashdb", str(db), "--preliminary", "--progress", "--json"]
+    limit = min(FS_LIMITS.memory_bytes, available_memory() * 4 // 5 // 4 - (16 << 20))
+    if limit < 256 << 20:
+        raise RuntimeError("Not enough available RAM for the CLI comparison")
+    for path in (raw, e01):
+        prior = None
+        for parallel in (False, True):
+            output, trace = io.StringIO(), io.StringIO()
+            # CI has 3 virtual cores; force the same experimental four-worker
+            # plan as the benchmark without adding a user-facing override.
+            with (patch("analizator.parallel_digests.plan", return_value=Plan(4, limit) if parallel else None),
+                  patch.object(commands_fs, "SCAN_DETECTORS", [("detect.signature", "signatures")]),
+                  patch.object(known, "MAX_SIZE", MAX_FILE), redirect_stdout(output), redirect_stderr(trace)):
+                case = directory / f"{path.suffix[1:]}-{int(parallel)}.noindex"
+                code = cli([*args, str(path), "--case", str(case)])
+            if code:
+                raise RuntimeError(f"preliminary CLI failed ({code}): {trace.getvalue()[-2000:]}")
+            written = json.loads(output.getvalue())
+            if written["known_files"] != 12 or written["artifacts"]["hashes"] != 2:
+                raise RuntimeError("preliminary classification differs from the independent fixture hashes")
+            if ("hashes completed with 4 workers" in trace.getvalue()) != parallel:
+                raise RuntimeError("preliminary CLI did not use the expected worker mode")
+            if prior is not None and prior != written:
+                raise RuntimeError("parallel preliminary CLI changed scan results")
+            prior = written
+        print(f"Native preliminary CLI: same serial/parallel results ({path.suffix})", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--large-ntfs", type=Path, help="synthetic fixture produced by ewf_benchmark_fixture.py")
@@ -334,6 +377,8 @@ def main():
                     if actual != reference:
                         raise RuntimeError("a persistent worker changed coverage")
                     print(json.dumps({"iteration": iteration, **row}), flush=True)
+        if args.large_ntfs is not None:
+            verify_cli(args.large_ntfs, path, workload, Path(work))
 
 
 if __name__ == "__main__":
