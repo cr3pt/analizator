@@ -61,14 +61,20 @@ class BinXml:
 
 
 def _security_evtx(host: str, rows: list[tuple[int, int, dict[str, str]]]) -> bytes:
+    return fixture_evtx(host, "Security", 1, [((EPOCH + seconds) * 10**7, eid, fields)
+                                               for seconds, eid, fields in rows])
+
+
+def fixture_evtx(host: str, channel: str, first_record: int, rows: list[tuple[int, int, dict[str, str]]]) -> bytes:
+    """Write synthetic EVTX with Unix timestamps specified in 100 ns units."""
     chunk = bytearray(CHUNK)
     chunk[:8] = CHUNK_MAGIC
     offset = 512
-    for rid, (seconds, eid, fields) in enumerate(rows, 1):
+    for rid, (ticks, eid, fields) in enumerate(rows, first_record):
         doc = BinXml(offset + 24)
         doc.start("Event")
         doc.start("System")
-        for key, value in (("EventID", str(eid)), ("EventRecordID", str(rid)), ("Channel", "Security"),
+        for key, value in (("EventID", str(eid)), ("EventRecordID", str(rid)), ("Channel", channel),
                            ("Computer", host)):
             doc.leaf(key, value)
         doc.end()
@@ -79,7 +85,7 @@ def _security_evtx(host: str, rows: list[tuple[int, int, dict[str, str]]]) -> by
         doc.end()
         doc.buf.append(0)
         size = (24 + len(doc.buf) + 4 + 7) & ~7
-        written = FILETIME_EPOCH + (EPOCH + seconds) * 10_000_000
+        written = FILETIME_EPOCH + ticks
         struct.pack_into("<4sIQQ", chunk, offset, RECORD_MAGIC, size, rid, written)
         chunk[offset + 24:offset + 24 + len(doc.buf)] = doc.buf
         struct.pack_into("<I", chunk, offset + size - 4, size)
@@ -113,13 +119,15 @@ class FixtureVolume:
     fs_type = "ntfs"
 
     def __init__(self, path: str) -> None:
-        self.data = Path(path).read_bytes()
+        file = Path(path)
+        self.data = file.read_bytes()
+        self.log = LOG.rsplit("/", 1)[0] + "/" + file.name if file.suffix == ".evtx" else LOG
 
     def walk(self, path: str = "/") -> Iterator[FileEntry]:
-        yield FileEntry(LOG, 12, "file", len(self.data))
+        yield FileEntry(self.log, 12, "file", len(self.data))
 
     def read(self, path: str, offset: int, length: int) -> bytes:
-        assert path == LOG
+        assert path == self.log
         return self.data[offset:offset + length]
 
 

@@ -1,0 +1,3 @@
+{"RuleTitle": "Synthetic event", "RuleID": "128446e1-9cb1-483e-ac90-f6e910e507ec", "Level": "low", "Computer": "LAB-01", "Channel": "Application", "EventID": 9002, "EventRecordID": 12, "Timestamp": "2026-01-01T00:00:02.3456789Z"}
+{"RuleTitle": "Synthetic event", "RuleID": "128446e1-9cb1-483e-ac90-f6e910e507ec", "Level": "low", "Computer": "NO-SUCH-HOST", "Channel": "Application", "EventID": 9001, "EventRecordID": 11, "Timestamp": "2026-01-01T00:00:01.2345678Z"}
+[]

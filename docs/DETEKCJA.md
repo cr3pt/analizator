@@ -64,6 +64,18 @@ Importer szuka jednego żywego rekordu o zgodnym komputerze, kanale, EventID i n
 
 Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Ponowny import identycznego pliku tym samym silnikiem pomija istniejące pozycje. Zmieniony eksport jest nowym źródłem. Dla Chainsaw pewne powtórzenia z wcześniejszego eksportu można dodatkowo pominąć (patrz poniżej). Wspólny UUID reguły i ID artefaktu dają wspólny group_key. Licznik shared_rule_event pokazuje kolejne trafienia w takiej grupie. Zachowujemy osobne artefakty external_detection. Import wykonaj po skanie EVTX, ponieważ ponowny import nie zmienia wcześniejszych powiązań.
 
+### Regresja całej ścieżki importu
+
+`python -m pytest -q tests/test_detection_import_case.py` sprawdza jedną zapisaną
+sprawę. Obejmuje [fikcyjne próbki zgodne z profilami Hayabusa i Chainsaw](../tests/data/import-regression/)
+oraz [rzeczywisty eksport Zircolite 4.11.0 z fikcyjnych danych](ZIRCOLITE-EXPORT.md).
+Dwa syntetyczne pliki binarne EVTX przechodzą przez produkcyjny parser i komendę
+`scan` z testowym odczytem systemu plików. Próba porównuje zapisane identyfikatory,
+czasy, pozycje i skróty eksportów z audytem, sprawdza brak dopasowania przy dwóch
+równorzędnych rekordach oraz ponowny import zmienionego pliku pod tą samą nazwą.
+Sprawdza też, że podgląd pozostawia bajty bazy i audytu bez zmian. Nie jest to
+test natywnej izolacji ani walidacja na rzeczywistych materiałach Windows.
+
 ### Ponowne dopasowanie po skanie EVTX
 
 ```sh
