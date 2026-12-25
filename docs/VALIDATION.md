@@ -300,3 +300,25 @@ wykonała akwizycję, lecz pierwszy odczyt workera przerwał błąd Landlock
 Ten scenariusz nie obejmuje fizycznego nośnika, TechHive, GUI, AD1/Landlock,
 Windows/NTFS, rzeczywistej pary EVTX ani wydania aplikacji. Te ograniczenia
 pozostają jawne w [planie](ROADMAP-DFIR.md#f-stabilność-wydania-5160).
+
+
+## E01: porównanie 1, 2 i 4 procesów roboczych
+
+`scripts/benchmark_ewf_workers.py` tworzy jeden E01 z ośmioma oknami tej samej
+repozytoryjnej próbki NTFS. Każde okno jest analizowane raz na przebieg, przy
+wspólnych deskryptorach segmentów i oddzielnych, izolowanych dekoderach.
+Porównanie zmienia tylko maksymalną liczbę równocześnie pracujących procesów.
+Sprawdza zgodność skrótów 47 plików na okno. Jedynym spodziewanym pominięciem
+jest systemowy strumień `$BadClus:$Bad` powyżej ustalonego limitu próbki.
+
+Skrypt raportuje czas do pierwszego skrótu, czas całego przebiegu, czas CPU,
+żądania i bajty przekazane przez IPC, sumę RSS procesu nadrzędnego i jego
+dzieci oraz limit pamięci przypadający na worker. Warianty 1/2/4 uruchamia w
+różnych kolejnościach po rozgrzaniu pamięci podręcznej. Sprawdzając wynik,
+uwzględnij liczbę procesorów maszyny: wariant 4 jest próbą porównawczą,
+nie zaleceniem uruchomienia czterech workerów na hoście z trzema rdzeniami.
+
+To próba odczytu i haszowania NTFS, nie test kompletnego skanu ani symulacja
+jednej dużej partycji TechHive. Nie mierzy fizycznego transferu z dysku ani
+zachowania antywirusa. Nie odczytuje obrazu użytkownika, nie wyłącza
+izolacji i nie zmienia konfiguracji produkcyjnej.
