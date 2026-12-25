@@ -191,6 +191,22 @@ class ScanStatus(QWidget):
     def _on_progress(self, text: str) -> None:
         main, _, metrics = text.partition(" | ")
         self.text.setToolTip(metrics)
+        if self.job is not None and "--preliminary" in self.job.job.args:
+            labels = {"hashes": "preliminary: hash database", "unrecognized": "Unrecognized files",
+                      "recognized": "Recognized files in background"}
+
+            def readable(match: re.Match[str]) -> str:
+                engine, phase, count = match.groups()
+                if phase is None and engine != "hashes":
+                    return match[0]
+                step = tr(labels[phase or engine])
+                return f"({step}{' · ' + engine if phase else ''} · {count})"
+
+            if main.startswith("preliminary: "):
+                main = tr(main)
+            else:
+                main = re.sub(r"\((hashes|signatures|macho|binids|clamav|yara)(?:_(unrecognized|recognized))?"
+                              r" · (\d+) entries\)", readable, main)
         self._progress, pct, self._left = split_eta(main)
         if pct is None:
             self.bar.setRange(0, 0)

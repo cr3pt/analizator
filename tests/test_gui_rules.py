@@ -188,3 +188,54 @@ def test_wizard_preselects_disk_bases_and_preserves_cleared_values(qapp, monkeyp
         assert wiz.plan.yara == "/local/custom.yar"
     finally:
         wiz.close()
+
+
+def test_preliminary_option_requires_a_hash_list(qapp, monkeypatch):
+    from analizator.gui import scan_dialog
+
+    monkeypatch.setattr(scan_dialog, "installed_scan_defaults", lambda: {})
+    monkeypatch.setattr(scan_dialog, "host_clamav", lambda: False)
+    dlg = scan_dialog.ScanDialog(None, "evidence.E01")
+    try:
+        assert not dlg.preliminary.isEnabled() and not dlg.preliminary_mode()
+        dlg.hashdb.setText("installed")
+        assert dlg.preliminary.isEnabled() and not dlg.preliminary_mode()
+        dlg.preliminary.click()
+        assert dlg.preliminary_mode()
+        dlg.hashdb.clear()
+        assert not dlg.preliminary.isEnabled() and not dlg.preliminary_mode()
+    finally:
+        dlg.close()
+
+
+def test_preliminary_results_become_visible_while_recognized_files_continue(qapp, tmp_path, monkeypatch):
+    from contextlib import closing
+
+    from analizator.commands import Case
+    from analizator.contracts.types import Artifact
+    from analizator.gui import app, background
+    from analizator.gui.i18n import tr
+
+    folder = tmp_path / "case.noindex"
+    with closing(Case(str(folder), "examiner", False)):
+        pass
+    win = app.MainWindow()
+
+    def start(bg):
+        with closing(Case(str(folder), "examiner", False)) as case:
+            case.db.add_artifact(Artifact("detect.yara", "yara_match", "/unknown.txt", 1, {}))
+        bg._line("progress: preliminary: recognized files")
+
+    monkeypatch.setattr(background.BackgroundJob, "start", start)
+    try:
+        assert win.open_case(str(folder), load_evidence=False)
+        assert not win.artifacts.all_rows
+        assert win.run_background(jobs.Job("fixture", ("scan", "--preliminary"))) == 0
+        assert win.scan_job.running and not win.scan_status.show_btn.isHidden()
+        assert tr("preliminary: recognized files") in win.scan_status.text.text()
+        assert win.artifacts.all_rows[0]["path"] == "/unknown.txt"
+        win.scan_job._done(0)
+    finally:
+        if win.scan_job is not None:
+            win.scan_job.code = 0
+        win.close()

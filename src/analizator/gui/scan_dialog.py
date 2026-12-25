@@ -56,6 +56,10 @@ class ScanDialog(QDialog):
             row_lay = clam_row.layout()
             assert row_lay is not None
             row_lay.addWidget(host)
+        self.preliminary = QCheckBox(tr("Preliminary scan"))
+        self.preliminary.setToolTip(tr("Check the hash database first. Scan unrecognized files before recognized files."))
+        self.hashdb.textChanged.connect(lambda text: self.preliminary.setEnabled(bool(text.strip())))
+        self.preliminary.setEnabled(bool(self.hashdb_path()))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -65,6 +69,7 @@ class ScanDialog(QDialog):
         lay.addLayout(grid)
         for row in (hash_row, yara_row, clam_row):
             lay.addWidget(row)
+        lay.addWidget(self.preliminary)
         lay.addWidget(buttons)
 
     def _path_row(self, label: str, allow_dir: bool, installed: bool, allow_file: bool = True) -> tuple[QWidget, QLineEdit]:
@@ -98,6 +103,9 @@ class ScanDialog(QDialog):
 
     def disabled(self) -> list[str]:
         return [n for n, b in self.boxes.items() if not b.isChecked()]
+
+    def preliminary_mode(self) -> bool:
+        return bool(self.hashdb_path() and self.preliminary.isChecked())
 
     def hashdb_path(self) -> str | None:
         return self.hashdb.text().strip() or None

@@ -4,7 +4,8 @@ import os
 from collections.abc import Iterator
 from typing import Any
 
-from analizator.contracts.types import Artifact
+from analizator.contracts.types import Artifact, FileEntry
+from analizator.scan_priority import FILE, FILE_ENGINES, KEY_BYTES, MAX_KEYS, select, stage, unpack
 from analizator.worker.tasks.scan_index import MAX_INDEX, ScanIndex, signature_entries
 
 
@@ -58,16 +59,17 @@ SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
-def scan_steps(dets: list[str]) -> list[str]:
+def scan_steps(dets: list[str], phase: str | None = None) -> list[str]:
     """One name per walk of the scan, in scan order (a detector with two functions walks twice)."""
-    steps = [name for name, (_, funcs) in SIMPLE.items() if name in dets for _ in funcs]
+    steps = [stage(name, phase) for name, (_, funcs) in SIMPLE.items() if name in dets for _ in funcs]
     if "shellhistory" in dets or "cron" in dets:
         steps.append("shellhistory" if "shellhistory" in dets else "cron")
-    return steps + [d for d in ("trash", "clamav", "yara") if d in dets]
+    return steps + [stage(d, phase) for d in ("trash", "clamav", "yara") if d in dets]
 
 
 def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
-                   rules: bytes | None = None, tracker: Any = None) -> Iterator[Artifact]:
+                   rules: bytes | None = None, tracker: Any = None, *,
+                   priority_data: bytes | None = None) -> Iterator[Artifact]:
     """tracker (fs_progress.Tracker): counts the files first, then sees every step's walk."""
     import importlib
 
@@ -75,9 +77,22 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
 
     dets = p["detectors"]
     t = tracker or NoTracker()
-    steps = scan_steps(dets)
+    phase = p.get("priority_phase")
+    keys: set[bytes] = set()
+    if phase is not None:
+        if priority_data is None:
+            from analizator.worker.bootstrap import TMP_ENV
+
+            with open(os.path.join(os.environ[TMP_ENV], FILE), "rb") as stream:
+                priority_data = stream.read(MAX_KEYS * KEY_BYTES + 1)
+        keys = unpack(priority_data)
+    steps = scan_steps(dets, phase)
     index = ScanIndex(fs, p.get("index_bytes", MAX_INDEX) if len(steps) > 1 or tracker else 0)
     t.plan(index, steps)
+
+    def content_entries() -> Iterator[FileEntry]:
+        entries = index.walk()
+        return t.walk(select(entries, keys, phase) if phase is not None else entries)
 
     def save(count: int, digest: str) -> None:
         assert tracker is not None
@@ -88,7 +103,7 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         # A detector can emit results after exhausting its walk. Only its return is a boundary.
         if tracker is not None:
             warnings = dict.fromkeys([*errors, *getattr(fs, "errors", [])])
-            tracker.emit({"phase": "complete", "name": name,
+            tracker.emit({"phase": "complete", "name": stage(name, phase),
                           "warnings": [str(e)[:512] for e in list(warnings)[:100]], **metadata})
 
     for name, (module, funcs) in SIMPLE.items():
@@ -97,10 +112,10 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
             for fn in funcs:
                 # Report the active detector before its first import. A native
                 # dependency can terminate the process before any file is read.
-                entries = t.walk(index.walk())
+                entries = content_entries() if name in FILE_ENGINES else t.walk(index.walk())
                 if mod is None:
                     mod = importlib.import_module(module)
-                if name == "signatures" and tracker is not None:
+                if name == "signatures" and tracker is not None and phase is None:
                     entries = signature_entries(entries, p.get("cursor"), save)
                 yield from getattr(mod, fn)(fs, entries, errors)
             complete(name)
@@ -121,13 +136,13 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         tmp = os.environ.get(TMP_ENV)
         if not tmp:
             raise RuntimeError("ClamAV requires an isolated worker with a RAM workspace")
-        yield from scan_clamav(fs, t.walk(index.walk()), p["clamav"], errors, tmp)
+        yield from scan_clamav(fs, content_entries(), p["clamav"], errors, tmp)
         complete("clamav")
     if "yara" in dets:
         from analizator.detect.yara_scan import Coverage, scan_yara
 
         coverage = Coverage()
-        yield from scan_yara(fs, t.walk(index.walk()), rules if rules is not None else _worker_rules(), errors,
+        yield from scan_yara(fs, content_entries(), rules if rules is not None else _worker_rules(), errors,
                              coverage=coverage)
         complete("yara", yara_coverage=coverage.summary())
 

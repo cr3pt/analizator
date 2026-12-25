@@ -107,12 +107,18 @@ class InProcessFs:
 
     def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None,
              clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None,
-             cursor: list[Any] | None = None) -> list[str]:
+             cursor: list[Any] | None = None, *, streaming: bool = False,
+             priority: tuple[str, bytes] | None = None) -> list[str]:
         from analizator.worker.tasks.fs import scan_artifacts
 
         errors: list[str] = []
-        for a in scan_artifacts(self._fs, {"detectors": detectors, "clamav": clamav, "cursor": cursor}, errors, yara_rules,
-                                _tracker(on_progress)):
+        params = {"detectors": detectors, "clamav": clamav, "cursor": cursor}
+        if streaming:
+            params["index_bytes"] = 0
+        if priority is not None:
+            params["priority_phase"] = priority[0]
+        for a in scan_artifacts(self._fs, params, errors, yara_rules, _tracker(on_progress),
+                                priority_data=priority[1] if priority is not None else None):
             sink(a)
         return self._errors(errors)
 
@@ -389,13 +395,18 @@ class WorkerFs:
 
     def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None,
              clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None,
-             cursor: list[Any] | None = None, *, streaming: bool = False) -> list[str]:
+             cursor: list[Any] | None = None, *, streaming: bool = False,
+             priority: tuple[str, bytes] | None = None) -> list[str]:
         """clamav: {lib, db[, max_size]} (T-046): both directories become sandbox read paths, and the
         worker gets room for the signature set (memory) and for ClamAV's unpacked temp files."""
         from analizator.detect.yara_scan import RULES_FILE
         from analizator.worker.tasks.scan_index import MAX_INDEX
 
-        files = {RULES_FILE: yara_rules} if yara_rules is not None else None
+        files = {RULES_FILE: yara_rules} if yara_rules is not None else {}
+        if priority is not None:
+            from analizator.scan_priority import FILE
+
+            files[FILE] = priority[1]
 
         budget = min(MAX_INDEX, self._limits.memory_bytes // 5)
         try:
@@ -417,6 +428,8 @@ class WorkerFs:
         params: dict[str, Any] = {"op": "scan", "detectors": detectors, "index_bytes": 0 if streaming else budget}
         if cursor is not None:
             params["cursor"] = cursor
+        if priority is not None:
+            params["priority_phase"] = priority[0]
         if clamav is None:
             return self._run(params, on_artifact=sink, files=files, on_progress=on_progress)
         from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs

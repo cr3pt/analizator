@@ -191,6 +191,7 @@ class Plan:
     hashdb: str | None = None
     yara: str | None = None
     clamav: str | None = None
+    preliminary: bool = False
     timeline: bool = False
     memory: str = ""  # memory dump: the evidence itself (source MEMORY) or one more next to the disk image
 
@@ -224,7 +225,7 @@ class Plan:
         if self.preview_only or not self.scan:
             return None
         return jobs.scan_job(self.case, self.target(partition), self.disabled, self.examiner,
-                             self.hashdb, self.yara, self.tz, self.clamav)
+                             self.hashdb, self.yara, self.tz, self.clamav, preliminary=self.preliminary)
 
     def memory_job(self) -> jobs.Job | None:
         # The disk scan choices do not configure the separate memory job.

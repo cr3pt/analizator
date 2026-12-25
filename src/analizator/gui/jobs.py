@@ -177,7 +177,7 @@ def artifact_job(case: str, ident: int, out: str, examiner: str | None = None) -
 def scan_job(case: str, target: Target, disabled: list[str], examiner: str | None = None,
              hashdb: str | None = None, yara: str | None = None, tz: str | None = None,
              clamav: str | None = None, *, rescan: bool = False, clamav_preflight: str | None = None,
-             clamav_skipped: bool = False) -> Job:
+             clamav_skipped: bool = False, preliminary: bool = False) -> Job:
     known = set(detector_help())
     bad = [d for d in disabled if d not in known]
     if bad:
@@ -187,6 +187,10 @@ def scan_job(case: str, target: Target, disabled: list[str], examiner: str | Non
     args = ["scan", *_case(case, examiner), *target.args(), *_tz(tz), "--progress"]
     args += [f"--no-{d}" for d in disabled]
     args += ["--hashdb", hashdb] if hashdb else []
+    if preliminary:
+        if not hashdb:
+            raise ValueError("Preliminary scan requires a hash database.")
+        args.append("--preliminary")
     args += ["--yara", yara] if yara else []
     args += ["--clamav", clamav] if clamav else []
     if clamav and clamav_preflight:

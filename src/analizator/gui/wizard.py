@@ -278,9 +278,11 @@ class OptionsPage(Page):
         dlg.hashdb.setText(self.plan.hashdb or "")
         dlg.yara.setText(self.plan.yara or "")
         dlg.clamav.setText(self.plan.clamav or "")
+        dlg.preliminary.setChecked(self.plan.preliminary)
         if dlg.exec():
             self.plan.disabled, self.plan.hashdb, self.plan.yara = dlg.disabled(), dlg.hashdb_path(), dlg.yara_path()
             self.plan.clamav = dlg.clamav_db()
+            self.plan.preliminary = dlg.preliminary_mode()
             self._show_scan_options()
 
     def _show_scan_options(self) -> None:
@@ -289,6 +291,8 @@ class OptionsPage(Page):
                  for name, value in (("NSRL", self.plan.hashdb), ("YARA", self.plan.yara), ("ClamAV", self.plan.clamav))
                  if value]
         detectors = tr("Disabled: {detectors}").format(detectors=off) if off else tr("All detectors.")
+        if self.plan.preliminary:
+            extra.append(tr("Preliminary scan"))
         self.chosen.setText("\n".join([detectors, *extra]))
 
     def check(self) -> None:

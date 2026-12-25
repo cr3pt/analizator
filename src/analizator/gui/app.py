@@ -904,7 +904,8 @@ class MainWindow(QMainWindow):
             return
         if rescan and not ask_yes(self, tr("Rescan"), tr("RESCAN_CONFIRM").format(path=target.image)):
             return
-        self.run_scan(dlg.disabled(), dlg.hashdb_path(), dlg.yara_path(), dlg.clamav_db(), rescan=rescan)
+        self.run_scan(dlg.disabled(), dlg.hashdb_path(), dlg.yara_path(), dlg.clamav_db(), rescan=rescan,
+                      preliminary=dlg.preliminary_mode())
 
     @property
     def scanning(self) -> bool:
@@ -912,7 +913,7 @@ class MainWindow(QMainWindow):
 
     def run_scan(self, disabled: list[str], hashdb: str | None = None, yara: str | None = None,
                  clamav: str | None = None, then: Callable[[int], object] | None = None,
-                 *, rescan: bool = False) -> int:
+                 *, rescan: bool = False, preliminary: bool = False) -> int:
         """Starts the scan in the background (T-050): the disk stays browsable while it runs.
 
         Returns 0 once started (or the exit code when it ended at once); then(code) runs at its end.
@@ -925,7 +926,7 @@ class MainWindow(QMainWindow):
         clamav_token = secrets.token_hex(16) if clamav else None
         try:
             job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz, clamav,
-                                rescan=rescan, clamav_preflight=clamav_token)
+                                rescan=rescan, clamav_preflight=clamav_token, preliminary=preliminary)
         except ValueError as exc:
             self._error(str(exc))
             return 1
@@ -947,7 +948,7 @@ class MainWindow(QMainWindow):
                 return False
             try:
                 fallback = jobs.scan_job(str(scan_case), target, disabled, self.examiner, hashdb, yara, self.tz,
-                                         rescan=rescan, clamav_skipped=True)
+                                         rescan=rescan, clamav_skipped=True, preliminary=preliminary)
             except ValueError:
                 return False  # no remaining detector: show the original failure, never run an empty scan
             detail = "\n".join(line for line in bg.output[-15:] if line != marker)[-1500:]
@@ -1047,6 +1048,14 @@ class MainWindow(QMainWindow):
         bg = self.scan_job = BackgroundJob(self, job)
         self.scan_case = self.case.dir
         self.scan_status.watch(bg)
+        if job.args[:1] == ("scan",) and "--preliminary" in job.args:
+            def show_preliminary(text: str) -> None:
+                if (text == "preliminary: recognized files" and self.scan_job is bg
+                        and self.case is not None and self.case.dir == self.scan_case):
+                    self.refresh_artifacts()
+                    self.scan_status.show_btn.show()
+
+            bg.progress.connect(show_preliminary)
         bg.start()
         on_finish(bg, lambda code: self._scan_done(bg, code, then, intercept))
         self._update_actions()
