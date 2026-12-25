@@ -1,5 +1,6 @@
 """Paged hex/ASCII view and the separate preview window (T-062), offscreen."""
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +13,7 @@ from PySide6.QtWidgets import QApplication
 
 from analizator import commands_fs
 from analizator.contracts.types import FileEntry
-from analizator.gui import dump_view
+from analizator.gui import dump_view, model
 from analizator.gui.app import MainWindow
 from analizator.gui.dump_view import ROW, FileBytes, ascii_dump, parse_offset
 
@@ -53,6 +54,8 @@ class FakeFs:
 def win(tmp_path, monkeypatch):
     QApplication.instance() or QApplication([])
     fs = FakeFs()
+    # Synthetic filesystem fixture: no native worker is needed for the empty image's partition list.
+    monkeypatch.setattr(model, "scan_partitions", lambda _: SimpleNamespace(partitions=()))
     monkeypatch.setattr(commands_fs, "FS_FACTORY", lambda img, part: fs)
     monkeypatch.setattr(commands_fs, "USE_WORKER", False)
     img = tmp_path / "blank.dd"
@@ -155,4 +158,5 @@ def test_find_and_filter_preview(win):
     h.query.setText("fe ff 00")
     h.find_next()
     assert h.status.text() == "0xfe"
-    assert "/big.bin" in h.title.text()
+    assert h.title.text() == "big.bin"
+    assert h.location.accessibleName() == "/big.bin"

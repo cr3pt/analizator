@@ -1,5 +1,6 @@
 """Offscreen smoke tests for the PySide6 front end (skipped when PySide6 is not installed)."""
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
 from analizator import commands_fs
 from analizator.contracts.types import FileEntry
+from analizator.gui import model
 from analizator.gui.app import MainWindow
 
 pytestmark = pytest.mark.integration
@@ -49,6 +51,8 @@ def qapp():
 
 @pytest.fixture
 def window(qapp, tmp_path, monkeypatch):
+    # Synthetic filesystem fixture: no native worker is needed for the empty image's partition list.
+    monkeypatch.setattr(model, "scan_partitions", lambda _: SimpleNamespace(partitions=()))
     monkeypatch.setattr(commands_fs, "FS_FACTORY", lambda img, part: FakeFs())
     monkeypatch.setattr(commands_fs, "USE_WORKER", False)  # FakeFs lives in this process
     img = tmp_path / "blank.dd"
@@ -70,6 +74,9 @@ def test_tree_lazy_expand_preview_and_plain_text(window):
     docs.setExpanded(True)
     assert [docs.child(i).text(0) for i in range(docs.childCount())] == ["a.txt"]
     window.files.tree.setCurrentItem(docs.child(0))
+    assert window.files.tabs.currentWidget() is window.files.tabs.preview_view
+    assert window.files.hex_view.src is None
+    window.files.tabs.setCurrentWidget(window.files.hex_view)
     assert "68 65 6c 6c 6f" in window.files.hex_view.toPlainText()
     assert window.files.text_view.toPlainText() == "hello"
     assert "kind: file" in window.files.meta_view.toPlainText()
@@ -80,6 +87,7 @@ def test_binary_preview_and_every_label_is_plain(window):
         if window.files.tree.topLevelItem(i).text(0) == "bin.dat":
             window.files.tree.setCurrentItem(window.files.tree.topLevelItem(i))
     pane = window.files.text_pane
+    window.files.tabs.setCurrentWidget(pane)
     assert pane.stack.currentWidget() is pane.ascii_view and pane.mode.currentIndex() == pane.ASCII
     assert pane.ascii_view.toPlainText().startswith("00000000  " + "." * 16)
     from PySide6.QtCore import Qt

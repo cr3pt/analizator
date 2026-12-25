@@ -111,6 +111,16 @@ macOS nie są odczytywane, przenoszone ani usuwane automatycznie. Możesz je usu
 w Dostępie do pęku kluczy. Zapamiętywanie dotyczy kluczy odzyskiwania BitLocker, nie plików
 .BEK ani innych typów haseł. **Ten plik nie szyfruje całej sprawy.**
 
+W karcie **Pliki** nad listą widać nazwę obrazu, otwartą partycję, system plików
+i informację, czy oglądasz bieżący wolumen, czy migawkę. Wskazanie nazwy obrazu
+pokazuje pełną lokalną ścieżkę. Pod wyszukiwarką widać folder zaznaczenia,
+a nad prawym panelem nazwę i ścieżkę zaznaczonego pliku.
+
+Na liście domyślnie są nazwa, rozmiar i data modyfikacji. Przycisk **Filtry**
+odsłania zakres dat i przełącznik **Więcej kolumn**. Zamknięcie panelu nie
+wyłącza filtrów; aktywność widać na przycisku. Po otwarciu widoku jako pierwszy
+jest **Podgląd**. Zakładki **Metadane**, **Tekst** i **Hex** nadal są dostępne.
+
 Panel **Sprawa** zwijasz strzałką w jego nagłówku, a przywracasz przyciskiem **Panel sprawy**
 na głównym pasku (lub w menu **Widok**). W karcie **Pliki** strzałka nad drzewem zwęża
 środkowy panel do listy nazw i zostawia więcej miejsca po prawej. Druga strona strzałki

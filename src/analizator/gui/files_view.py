@@ -5,6 +5,7 @@ Evidence-derived text is always PLAIN text (QTreeWidgetItem, setPlainText). All 
 sandboxed worker through gui/model.Session. A double click on a file asks for its own preview window.
 """
 import json
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
@@ -31,7 +32,7 @@ from analizator.gui.datefilter_bar import DateFilterBar
 from analizator.gui.file_tabs import ERRORS, FileTabs, mail_format
 from analizator.gui.filter_popup import evidence_tooltip
 from analizator.gui.i18n import tr
-from analizator.gui.inspect_tools import enable_copy
+from analizator.gui.inspect_tools import EvidenceLine, enable_copy
 from analizator.gui.model import Session, human_size
 from analizator.gui.preview_window import PreviewWindow
 from analizator.gui.tables import FilterTable
@@ -59,6 +60,7 @@ class FilesView(QSplitter):
         super().__init__(parent)
         self.session: Session | None = None
         self._compact_list = False
+        self._scope = (0, "")
         self._expanded_sizes: list[int] | None = None
         self._expanded_results = (False, False)
         self.hidden: set[str] = set()  # known-good paths not shown (View > Hide known files)
@@ -96,6 +98,13 @@ class FilesView(QSplitter):
         box = QVBoxLayout(pane)
         box.setContentsMargins(10, 8, 8, 8)
         box.setSpacing(6)
+        self.source = EvidenceLine("heading")
+        self.source_scope = EvidenceLine("muted")
+        self.location = EvidenceLine()
+        box.addWidget(self.source)
+        box.addWidget(self.source_scope)
+        self.source.set_value(tr("No volume open"))
+        self.source_scope.hide()
         self.query = QLineEdit()
         self.query.setClearButtonEnabled(True)
         self.query.setPlaceholderText(tr("Search volume"))
@@ -110,12 +119,18 @@ class FilesView(QSplitter):
         self.search_bar = QWidget()
         bar = QHBoxLayout(self.search_bar)
         bar.setContentsMargins(0, 0, 0, 0)
-        for widget in (self.query, self.mode, go, export):
+        self.filters_button = QToolButton()
+        self.filters_button.setCheckable(True)
+        self.filters_button.toggled.connect(self._controls_visibility)
+        for widget in (self.query, self.mode, go, self.filters_button, export):
             bar.addWidget(widget)
         box.addWidget(self.search_bar)
-        box.addWidget(self.dates)
+        self.filter_panel = QWidget()
+        filter_layout = QVBoxLayout(self.filter_panel)
+        filter_layout.setContentsMargins(0, 0, 0, 0)
+        filter_layout.addWidget(self.dates)
+        box.addWidget(self.filter_panel)
         summary = QHBoxLayout()
-        self.tree_summary = label(tr("File structure"), "heading", wrap=False)
         self.tree_zone = label("", "muted", wrap=False)
         self.details_toggle = QCheckBox(tr("More columns"))
         self.details_toggle.toggled.connect(self._details)
@@ -126,18 +141,20 @@ class FilesView(QSplitter):
         self._compact_caption()
         self.filtered_note = label(tr("Filters active"), "muted", wrap=False)
         self.filtered_note.hide()
-        summary.addWidget(self.tree_summary)
+        summary.addWidget(self.location, 1)
+        self._selection_location()
         summary.addWidget(self.filtered_note)
         summary.addWidget(self.tree_zone)
-        summary.addStretch(1)
-        summary.addWidget(self.details_toggle)
+        filter_layout.addWidget(self.details_toggle)
         summary.addWidget(self.compact_button)
         box.addLayout(summary)
         self.ntfs_note = label("", "muted")
         self.ntfs_note.hide()
         box.addWidget(self.ntfs_note)
         box.addWidget(left, 1)
-        self.tabs = FileTabs()
+        self.tabs = FileTabs(preview_first=True)
+        self._controls_visibility()
+        self._compact_hint()
         self.hex_view, self.meta_view = self.tabs.hex_view, self.tabs.meta_view
         self.text_pane, self.text_view = self.tabs.text_pane, self.tabs.text_pane.text_view
         self.preview_view = self.tabs.preview_view
@@ -189,9 +206,7 @@ class FilesView(QSplitter):
         self._compact_list = compact
         self.compact_button.setChecked(compact)
         self._compact_caption()
-        for widget in (self.search_bar, self.dates, self.details_toggle, self.tree_zone):
-            widget.setVisible(not compact)
-        self.tree_summary.setText(tr("Files") if compact else tr("File structure"))
+        self._controls_visibility()
         self._details(self.details_toggle.isChecked())
         self._compact_hint()
         if compact:
@@ -209,10 +224,42 @@ class FilesView(QSplitter):
             if self._expanded_sizes and all(self._expanded_sizes):
                 self.setSizes(self._expanded_sizes)
 
+    def _controls_visibility(self) -> None:
+        self.search_bar.setVisible(not self._compact_list)
+        visible = not self._compact_list and self.filters_button.isChecked()
+        self.filter_panel.setVisible(visible)
+        self.dates.setVisible(visible)
+        self.tree_zone.setVisible(not self._compact_list)
+
     def _compact_hint(self) -> None:
         active = bool(self.filters) or self.dates.rule() is not None
+        self.filters_button.setText(tr("Filters • active" if active else "Filters"))
         self.filtered_note.setVisible(self._compact_list and active)
         self.ntfs_note.setVisible(not self._compact_list and self._badclus(self.current_path() or ""))
+
+    def _selection_location(self, path: str = "", *, directory: bool = False) -> None:
+        folder = path if directory else path.rpartition("/")[0]
+        self.location.set_value(tr("Folder: {}").format(folder or "/"))
+
+    def _volume_context(self, session: Session | None) -> None:
+        image = getattr(session, "image_path", "")
+        name = (Path(image).name or image) if image else tr("No volume open")
+        self.source.set_value(name, tooltip=image or None)
+        if session is None:
+            self.source_scope.set_value("")
+            self.source_scope.hide()
+            return
+        partition = getattr(session, "partition_index", None)
+        volume, snapshot = self._scope
+        is_partition = partition not in (0, None) or bool(getattr(session, "partitions", ()))
+        parts = [tr("Partition {}").format(partition) if is_partition else tr("Whole image")]
+        if fs := getattr(session, "fs_type", ""):
+            parts.append(fs.upper())
+            if fs.casefold() == "apfs":
+                parts.append(tr("Volume {}").format(volume))
+        parts.append(snapshot or tr("Current volume"))
+        self.source_scope.set_value(" · ".join(parts))
+        self.source_scope.show()
 
     def _details(self, expanded: bool) -> None:
         for column in range(1, self.tree.columnCount()):
@@ -308,8 +355,11 @@ class FilesView(QSplitter):
         return (self._date_visible(item.data(0, PATH_ROLE), directory, item.data(0, TIMES_ROLE))
                 and (directory or all(q.casefold() in self._tree_cell(item, i).casefold() for i, q in self.filters.items())))
 
-    def show_root(self, session: Session) -> None:
+    def show_root(self, session: Session, *, volume: int = 0, snapshot: str = "") -> None:
         self.session = session
+        self._scope = (volume, snapshot)
+        self._volume_context(session)
+        self._selection_location()
         self.tree_zone.setText(session.tz or "UTC")
         self.ntfs_note.hide()
         self.hits.hide()
@@ -324,18 +374,23 @@ class FilesView(QSplitter):
         self._populate(None, "/")
         if self.dates.rule() is not None:
             self.apply_dates()
+        self._compact_hint()
 
     def set_hidden(self, paths: set[str], repopulate: bool = True) -> None:
         """Rebuilds the tree from the root when the hidden set changes (expanded folders collapse)."""
         self.hidden = set(paths)
         if repopulate and self.session is not None:
             current = self.current_path()
-            self.show_root(self.session)
+            volume, snapshot = self._scope
+            self.show_root(self.session, volume=volume, snapshot=snapshot)
             if current and current not in self.hidden:
                 self.reveal(current)
 
     def clear(self) -> None:
         self.session = None
+        self._scope = (0, "")
+        self._volume_context(None)
+        self._selection_location()
         self.tree_zone.clear()
         self.ntfs_note.hide()
         self.hits.hide()
@@ -505,7 +560,9 @@ class FilesView(QSplitter):
         self.tabs.clear()
         self.ntfs_note.hide()
         if current is None or self.session is None or (path := current.data(0, PATH_ROLE)) is None:
+            self._selection_location()
             return
+        self._selection_location(path, directory=current.data(0, KIND_ROLE) == "dir")
         if self._badclus(path):
             self.ntfs_note.setText(tr("BADCLUS_LOGICAL_SIZE"))
             self.ntfs_note.setVisible(not self._compact_list)
