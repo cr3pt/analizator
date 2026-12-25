@@ -67,8 +67,8 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 
 ## E. Praca analityka i przekazanie wyników (41–50)
 
-- [ ] **41** Pokaż w szczegółach artefaktu identyfikator dowodu, lokalizator i pochodzenie pola; „nieznane” pozostaje jawne.
-- [ ] **42** Pozwól skopiować odnośnik w obrębie sprawy bez ujawniania pełnej ścieżki hosta.
+- [x] **41** [Pochodzenie w szczegółach artefaktu](OBSLUGA.md#pochodzenie-artefaktu-i-odnośnik-w-sprawie): zapisany lokalizator, dowód i źródło pól; brak powiązania pozostaje jawny.
+- [x] **42** Odnośnik `artifact:ID` kopiuje tylko identyfikator artefaktu w danej sprawie, bez nazwy ani ścieżki dowodu.
 - [ ] **43** Zestawienia filtrowane odróżnij od pełnej sprawy; w eksporcie zapisz zastosowane filtry i zakres czasu.
 - [ ] **44** W raporcie pokaż wniosek analityka oddzielnie od alertu narzędzia oraz dołącz źródła i ograniczenia.
 - [ ] **45** Zapisuj parametry uruchomienia istotne dla powtarzalności raportu; nigdy nie zapisuj haseł, kluczy ani sekretów środowiska.

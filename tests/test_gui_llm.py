@@ -131,7 +131,7 @@ def test_window_asks_and_shows_plain_text(qapp: QApplication, llm: str, case_dir
         assert [dlg.cited.item(i).text() for i in range(dlg.cited.count())] == ["A1"]
         assert dlg.history.count() == 1
         shown: list[str] = []
-        monkeypatch.setattr(win.artifacts, "show_text", lambda row, key, *a: shown.append(row["id"]))
+        monkeypatch.setattr(win.artifacts, "show_text", lambda row, key, *a, **kw: shown.append(row["id"]))
         assert dlg.open_ref("A1") and shown and not dlg.open_ref("N1")
         dlg.task.setCurrentIndex(3)  # explain without a selected artifact
         monkeypatch.setattr("PySide6.QtWidgets.QMessageBox.information", lambda *a: None)

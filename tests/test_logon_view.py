@@ -126,7 +126,7 @@ def test_logon_source_navigation_uses_exact_ids_without_opening_images(tmp_path,
         assert [r["id"] for r in tab.members.all_rows] == [2, 1]
         assert "999" in tab.source_note.text()
         captured = []
-        monkeypatch.setattr(tab.members, "show_text", lambda row, key: captured.append((row["id"], key)))
+        monkeypatch.setattr(tab.members, "show_text", lambda row, key, *args, **kwargs: captured.append((row["id"], key)))
         for index in range(2):
             tab.members.view.selectRow(index)
             tab.record.click()

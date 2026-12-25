@@ -526,14 +526,20 @@ class MainWindow(QMainWindow):
     def open_row(self, table: FilterTable, row: dict, key: str) -> None:
         """Double click: the Path cell previews the file in a new window (a directory: selects it in Files);
         any other cell (or a missing file) shows its full text."""
-        if (row.get("module"), row.get("kind")) == ("windows.evtx", "evtx_event"):
-            # A pathname inside EVTX's evidence can also exist in another currently open image.
-            table.show_text(row, key)
-            return
+        module, kind = row.get("module"), row.get("kind")
         path = str(row.get("path", ""))
-        if key == "path" and (self.files.open_window(path) or self.show_file(path)):
+        safe_preview = ((module, kind) != ("windows.evtx", "evtx_event")
+                        and module not in ("detect.external", "detect.evtx_rules"))
+        if safe_preview and key == "path" and (self.files.open_window(path) or self.show_file(path)):
             return
-        table.show_text(row, key, (lambda: self.show_file(path)) if path and self.session else None)
+        origin = None
+        if self.case and module and type(row.get("id")) is int:
+            try:
+                origin = self.case.artifact_origin(row["id"])
+            except ERRORS as exc:
+                self._log(printable(f"Artifact provenance: {exc}"))
+        show = (lambda: self.show_file(path)) if safe_preview and path and self.session else None
+        table.show_text(row, key, show, source=origin)
 
     # -- image --------------------------------------------------------------------------------
     def _evidence_changed(self, item: QListWidgetItem | None, _prev: QListWidgetItem | None = None,
