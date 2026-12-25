@@ -11,6 +11,7 @@ from typing import Any
 
 from analizator.contracts.types import ImageInfo
 from analizator.ipc.messages import MAX_READ
+from analizator.scan_resources import DEFAULT_EWF_CACHE
 from analizator.worker.client import Channel, RemoteReadError
 from analizator.worker.evidence import (
     DIR_KINDS,
@@ -75,19 +76,20 @@ class RemoteBlob:
 
 
 class _EwfBlob(RemoteBlob):
-    """Use one 16 MiB LRU per open image, keyed by segment and physical offset.
+    """Use one bounded LRU per open image, keyed by segment and physical offset.
 
     Sparse descriptor probes pull 64 KiB. Consecutive chunk reads batch up to
     256 KiB to amortize IPC framing. The worker caches only raw file bytes.
     """
 
     PAGE = 64 << 10
-    CAPACITY = (16 << 20) // PAGE
+    CAPACITY = DEFAULT_EWF_CACHE // PAGE
 
     def __init__(self, ch: Channel, index: int, size: int,
-                 pages: OrderedDict[tuple[int, int], bytes]) -> None:
+                 pages: OrderedDict[tuple[int, int], bytes], capacity: int | None = None) -> None:
         super().__init__(ch, index, size, cache_windows=0)
         self._pages = pages
+        self._capacity = capacity
         self._next = -1
 
     def pread(self, n: int, offset: int) -> bytes:
@@ -127,7 +129,7 @@ class _EwfBlob(RemoteBlob):
             raise RemoteReadError("short EWF segment read")
         for i in range(0, len(data), self.PAGE):
             self._pages[self._index, start + i] = data[i:i + self.PAGE]
-            if len(self._pages) > self.CAPACITY:
+            if len(self._pages) > (self.CAPACITY if self._capacity is None else self._capacity):
                 self._pages.popitem(last=False)
 
     def close(self) -> None:
@@ -162,7 +164,8 @@ class RemoteDir:
         self._sizes.clear()
 
 
-def open_container(ch: Channel, kind: str, secret: str | None = None) -> Any:
+def open_container(ch: Channel, kind: str, secret: str | None = None, *,
+                   ewf_cache_bytes: int = DEFAULT_EWF_CACHE) -> Any:
     """Decoded ImageSource of a container whose files the parent serves; secret = DMG password."""
     from analizator import imageio
 
@@ -175,7 +178,7 @@ def open_container(ch: Channel, kind: str, secret: str | None = None) -> Any:
             if kind == "aff4":
                 blobs.append(RemoteBlob(ch, len(blobs), size))
             else:
-                blobs.append(_EwfBlob(ch, len(blobs), size, pages))
+                blobs.append(_EwfBlob(ch, len(blobs), size, pages, ewf_cache_bytes // _EwfBlob.PAGE))
         if not blobs or len(blobs) > MAX_SEGMENTS:
             raise RemoteReadError("EWF/AFF4 file set missing or too large")
         return imageio.Aff4Image(blobs) if kind == "aff4" else imageio.EwfImage(blobs, kind)

@@ -41,7 +41,7 @@ MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
-         "count_first"}
+         "count_first", "ewf_cache_bytes"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -114,6 +114,13 @@ def validate(params: Any) -> dict[str, Any]:
         if not check_params(p["plugin"], p["page"], p["offset"], p["query"]):
             raise TaskParamsError("preview: unknown plugin, bad page, offset or query")
     _validate_container(p)
+    if "ewf_cache_bytes" in p:
+        from analizator.scan_resources import MAX_EWF_CACHE
+
+        budget = p["ewf_cache_bytes"]
+        if (p["op"] not in ("scan", "digests") or p["container"] not in ("e01", "ex01")
+                or type(budget) is not int or not (256 << 10) <= budget <= MAX_EWF_CACHE):
+            raise TaskParamsError("invalid EWF scan cache budget")
     snap = p["snapshot"]
     if snap is not None and (type(snap) is not str or not 0 < len(snap) <= MAX_SNAP_NAME):
         raise TaskParamsError(f"snapshot must be a name of 1..{MAX_SNAP_NAME} characters")
@@ -308,7 +315,11 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         from analizator.worker.container import Window, open_container
 
         dmg_secret = None if p["secret_kind"] == "veracrypt" else secret
-        image = Window(open_container(ch, p["container"], dmg_secret), *p["window"])
+        from analizator.scan_resources import DEFAULT_EWF_CACHE
+
+        container = open_container(ch, p["container"], dmg_secret,
+                                   ewf_cache_bytes=p.get("ewf_cache_bytes", DEFAULT_EWF_CACHE))
+        image = Window(container, *p["window"])
     else:
         # Small random header reads otherwise fetch 256 KiB per miss. Keep the same 32 MiB LRU.
         if p["op"] == "index" or (p["op"] == "scan" and "signatures" in p["detectors"]):

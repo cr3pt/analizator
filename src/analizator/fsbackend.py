@@ -284,6 +284,26 @@ class WorkerFs:
             handler = self._img.handler()
             params = {**params, "size": self._part.length, "container": self._img.kind,
                       "window": [self._part.offset, self._part.length]}
+            if self._img.kind in ("e01", "ex01") and params["op"] in ("scan", "digests"):
+                from analizator.scan_resources import (
+                    DEFAULT_EWF_CACHE,
+                    available_memory,
+                    cache_budget,
+                    ewf_cache_bytes,
+                )
+
+                try:
+                    budget = cache_budget(self._limits.memory_bytes, available_memory())
+                except (ImportError, OSError):
+                    budget = params.get("index_bytes", 0) + DEFAULT_EWF_CACHE
+                cache = ewf_cache_bytes(budget, params.get("index_bytes", 0))
+                # The scan's streaming retry should release cache memory as well as the index.
+                if params.get("index_bytes") == 0:
+                    cache = min(cache, DEFAULT_EWF_CACHE)
+                params["ewf_cache_bytes"] = cache
+                if "index_bytes" in params:
+                    params["index_bytes"] = max(0, min(params["index_bytes"], budget - cache))
+                event("ewf_cache", op=params["op"], cache_bytes=cache, index_bytes=params.get("index_bytes"))
         else:
             handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
             params = {**params, "size": handler.size}
@@ -411,19 +431,9 @@ class WorkerFs:
 
         budget = min(MAX_INDEX, self._limits.memory_bytes // 5)
         try:
-            from pathlib import Path
+            from analizator.scan_resources import available_memory, cache_budget
 
-            import psutil
-
-            available = int(psutil.virtual_memory().available)
-            group = Path("/sys/fs/cgroup")
-            try:
-                cap = int((group / "memory.max").read_text())
-                used = int((group / "memory.current").read_text())
-                available = min(available, max(0, cap - used))
-            except (OSError, ValueError):
-                pass
-            budget = min(budget, available * 4 // 5)
+            budget = min(budget, cache_budget(self._limits.memory_bytes, available_memory()))
         except (ImportError, OSError):
             budget = 0
         params: dict[str, Any] = {"op": "scan", "detectors": detectors, "index_bytes": 0 if streaming else budget}

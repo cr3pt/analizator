@@ -46,10 +46,10 @@ def _gunzip(tmp_path, name):
     return str(p)
 
 
-def _same(path, kind):
+def _same(path, kind, **options):
     h = FileSetHandler(kind, path)
     with open_image(path) as ref:
-        img = open_container(Loop(h), kind)
+        img = open_container(Loop(h), kind, **options)
         size = ref.info().size
         assert img.info().size == size
         assert hashlib.sha256(img.read_at(0, size)).digest() == hashlib.sha256(ref.read_at(0, size)).digest()
@@ -110,3 +110,9 @@ def test_protocol_file_field_and_stat_messages():
         decode({**encode(r), "file": -1}, WORKER_TO_PARENT)
     with pytest.raises(ProtocolError):
         decode({**encode(r), "file": 1 << 60}, WORKER_TO_PARENT)
+
+
+def test_ewf_adaptive_cache_preserves_decoded_image():
+    pytest.importorskip("pyewf")
+    for size in (256 << 10, 128 << 20):
+        _same(str(DATA / "ext2.E01"), "e01", ewf_cache_bytes=size)
