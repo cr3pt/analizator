@@ -5,6 +5,7 @@ import json
 import os
 from contextlib import closing
 from pathlib import Path
+from threading import Barrier, Lock
 
 import pytest
 
@@ -13,6 +14,7 @@ from analizator.cli import main
 from analizator.detect.hashlist import HashDB
 from analizator.imageio.ewf_writer import EwfWriter
 from analizator.scan_resources import available_memory
+from analizator.worker.digest_batch import CONTROL_FILE
 
 pytestmark = pytest.mark.integration
 NATIVE = os.environ.get("ANALIZATOR_TEST_PARALLEL_BITLOCKER") == "1"
@@ -52,7 +54,25 @@ def test_parallel_preliminary_bitlocker(kind, noindex_dir, monkeypatch, capsys):
     args = ["scan", str(path), "--preliminary", "--hashdb", str(db), "--progress", "--json",
             "--recovery-key-env", SECRET_ENV, "--key-id", volume.ids["recovery"], "--legal-basis", "test"]
     baseline = None
+    # The fixture has 47 files. Force several bounded batches and rendezvous
+    # the first two real recipients before either starts hashing, so a report
+    # from one busy worker and two idle ones cannot satisfy this regression.
+    monkeypatch.setattr(parallel_digests, "BATCH_ENTRIES", 12)
+    gate, lock = Barrier(2, timeout=15), Lock()
+    consumers = set()
+    original = parallel_digests.FeedHandler.__call__
 
+    def observe(handler, req):
+        data = original(handler, req)
+        if req.file == CONTROL_FILE and data:
+            with lock:
+                join = handler not in consumers and len(consumers) < 2
+                consumers.add(handler)
+            if join:
+                gate.wait()
+        return data
+
+    monkeypatch.setattr(parallel_digests.FeedHandler, "__call__", observe)
     for workers in (1, 4):
         # The macOS CI host exposes three CPUs. Force only the test's worker plan
         # while leaving isolation, real decryption, limits and CLI untouched.
@@ -73,6 +93,7 @@ def test_parallel_preliminary_bitlocker(kind, noindex_dir, monkeypatch, capsys):
         if baseline is not None:
             assert result == baseline
         baseline = result
+    assert len(consumers) >= 2
 
     # In parallel mode a wrong but syntactically valid key still fails closed.
     if kind == "E01":
