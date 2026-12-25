@@ -204,13 +204,22 @@ def compare(path, workload, lanes, *, single=False, persistent=False):
 
         def walk():
             batch = []
+            batch_size = 0
 
             def take(entry):
-                if entry.kind == "file" and entry.allocated and 0 < entry.size <= MAX_FILE:
-                    batch.append(entry)
-                    if len(batch) == (12 if workload.windows > 1 else 48):
-                        publish(batch.copy())
-                        batch.clear()
+                nonlocal batch_size
+                if entry.kind != "file" or not entry.allocated or not 0 < entry.size <= MAX_FILE:
+                    return
+                if batch and batch_size + entry.size > 8 << 20:
+                    publish(batch.copy())
+                    batch.clear()
+                    batch_size = 0
+                batch.append(entry)
+                batch_size += entry.size
+                if len(batch) == (12 if workload.windows > 1 else 48):
+                    publish(batch.copy())
+                    batch.clear()
+                    batch_size = 0
 
             result = run_worker(TASK, limits, meter, sandbox=True, on_entry=take,
                                 params={"op": "walk", "container": "e01", "size": workload.size,
@@ -235,6 +244,16 @@ def compare(path, workload, lanes, *, single=False, persistent=False):
         try:
             if persistent:
                 pending.extend(pool.submit(job, 0, None, get_batch) for _ in range(lanes - 1))
+                while not producer.done():
+                    # Surface a failed consumer even if it leaves the producer blocked
+                    # on a full queue. The finally block wakes the producer.
+                    for future in pending:
+                        if future.done():
+                            future.result()
+                    time.sleep(0.01)
+                producer.result()
+                if not ready.empty():
+                    pending.append(pool.submit(job, 0, None, get_batch))
             else:
                 while (entries := get_batch()) is not None:
                     pending.append(pool.submit(job, 0, entries))
