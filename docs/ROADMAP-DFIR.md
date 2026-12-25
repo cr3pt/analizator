@@ -82,8 +82,8 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 
 ## F. Stabilność wydania (51–60)
 
-- [ ] **51** Uporządkuj macierz weryfikacji per platforma: test jednostkowy, pętla testowa, natywny worker i próba zwykłej instalacji nie są zamienne.
-- [ ] **52** Dodaj lub odśwież powtarzalny skrypt krótkiej regresji CLI na zaufanym materiale; zapisz wyniki, w tym pominięcia.
+- [x] **51** [Macierz weryfikacji](VALIDATION.md#dfir-515255-co-rzeczywiście-potwierdza-próba): jednostki, testowe I/O, natywny worker i czysta instalacja opisane osobno.
+- [ ] **52** [Krótka regresja CLI](VALIDATION.md#krótka-próba-czystej-instalacji): skrypt odświeżony; osobno odnotować wykonanie i ograniczenia prób natywnych.
 - [ ] **53** Przygotuj/uruchom scenariusz Linux z realnym Landlock: otwarcie sprawy i AD1 przez worker bez rozluźniania polityki.
 - [ ] **54** Przygotuj/uruchom natywny scenariusz Windows na NTFS: wybór celu, odmowa złego celu, manifest i wybranie wyniku bieżącego zadania.
 - [ ] **55** Przygotuj/uruchom natywny scenariusz macOS: odczyt z workera i lokalny eksport w granicach polityki platformy.
