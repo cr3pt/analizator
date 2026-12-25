@@ -52,7 +52,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 
 ## D. Reguły, pokrycie i limity (31–40)
 
-- [ ] **31** Porównaj przypięty i licencyjnie dopuszczalny zestaw reguł Sigma z niezależnym wzorcem; podziel rozbieżności na parser, profil, dane i dopasowanie.
+- [x] **31** [Porównanie sześciu reguł Sigma z przypiętym Chainsaw](DFIR-31-SIGMA.md): cztery zgodne próby i dwie różnice wskazujące utratę spacji w projekcji danych.
 - [x] **32** [Wersjonowane kategorie pomijania reguł EVTX](DETEKCJA.md#powody-pomijania-reguł-evtx) w CLI i audycie, odrębne od wadliwych lub niepełnych zdarzeń.
 - [ ] **33** Domknij najważniejszą potwierdzoną rozbieżność Sigma na podstawie 31; test dodatni, ujemny i brak pola.
 - [ ] **34** Porównaj wspólny podzbiór Hayabusa/Chainsaw na tym samym materiale i tych samych wejściach; różne reguły nie stają się równoważne po tytule.
