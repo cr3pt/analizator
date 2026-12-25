@@ -25,7 +25,7 @@ CHECK_EVERY = 64 << 20
 _FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
 
 
-def open_output_directory(path: str) -> int:
+def open_output_directory(path: str, *, require_private: bool = True) -> int:
     """Open the canonical output path without re-resolving any symlinks."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     path = os.path.abspath(path)
@@ -35,7 +35,8 @@ def open_output_directory(path: str) -> int:
             child = os.open(part, flags, dir_fd=fd)
             os.close(fd)
             fd = child
-        _private_directory_fd(fd)
+        if require_private:
+            _private_directory_fd(fd)
         return fd
     except BaseException:
         os.close(fd)

@@ -22,6 +22,7 @@ _OBJ_CASE_INSENSITIVE = 0x40
 _OBJ_DONT_REPARSE = 0x1000
 _TRAVERSE = 0x20
 _READ_ATTRIBUTES = 0x80
+_READ_DATA = 0x01
 _WRITE_DATA = 0x02
 _WRITE_ATTRIBUTES = 0x100
 _DELETE = 0x10000
@@ -142,8 +143,10 @@ def _open_drive(anchor: str) -> int:
     return h
 
 
-def _open_relative(parent: int, name: str, *, directory: bool, create: bool) -> int:
+def _open_relative(parent: int, name: str, *, directory: bool, create: bool, read: bool = False) -> int:
     _component(name)
+    if read and (directory or create):
+        raise ValueError("read opens an existing file only")
     raw = name.encode("utf-16-le")
     chars = ctypes.create_string_buffer(raw + b"\0\0")
     counted = _UnicodeString(len(raw), len(raw) + 2, ctypes.addressof(chars))
@@ -154,9 +157,10 @@ def _open_relative(parent: int, name: str, *, directory: bool, create: bool) -> 
     status = _IoStatus()
     handle = w.HANDLE()
     options = _OPEN_REPARSE | _SYNCHRONOUS | (_DIRECTORY if directory else _NON_DIRECTORY)
-    access = _READ_ATTRIBUTES | _SYNC | (_TRAVERSE if directory else _WRITE_DATA | _WRITE_ATTRIBUTES | _DELETE)
-    share = _SHARE_RW if directory else 0
-    disposition = (_FILE_OPEN_IF if create else _FILE_OPEN) if directory else _FILE_CREATE
+    access = _READ_ATTRIBUTES | _SYNC
+    access |= _TRAVERSE if directory else _READ_DATA if read else _WRITE_DATA | _WRITE_ATTRIBUTES | _DELETE
+    share = _SHARE_RW if directory else 1 if read else 0  # permit other readers; exclude writers and deletes
+    disposition = (_FILE_OPEN_IF if create else _FILE_OPEN) if directory else _FILE_OPEN if read else _FILE_CREATE
     _check_status(_native()[1].NtCreateFile(
         ctypes.byref(handle), access, ctypes.byref(attrs), ctypes.byref(status),
         None, 0, share, disposition, options, None, 0,
@@ -177,6 +181,29 @@ def pin_output(path: str) -> Iterator[int]:
             stack.callback(_close, handle)
             _check_directory(handle)
         yield handle
+
+
+@contextmanager
+def open_input(root: int, name: str) -> Iterator[int]:
+    """Open one existing file relative to an anchored local NTFS directory."""
+    import msvcrt
+
+    handle = _open_relative(root, name, directory=False, create=False, read=True)
+    try:
+        info = _Attributes()
+        k = _native()[0]
+        if not k.GetFileInformationByHandleEx(handle, _INFO_ATTRIBUTES, ctypes.byref(info), ctypes.sizeof(info)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if info.attributes & (_ATTRIBUTE_DIRECTORY | _ATTRIBUTE_REPARSE):
+            raise UnsafeName("Windows input must be a regular file without reparse points")
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        _close(handle)
+        raise
+    try:
+        yield fd
+    finally:
+        os.close(fd)
 
 
 def _set_info(handle: int, index: int, info: Any) -> None:

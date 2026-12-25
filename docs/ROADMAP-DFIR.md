@@ -72,8 +72,8 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **43** [Eksport widoku Artefaktów i Osi czasu](DFIR-43-EKSPORT-WIDOKU.md): widoczne wiersze z zastosowanymi filtrami, źródłem i zakresem UTC, oddzielone od raportu sprawy.
 - [x] **44** [Wnioski analityka](WNIOSKI-RAPORT.md): jawne, podpisane oddzielnie od alertów w HTML/PDF, ze źródłem i ograniczeniami.
 - [x] **45** [Parametry raportu i skanu](OBSLUGA.md#parametry-raportu-i-skanu): ustawienia eksportu w audycie, wybrane ustawienia skanu w raporcie bez poleceń, ścieżek programów i sekretów.
-- [ ] **46** Dodaj wersjonowany manifest przekazania wybranych wyników z sumami plików i opisem zakresu; bez automatycznego dołączania obrazów i pamięci.
-- [ ] **47** Sprawdzaj manifest przekazania w trybie odczytu; brak lub inny skrót pliku ma osobny wynik, a zgodność nie dowodzi autentyczności.
+- [x] **46** [Manifest przekazania](DFIR-46-47-HANDOFF.md): wersjonowany zakres, rozmiary i SHA-256 wybranych eksportów; bez kopiowania dowodów lub pamięci.
+- [x] **47** [Weryfikacja manifestu](DFIR-46-47-HANDOFF.md#weryfikacja) tylko do odczytu: wynik zgodny, brak, różnica lub niemożliwy odczyt. Zgodność nie dowodzi autentyczności.
 - [ ] **48** Dodaj podgląd zawartości przed eksportem zawierającym dane osobowe, notatki lub ścieżki lokalne; użyj istniejących wyborów raportu.
 - [ ] **49** Porównaj semantyczną zgodność HTML/PDF/JSON dla tych samych danych, w tym brak czasu, tekst z dowodu i status audytu.
 - [ ] **50** Sprawdź odtworzenie przykładowego wniosku przez niezależny odczyt raportu, manifestu i oryginalnych rekordów; uzupełnij instrukcję.
