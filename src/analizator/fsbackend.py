@@ -9,11 +9,15 @@ import base64
 import binascii
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Any
+from threading import Lock
+from typing import TYPE_CHECKING, Any
 
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.worker.evidence import image_handler
 from analizator.worker.limits import Limits
+
+if TYPE_CHECKING:
+    from analizator.parallel_digests import Plan
 
 TASK = "analizator.worker.tasks.fs"
 META_MODULE = "worker.fs"
@@ -218,6 +222,7 @@ class WorkerFs:
         self._unlock = unlock
         self._sandbox = sandbox
         self.fs_type = "unknown"
+        self.digest_workers = 1
 
     def _run(self, params: dict[str, Any], on_artifact: ArtifactSink | None = None,
              on_entry: EntrySink | None = None, meta_kind: str | None = None,
@@ -450,8 +455,50 @@ class WorkerFs:
         return self._run({**params, "clamav": clamav}, on_artifact=sink, files=files, limits=limits,
                          read_dirs=read_dirs(clamav), on_progress=on_progress)
 
+    def _digests_parallel(self, max_size: int, sink: ArtifactSink, on_progress: ProgressSink | None,
+                          config: Plan) -> list[str]:
+        from analizator.diagnostics import event
+        from analizator.parallel_digests import FeedHandler, run_ordered
+
+        limits = replace(self._limits, memory_bytes=config.lane_bytes)
+        read_lock = Lock()
+        event("digest_workers", workers=config.workers, lane_bytes=config.lane_bytes)
+
+        def lane() -> WorkerFs:
+            return WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
+                            snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
+
+        walker = lane()
+
+        def walk(consume: EntrySink) -> list[str]:
+            return walker._run({"op": "walk", "path": "/", "recursive": True}, on_entry=consume,
+                               wrap=lambda source: FeedHandler(source, read_lock))
+
+        def digest(get: Callable[[], bytes], consume: ArtifactSink) -> list[str]:
+            return lane()._run({"op": "digests", "max_size": max_size, "count_first": False, "digest_feed": True},
+                               on_artifact=consume, wrap=lambda source: FeedHandler(source, read_lock, get))
+
+        self.digest_workers = config.workers
+        errors = run_ordered(workers=config.workers, max_size=max_size, walk=walk, digest=digest,
+                             sink=sink, progress=on_progress)
+        self.fs_type = walker.fs_type
+        return errors
+
     def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
                 on_progress: ProgressSink | None = None, *, count_first: bool = True) -> list[str]:
+        self.digest_workers = 1
+        if (not count_first and path == "/" and self._sandbox and not self._unlock
+                and self._shadow is None and self._snapshot is None and not self._volume):
+            from pathlib import Path
+
+            from analizator.isolated import IsolatedImage
+            from analizator.parallel_digests import plan
+
+            # Do not parallelize a live block device. File-backed formats all use the same
+            # partition and worker interface; they differ only in their decoder.
+            config = plan(self._part.length, self._limits.memory_bytes)
+            if config is not None and (isinstance(self._img, IsolatedImage) or Path(self._img.info().path).is_file()):
+                return self._digests_parallel(max_size, sink, on_progress, config)
         return self._run({"op": "digests", "max_size": max_size, "path": path, "count_first": count_first},
                          on_artifact=sink, on_progress=on_progress)
 

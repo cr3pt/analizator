@@ -408,3 +408,20 @@ reguł YARA i limit ClamAV. Nie kopiuje poleceń, ścieżek programów, nazw mig
 argumentów ani sekretów ze środowiska. Gdy audyt się nie weryfikuje,
 zestawienie parametrów nie jest pokazywane. Ustawienia startu same nie dowodzą,
 że skan został dokończony.
+
+
+### Ile workerów używa skan wstępny?
+
+Na zwykłym obrazie dysku, niezależnie od formatu kontenera, od woluminu
+o wielkości co najmniej 1 GiB faza **NSRL** może haszować pliki równolegle.
+Przechodzi drzewo katalogów raz i przydziela paczki bez wczytywania całego
+obrazu. Limit to liczba procesorów dostępnych dla aplikacji minus jeden
+(nie mniej niż jeden), z budżetem pamięci do 80% dostępnego RAM-u dla tej
+fazy. Proces odczytujący drzewo też liczy się do limitu. Pamięć jest
+przydzielana na żądanie, nie z góry.
+
+Na małym woluminie albo gdy są zasoby na mniej niż cztery procesy,
+pozostaje jeden worker. Tak samo przy otwieraniu zaszyfrowanej partycji
+z kluczem, przy migawkach i odczycie żywego urządzenia. Dotyczy to fazy
+skrótów w skanie wstępnym; sposób uruchamiania pozostałych detektorów się
+nie zmienia. Na pasku po fazie skrótów można zobaczyć liczbę workerów.
