@@ -4,7 +4,6 @@
 The wizard only collects and checks values (gui/wizard_plan.Plan); execute() then drives the main
 window, which runs every step as the same CLI command as before (audit log, sandbox, unlock env).
 """
-from pathlib import Path
 from zoneinfo import available_timezones
 
 from PySide6.QtWidgets import (
@@ -26,7 +25,7 @@ from analizator.gui import case_credentials
 from analizator.gui import wizard_plan as wp
 from analizator.gui.case_tabs import COMMON_ZONES
 from analizator.gui.casedata import CaseView
-from analizator.gui.dialogs import is_locked_error
+from analizator.gui.dialogs import ask_unlock, is_locked_error
 from analizator.gui.i18n import tr
 from analizator.gui.model import Session, partition_label
 from analizator.gui.open_task import run_open
@@ -105,7 +104,10 @@ class PartitionPage(Page):
         except ERRORS as exc:
             self.error.setText(printable(self._hint(exc)))
             return
-        self.wizard().back()
+        if self.plan.saved_keys_ready():
+            self.info.setText(printable(plan.locked))
+        else:
+            self.wizard().back()
 
     def cleanupPage(self) -> None:  # noqa: N802 - Qt naming
         # Back does not call initializePage on an already visited wizard page.
@@ -161,32 +163,53 @@ class PartitionPage(Page):
         if item is None:
             raise ValueError(self.error.text() or "choose a partition")
         p.auto_partition, p.partition = False, item.data(ROLE)
+        if p.saved_keys_ready():
+            # A manual fallback on an earlier visit is not input for a different selection.
+            p.unlock = None
         try:
             session, index, volume = self._session(), p.partition, p.volume
 
             def check_partition() -> str:
                 return session.open_partition(index, volume)
 
+            def opening() -> str:
+                return run_open(self, tr("Opening partition"), check_partition, self.timings.append)
+
             try:
-                fs_type = run_open(self, tr("Opening partition"), check_partition, self.timings.append)
+                fs_type = opening()
             except ERRORS as exc:
-                store = p.key_file
-                if ("BitLocker volume is locked" not in str(exc) or p.new_case or p.source != "case"
-                        or store is None or store.directory != Path(p.case).resolve()):
+                if not p.saved_keys_ready() or not is_locked_error(str(exc)):
                     raise
-                actual, info = run_open(self, tr("Reading BitLocker metadata"),
-                                        lambda: session.bitlocker_metadata(index), self.timings.append)
-                case = CaseView(p.case)
-                target = case_credentials.scope(case, p.image, session.img, actual, info)
-                if (target is None or (saved := case_credentials.load(store, target)) is None
-                        or target.attachment != stamp(session.img, p.image)):
-                    raise
-                # MainWindow resolves the credential again for the selected evidence, using this unlocked file.
-                session.unlock, session.key_id = saved.pair(), saved.key_id
-                try:
-                    fs_type = run_open(self, tr("Opening partition"), check_partition, self.timings.append)
-                finally:
-                    session.unlock = session.key_id = None
+                why = str(exc)
+                saved = None
+                if "BitLocker volume is locked" in why and p.key_file is not None:
+                    actual, info = run_open(self, tr("Reading BitLocker metadata"),
+                                            lambda: session.bitlocker_metadata(index), self.timings.append)
+                    target = case_credentials.scope(CaseView(p.case), p.image, session.img, actual, info)
+                    if target is not None and target.attachment == stamp(session.img, p.image):
+                        saved = case_credentials.load(p.key_file, target)
+                if saved is not None:
+                    session.unlock, session.key_id = saved.pair(), saved.key_id
+                    try:
+                        fs_type = opening()
+                    except ERRORS as saved_error:
+                        if not is_locked_error(str(saved_error)):
+                            raise
+                        why = str(saved_error)
+                    else:
+                        why = ""
+                    finally:
+                        session.unlock = session.key_id = None
+                if why:
+                    manual = ask_unlock(self, p.image, why)
+                    if manual is None:
+                        raise ValueError(tr("Unlock cancelled.")) from None
+                    try:
+                        session.unlock, session.key_id = manual.pair(), manual.key_id
+                        fs_type = opening()
+                        p.unlock = manual
+                    finally:
+                        session.unlock = session.key_id = None
         except ERRORS as exc:
             self.plan.locked = str(exc) if is_locked_error(str(exc)) else ""
             raise ValueError(self._hint(exc)) from exc
@@ -311,5 +334,5 @@ class OpenWizard(QWizard):
         self.pages = (CasePage(examiner), SourcePage(), UnlockPage(), partition, OptionsPage(tz),
                       SummaryPage())
         ids = [self.addPage(page) for page in self.pages]
-        self.options_id = ids[4]
+        self.partition_id, self.options_id = ids[3], ids[4]
         self.resize(760, 560)

@@ -199,6 +199,10 @@ class Plan:
     key_file: CaseKeyFile | None = field(default=None, repr=False, compare=False)
     key_file_checked: Path | None = field(default=None, repr=False, compare=False)
 
+    def saved_keys_ready(self) -> bool:
+        return (not self.new_case and self.source == "case" and self.kind != ENCRYPTED
+                and self.key_file is not None and self.key_file.directory == Path(self.case).resolve())
+
     def can_preview(self) -> bool:
         return self.vault_mount is None and self.source == "image" and not self.memory and not self.auto_partition
 

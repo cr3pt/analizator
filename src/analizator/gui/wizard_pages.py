@@ -246,6 +246,8 @@ class SourcePage(Page):
         """A memory dump as the evidence skips encryption and partition (T-059h)."""
         if self.plan.source == wp.MEMORY:
             return self.wizard().options_id  # type: ignore[attr-defined]
+        if self.plan.saved_keys_ready():
+            return self.wizard().partition_id  # type: ignore[attr-defined]
         return super().nextId()
 
     def _kind_toggled(self, index: int, on: bool) -> None:
@@ -410,13 +412,9 @@ class UnlockPage(Page):
             self.fields.key_id.setCurrentIndex(0)
             self.fields.key_id.setEditText(self.fields.key_id.itemText(0))
         self.fields.set_protectors(self.plan.locked)
-        if self.plan.key_file is not None and self.plan.source == "case" and not dmg:
-            self.info.setText(tr("The case key file is unlocked. Continue without entering a BitLocker key "
-                                 "unless the selected partition has no matching saved key."))
-        else:
-            self.info.setText("This disk image is encrypted: its password is needed to read it." if dmg else
-                              "Leave this off unless the image or a volume in it (APFS, BitLocker) is encrypted; "
-                              "the next page says so when a volume is locked and lists BitLocker Identifiers.")
+        self.info.setText("This disk image is encrypted: its password is needed to read it." if dmg else
+                          "Leave this off unless the image or a volume in it (APFS, BitLocker) is encrypted; "
+                          "the next page says so when a volume is locked and lists BitLocker Identifiers.")
 
     def show_ids(self) -> None:
         self.enabled.setChecked(True)
