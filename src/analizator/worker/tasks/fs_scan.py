@@ -70,7 +70,7 @@ def scan_steps(dets: list[str], phase: str | None = None) -> list[str]:
 def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                    rules: bytes | None = None, tracker: Any = None, *,
                    priority_data: bytes | None = None) -> Iterator[Artifact]:
-    """tracker (fs_progress.Tracker): counts the files first, then sees every step's walk."""
+    """Report each detector walk; only full scans pre-count for their ETA."""
     import importlib
 
     from analizator.worker.tasks.fs_progress import NoTracker
@@ -88,7 +88,7 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         keys = unpack(priority_data)
     steps = scan_steps(dets, phase)
     index = ScanIndex(fs, p.get("index_bytes", MAX_INDEX) if len(steps) > 1 or tracker else 0)
-    t.plan(index, steps)
+    t.plan(index, steps, count_first=phase is None)
 
     def content_entries() -> Iterator[FileEntry]:
         entries = index.walk()

@@ -32,6 +32,21 @@ class FastScanTests(unittest.TestCase):
         self.assertEqual(reports[-2]["steps"][0], "quarantine")
         self.assertEqual(reports[-1], {"phase": "step", "step": 0, "files": 0, "bytes": 0})
 
+    def test_preliminary_detector_starts_before_metadata_walk(self):
+        reports = []
+
+        def walk():
+            self.assertEqual(reports[-1], {"phase": "step", "step": 0, "files": 0, "bytes": 0})
+            yield FileEntry("/document.pdf", 1, "file", 100)
+
+        fs = SimpleNamespace(walk=walk, read=lambda *_: b"%PDF-")
+        params = {"detectors": ["signatures"], "priority_phase": "unrecognized"}
+        self.assertEqual(list(scan_artifacts(fs, params, [], tracker=Tracker(reports.append),
+                                             priority_data=b"")), [])
+        self.assertEqual(reports[0]["files"], 0)
+        self.assertEqual(reports[-2]["files"], 1)
+        self.assertFalse(any(report["phase"] == "count" for report in reports))
+
     def test_partial_walk(self):
         items = [FileEntry(f"/{i}", i, "file", 100) for i in range(10)]
         index = ScanIndex(SimpleNamespace(walk=lambda: iter(items)), 100_000)

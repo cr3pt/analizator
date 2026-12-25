@@ -1,8 +1,8 @@
 # FILE: src/analizator/worker/tasks/fs_progress.py
 """Progress of a long fs op (scan, digests) for the time-left estimate (scan_eta.py).
 
-Before the first step, one metadata-only walk counts files and the bytes of allocated regular
-files. Each step (one detector walk) then reports how far its walk got. Reports go to `emit`
+For an ETA, a metadata-only walk counts files and bytes before the first step. Without
+an ETA, the plan is sent immediately. Each step then reports how far its walk got. Reports go to `emit`
 as plain dicts, at most every EVERY seconds plus at every step's start and end of walk:
   {"phase": "count", "files": n}
   {"phase": "plan", "steps": [names], "files": N, "bytes": B, "seconds": count time}
@@ -37,14 +37,15 @@ class Tracker:
         self._last = now
         return True
 
-    def plan(self, fs: Any, steps: list[str]) -> None:
+    def plan(self, fs: Any, steps: list[str], *, count_first: bool = True) -> None:
         start = self.clock()
         files = size = 0
-        for e in fs.walk():
-            files += 1
-            size += content_bytes(e)
-            if self._due():
-                self.emit({"phase": "count", "files": files})
+        if count_first:
+            for e in fs.walk():
+                files += 1
+                size += content_bytes(e)
+                if self._due():
+                    self.emit({"phase": "count", "files": files})
         report: dict[str, Any] = {"phase": "plan", "steps": steps, "files": files, "bytes": size,
                   "seconds": round(self.clock() - start, 3)}
         if isinstance(fs, ScanIndex):
@@ -73,7 +74,7 @@ class Tracker:
 class NoTracker:
     """Progress off: entries pass through untouched."""
 
-    def plan(self, fs: Any, steps: list[str]) -> None:
+    def plan(self, fs: Any, steps: list[str], *, count_first: bool = True) -> None:
         pass
 
     def walk(self, entries: Iterable[FileEntry]) -> Iterator[FileEntry]:

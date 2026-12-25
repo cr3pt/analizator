@@ -117,7 +117,9 @@ W oknie **Skanuj** wybierz bazę skrótów (np. zainstalowaną NSRL) i zaznacz
 **Skanowanie wstępne**. W CLI użyj `scan --hashdb installed --preliminary`.
 To opcja kolejności, a nie skrót do całego skanu:
 
-1. Analizator oblicza skróty i sprawdza bazę. Próg fazy skrótów nadal wynosi 256 MiB.
+1. Analizator oblicza skróty i sprawdza bazę już podczas pierwszego przejścia po
+   plikach. Czyta po jednym pliku naraz, porcjami do 1 MiB. Próg fazy skrótów
+   nadal wynosi 256 MiB na plik.
 2. Detektory plikowe (sygnatury nagłówków, Mach-O, identyfikatory binariów, ClamAV
    i YARA) najpierw obsługują pliki nierozpoznane, także pominięte przez fazę skrótów.
    Dopasowania do list ostrzegawczych nie trafiają do kolejki z niższym priorytetem.
@@ -126,6 +128,8 @@ To opcja kolejności, a nie skrót do całego skanu:
    weryfikują odłożone pliki w tle. Dany plik jest kierowany do jednej z dwóch kolejek
    danego detektora. Rozpoznanie pliku przez NSRL nie wyłącza skanu bezpieczeństwa.
 
+Skanowanie wstępne nie zlicza osobno wpisów przed pracą. Pokazuje etap i liczbę
+przetworzonych wpisów, a nie procent ani przewidywany czas do końca.
 Zwykłe limity i błędy odczytu nadal obowiązują. Jeśli lista plików do odłożenia
 przekroczy 524 288 wpisów, skan zgłasza to i sprawdza wszystkie pliki w pierwszym
 przebiegu. Odczyty metadanych i obliczanie skrótów nie są skanem detektorów;

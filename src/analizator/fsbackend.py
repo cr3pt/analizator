@@ -123,11 +123,12 @@ class InProcessFs:
         return self._errors(errors)
 
     def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
-                on_progress: ProgressSink | None = None) -> list[str]:
+                on_progress: ProgressSink | None = None, *, count_first: bool = True) -> list[str]:
         from analizator.worker.tasks.fs import digest_artifacts
 
         errors: list[str] = []
-        for a in digest_artifacts(self._fs, {"max_size": max_size, "path": path}, errors, _tracker(on_progress)):
+        params = {"max_size": max_size, "path": path, "count_first": count_first}
+        for a in digest_artifacts(self._fs, params, errors, _tracker(on_progress)):
             sink(a)
         return self._errors(errors)
 
@@ -440,9 +441,9 @@ class WorkerFs:
                          read_dirs=read_dirs(clamav), on_progress=on_progress)
 
     def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
-                on_progress: ProgressSink | None = None) -> list[str]:
-        return self._run({"op": "digests", "max_size": max_size, "path": path}, on_artifact=sink,
-                         on_progress=on_progress)
+                on_progress: ProgressSink | None = None, *, count_first: bool = True) -> list[str]:
+        return self._run({"op": "digests", "max_size": max_size, "path": path, "count_first": count_first},
+                         on_artifact=sink, on_progress=on_progress)
 
     def search(self, patterns: list[dict[str, Any]], max_hits: int, max_size: int, sink: ArtifactSink,
                path: str = "/") -> list[str]:
