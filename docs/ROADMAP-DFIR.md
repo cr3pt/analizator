@@ -84,14 +84,14 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 
 - [x] **51** [Macierz weryfikacji](VALIDATION.md#dfir-515255-co-rzeczywiście-potwierdza-próba): jednostki, testowe I/O, natywny worker i czysta instalacja opisane osobno.
 - [x] **52** [Krótka regresja CLI](VALIDATION.md#krótka-próba-czystej-instalacji): potwierdzona na macOS arm64; Linux zablokowany przed odczytem przez Landlock w środowisku testowym.
-- [ ] **53** Przygotuj/uruchom scenariusz Linux z realnym Landlock: otwarcie sprawy i AD1 przez worker bez rozluźniania polityki.
+- [x] **53** [Natywny Linux/AD1](VALIDATION.md#dfir-53-natywny-linuxad1): zainstalowane koło, workery Landlock/seccomp, cztery segmenty FTK, rejestracja i audyt sprawy. [#397](https://github.com/cr3pt/analizator/pull/397).
 - [ ] **54** Przygotuj/uruchom natywny scenariusz Windows na NTFS: wybór celu, odmowa złego celu, manifest i wybranie wyniku bieżącego zadania.
 - [x] **55** [Natywny scenariusz macOS](VALIDATION.md#stan-macos): worker Seatbelt, lokalny eksport i audyt w czystej instalacji CLI na macOS 15.8.3 arm64.
 - **56 (poza zakresem)** Nie budujemy, nie publikujemy i nie walidujemy gotowego AppImage w ramach planu. Nie liczymy tego jako zaliczonej próby; sprawdzamy zwykłą instalację i natywny worker osobno.
 - **57 (poza zakresem)** Nie sprawdzamy zgodności wstecznej ani otwierania spraw ze starszych wersji przed rozpoczęciem użytkowania produktu. Sprawa utworzona na czystej instalacji bieżącej wersji pozostaje częścią testu końcowego (60).
 - [x] **58** [Raport przy braku miejsca](VALIDATION.md#dfir-58-raport-przy-braku-miejsca): 2500 artefaktów, zasymulowane ENOSPC po częściowym zapisie, brak uszkodzonego raportu i niezmieniony dowód.
 - [x] **59** [Macierz możliwości i ograniczeń](VALIDATION.md#dfir-59-macierz-potwierdzonych-możliwości) i [stan FIX](../FIX.md#stan-wdrożenia--25122026) rozróżniają testowe I/O, natywną izolację, próby zablokowane i wyłączenia.
-- [x] **60** [Końcowa próba z bazą](VALIDATION.md#dfir-60-porównanie-końcowe-z-bazą): zgodny wynik na macOS arm64/Seatbelt, raporty i audyt zweryfikowane osobno. Pozostałe próby: 53 i 54; 28 zablokowany bez pary EVTX. Bez publikowania wydania.
+- [x] **60** [Końcowa próba z bazą](VALIDATION.md#dfir-60-porównanie-końcowe-z-bazą): zgodny wynik na macOS arm64/Seatbelt, raporty i audyt zweryfikowane osobno. Pozostała próba Windows 54; 28 zablokowany bez pary EVTX. Bez publikowania wydania.
 
 **Odbiór:** procedura działa na wskazanych platformach albo jawnie mówi, czego nie potwierdzono.
 

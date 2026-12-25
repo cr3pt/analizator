@@ -36,6 +36,20 @@ po zakończeniu polecenia.
 | macOS 15.8.3 arm64, Python 3.15.3 | [#373, natywny przebieg CI][dfir55]: czysta instalacja koła, worker Seatbelt, eksport, raport i audyt na małym qcow2/ext2. | Natywny GUI, Intel, macOS 27, E01/AD1, inne systemy plików i próby z ograniczonym dyskiem nie były częścią tego wykonania. |
 | Windows 11 / NTFS | Testy jednostkowe zasad ścieżek | Wciąż wymagany natywny scenariusz NTFS (DFIR-54). |
 
+### DFIR-53: natywny Linux/AD1
+
+[Próba GitHub Actions](https://github.com/cr3pt/analizator/actions/runs/51861447044)
+na Ubuntu 24.04 x86-64 uruchomiła dwa testy z zainstalowanego koła, przy
+aktywnym Landlock i seccomp. Testy używają wyłącznie publicznego zestawu FTK
+`lean-src-c0-1mb.ad1`–`.ad4` z przypiętego commitu ewfprobe. Sprawdzają
+odczyt po obu stronach granicy segmentu, SHA-256 ciągu segmentów, SHA-1
+ośmiu strumieni, wpis dowodu i audyt. Oddzielny test porównuje logiczne
+MD5 i SHA-1 z dziennikiem FTK i odrzuca niedopasowany dziennik. Oba testy
+wykonano, bez pominięć i bez uruchamiania programu referencyjnego.
+
+To wynik jednego natywnego hosta dla AD1, nie powtórzenie scenariusza
+qcow2 z tabeli ani dowód działania na wszystkich jądrach Linuksa.
+
 ### Stan macOS
 
 - **Potwierdzone osobno:** użytkownik uruchomił aktualizację ClamAV na Macu po
@@ -68,7 +82,7 @@ wejścia i próba rzeczywistej izolacji to trzy różne poziomy potwierdzenia.
 
 | Obszar | Co sprawdzono | Czego nie potwierdzono |
 | --- | --- | --- |
-| Przyjęcie dowodu i eksport | [DFIR-09](#dfir-09-od-akwizycji-raw-do-manifestu-eksportu): publiczne ext4, testowe I/O, niezależne sumy źródła, pliku, xattr i manifestu. | Natywny Linux/AD1 z Landlock (DFIR-53); nie zastępuje go syntetyczny odczyt. |
+| Przyjęcie dowodu i eksport | [DFIR-09](#dfir-09-od-akwizycji-raw-do-manifestu-eksportu): publiczne ext4, testowe I/O, niezależne sumy źródła, pliku, xattr i manifestu. | [DFIR-53](#dfir-53-natywny-linuxad1) jest osobną próbą Ubuntu dla AD1, nie dowolnego nośnika. |
 | Czysta instalacja i izolacja | [DFIR-55](#stan-macos): zainstalowane koło na macOS arm64, Seatbelt oraz qcow2/ext2, eksport, raport i audyt. Na Linuksie potwierdzono koło i `--version`; natywny odczyt zatrzymał się na errno 38. | Natywne GUI macOS, E01/AD1 w tej próbie oraz natywne rozpakowanie i wybór wyniku na Windows 11 / NTFS (DFIR-54). |
 | Korelacja logowań | Testy syntetyczne sprawdzają przypisanie zdarzeń do hostów i zakres dzienników. | [DFIR-28](#dfir-28-para-rzeczywistych-dzienników-logowań): brak niezależnie opisanej, autoryzowanej pary EVTX. Nie traktujemy dwóch dowolnych logów jako pary. |
 | Raport i weryfikacja źródła | [DFIR-48–50](DFIR-48-50-RAPORT.md): porównanie znaczenia HTML/PDF/JSON; niezależny odczyt rekordu z próbki EVTX przy użyciu raportu i manifestu. [DFIR-58](#dfir-58-raport-przy-braku-miejsca): kontrolowane `ENOSPC` na Linuksie, 2500 artefaktów i niezmieniony dowód. | Brak fizycznej próby pełnego dysku. Wciąż otwarta końcowa regresja względem bazy planu (DFIR-60). |
