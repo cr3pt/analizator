@@ -152,3 +152,23 @@ ANALIZATOR_TEST_DFIR_SANDBOX=1 python -m pytest -q 'tests/test_dfir_ingest_expor
 Pierwszy wariant używa rzeczywistych dekoderów i kodeka komunikatów w ramach testu
 jednego procesu. Sprawdza zachowanie aplikacji, nie izolację systemową. Drugi wymaga
 działającego natywnego workera i nie zmienia ustawień sandboxa.
+
+## DFIR-28: para rzeczywistych dzienników logowań
+
+**Niezweryfikowane na takiej parze.** [Przykładowe dzienniki Nextron](https://github.com/NextronSystems/evtx-baseline#windows-2022-ad-interaction)
+opisują interakcję klienta z serwerem, ale opis nie identyfikuje dwóch odpowiadających sobie
+eksportów z dokładną osią jednego logowania. Nie przyjmujemy osobnego zestawu klienta jako drugiego
+końca tej samej sesji. Testy `test_multihost_case.py` i `test_multihost_clock.py` używają syntetycznych EVTX.
+
+Do próby wybierz autoryzowane testowe hosty i zwykłe, dozwolone logowanie. Zachowaj osobne pliki
+Security EVTX z obu końców, ich SHA-256 oraz niezależną notatkę operatora: role hostów, okno UTC,
+kierunek, konto testowe i faktyczny wynik. Nie zapisuj haseł. Przed oceną korelacji sprawdź, czy
+kanały i pola faktycznie są obecne: dla analizowanego przejścia spodziewamy się m.in. sesji na
+źródle, użycia jawnych poświadczeń (4648) oraz odpowiadającego powodzenia na celu (4624).
+Brak wspólnego niezerowego identyfikatora logowania albo inna luka w przesłankach może oznaczać
+brak pewnego wyniku, nawet jeśli operator odnotował połączenie.
+
+Po skanie obu źródeł w jednej oddzielnej sprawie porównaj wynik `analizator correlate --json`
+z notatką i konkretnymi rekordami każdego hosta. Zapisz obserwowane daty, identyfikatory źródłowe,
+brakujące pola oraz powód ewentualnej rozbieżności. Nie traktuj zgodności samego konta i czasu
+jako potwierdzenia przejścia. Nie publikuj plików zawierających dane osób lub infrastruktury.

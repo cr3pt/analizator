@@ -44,8 +44,8 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **25** [Przesłanki i ograniczenia istniejących korelacji logowań](OBSLUGA.md#przesłanki-korelacji-logowań) oraz liczniki brakujących danych; bez zmian progów i decyzji reguł.
 - [x] **26** [Regresja rozbieżnych zegarów i nieznanej strefy](OBSLUGA.md#przesłanki-korelacji-logowań): syntetyczne osobne EVTX, granica okna co 100 ns, brak czasu, brak GUID i członek agregatu bez strefy.
 - [x] **27** [Zakres obserwowanych rekordów EVTX](OBSLUGA.md#zakres-dzienników-evtx): daty, kanały i brak powiązania według źródła, nie według nazwy komputera. To nie deklaracja kompletności.
-- [ ] **28** Zweryfikuj istniejącą korelację na autoryzowanych rzeczywistych dziennikach obu hostów i niezależnym opisie przebiegu, jeśli są dostępne.
-- [ ] **29** Dodaj notatkę analityka o aliasie hosta lub możliwej różnicy zegarów bez zmiany surowej tożsamości albo czasu i bez automatycznego podnoszenia wagi.
+- [ ] **28** [Walidacja rzeczywistych dzienników obu hostów](VALIDATION.md#dfir-28-para-rzeczywistych-dzienników-logowań): zablokowana do uzyskania autoryzowanej pary EVTX z niezależnym opisem tego samego logowania.
+- [x] **29** [Notatka o aliasie hosta lub możliwej różnicy zegarów](OBSLUGA.md#notatki-o-aliasach-hostów-i-zegarach) jest audytowaną hipotezą przypisaną do rekordu, bez zmiany danych ani korelacji.
 - [ ] **30** Sprawdź deterministyczność kolejności osi i relacji przy ponownym otwarciu tej samej sprawy; równe czasy nie gubią rekordów.
 
 **Odbiór:** każda relacja wraca do materiału, a niepewność jest widoczna przed wyciągnięciem wniosku.

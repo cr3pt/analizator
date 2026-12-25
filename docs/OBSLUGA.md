@@ -260,6 +260,14 @@ są jawne; starsze rekordy bez identyfikatora źródła nie dostają wspólnego 
 Lista dowodów bez powiązanych rekordów nie rozstrzyga, czy kanał był niedostępny,
 pominięty, pusty czy jeszcze nie został zeskanowany.
 
+### Notatki o aliasach hostów i zegarach
+
+W **Logowaniach** wybierz rekord EVTX albo wynik korelacji, a następnie
+**Notatka analityka → Możliwy alias hosta** lub **Możliwa różnica zegarów**.
+Zapisz przesłankę i niepewność; przy rozbieżności czasu wskaż też kierunek różnicy.
+Wpis trafia do **Notatek i tagów** jako adnotacja do konkretnego rekordu i jest audytowany.
+Nie łączy hostów, nie przelicza czasów i nie zmienia korelacji ani ich wagi.
+
 ### Przesłanki korelacji logowań
 
 Dla nowych sesji i alertów przycisk **Pokaż przesłanki korelacji** oddziela warunki, które

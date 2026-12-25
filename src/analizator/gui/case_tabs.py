@@ -268,8 +268,8 @@ class CaseTabs:
         ids = [e.id for e in self.win.case.evidence() if e.path == self.win.image]
         return ids[-1] if ids else None
 
-    def annotate(self, kind: str, text: str | None = None) -> int:
-        target = self.current_target()
+    def annotate(self, kind: str, text: str | None = None, *, target: tuple[str, str] | None = None) -> int:
+        target = self.current_target() if target is None else target
         if self.win.case is None or target is None:
             message(self.win, "Select an artifact, a file or an evidence item of the open case first.")
             return 1
