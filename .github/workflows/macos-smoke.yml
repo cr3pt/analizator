@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/macos-smoke.yml"
       - "scripts/smoke_install.sh"
+      - "scripts/compare_dfir_baseline.py"
 
 permissions:
   contents: read
@@ -13,7 +14,7 @@ permissions:
 jobs:
   macos-smoke:
     runs-on: macos-15
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -31,3 +32,11 @@ jobs:
           sw_vers
       - name: Build, install, use Seatbelt and check local export
         run: bash scripts/smoke_install.sh "$(command -v python)" fs
+      - name: Fetch pinned DFIR baseline
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: 64cfa1edabda0a686cc664ee11d6905a0f048ff4
+          path: .dfir-baseline
+          persist-credentials: false
+      - name: Compare evidence, analysis and reports with baseline
+        run: python -I scripts/compare_dfir_baseline.py .dfir-baseline
