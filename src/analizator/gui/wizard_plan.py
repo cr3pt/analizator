@@ -15,6 +15,7 @@ from pathlib import Path
 from analizator.commands_fs import _check_tz
 from analizator.gui import jobs
 from analizator.gui import memory_open as mo
+from analizator.gui.case_key_file import CaseKeyFile
 from analizator.gui.case_vault import VaultMount
 from analizator.gui.i18n import tr
 from analizator.imageio import check_not_archive, check_not_logical, sniff
@@ -195,6 +196,7 @@ class Plan:
 
     preview_only: bool = False
     vault_mount: VaultMount | None = None
+    key_file: CaseKeyFile | None = field(default=None, repr=False, compare=False)
 
     def can_preview(self) -> bool:
         return self.vault_mount is None and self.source == "image" and not self.memory and not self.auto_partition

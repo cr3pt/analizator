@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from analizator.commands_fs import printable
 from analizator.gui import case_credentials
 from analizator.gui import wizard_plan as wp
+from analizator.gui.case_key_dialog import open_case_keys
 from analizator.gui.case_tabs import COMMON_ZONES
 from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import is_locked_error
@@ -166,15 +167,21 @@ class PartitionPage(Page):
             try:
                 fs_type = run_open(self, tr("Opening partition"), check_partition, self.timings.append)
             except ERRORS as exc:
-                if ("BitLocker volume is locked" not in str(exc) or p.new_case or p.source != "case"
-                        or (store := case_credentials.macos_keychain()) is None):
+                if "BitLocker volume is locked" not in str(exc) or p.new_case or p.source != "case":
                     raise
                 actual, info = run_open(self, tr("Reading BitLocker metadata"),
                                         lambda: session.bitlocker_metadata(index), self.timings.append)
-                target = case_credentials.scope(CaseView(p.case), p.image, session.img, actual, info)
-                if target is None or (saved := case_credentials.load(store, target)) is None:
+                case = CaseView(p.case)
+                target = case_credentials.scope(case, p.image, session.img, actual, info)
+                if target is None:
                     raise
-                # MainWindow resolves the key again at open time; do not forward it in the wizard plan.
+                store = p.key_file
+                if store is None or store.directory != case.dir.resolve():
+                    store = open_case_keys(self, case.dir)
+                if store is None or (saved := case_credentials.load(store, target)) is None:
+                    raise
+                p.key_file = store
+                # MainWindow resolves the credential again for the selected evidence, using this unlocked file.
                 session.unlock, session.key_id = saved.pair(), saved.key_id
                 try:
                     fs_type = run_open(self, tr("Opening partition"), check_partition, self.timings.append)

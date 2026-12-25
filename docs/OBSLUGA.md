@@ -74,21 +74,25 @@ a po ponownym zamontowaniu baza i pliki wynikowe nadal są w zamontowanym obrazi
 obrazu między krokami kreatora a utworzeniem sprawy ma zakończyć się błędem bez
 zapisu do innego katalogu.
 
-### Zapamiętanie klucza odzyskiwania BitLocker na macOS
+### Zaszyfrowany plik kluczy odzyskiwania BitLocker
 
-Po pierwszym poprawnym otwarciu zarejestrowanej partycji kluczem odzyskiwania Analizator
-zapyta, czy zapisać ten klucz w **Pęku kluczy macOS**. Po zgodzie otworzy ponownie ten sam
-wolumin w tej samej sprawie bez wpisywania klucza w Analizatorze. macOS może nadal poprosić
-o odblokowanie Pęku kluczy lub potwierdzenie dostępu. Klucz nie jest zapisywany w plikach
-sprawy, logu ani raporcie i nie jest przenoszony wraz z kopią sprawy. Zmiana plików obrazu,
-ścieżki sprawy lub komputera może wymagać ponownego wprowadzenia klucza.
+Po poprawnym otwarciu zarejestrowanej partycji można zapisać klucz odzyskiwania w osobnym
+pliku `bitlocker-keys.enc` w katalogu sprawy. Ustaw **osobne hasło** (co najmniej 16 znaków;
+najlepiej kilka losowo wybranych słów). Klucz szyfrowania jest wyprowadzany z tego hasła
+przez Argon2id, a plik jest szyfrowany i uwierzytelniany przez AES‑256‑GCM.
 
-Wybierz **Sprawa → Zapomnij zapisany klucz BitLocker**, aby usunąć zapis dla wybranej
-partycji. Bieżące odblokowanie trwa do zamknięcia widoku. Wpisy można także usunąć
-w aplikacji **Dostęp do pęku kluczy**, wyszukując `analizator · BitLocker`.
-Zapamiętywanie dotyczy kluczy odzyskiwania BitLocker, nie klucza szyfrowania sprawy,
-plików .BEK ani innych typów haseł. Pęk kluczy chroni dane w spoczynku, ale nie zastępuje
-ochrony odblokowanego konta systemowego.
+W nowej sesji Analizator prosi o **hasło pliku**, nie o 48-cyfrowy klucz BitLockera.
+Po otwarciu pliku dopasowuje klucz do zarejestrowanego SHA-256 obrazu, partycji, woluminu
+i identyfikatora klucza odzyskiwania. Plik działa w GUI na macOS, Windows i Linuksie;
+po przeniesieniu sprawy i obrazu może być potrzebna rejestracja nowej ścieżki tego samego obrazu.
+Hasło i klucze nie trafiają do dziennika ani raportu. Błędne hasło nie nadpisuje pliku;
+można nadal odblokować wolumin ręcznie. Bez hasła nie odtworzysz pliku kluczy.
+
+Wybierz **Sprawa → Zapomnij zapisany klucz BitLocker**, żeby usunąć wpis dla wybranej
+partycji. Bieżące odblokowanie trwa do zamknięcia widoku. Wcześniejsze wpisy w Pęku kluczy
+macOS nie są odczytywane, przenoszone ani usuwane automatycznie. Możesz je usunąć samodzielnie
+w Dostępie do pęku kluczy. Zapamiętywanie dotyczy kluczy odzyskiwania BitLocker, nie plików
+.BEK ani innych typów haseł. **Ten plik nie szyfruje całej sprawy.**
 
 Panel **Sprawa** zwijasz strzałką w jego nagłówku, a przywracasz przyciskiem **Panel sprawy**
 na głównym pasku (lub w menu **Widok**). W karcie **Pliki** strzałka nad drzewem zwęża

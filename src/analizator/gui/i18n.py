@@ -30,8 +30,8 @@ EN = {
                    "Review indicators and tool errors. No matches do not establish safety.",
     "DETECTION_HINT": "Case-wide ClamAV and known-bad hash matches. Verify the source. "
                       "The same path on the current volume may refer to a different file.",
-    "KEYCHAIN_REMEMBER": "Save this verified BitLocker recovery key in your macOS Keychain for this case and partition? Other apps using your unlocked account may be able to access it.",
-    "KEYCHAIN_FORGET": "Remove the saved key for this case and volume from macOS Keychain? Your local view will stay open for this session.",
+    "CASE_KEYS_REMEMBER": "Save this verified BitLocker recovery key in an encrypted file in this case? Unlock the file with a separate password when you reopen the case.",
+    "CASE_KEYS_FORGET": "Remove the saved recovery key for this volume from the encrypted case key file? The open view will stay unlocked for this session.",
     "BADCLUS_LOGICAL_SIZE": "This NTFS system stream spans the logical volume. Its size does not measure bad clusters or errors reading the image.",
     "CORRELATION_NOTE": "A shared value is a lead. Check the host, time and sources across the case.",
     "RESCAN_CONFIRM": "Scan {path} from the beginning? This resets saved progress for these settings. "
