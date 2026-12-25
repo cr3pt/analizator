@@ -540,27 +540,46 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 choose_groups = getattr(fs, "group_plan", None)
                 tail = [name for name in ("clamav", "yara") if name in dets]
                 prefix = [name for name in dets if name not in tail]
+                def begin_group() -> Callable[[dict[str, Any]], None]:
+                    nonlocal eta, metrics, tick
+                    eta = ScanEta(estimate=False)
+                    metrics = ScanMetrics()
+                    tick = _progress(line, counts, eta, metrics)
+                    return report(0)
+
+                choose_mixed = getattr(fs, "mixed_plan", None)
+                mixed = {}
+                units = len(divide(prefix, len(prefix))) if prefix else 0
+                if choose_mixed and tail and not streaming and not cursor:
+                    mixed = choose_mixed(units, tail) if units >= 2 else {}
+                    yara_rules = rules[0] if rules else None
+                    clam_config = clam[0] if clam else None
+                    if mixed:
+                        mixed_groups = divide(prefix, mixed["groups"].workers)
+                        names = " and ".join(name.upper() if name == "yara" else "ClamAV" for name in tail)
+                        line.show(f"scanning structural detectors and {names} together", force=True)
+                        fs.scan_mixed(mixed_groups, mixed, accept, begin_group, errors.extend,
+                                      yara_rules, clam_config, priority)
+                        return
+                    mixed = choose_mixed(0, tail)
                 configs = {name: choose_plan(name) for name in tail} if choose_plan and not streaming else {}
                 group_config = choose_groups() if choose_groups and len(prefix) > 1 and not streaming and not cursor else None
                 lanes = divide(prefix, group_config.workers) if group_config else []
                 parallel_prefix = group_config is not None and len(lanes) > 1
-                if not any(configs.values()) and not parallel_prefix:
+                if not mixed and not any(configs.values()) and not parallel_prefix:
                     serial(dets, cursor)
                     return
 
                 if group_config is not None and parallel_prefix:
                     line.show(f"scanning independent detectors with {len(lanes)} workers", force=True)
 
-                    def begin_group() -> Callable[[dict[str, Any]], None]:
-                        nonlocal eta, metrics, tick
-                        eta = ScanEta(estimate=False)
-                        metrics = ScanMetrics()
-                        tick = _progress(line, counts, eta, metrics)
-                        return report(0)
-
                     fs.scan_groups(lanes, group_config, accept, begin_group, errors.extend, priority)
                 elif prefix:
                     serial(prefix, cursor)
+                if mixed:
+                    line.show("scanning ClamAV and YARA together", force=True)
+                    fs.scan_mixed([], mixed, accept, begin_group, errors.extend, yara_rules, clam_config, priority)
+                    return
                 for name in tail:
                     config = configs.get(name)
                     eta = ScanEta(["hashes"] if hdb is not None and not preliminary else [],
@@ -625,13 +644,12 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             if hdb is not None and not preliminary:
                 if completed:
                     job.publish(saved_state(errors))
-                if not eta.estimate:
-                    eta, metrics = ScanEta(), ScanMetrics()
-                    tick = _progress(line, counts, eta, metrics)
+                eta, metrics = ScanEta(estimate=False), ScanMetrics()
+                tick = _progress(line, counts, eta, metrics)
                 tick("hashes", force=True)
                 scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), scope_view(a))
                 known = record_hashes(case.db, scope, fs, hdb, store("hashes"), errors,
-                                      report(max(len(eta.steps) - 1, 0)))
+                                      report(0), count_first=False)
             if preliminary:
                 if completed != groups:
                     raise ValueError("preliminary scan did not confirm every detector phase")

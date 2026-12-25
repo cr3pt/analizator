@@ -13,7 +13,8 @@ _local = threading.local()
 
 
 class OpenProgress:
-    def __init__(self) -> None:
+    def __init__(self, *, parent: OpenProgress | None = None) -> None:
+        self._parent = parent
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._requests = self._bytes = 0
@@ -46,7 +47,7 @@ class OpenProgress:
         self._stop.set()
 
     def cancelled(self) -> bool:
-        return self._stop.is_set()
+        return self._stop.is_set() or (self._parent is not None and self._parent.cancelled())
 
     def record(self, length: int) -> None:
         with self._lock:
