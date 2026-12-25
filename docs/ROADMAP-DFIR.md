@@ -83,10 +83,10 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 ## F. Stabilność wydania (51–60)
 
 - [x] **51** [Macierz weryfikacji](VALIDATION.md#dfir-515255-co-rzeczywiście-potwierdza-próba): jednostki, testowe I/O, natywny worker i czysta instalacja opisane osobno.
-- [ ] **52** [Krótka regresja CLI](VALIDATION.md#krótka-próba-czystej-instalacji): skrypt odświeżony; osobno odnotować wykonanie i ograniczenia prób natywnych.
+- [x] **52** [Krótka regresja CLI](VALIDATION.md#krótka-próba-czystej-instalacji): potwierdzona na macOS arm64; Linux zablokowany przed odczytem przez Landlock w środowisku testowym.
 - [ ] **53** Przygotuj/uruchom scenariusz Linux z realnym Landlock: otwarcie sprawy i AD1 przez worker bez rozluźniania polityki.
 - [ ] **54** Przygotuj/uruchom natywny scenariusz Windows na NTFS: wybór celu, odmowa złego celu, manifest i wybranie wyniku bieżącego zadania.
-- [ ] **55** Przygotuj/uruchom natywny scenariusz macOS: odczyt z workera i lokalny eksport w granicach polityki platformy.
+- [x] **55** [Natywny scenariusz macOS](VALIDATION.md#stan-macos): worker Seatbelt, lokalny eksport i audyt w czystej instalacji CLI na macOS 15.8.3 arm64.
 - **56 (poza zakresem)** Nie budujemy, nie publikujemy i nie walidujemy gotowego AppImage w ramach planu. Nie liczymy tego jako zaliczonej próby; sprawdzamy zwykłą instalację i natywny worker osobno.
 - **57 (poza zakresem)** Nie sprawdzamy zgodności wstecznej ani otwierania spraw ze starszych wersji przed rozpoczęciem użytkowania produktu. Sprawa utworzona na czystej instalacji bieżącej wersji pozostaje częścią testu końcowego (60).
 - [ ] **58** Sprawdź pojemną sprawę i ograniczony dysk: komunikat odróżnia niepełny zapis od końcowego raportu; dowód się nie zmienia.
