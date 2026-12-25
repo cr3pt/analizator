@@ -334,6 +334,11 @@ PL: dict[str, str] = {
     "Hex": "Hex", "Metadata": "Metadane",
     "from YYYY-MM-DD [HH:MM]": "od RRRR-MM-DD [GG:MM]", "to YYYY-MM-DD [HH:MM]": "do RRRR-MM-DD [GG:MM]",
     "Time zone for every displayed time": "Strefa czasowa wszystkich wyświetlanych czasów",
+    "Export table view…": "Eksportuj widok…",
+    "Save visible rows and applied filters, not a full case report":
+        "Zapisz widoczne wiersze i zastosowane filtry, nie raport całej sprawy",
+    "Export table view (includes filter values)": "Eksport widoku (zawiera wartości filtrów)",
+    "Full case report (ignores table filters)": "Raport całej sprawy (bez filtrów widoku)",
     "Build timeline": "Zbuduj oś czasu",
     # dialogs
     "Scan": "Skanowanie", "All": "Wszystkie", "None": "Żaden", "File...": "Plik...", "Folder...": "Folder...",

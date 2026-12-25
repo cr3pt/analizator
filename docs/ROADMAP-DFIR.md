@@ -69,7 +69,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 
 - [x] **41** [Pochodzenie w szczegółach artefaktu](OBSLUGA.md#pochodzenie-artefaktu-i-odnośnik-w-sprawie): zapisany lokalizator, dowód i źródło pól; brak powiązania pozostaje jawny.
 - [x] **42** Odnośnik `artifact:ID` kopiuje tylko identyfikator artefaktu w danej sprawie, bez nazwy ani ścieżki dowodu.
-- [ ] **43** Zestawienia filtrowane odróżnij od pełnej sprawy; w eksporcie zapisz zastosowane filtry i zakres czasu.
+- [x] **43** [Eksport widoku Artefaktów i Osi czasu](DFIR-43-EKSPORT-WIDOKU.md): widoczne wiersze z zastosowanymi filtrami, źródłem i zakresem UTC, oddzielone od raportu sprawy.
 - [x] **44** [Wnioski analityka](WNIOSKI-RAPORT.md): jawne, podpisane oddzielnie od alertów w HTML/PDF, ze źródłem i ograniczeniami.
 - [x] **45** [Parametry raportu i skanu](OBSLUGA.md#parametry-raportu-i-skanu): ustawienia eksportu w audycie, wybrane ustawienia skanu w raporcie bez poleceń, ścieżek programów i sekretów.
 - [ ] **46** Dodaj wersjonowany manifest przekazania wybranych wyników z sumami plików i opisem zakresu; bez automatycznego dołączania obrazów i pamięci.
