@@ -279,6 +279,38 @@ Analizator używa [interfejsu Python YARA-X](https://github.com/VirusTotal/yara-
 
 Dla każdej reguły i bloku pamięci lista `matches` zawiera do 20 lokalizacji o najniższych adresach. Pole `phys` wskazuje pierwszą z nich lub początek bloku dla reguły bez lokalizacji. Flaga `matches_truncated` jest prawdziwa, gdy po wyłączeniu trafień przekazanych do następnego bloku pozostaje ponad 20 lokalizacji. W starszych wynikach bez tej flagi nie wiadomo, czy lista 20 lokalizacji jest pełna. Zakładka nie gwarantuje wykrycia warunków wymagających danych z oddalonych bloków.
 
+#### DFIR-38 i DFIR-39: co rzeczywiście sprawdzono na dysku
+
+`scan --yara … --json` oraz wpis audytu `scan_done` zawierają `yara_coverage`
+(schemat 1). Konsola wyświetla to samo rozróżnienie bez JSON-a. To dane wykonania,
+nie alert i nie stan całego obrazu. Starsze uruchomienia bez tego pola nie mają
+potwierdzonego zakresu. Trafienie `yara_match` podaje `scan_range` w bajtach pliku
+i osobno `matches_truncated`; skrócenie listy **nie** oznacza, że ucięto skan.
+
+- `files_scanned` i `bytes_scanned` to wyłącznie całe logiczne pliki zaakceptowane
+  przez YARA-X, również gdy nie miały trafień. Limit wynosi 64 MiB **włącznie**.
+- `files_skipped_size`, `files_read_error` i `files_engine_error` to osobne
+  powody braku wyniku. Bajty z niedokończonego odczytu lub błędu silnika są w
+  `bytes_read_not_scanned`, nie w sprawdzonym zakresie. Te pominięcia i błędy
+  oznaczają wynik częściowy.
+- `archive_members: not_scanned`: kontener jest sprawdzany wyłącznie jako
+  surowy plik (o ile mieści się w limicie); zawartość nie jest rozpakowywana.
+  Odczyt wszystkich bajtów ZIP-a nie jest analizą jego plików wewnętrznych.
+  Skan nie uruchamia rozpakowywania ani limitów używanych przy eksporcie archiwów.
+- `unallocated_space: not_scanned`: nie skanujemy surowych nieprzydzielonych
+  obszarów. `files_skipped_unallocated` zlicza tylko widoczne na liście
+  wpisy plików oznaczone jako nieprzydzielone, nie klastry ani ich bajty.
+  Puste przydzielone pliki mają osobny licznik `files_skipped_empty`.
+
+W [próbie DFIR-38](../tests/test_yara_disk_coverage.py) YARA-X 1.25.0 otrzymał
+syntetyczny plik 64 MiB z jednym markerem przecinającym granicę odczytu 1 MiB,
+drugim przy końcu pliku oraz regułą zależną od `filesize`. Dokładne offsety i
+długości były takie same jak w bezpośrednim wywołaniu API na tych samych bajtach.
+Plik 64 MiB + 1 B nie został odczytany. Test CLI na syntetycznym systemie plików
+oddziela 21 lokalizacji z listą obciętą do 20, skompresowany człon ZIP,
+nieprzydzielony wpis i krótki odczyt. To nie jest natywny test piaskownicy
+ani potwierdzenie zgodności reguł pamięciowych analizowanych blokami.
+
 ### Powtórzenie audytu
 
 ```sh
@@ -318,6 +350,6 @@ powiązaniem zdarzeń. Bez tego alert pozostaje wskazówką do sprawdzenia, nie 
 2. **Graf logowań** — dostępne drzewo w GUI, filtr dat, zdarzenia Kerberos i przejście do osi czasu. Widoki sesji i możliwych przejść prowadzą do rekordów źródłowych.
 3. **Sigma** — dodano `cidr` dla IPv4 i IPv6 oraz `base64` dla tekstu UTF-8 z rozróżnianiem wielkości liter. Dostępne są także agregacje i korelacje czasowe w obsługiwanym podzbiorze. Dalsza praca to porównanie pokrycia na szerszym zestawie reguł. Polecenie correlate działa niezależnie od Sigma.
 4. **Hayabusa i Chainsaw** — działają lokalne podzbiory filtrów i import podstawowych profili. Lokalny Chainsaw ma obsługę wybranych agregacji. Importer Chainsaw odczytuje także członków agregatów EVTX, niezależnie od lokalnej obsługi reguł.
-5. **YARA-X** — skaner dyskowy zapisuje do 20 lokalizacji na regułę i oznacza skróconą listę polem `matches_truncated`. Dalej sprawdzić duże pliki, archiwa z limitami zasobów i przestrzeń nieprzydzieloną.
+5. **YARA-X** — zakres dyskowy i skrócone listy są raportowane osobno. Rozpakowywanie archiwów i skan nieprzydzielonej przestrzeni pozostają poza tym trybem.
 6. **Zircolite** — działa lokalny parser wybranych predykatów oraz import pojedynczych trafień. Dalej obsługa alertów korelacyjnych i wersjonowanie profili.
 7. **Scalanie wyników** — dostępne grupy w GUI dla wspólnej reguły i zdarzenia. Dla importowanych trafień o różnych ID dostępna jest jawna mapa reguł; nie wnioskujemy o równoważności bez mapy.

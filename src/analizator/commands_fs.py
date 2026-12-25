@@ -19,7 +19,7 @@ from analizator.cli_output import structured_stdout
 from analizator.commands import EXIT_OK, EXIT_PARTIAL, _case
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.detect.hashlist import HashDB
-from analizator.detect.yara_scan import compile_rules
+from analizator.detect.yara_scan import compile_rules, validate_coverage
 from analizator.fsbackend import InProcessFs, ScanResourceFailure, WorkerFs
 from analizator.imageio import open_image
 from analizator.isolated import IsolatedImage, open_evidence
@@ -387,6 +387,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             severity.update(job.state.get("severity", {}))
             errors.extend(job.state.get("warnings", []))
             completed = list(job.state.get("done", []))
+            yara_coverage = job.state.get("yara_coverage")
             groups = list(dict.fromkeys(scan_steps(dets)))
             if groups[:len(completed)] != completed:
                 raise ValueError("invalid disk checkpoint")
@@ -420,7 +421,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
             def report(base: int) -> Callable[[dict[str, Any]], None]:
                 def on(d: dict[str, Any]) -> None:
-                    nonlocal last_saved
+                    nonlocal last_saved, yara_coverage
                     if d.get("phase") == "signature_cursor":
                         mark, warnings = d.get("cursor"), d.get("warnings")
                         if (base != 0 or completed or groups[:1] != ["signatures"]
@@ -438,10 +439,14 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                 or type(warnings) is not list or len(warnings) > 100
                                 or any(type(w) is not str or len(w) > 512 for w in warnings)):
                             raise ValueError("invalid detector checkpoint")
+                        if "yara_coverage" in d:
+                            if d["name"] != "yara" or yara_coverage is not None:
+                                raise ValueError("unexpected YARA coverage")
+                            yara_coverage = validate_coverage(d["yara_coverage"])
                         completed.append(groups[len(completed)])
                         if len(completed) < len(groups):
                             job.publish({"done": completed, "counts": counts, "severity": severity,
-                                         "warnings": errors + warnings})
+                                         "warnings": errors + warnings, "yara_coverage": yara_coverage})
                         return
                     eta.feed(d, base)
                     if line.lines or line.tty:
@@ -476,6 +481,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     diagnostics.event("retry", index_budget=0)
                     job.discard_pending()
                     completed = list(job.state.get("done", []))
+                    yara_coverage = job.state.get("yara_coverage")
                     counts = Counter(job.state.get("counts", {}))
                     severity = Counter(job.state.get("severity", {}))
                     errors = list(job.state.get("warnings", []))
@@ -491,7 +497,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     print(f"warning: {exc}. Retrying once without the RAM index.", file=sys.stderr, flush=True)
                     run_detectors(streaming=True)
                 if hdb is not None:
-                    job.publish({"done": groups, "counts": counts, "severity": severity, "warnings": errors})
+                    job.publish({"done": groups, "counts": counts, "severity": severity, "warnings": errors,
+                                 "yara_coverage": yara_coverage})
             if hdb is not None:
                 tick("hashes", force=True)
                 scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), scope_view(a))
@@ -499,6 +506,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                       report(max(len(eta.steps) - 1, 0)))
             fs_type = fs.fs_type
             coverage = {"known_files": known} if hdb is not None else {}
+            if yara_coverage is not None:
+                coverage["yara_coverage"] = yara_coverage
             if skipped:
                 errors.append("ClamAV was skipped after its setup check failed; those files were not checked by ClamAV")
                 coverage.update(skipped)
@@ -552,6 +561,13 @@ def _print_disk_summary(a: argparse.Namespace, out: dict[str, Any], errors: list
             print(f"  {name}: {n}")
         if "known_files" in out:
             print(f"known files (NSRL/known-good, hidden by --hide-known): {out['known_files']}")
+        if yara := out.get("yara_coverage"):
+            print(f"YARA: {yara['files_scanned']} files / {yara['bytes_scanned']} bytes checked "
+                  f"(allocated file bytes only); {yara['match_lists_truncated']} match lists truncated")
+            print(f"  not checked: {yara['files_skipped_size']} over size limit, "
+                  f"{yara['files_read_error']} read errors, {yara['files_engine_error']} engine errors, "
+                  f"{yara['files_skipped_empty']} empty, {yara['files_skipped_unallocated']} unallocated file entries")
+            print("  no archive member expansion or scan of unallocated space")
         for sev, n in sorted(out["by_severity"].items()):
             print(f"  severity {sev}: {n}")
     _warn(errors)
