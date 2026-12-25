@@ -6,7 +6,7 @@ Kept out of app.py; it uses the window's case, target(), run(), tabs and artifac
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import available_timezones
 
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QTabWidget
@@ -18,6 +18,7 @@ from analizator.gui.dashboard import Dashboard
 from analizator.gui.datefilter_bar import DateFilterBar
 from analizator.gui.dialogs import ask_text, message, pick_save
 from analizator.gui.files_view import ERRORS
+from analizator.gui.filtered_export import save_table
 from analizator.gui.i18n import tr
 from analizator.gui.incident import super_timeline
 from analizator.gui.logon_view import Logons
@@ -66,7 +67,13 @@ class CaseTabs:
         build = QPushButton(tr("Build timeline"))
         build.clicked.connect(self.build_timeline)
         self.timeline.toolbar.addWidget(build)
+        for view, table in (("timeline", self.timeline), ("artifacts", self.win.artifacts)):
+            export = QPushButton(tr("Export table view…"))
+            export.setToolTip(tr("Save visible rows and applied filters, not a full case report"))
+            export.clicked.connect(lambda _checked=False, view=view: self.export_table_view(view))
+            table.toolbar.addWidget(export)
         self.timeline_file: str | None = None
+        self.disk_source_loaded = False
         self.exports = QComboBox()
         self.exports.setMinimumContentsLength(20)
         self.exports.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -210,9 +217,11 @@ class CaseTabs:
     def _events(self) -> None:
         disk = []
         error = ""
+        self.disk_source_loaded = False
         if self.timeline_file:
             try:
                 disk = load_timeline(self.timeline_file, self.win.tz)
+                self.disk_source_loaded = True
             except (*ERRORS, OverflowError, UnicodeDecodeError) as exc:
                 error = str(exc)
         rows, missing = super_timeline(disk, self.win.artifacts.all_rows)
@@ -294,10 +303,29 @@ class CaseTabs:
         return code
 
     # -- report and audit ---------------------------------------------------------------------
+    def export_table_view(self, view: Literal["artifacts", "timeline"], out: str | None = None) -> int:
+        if self.win.case is None:
+            return 1
+        table = self.timeline if view == "timeline" else self.win.artifacts
+        out = out or pick_save(self.win, tr("Export table view (includes filter values)"), "JSON (*.json)",
+                               str(self.win.case.dir / f"{view}-view.json"))
+        if not out:
+            return 1
+        if not out.lower().endswith(".json"):
+            out += ".json"
+        try:
+            save_table(out, table, view=view, display_tz=self.win.tz, date=self.dates.rule(),
+                       disk_events=self.timeline_file is not None, disk_source_loaded=self.disk_source_loaded,
+                       hidden_known_paths=bool(self.hidden))
+        except (*ERRORS, OverflowError) as exc:
+            message(self.win, str(exc))
+            return 1
+        return 0
+
     def export_report(self, out: str | None = None) -> int:
         if self.win.case is None:
             return 1
-        out = out or pick_save(self.win, "Report (.html or .pdf)", "HTML (*.html);;PDF (*.pdf)")
+        out = out or pick_save(self.win, tr("Full case report (ignores table filters)"), "HTML (*.html);;PDF (*.pdf)")
         if not out:
             return 1
         if not out.lower().endswith((".html", ".htm", ".pdf")):
