@@ -195,17 +195,40 @@ class TskFileSystem:
         return FileEntry(e.path, e.inode, "file", int(attr.info.size), e.allocated,
                          e.mtime_ns, e.atime_ns, e.ctime_ns, e.btime_ns)
 
+    @staticmethod
+    def _read_stream(f: Any, attr: Any, offset: int, n: int) -> bytes:
+        if not n:
+            return b""
+        if attr is None:
+            return bytes(f.read_random(offset, n))
+        return bytes(f.read_random(offset, n, attr.info.type, attr.info.id))
+
     def read(self, path: str, offset: int, size: int) -> bytes:
         if offset < 0 or size < 0:
             raise ValueError("offset and size must be non-negative")
         f, attr = self._stream(path)
         total = int(attr.info.size if attr is not None else f.info.meta.size)
         n = min(size, max(0, total - offset))
-        if not n:
-            return b""
-        if attr is None:
-            return bytes(f.read_random(offset, n))
-        return bytes(f.read_random(offset, n, attr.info.type, attr.info.id))
+        return self._read_stream(f, attr, offset, n)
+
+    def stream_chunks(self, path: str, size: int, chunk_size: int) -> Iterator[bytes]:
+        """Resolve the path and its optional NTFS named stream once for sequential reading."""
+        if chunk_size <= 0 or size < 0:
+            raise ValueError("invalid sequential read length")
+        if not size:
+            return
+        f, attr = self._stream(path)
+        total = int(attr.info.size if attr is not None else f.info.meta.size)
+        offset = 0
+        while offset < size:
+            n = min(chunk_size, size - offset, max(0, total - offset))
+            data = self._read_stream(f, attr, offset, n)
+            if not data:
+                raise OSError(f"short read at {offset}")
+            if len(data) > n:
+                raise OSError(f"read exceeded requested size at {offset}")
+            offset += len(data)
+            yield data
 
     def read_header(self, entry: FileEntry, size: int) -> bytes:
         """Use the address from this walk. Named NTFS streams require attribute lookup."""

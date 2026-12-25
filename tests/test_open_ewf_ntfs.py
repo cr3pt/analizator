@@ -50,3 +50,23 @@ def test_probe_and_browse_ewf_ntfs(tmp_path, encrypted):
             assert bool(entries) == (op == "browse")
     finally:
         handler.close()
+
+
+@pytest.mark.integration
+def test_sequential_scanner_reads_match_ntfs_fixture(tmp_path, monkeypatch):
+    from analizator.contracts.types import Partition
+    from analizator.detect import hashlist
+    from analizator.fs import TskVolume
+    from analizator.imageio import RawImage
+
+    pytest.importorskip("pytsk3")
+    monkeypatch.setattr(hashlist, "CHUNK", 128)
+    source = tmp_path / "ntfs.raw"
+    fixture = Path(__file__).parent / "data/ntfs.raw.gz"
+    source.write_bytes(gzip.decompress(fixture.read_bytes()))
+    with RawImage(str(source)) as raw:
+        fs = TskVolume(raw, Partition(0, 0, raw.info().size, "none", "")).open_filesystem()
+        entries = [e for e in fs.walk() if e.allocated and e.kind == "file" and 0 < e.size < (1 << 20)]
+        assert entries
+        for entry in entries:
+            assert b"".join(hashlist.file_chunks(fs, entry)) == fs.read(entry.path, 0, entry.size)
