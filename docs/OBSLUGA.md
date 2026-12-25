@@ -107,6 +107,9 @@ W kreatorze lub po otwarciu wolumenu wybierz **Skanuj**. Dla historii przegląda
 
 Puste pola baz są prawidłowe przy pierwszym skanie. Aby użyć lokalnych reguł, wskaż plik lub katalog. Pobrane zestawy możesz sprawdzić poleceniem `analizator rules verify`. Dopasowanie do NSRL oznacza obecność skrótu w bazie. Samo w sobie nie rozstrzyga, czy plik jest bezpieczny.
 
+Przy wyniku częściowym przycisk **Pokaż błędy** na pasku stanu otwiera komunikaty z ostatniego skanu.
+Ostrzeżenie o pominięciu strumienia z powodu rozmiaru nie oznacza błędu odczytu obrazu.
+
 Po przerwaniu skanu powtórz go z tym samym materiałem i ustawieniami w tej samej sprawie. **Rescan** rozpoczyna analizę od początku. Szczegóły znajdziesz w [opisie wznawiania](SKAN.md#wznawianie-skanu-dysku-i-pamięci).
 
 ### MySQL i MariaDB

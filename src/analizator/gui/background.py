@@ -10,7 +10,16 @@ import time
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QPushButton, QWidget
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from analizator.gui import runner
 from analizator.gui.case_panel import label
@@ -121,9 +130,12 @@ class ScanStatus(QWidget):
         self.bar.setTextVisible(False)
         self.cancel = QPushButton(tr("Cancel"))
         self.show_btn = QPushButton(tr("Show artifacts"))
+        self.errors_btn = QPushButton(tr("Show errors"))
+        self.errors_btn.clicked.connect(self._show_errors)
+        self._details = ""
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        for w in (self.text, self.bar, self.cancel, self.show_btn):
+        for w in (self.text, self.bar, self.cancel, self.show_btn, self.errors_btn):
             lay.addWidget(w)
         self.cancel.clicked.connect(lambda: self.job and self.job.cancel())
         self._progress = ""
@@ -140,16 +152,41 @@ class ScanStatus(QWidget):
         self.bar.show()
         self.cancel.show()
         self.show_btn.hide()
+        self.clear_details()
         self.show()
         self._render()
         self.timer.start(1000)
 
-    def ended(self, text: str, can_show: bool) -> None:
+    def ended(self, text: str, can_show: bool, details: str = "") -> None:
         self.timer.stop()
         self.bar.hide()
         self.cancel.hide()
         self.show_btn.setVisible(can_show)
         self.text.setText(text)
+        self._details = details
+        self.errors_btn.setVisible(bool(details))
+
+    def clear_details(self) -> None:
+        self._details = ""
+        self.errors_btn.hide()
+
+    def _show_errors(self) -> None:
+        if not self._details:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("Scan details"))
+        dialog.resize(780, 400)
+        summary = label(self.text.text())
+        body = QPlainTextEdit()
+        body.setReadOnly(True)
+        body.setPlainText(self._details)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dialog.reject)
+        layout = QVBoxLayout(dialog)
+        for widget in (summary, body, buttons):
+            layout.addWidget(widget)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _on_progress(self, text: str) -> None:
         main, _, metrics = text.partition(" | ")

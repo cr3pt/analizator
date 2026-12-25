@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 from PySide6.QtCore import QCoreApplication, QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QPlainTextEdit
 
 from analizator import commands_fs
 from analizator.gui import jobs, runner
@@ -85,4 +85,82 @@ def test_window_browses_while_scan_runs(qapp, monkeypatch, tmp_path):
         assert "fs_type=raw artifacts=7" in win.log.toPlainText()
     finally:
         monkeypatch.setattr(runner, "IN_PROCESS", True)
+        win.close()
+
+
+def test_scan_status_opens_warnings_for_last_scan_only(qapp, monkeypatch, tmp_path):
+    warnings = [
+        "/$BadClus:$Bad: clamav skipped, size 244083322880 exceeds 104857600",
+        "/$BadClus:$Bad: yara skipped, size 244083322880 exceeds 67108864",
+        "/$BadClus:$Bad: skipped, size 244083322880 exceeds 268435456",
+    ]
+
+    class Report(jobs.Job):
+        def argv(self):
+            lines = ["fs_type=ntfs artifacts=7 errors=3 status=partial", "  logfile: 2",
+                     *["warning: " + warning for warning in warnings]]
+            output = "\n".join(lines)
+            return [sys.executable, "-c", f"print({output!r})"]
+
+    details = []
+
+    def capture(dialog):
+        body = dialog.findChild(QPlainTextEdit)
+        assert body is not None and body.isReadOnly()
+        details.append(body.toPlainText())
+        return 0
+
+    monkeypatch.setattr(QDialog, "exec", capture)
+    win = MainWindow()
+    try:
+        assert win.new_case(str(tmp_path / "scan.noindex"))
+        win.run_background(Report("Scan disk.dd", ("scan",)))
+        wait(win.scan_job)
+        assert win.scan_job.code == 0
+        assert win.scan_status.show_btn.isVisibleTo(win)
+        assert win.scan_status.errors_btn.isVisibleTo(win)
+        assert "partial results: 7 artifacts, Warnings: 3" in win.scan_status.text.text()
+        win.scan_status.errors_btn.click()
+        assert details == ["\n".join(warnings)]
+        assert "warning: " + warnings[0] in win.log.toPlainText()
+
+        win.run_background(Slow("Scan disk.dd", ("scan",)))
+        assert win.scan_status.errors_btn.isHidden()
+        wait(win.scan_job)
+        assert win.scan_status.errors_btn.isHidden()
+        win.run_background(Report("Scan disk.dd", ("scan",)))
+        wait(win.scan_job)
+        assert win.scan_status.errors_btn.isVisibleTo(win)
+        assert win.new_case(str(tmp_path / "other.noindex"))
+        assert win.scan_status.errors_btn.isHidden()
+    finally:
+        win.close()
+
+
+def test_failed_disk_scan_keeps_details_after_popup(qapp, monkeypatch, tmp_path):
+    class Failure(jobs.Job):
+        def argv(self):
+            return [sys.executable, "-c", "raise SystemExit('error: scan could not open the volume')"]
+
+    win = MainWindow()
+    popups = []
+    details = []
+    monkeypatch.setattr(win, "_error", popups.append)
+
+    def capture(dialog):
+        details.append(dialog.findChild(QPlainTextEdit).toPlainText())
+        return 0
+
+    monkeypatch.setattr(QDialog, "exec", capture)
+    try:
+        assert win.new_case(str(tmp_path / "failed.noindex"))
+        win.run_background(Failure("Scan disk.dd", ("scan",)))
+        wait(win.scan_job)
+        assert win.scan_job.code == 1
+        assert "error: scan could not open the volume" in popups[0]
+        assert win.scan_status.show_btn.isHidden()
+        assert win.scan_status.errors_btn.isVisibleTo(win)
+        win.scan_status.errors_btn.click()
+        assert details == ["error: scan could not open the volume"]
+    finally:
         win.close()
