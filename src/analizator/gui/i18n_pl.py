@@ -3,14 +3,20 @@
 from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
-    "Store the new case on an encrypted disk image (macOS)": "Zapisz nową sprawę w zaszyfrowanym obrazie (macOS)",
+    "Store the new case on an encrypted volume": "Zapisz nową sprawę na zaszyfrowanym woluminie",
     "CASE_VAULT_SETUP": ("W Narzędziu dyskowym utwórz pusty obraz typu pakiet rzadki z APFS i wybierz AES‑256. "
                          "Otwórz obraz w Finderze, a powyżej wybierz zamontowany wolumin. "
                          "Hasło wpisz tylko w macOS. Nie zapisuj go w Pęku kluczy, jeśli chcesz odblokowywać ręcznie. "
                          "Obraz nie chroni istniejących dowodów ani plików zapisanych w innych miejscach."),
+    "CASE_VAULT_SETUP_LINUX": ("W systemie otwórz i zamontuj wolumin ext4 bezpośrednio na urządzeniu LUKS2. "
+                               "Powyżej wybierz główny katalog tego woluminu. "
+                               "Hasło wpisz podczas odblokowania w systemie, nie w Analizatorze."),
+    "Choose the root of the unlocked encrypted volume.": "Wybierz główny katalog odblokowanego woluminu.",
+    "Choose the root of a writable ext4 volume on an unlocked LUKS2 device.":
+        "Wybierz główny katalog zapisywalnego woluminu ext4 na odblokowanym urządzeniu LUKS2.",
     "Open Disk Utility": "Otwórz Narzędzie dyskowe",
     "Open Disk Utility from the Applications folder.": "Otwórz Narzędzie dyskowe z katalogu Aplikacje.",
-    "Case storage: encrypted disk image": "Miejsce zapisu sprawy: zaszyfrowany obraz",
+    "Case storage: encrypted volume": "Miejsce zapisu sprawy: zaszyfrowany wolumin",
     "Choose the mounted volume of an encrypted disk image.": "Wybierz zamontowany wolumin zaszyfrowanego obrazu.",
     "Choose the mounted volume itself under /Volumes.": "Wybierz sam zamontowany wolumin w /Volumes.",
     "The encrypted volume changed. Select it again.": "Zaszyfrowany wolumin się zmienił. Wybierz go ponownie.",
@@ -25,8 +31,8 @@ PL: dict[str, str] = {
         "Wybierz miejsce zapisu akwizycji wewnątrz zaszyfrowanego woluminu.",
     "For an encrypted case, unpack the image first inside its encrypted volume.":
         "W przypadku zaszyfrowanej sprawy najpierw rozpakuj obraz w jej zaszyfrowanym woluminie.",
-    "This option requires macOS and must not run as administrator.":
-        "Ta opcja wymaga macOS i uruchomienia bez uprawnień administratora.",
+    "This option requires a supported platform and must not run as administrator.":
+        "Ta opcja wymaga obsługiwanej platformy i uruchomienia bez uprawnień administratora.",
     **LOGON_BASIS_PL,
     "Open a partition from this image": "Otwórz partycję z tego obrazu",
     "This image is already in the case. Choose which partition to open.":

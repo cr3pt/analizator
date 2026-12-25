@@ -49,7 +49,7 @@ właściwą partycję i czy nie są włączone filtry. Sam wpis `$BadClus:$Bad` 
    pojemności do materiału. Użyj długiego, unikalnego hasła. Hasło wpisujesz
    tylko w oknie macOS. Nie zapisuj go w Pęku kluczy, jeśli chcesz odblokowywać ręcznie.
 2. Otwórz obraz w Finderze. W kreatorze Analizatora zaznacz
-   **Zapisz nową sprawę w zaszyfrowanym obrazie (macOS)** i w polu **Zapisz w katalogu**
+   **Zapisz nową sprawę na zaszyfrowanym woluminie** i w polu **Zapisz w katalogu**
    wskaż zamontowany wolumin pod `/Volumes`, nie plik `.sparsebundle`.
    Analizator sprawdza, czy macOS identyfikuje to montowanie jako obraz szyfrowany;
    wariant AES wybiera się w Narzędziu dyskowym. Przy braku potwierdzenia nie ma
@@ -65,6 +65,23 @@ gdzie indziej ani eksportów skierowanych poza wolumin. Jeśli chcesz chronić
 również materiał źródłowy, rozpakowane kopie lub osobne raporty, zapisuj je
 w zaszyfrowanym miejscu. Kreator wymaga takiego miejsca dla nowej akwizycji.
 Podczas otwarcia obraz jest dostępny dla zalogowanego użytkownika.
+
+### Zaszyfrowana nowa sprawa na Ubuntu / Linux
+
+1. Użyj przygotowanego i w pełni zaszyfrowanego urządzenia LUKS2. Odblokuj je hasłem
+   w systemie i zamontuj znajdujący się na nim bezpośrednio system plików ext4.
+   Kreator niczego nie formatuje ani nie przechowuje hasła. Nie uruchamiaj go jako root.
+2. Włącz **Zapisz nową sprawę na zaszyfrowanym woluminie** i wybierz dokładny punkt
+   montowania, nie plik kontenera ani podkatalog. Analizator potwierdza w jądrze
+   lokalne montowanie ext4 i identyfikator aktywnego mapowania LUKS2. Nie sprawdza
+   algorytmu, siły hasła ani statusu konwersji; nie używaj woluminu w trakcie
+   szyfrowania/odszyfrowywania. Układy z LVM pomiędzy LUKS2 a ext4 nie są tu obsługiwane.
+3. Po pracy zamknij Analizator, odmontuj wolumin i zamknij mapowanie LUKS2 w systemie.
+   Nie przenosimy istniejących spraw i nie szyfrujemy ich kopii znajdujących się poza woluminem.
+
+Tak jak na macOS, ochrona obejmuje pliki na tym woluminie, nie pamięć, pliki
+tymczasowe systemu ani dane wyeksportowane poza wolumin. Nie ma zapisu awaryjnego
+na niezaszyfrowanym dysku, gdy wskazanego woluminu nie da się potwierdzić.
 Opcja nie przenosi i nie szyfruje istniejących spraw.
 
 Próba odbiorowa na macOS, bez prawdziwych materiałów: utwórz testowy pakiet
