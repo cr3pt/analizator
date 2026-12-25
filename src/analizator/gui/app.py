@@ -266,7 +266,7 @@ class MainWindow(QMainWindow):
                 self._key_file_prompted = False
             self.open_case(path)
 
-    def open_case(self, directory: str) -> bool:
+    def open_case(self, directory: str, *, key_file_checked: bool = False) -> bool:
         try:
             view = CaseView(directory)
             evidence = view.evidence()
@@ -298,6 +298,8 @@ class MainWindow(QMainWindow):
                         "commands that change the case will refuse to run. Rename it in Finder.")
         # Passphrase belongs to the case, not to an image's first (often wrong) partition.
         # The unlocked store is only consulted later for an exact, verified BitLocker scope.
+        if key_file_checked:
+            self._key_file_prompted = True
         self._case_keys(view)
         self.evidence.blockSignals(True)
         self.evidence.clear()

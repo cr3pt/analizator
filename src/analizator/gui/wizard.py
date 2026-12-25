@@ -4,6 +4,7 @@
 The wizard only collects and checks values (gui/wizard_plan.Plan); execute() then drives the main
 window, which runs every step as the same CLI command as before (audit log, sandbox, unlock env).
 """
+from pathlib import Path
 from zoneinfo import available_timezones
 
 from PySide6.QtWidgets import (
@@ -19,10 +20,10 @@ from PySide6.QtWidgets import (
     QWizard,
 )
 
+from analizator.case_index import stamp
 from analizator.commands_fs import printable
 from analizator.gui import case_credentials
 from analizator.gui import wizard_plan as wp
-from analizator.gui.case_key_dialog import open_case_keys
 from analizator.gui.case_tabs import COMMON_ZONES
 from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import is_locked_error
@@ -169,20 +170,17 @@ class PartitionPage(Page):
             try:
                 fs_type = run_open(self, tr("Opening partition"), check_partition, self.timings.append)
             except ERRORS as exc:
-                if "BitLocker volume is locked" not in str(exc) or p.new_case or p.source != "case":
+                store = p.key_file
+                if ("BitLocker volume is locked" not in str(exc) or p.new_case or p.source != "case"
+                        or store is None or store.directory != Path(p.case).resolve()):
                     raise
                 actual, info = run_open(self, tr("Reading BitLocker metadata"),
                                         lambda: session.bitlocker_metadata(index), self.timings.append)
                 case = CaseView(p.case)
                 target = case_credentials.scope(case, p.image, session.img, actual, info)
-                if target is None:
+                if (target is None or (saved := case_credentials.load(store, target)) is None
+                        or target.attachment != stamp(session.img, p.image)):
                     raise
-                store = p.key_file
-                if store is None or store.directory != case.dir.resolve():
-                    store = open_case_keys(self, case.dir)
-                if store is None or (saved := case_credentials.load(store, target)) is None:
-                    raise
-                p.key_file = store
                 # MainWindow resolves the credential again for the selected evidence, using this unlocked file.
                 session.unlock, session.key_id = saved.pair(), saved.key_id
                 try:
@@ -210,6 +208,7 @@ class OptionsPage(Page):
         self.notice = plain()
         self.scan = QCheckBox(tr("Scan with detectors (persistence, malware, artifacts)"))
         self.scan.setChecked(True)
+        self._scan_source: tuple[str, str, str] | None = None
         self.detectors = QPushButton(tr("Detectors, hash database, YARA, ClamAV..."))
         self.detectors.clicked.connect(self._choose)
         self.scan.toggled.connect(self._controls)
@@ -231,6 +230,10 @@ class OptionsPage(Page):
         self.preview.setVisible(allowed)
         self.preview.setChecked(allowed and self.plan.preview_only)
         self.notice.setVisible(self.plan.source == "image")
+        source = (self.plan.case, self.plan.source, self.plan.image)
+        if source != self._scan_source:
+            self._scan_source = source
+            self.scan.setChecked(self.plan.source != "case")
         self._show_scan_options()
         self._controls()
 

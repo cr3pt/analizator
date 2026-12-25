@@ -99,7 +99,10 @@ najlepiej kilka losowo wybranych słów). Klucz szyfrowania jest wyprowadzany z 
 przez Argon2id, a plik jest szyfrowany i uwierzytelniany przez AES‑256‑GCM.
 
 Przy otwarciu sprawy z zapisanym plikiem Analizator najpierw prosi o **hasło pliku**,
-przed próbą otwarcia ostatnio używanej partycji. Po otwarciu pliku dopasowuje klucz do zarejestrowanego SHA-256 obrazu, partycji, woluminu
+przed próbą otwarcia ostatnio używanej partycji. W kreatorze pytanie pojawia się
+po zatwierdzeniu **Otwórz istniejącą sprawę**, na stronie **Sprawa**. Przy wyborze
+dowodu już w sprawie ponowny skan jest domyślnie odznaczony, więc otworzysz
+wcześniejsze wyniki bez skanowania od nowa. Po otwarciu pliku Analizator dopasowuje klucz do zarejestrowanego SHA-256 obrazu, partycji, woluminu
 i identyfikatora klucza odzyskiwania. Plik działa w GUI na macOS, Windows i Linuksie;
 po przeniesieniu sprawy i obrazu może być potrzebna rejestracja nowej ścieżki tego samego obrazu.
 Hasło i klucze nie trafiają do dziennika ani raportu. Błędne hasło nie nadpisuje pliku;

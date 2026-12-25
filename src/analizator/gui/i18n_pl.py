@@ -257,6 +257,10 @@ PL: dict[str, str] = {
     "Reason": "Powód",
     "Reading BitLocker metadata": "Odczyt metadanych BitLockera",
     "Remember BitLocker recovery key": "Zapamiętaj klucz odzyskiwania BitLocker",
+    "The case key file is unlocked. Continue without entering a BitLocker key "
+    "unless the selected partition has no matching saved key.":
+        "Plik kluczy sprawy jest odblokowany. Przejdź dalej bez wpisywania klucza BitLockera. "
+        "Wpisz go ręcznie tylko wtedy, gdy zapisany klucz nie pasuje do wybranej partycji.",
     "CASE_KEYS_REMEMBER": "Zapisać sprawdzony klucz BitLockera w zaszyfrowanym pliku tej sprawy? Przy ponownym otwarciu sprawy plik odblokujesz osobnym hasłem.",
     "CASE_KEYS_FORGET": "Usunąć klucz tego woluminu z zaszyfrowanego pliku sprawy? Bieżący widok pozostanie odblokowany do końca sesji.",
     "Unlock case key file": "Odblokuj plik kluczy sprawy",

@@ -41,6 +41,7 @@ def execute(win: MainWindow, plan: Plan) -> bool:
     finally:
         win.planned_source = None
         plan.key_file = None
+        plan.key_file_checked = None
         if plan.unlock and plan.unlock.kind == "recovery" and win.unlocks.get(plan.image) is plan.unlock:
             win.unlocks.pop(plan.image, None)
 
@@ -68,8 +69,10 @@ def _execute(win: MainWindow, plan: Plan, expected: tuple[int, int] | None = Non
         win.key_file, plan.key_file = plan.key_file, None
     if expected is not None:
         opened = win.new_case(plan.case, expected_directory=expected)
+    elif plan.new_case:
+        opened = win.new_case(plan.case)
     else:
-        opened = win.new_case(plan.case) if plan.new_case else win.open_case(plan.case)
+        opened = win.open_case(plan.case, key_file_checked=plan.key_file_checked == Path(plan.case).resolve())
     if not opened:
         return False
     if plan.source == MEMORY:  # a memory dump alone: memory scan in the background (T-059h)
