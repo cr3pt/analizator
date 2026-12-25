@@ -71,7 +71,8 @@ from analizator.gui.tables import FilterTable
 from analizator.imageio import sniff
 
 ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module"), ("kind", "Kind"),
-                    ("path", "Path"), ("time", "Time"), ("attack", "ATT&CK"), ("tags", "Tags"),
+                    ("evtx_record_status", "EVTX record status"), ("path", "Path"), ("time", "Time"),
+                    ("attack", "ATT&CK"), ("tags", "Tags"),
                     ("detail", "Detail"), ("timestamp_utc", "Event UTC"), ("source_time", "Source clock"),
                     ("source_time_utc", "Source clock in UTC"), ("source_zone_status", "Source offset")]
 EVIDENCE_ROLE = Qt.ItemDataRole.UserRole

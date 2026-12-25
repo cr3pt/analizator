@@ -104,6 +104,12 @@ nie domyślną strefę analityka.
 W szczegółach wyniku (**Cały wiersz**) osobno widać podstawę daty, rozdzielczość
 zapisu zdarzenia i rozdzielczość zapisu źródła. W CSV/JSON służą do tego
 `timestamp_basis`, `timestamp_precision_ns` i `source_precision_ns`.
+
+Kolumna **Status rekordu EVTX** w Artefaktach, na Osi czasu i w Powiązaniach rozróżnia zapis
+odczytany z aktywnej części dziennika od zapisu odzyskanego z wolnego miejsca w jego fragmencie.
+Gdy czytnik nie zapisał tej informacji, status jest nieznany. To pochodzenie zapisu, nie
+potwierdzenie autentyczności ani zmiana warunków korelacji. Eksport CSV/JSON przechowuje
+`evtx_record_status` (`active`, `recovered`, `unknown`; brak wartości dla innych typów rekordów).
 FILETIME ma jednostkę 100 ns; pole **TimeCreated** i zapasowy czas z nagłówka
 rekordu EVTX są rozróżniane w nowo odczytanych zapisach. Nie oznacza to,
 że zegar był tak dokładny. Dla źródła tekstowego rozdzielczość wynika

@@ -11,7 +11,7 @@ from analizator.timeutil import parse_rfc3339_ns, source_clock, source_precision
 _FIELDS = (("M", "mtime_ns"), ("A", "atime_ns"), ("C", "ctime_ns"), ("B", "btime_ns"))
 _CSV_COLUMNS = ["timestamp", "macb", "source", "kind", "path", "detail",
                 "timestamp_utc", "source_time", "source_time_utc", "source_zone_status",
-                "timestamp_basis", "timestamp_precision_ns", "source_precision_ns"]
+                "timestamp_basis", "timestamp_precision_ns", "source_precision_ns", "evtx_record_status"]
 _TEXT_LOGS = {"linux.auth", "macos.auth", "linux.syslog", "macos.syslog"}
 _DANGEROUS = ("=", "+", "-", "@", "\t", "\r")
 
@@ -28,6 +28,19 @@ class TimelineEvent:
     timestamp_basis: str = "stored"
     timestamp_precision_ns: int | None = None
     source_precision_ns: int | None = None
+    evtx_record_status: str | None = None
+
+
+def evtx_record_status(module: object, kind: object, data: Mapping[str, object]) -> str | None:
+    """Describe the reader's record location, not the authenticity of the event."""
+    if (module, kind) != ("windows.evtx", "evtx_event"):
+        return None
+    recovered = data.get("recovered")
+    if recovered is True:
+        return "recovered"
+    if recovered is False:
+        return "active"
+    return "unknown"
 
 
 def artifact_clock(module: str, ns: int | None, data: Mapping[str, object]) -> tuple[int | None, object]:
@@ -92,6 +105,7 @@ def from_artifacts(artifacts: Iterable[Artifact]) -> list[TimelineEvent]:
                 detail=json.dumps(a.data, sort_keys=True, ensure_ascii=False, default=str),
                 source_time=raw if isinstance(raw, str) else None, timestamp_basis=basis,
                 timestamp_precision_ns=precision, source_precision_ns=source_precision,
+                evtx_record_status=evtx_record_status(a.module, a.kind, a.data),
             ))
     return out
 
@@ -116,6 +130,7 @@ def to_csv(events: Iterable[TimelineEvent], fp: IO[str], tz: str | None = None) 
         row = [to_iso(e.ts_ns, tz), e.macb, e.source, e.kind, e.path, e.detail]
         row.extend(value or "" for value in clock_columns(e.ts_ns, e.source_time).values())
         row.extend((e.timestamp_basis, str(e.timestamp_precision_ns or ""), str(e.source_precision_ns or "")))
+        row.append(e.evtx_record_status or "")
         w.writerow([_safe(c) for c in row])
 
 

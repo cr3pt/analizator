@@ -28,7 +28,8 @@ if TYPE_CHECKING:
     from analizator.gui.app import MainWindow
 
 TIMELINE_COLUMNS = [("time", "Time"), ("origin", "Origin"), ("severity", "Severity"), ("id", "ID"),
-                    ("macb", "MACB"), ("source", "Source"), ("kind", "Kind"), ("attack", "ATT&CK"),
+                    ("macb", "MACB"), ("source", "Source"), ("kind", "Kind"),
+                    ("evtx_record_status", "EVTX record status"), ("attack", "ATT&CK"),
                     ("path", "Path"), ("detail", "Detail"), ("timestamp_utc", "Event UTC"),
                     ("source_time", "Source clock"), ("source_time_utc", "Source clock in UTC"),
                     ("source_zone_status", "Source offset")]

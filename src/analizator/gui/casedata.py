@@ -13,7 +13,7 @@ from typing import Any
 
 from analizator.audit import VerifyResult, verify
 from analizator.commands_fs import _check_tz, printable
-from analizator.timeline import artifact_clock, clock_basis, clock_columns
+from analizator.timeline import artifact_clock, clock_basis, clock_columns, evtx_record_status
 from analizator.timeutil import to_iso
 
 from .i18n import tr
@@ -74,7 +74,9 @@ class CaseView:
             stamp, raw = artifact_clock(module, r["timestamp_ns"], info)
             basis = clock_basis(module, kind, stamp, info)
             out.append({
-                **_clock_columns(stamp, raw), **_basis_columns(*basis), "id": int(r["id"]), "severity": printable(sev), "module": printable(str(r["module"])),
+                **_clock_columns(stamp, raw), **_basis_columns(*basis),
+                "evtx_record_status": _record_status_label(evtx_record_status(module, kind, info)),
+                "id": int(r["id"]), "severity": printable(sev), "module": printable(module),
                 "kind": printable(str(r["kind"])), "path": printable(str(r["source_path"])),
                 "ts_ns": stamp, "time": "" if stamp is None else to_iso(stamp, tz),
                 "attack": ", ".join(printable(str(x)) for x in attack) if isinstance(attack, list) else "",
@@ -156,6 +158,14 @@ def _basis_columns(basis: object, precision: object, source_precision: object) -
             "source_precision_ns": precision_label(source_precision)}
 
 
+def _record_status_label(status: str | None) -> str:
+    if status is None:
+        return ""
+    return tr({
+        "active": "Active EVTX record", "recovered": "Recovered EVTX record", "unknown": "Unknown EVTX record status",
+    }[status])
+
+
 def load_timeline(path: str, tz: str | None = None) -> list[dict[str, Any]]:
     """Rows of a `timeline --format json` file, times rendered in tz from ts_ns."""
     _check_tz(tz)
@@ -171,7 +181,19 @@ def load_timeline(path: str, tz: str | None = None) -> list[dict[str, Any]]:
         fallback = "filesystem_metadata" if ev.get("source") == "fs" and ev.get("kind") == "macb" else "stored"
         basis = _basis_columns(ev.get("timestamp_basis", fallback), ev.get("timestamp_precision_ns"),
                                ev.get("source_precision_ns"))
-        out.append({**_clock_columns(ts, ev.get("source_time")), **basis, "ts_ns": ts, "time": to_iso(ts, tz),
+        source, kind = ev.get("source"), ev.get("kind")
+        data = {}
+        if (source, kind) == ("windows.evtx", "evtx_event"):
+            # Derive from the original marker even for exports before the dedicated column.
+            try:
+                detail = _loads(ev.get("detail"), {})
+            except RecursionError:
+                detail = {}
+            if isinstance(detail, dict):
+                data = detail
+        status = _record_status_label(evtx_record_status(source, kind, data))
+        out.append({**_clock_columns(ts, ev.get("source_time")), **basis, "evtx_record_status": status,
+                    "ts_ns": ts, "time": to_iso(ts, tz),
                     "macb": printable(str(ev.get("macb", ""))),
                     "source": printable(str(ev.get("source", ""))), "kind": printable(str(ev.get("kind", ""))),
                     "path": printable(str(ev.get("path", ""))), "detail": printable(str(ev.get("detail", "")))})
