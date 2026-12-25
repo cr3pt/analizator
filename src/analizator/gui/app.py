@@ -261,6 +261,9 @@ class MainWindow(QMainWindow):
     def open_case_dialog(self) -> None:
         path = pick_dir(self, tr("Open case directory (*.noindex)"))
         if path:
+            # A deliberate reopen may retry a password prompt previously cancelled for this case.
+            if self.key_file is None:
+                self._key_file_prompted = False
             self.open_case(path)
 
     def open_case(self, directory: str) -> bool:
@@ -293,6 +296,9 @@ class MainWindow(QMainWindow):
         if sys.platform == "darwin" and not view.name.endswith(jobs.NOINDEX):
             self._error("This case directory does not end with .noindex: Spotlight may index it and "
                         "commands that change the case will refuse to run. Rename it in Finder.")
+        # Passphrase belongs to the case, not to an image's first (often wrong) partition.
+        # The unlocked store is only consulted later for an exact, verified BitLocker scope.
+        self._case_keys(view)
         self.evidence.blockSignals(True)
         self.evidence.clear()
         scanned = set(dump_paths(view))
@@ -332,14 +338,18 @@ class MainWindow(QMainWindow):
                 self.evidence.blockSignals(True)
                 self.evidence.setCurrentRow(selected)
                 self.evidence.blockSignals(False)
-                self._evidence_changed(chosen, availability=availability)
+                restore = ((source[1], source[2]) if isinstance(source, list) and len(source) == 5
+                           and source[0] == chosen.data(EVIDENCE_ROLE) and not getattr(self, "_adding", False)
+                           and (source[1] is None or type(source[1]) is int)
+                           and type(source[2]) is int and 0 <= source[2] <= self.volume.maximum()
+                           else None)
+                if restore is None or chosen.data(FORMAT_ROLE) == "ad1":
+                    self._evidence_changed(chosen, availability=availability)
+                else:
+                    self._evidence_changed(chosen, availability=availability, restore=restore)
             else:
                 self.status.setText(tr("Location not checked · select the evidence to open it"))
             if self.session and isinstance(source, list) and len(source) == 5 and self.image == source[0]:
-                if type(source[2]) is int and 0 <= source[2] <= self.volume.maximum():
-                    self.volume.setValue(source[2])
-                if (pos := self.parts.findData(source[1])) >= 0:
-                    self.parts.setCurrentIndex(pos)
                 snap = ("vss", source[4]) if source[4] is not None else source[3]
                 if (pos := self.snapshot.findData(snap)) >= 0:
                     self.snapshot.setCurrentIndex(pos)
@@ -543,7 +553,7 @@ class MainWindow(QMainWindow):
 
     # -- image --------------------------------------------------------------------------------
     def _evidence_changed(self, item: QListWidgetItem | None, _prev: QListWidgetItem | None = None,
-                          *, availability: str | None = None) -> None:
+                          *, availability: str | None = None, restore: tuple[int | None, int] | None = None) -> None:
         if item is None:
             return
         path = item.data(EVIDENCE_ROLE)
@@ -552,7 +562,10 @@ class MainWindow(QMainWindow):
         text = item.data(LABEL_ROLE)
         item.setText(f"{text} · {location_status(state)}" if missing else text)
         if item.data(FORMAT_ROLE) != "ad1" and not missing:
-            self.load_image(path)
+            if restore is None:
+                self.load_image(path)
+            else:
+                self.load_image(path, restore=restore)
             return
         # Missing and logical evidence have no active disk target. Saved records are still available.
         self.documents.reset()
@@ -585,7 +598,8 @@ class MainWindow(QMainWindow):
         if self.memory.take_evidence(path) is None:
             self.load_image(path)
 
-    def load_image(self, path: str, *, prepared: Session | None = None, partition: int | None = None) -> None:
+    def load_image(self, path: str, *, prepared: Session | None = None, partition: int | None = None,
+                   restore: tuple[int | None, int] | None = None) -> None:
         self._session_recovery.clear()
         self.documents.reset()
         if self.session:
@@ -625,6 +639,11 @@ class MainWindow(QMainWindow):
             best = self.parts.findData(self.planned_source[1])
             self.volume.blockSignals(True)
             self.volume.setValue(self.planned_source[2])
+            self.volume.blockSignals(False)
+        elif restore is not None and (saved_index := self.parts.findData(restore[0])) >= 0:
+            best = saved_index
+            self.volume.blockSignals(True)
+            self.volume.setValue(restore[1])
             self.volume.blockSignals(False)
         self.parts.setCurrentIndex(best)
         self.parts.blockSignals(False)
@@ -798,7 +817,8 @@ class MainWindow(QMainWindow):
                 why = str(exc)
                 if not is_locked_error(why):
                     raise
-                if not tried_keyfile and "BitLocker volume is locked" in why and case:
+                if (not tried_keyfile and case
+                        and (self.key_file is not None or "BitLocker volume is locked" in why)):
                     tried_keyfile = True
                     previous_scope = self._bitlocker_scope(case, path, session, index)
                     if previous_scope is not None:

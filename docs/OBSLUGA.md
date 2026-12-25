@@ -98,12 +98,14 @@ pliku `bitlocker-keys.enc` w katalogu sprawy. Ustaw **osobne hasło** (co najmni
 najlepiej kilka losowo wybranych słów). Klucz szyfrowania jest wyprowadzany z tego hasła
 przez Argon2id, a plik jest szyfrowany i uwierzytelniany przez AES‑256‑GCM.
 
-W nowej sesji Analizator prosi o **hasło pliku**, nie o 48-cyfrowy klucz BitLockera.
-Po otwarciu pliku dopasowuje klucz do zarejestrowanego SHA-256 obrazu, partycji, woluminu
+Przy otwarciu sprawy z zapisanym plikiem Analizator najpierw prosi o **hasło pliku**,
+przed próbą otwarcia ostatnio używanej partycji. Po otwarciu pliku dopasowuje klucz do zarejestrowanego SHA-256 obrazu, partycji, woluminu
 i identyfikatora klucza odzyskiwania. Plik działa w GUI na macOS, Windows i Linuksie;
 po przeniesieniu sprawy i obrazu może być potrzebna rejestracja nowej ścieżki tego samego obrazu.
 Hasło i klucze nie trafiają do dziennika ani raportu. Błędne hasło nie nadpisuje pliku;
-można nadal odblokować wolumin ręcznie. Bez hasła nie odtworzysz pliku kluczy.
+można nadal odblokować wolumin ręcznie. Jeśli anulujesz pytanie o hasło albo nie ma
+pasującego wpisu dla partycji, zobaczysz zwykłe pytanie o klucz BitLockera. Bez hasła
+nie odtworzysz pliku kluczy.
 
 Wybierz **Sprawa → Zapomnij zapisany klucz BitLocker**, żeby usunąć wpis dla wybranej
 partycji. Bieżące odblokowanie trwa do zamknięcia widoku. Wcześniejsze wpisy w Pęku kluczy
