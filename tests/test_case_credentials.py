@@ -191,7 +191,8 @@ def test_open_case_prompts_for_file_before_opening_saved_partition(specimen, mon
         win.close()
 
 
-def test_wizard_opens_existing_case_with_saved_key_before_disk_access(specimen, monkeypatch):
+@pytest.mark.parametrize("record", ["matching", "different-volume", "rejected"])
+def test_wizard_only_prompts_for_a_missing_or_rejected_saved_key(specimen, monkeypatch, record):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     widgets = pytest.importorskip("PySide6.QtWidgets")
     from analizator.case_index import Results
@@ -238,13 +239,15 @@ def test_wizard_opens_existing_case_with_saved_key_before_disk_access(specimen, 
 
         def bitlocker_metadata(self, index):
             assert index == 7
-            return index, META
+            return index, {**META, "volume_guid": KEY} if record == "different-volume" else META
 
         def open_partition(self, index, _volume, _snapshot=None, **_kwargs):
             calls.append(("open partition", index, bool(self.unlock)))
             if self.unlock is None:
                 raise RuntimeError("BitLocker volume is locked")
             assert index == 7 and self.unlock == ("recovery", SECRET) and self.key_id == KEY
+            if record == "rejected":
+                raise RuntimeError("wrong recovery password")
             self.partition_index, self.fs_type = index, "ntfs"
             self.fs = SimpleNamespace(bitlocker=OPENED)
             return "ntfs"
@@ -255,7 +258,13 @@ def test_wizard_opens_existing_case_with_saved_key_before_disk_access(specimen, 
     monkeypatch.setattr(app, "Session", Demo)
     for module in (app, wizard):
         monkeypatch.setattr(module, "run_open", lambda _parent, _title, task, _log, *_args: task())
-    monkeypatch.setattr(app, "ask_unlock", lambda *_args: pytest.fail("the recovery key is already saved"))
+    def manual(*_args):
+        assert record != "matching", "never ask when the saved key works"
+        calls.append("manual BitLocker")
+        return None
+
+    monkeypatch.setattr(wizard, "ask_unlock", manual)
+    monkeypatch.setattr(app, "ask_unlock", lambda *_args: pytest.fail("unexpected prompt on execute"))
     monkeypatch.setattr(app.Volume, "current", lambda *_args: None)
 
     win = app.MainWindow()
@@ -263,16 +272,22 @@ def test_wizard_opens_existing_case_with_saved_key_before_disk_access(specimen, 
     try:
         monkeypatch.setattr(win, "run_scan", lambda *_args, **_kw: pytest.fail("do not rescan existing evidence"))
         wiz.show()
-        case_page, source, encryption, part, options, summary = wiz.pages
+        case_page, source, _encryption, part, options, summary = wiz.pages
         case_page.existing.setChecked(True)
         case_page.path.setText(str(case.dir))
         wiz.next()
         assert wiz.currentPage() is source and calls == ["file password"]
         wiz.next()
-        assert wiz.currentPage() is encryption and not encryption.enabled.isChecked()
-        wiz.next()
         assert wiz.currentPage() is part and wiz.plan.partition == 7
         wiz.next()
+        if record != "matching":
+            attempts = [("open partition", 7, False)]
+            if record == "rejected":
+                attempts.append(("open partition", 7, True))
+            assert calls == ["file password", "open image", *attempts, "manual BitLocker"]
+            assert wiz.currentPage() is part and wiz.plan.unlock is None
+            assert store.path.read_bytes() == cipher
+            return
         assert wiz.currentPage() is options and not options.scan.isChecked()
         wiz.next()
         assert wiz.currentPage() is summary and wiz.plan.unlock is None and not wiz.plan.scan
