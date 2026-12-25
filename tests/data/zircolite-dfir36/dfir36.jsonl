@@ -1,0 +1,9 @@
+{"EventID":9001,"EventRecordID":101,"Channel":"Security","SystemTime":"2026-01-01T00:00:00.000Z","Computer":"boundary"}
+{"EventID":9001,"EventRecordID":102,"Channel":"Security","SystemTime":"2026-01-01T00:02:00.000Z","Computer":"boundary"}
+{"EventID":9001,"EventRecordID":103,"Channel":"Security","SystemTime":"2026-01-01T00:00:00.000Z","Computer":"outside"}
+{"EventID":9001,"EventRecordID":104,"Channel":"Security","SystemTime":"2026-01-01T00:02:01.000Z","Computer":"outside"}
+{"EventID":9001,"EventRecordID":105,"Channel":"Security","SystemTime":"2026-01-01T00:00:00.000Z"}
+{"EventID":9001,"EventRecordID":106,"Channel":"Security","SystemTime":"2026-01-01T00:00:00.000Z","Computer":"completed"}
+{"EventID":9002,"EventRecordID":107,"Channel":"Security","SystemTime":"2026-01-01T00:02:00.000Z","Computer":"completed"}
+{"EventID":9001,"EventRecordID":108,"Channel":"Security","SystemTime":"2026-01-01T00:05:00.000Z","Computer":"pending"}
+{"EventID":9099,"EventRecordID":109,"Channel":"Security","SystemTime":"2026-01-01T00:05:01.000Z","Computer":"end"}

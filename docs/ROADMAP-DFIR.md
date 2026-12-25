@@ -57,7 +57,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **33** [Zachowanie odstępów w projekcji tekstu do Sigma](DFIR-31-SIGMA.md#dfir-33-poprawka-i-powtórzenie-porównania): zgodne próby dodatnie, ujemne i brak pola na tym samym EVTX.
 - [x] **34** [Porównanie Hayabusa i Chainsaw na tych samych rekordach i regułach](DFIR-34-SILNIKI.md): pięć zgodnych prób i dwie różnice przy końcowych spacjach.
 - [x] **35** [Rozróżnienie brakującego i pustego UserID w regułach Chainsaw](DFIR-34-SILNIKI.md#dfir-35-brakujący-a-pusty-identyfikator-użytkownika-w-regułach-tau): usunięto dwa fałszywe trafienia, zachowano trafienia kontrolne.
-- [ ] **36** Porównaj lokalne plany Zircolite z wersjonowanym wzorcem dla brakujących pól i okien czasowych; uzupełnij jedną uzasadnioną różnicę.
+- [x] **36** [Porównanie z wersjonowanym Zircolite](DFIR-36-ZIRCOLITE.md): zgodne trafienia po obsłużeniu diagnostyki niedomkniętego okna; brakujące pola zachowują odrębne liczniki.
 - [ ] **37** Zachowaj identyfikator i skrót zestawu reguł przy wyniku uruchomienia; zmiana reguł nie zmienia wcześniejszych wyników.
 - [ ] **38** Porównaj YARA-X na granicach bloków i przy dużych plikach; raportuj rzeczywiście sprawdzony zakres oraz skróconą listę trafień.
 - [ ] **39** Oddziel w YARA-X limity archiwum, dane nieprzydzielone i błąd odczytu; żadnej z tych sytuacji nie przedstawiaj jako pełnej analizy.
