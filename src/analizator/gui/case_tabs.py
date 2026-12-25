@@ -23,6 +23,7 @@ from analizator.gui.i18n import tr
 from analizator.gui.incident import super_timeline
 from analizator.gui.logon_view import Logons
 from analizator.gui.relations_view import Relations
+from analizator.gui.report_preview import review_report
 from analizator.gui.tables import FilterTable
 
 if TYPE_CHECKING:
@@ -325,32 +326,27 @@ class CaseTabs:
     def export_report(self, out: str | None = None) -> int:
         if self.win.case is None:
             return 1
-        out = out or pick_save(self.win, tr("Full case report (ignores table filters)"), "HTML (*.html);;PDF (*.pdf)")
+        out = out or pick_save(self.win, tr("Full case report (ignores table filters)"),
+                               "HTML (*.html);;PDF (*.pdf);;JSON (*.json)")
         if not out:
             return 1
-        if not out.lower().endswith((".html", ".htm", ".pdf")):
+        if not out.lower().endswith((".html", ".htm", ".pdf", ".json")):
             out += ".html"
-        code = self.win.run(jobs.report_job(str(self.win.case.dir), out, self.win.examiner, self.win.tz,
-                                            self._include_llm()))
+        case = self.win.case
+        try:
+            options = review_report(self.win, case.db_path, out, self.win.tz)
+        except ERRORS as exc:
+            message(self.win, str(exc))
+            return 1
+        if options is None or self.win.case is not case:
+            return 1
+        code = self.win.run(jobs.report_job(str(case.dir), out, self.win.examiner, self.win.tz,
+                                            options.include_llm, max_rows=options.max_rows))
         if code == 0:
             message(self.win, f"Report written:\n{out}", warning=False)
         elif code == 3:
             message(self.win, f"Report written, but the audit log FAILED verification:\n{out}")
         return code
-
-    def _include_llm(self) -> bool:
-        """Ask only when the case has stored LLM answers (T-045f); default: leave them out."""
-        from PySide6.QtWidgets import QMessageBox
-
-        from analizator.gui.assistant_model import history
-
-        if self.win.case is None or not history(str(self.win.case.dir)):
-            return False
-        box = QMessageBox(QMessageBox.Icon.Question, tr("Report"), tr("LLM_REPORT_QUESTION"),
-                          parent=self.win)
-        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        box.setDefaultButton(QMessageBox.StandardButton.No)
-        return box.exec() == QMessageBox.StandardButton.Yes
 
     def verify_audit(self) -> Any:
         if self.win.case is None:

@@ -232,6 +232,26 @@ class CaseDB:
         q = "SELECT * FROM notes WHERE target_type = ? AND target = ? ORDER BY id"
         return [dict(r) for r in self._db.execute(q, (target_type, target))]
 
+    def report_preview(self) -> dict[str, Any]:
+        """Counts and small display samples, excluding prompts, raw payloads and audit targets."""
+        schema = self.schema_version()
+        labels = ("evidence", "artifacts", "notes", "bookmarks", "tag_links")
+        counts = {name: self._db.execute(f"SELECT count(*) FROM {name}").fetchone()[0] for name in labels}
+        counts["llm"] = self._db.execute("SELECT count(*) FROM llm_answers").fetchone()[0] if schema >= 2 else 0
+        counts["conclusions"] = (self._db.execute(
+            "SELECT count(*) FROM notes WHERE limitations IS NOT NULL").fetchone()[0] if schema >= 4 else 0)
+        statements = {
+            "evidence": "SELECT id, substr(path,1,300) AS path FROM evidence ORDER BY id LIMIT 3",
+            "artifacts": ("SELECT id, substr(source_path,1,300) AS path FROM artifacts "
+                          "ORDER BY timestamp_ns NULLS LAST, id LIMIT 3"),
+            "notes": ("SELECT id, substr(author,1,120) AS author, substr(body,1,300) AS body, "
+                      + ("substr(limitations,1,300)" if schema >= 4 else "NULL") + " AS limitations "
+                      "FROM notes ORDER BY created_ns, id LIMIT 3"),
+        }
+        return {"counts": counts, **{
+            section: [dict(row) for row in self._db.execute(sql)] for section, sql in statements.items()
+        }}
+
     def all_notes(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self._db.execute("SELECT * FROM notes ORDER BY id")]
 

@@ -182,21 +182,25 @@ def test_settings_window_tests_and_saves(qapp: QApplication, llm: str, case_dir:
         win.close()
 
 
-def test_report_asks_about_llm_only_when_answers_exist(qapp: QApplication, llm: str, case_dir: str,
+def test_report_offers_llm_only_when_answers_exist(qapp: QApplication, llm: str, case_dir: str,
                                                        tmp_path: Path,
                                                        monkeypatch: pytest.MonkeyPatch) -> None:
-    from PySide6.QtWidgets import QMessageBox
+    from PySide6.QtWidgets import QDialog
 
     from analizator.gui.app import MainWindow
     from analizator.gui.assistant_dialog import AssistantDialog
+    from analizator.gui.report_preview import ReportPreview
 
     asked: list[bool] = []
 
-    def answer_yes(_box: QMessageBox) -> QMessageBox.StandardButton:
-        asked.append(True)
-        return QMessageBox.StandardButton.Yes
+    def accept(box: ReportPreview) -> QDialog.DialogCode:
+        assert not box.include_llm.isChecked()
+        if box.include_llm.isEnabled():
+            asked.append(True)
+            box.include_llm.setChecked(True)
+        return QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr(QMessageBox, "exec", answer_yes)
+    monkeypatch.setattr(ReportPreview, "exec", accept)
     win = MainWindow(case=case_dir)
     try:
         monkeypatch.setattr("analizator.gui.case_tabs.message", lambda *a, **k: None)
