@@ -95,6 +95,8 @@ class DumpView(QWidget):
         super().__init__(parent)
         self.mode = mode
         self.src: FileBytes | None = None
+        self._row = 0
+        self._stride = 1
         self.text = viewer()
         self.bar = QScrollBar(Qt.Orientation.Vertical)
         self.rows = QSpinBox()
@@ -120,7 +122,7 @@ class DumpView(QWidget):
         lay.addWidget(self.controls)
         lay.addLayout(body, 1)
         self.rows.valueChanged.connect(lambda _v: self.refresh())
-        self.bar.valueChanged.connect(lambda _v: self.refresh())
+        self.bar.valueChanged.connect(self._bar_changed)
         self.goto.returnPressed.connect(self._goto)
         self.text.viewport().installEventFilter(self)
         self.text.installEventFilter(self)
@@ -130,12 +132,14 @@ class DumpView(QWidget):
 
     def clear(self, message: str = "") -> None:
         self.src = None
+        self._row = 0
         self.bar.setRange(0, 0)
         self.where.clear()
         self.text.setPlainText(message)
 
     def set_source(self, src: FileBytes | None) -> None:
         self.src = src
+        self._row = 0
         self.bar.blockSignals(True)
         self.bar.setValue(0)
         self.bar.blockSignals(False)
@@ -151,12 +155,18 @@ class DumpView(QWidget):
         if self.src is None:
             return
         rows = self.visible_rows()
-        total = -(-self.src.size // ROW)
+        last_row = self._last_row()
+        # Qt scrollbars take signed 32-bit positions; file offsets do not.
+        int_max = (1 << 31) - 1
+        self._stride = max(1, -(-last_row // int_max))
+        self._row = max(0, min(self._row, last_row))
+        maximum = -(-last_row // self._stride)
         self.bar.blockSignals(True)
-        self.bar.setRange(0, max(0, total - rows))
-        self.bar.setPageStep(rows)
+        self.bar.setRange(0, maximum)
+        self.bar.setPageStep(max(1, -(-rows // self._stride)))
+        self.bar.setValue(maximum if self._row == last_row else self._row // self._stride)
         self.bar.blockSignals(False)
-        offset = self.bar.value() * ROW
+        offset = self._row * ROW
         try:
             data = self.src.read(offset, rows * ROW)
         except (OSError, ValueError, RuntimeError) as exc:
@@ -166,13 +176,22 @@ class DumpView(QWidget):
         last = offset + len(data)
         self.where.setText(f"0x{offset:x}-0x{max(offset, last - 1):x} / {self.src.size:,} B")
 
+    def _last_row(self) -> int:
+        return max(0, -(-self.src.size // ROW) - self.visible_rows()) if self.src else 0
+
+    def _bar_changed(self, value: int) -> None:
+        self._row = value * self._stride
+        self.refresh()
+
     def scroll_rows(self, delta: int) -> None:
-        self.bar.setValue(self.bar.value() + delta)
+        self._row += delta
+        self.refresh()
 
     def _goto(self) -> None:
         off = parse_offset(self.goto.text())
         if off is not None and self.src is not None:
-            self.bar.setValue(min(off, max(0, self.src.size - 1)) // ROW)
+            self._row = min(off, max(0, self.src.size - 1)) // ROW
+            self.refresh()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt override)
         super().resizeEvent(event)

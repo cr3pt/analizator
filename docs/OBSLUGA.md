@@ -20,6 +20,23 @@ dysku logicznego z sumą w sprawie. Po anulowaniu dotychczasowy widok pozostaje 
 
 Jeśli masz urządzenie lub katalog zamiast obrazu, zacznij od [akwizycji](ACQUISITION.md).
 
+### Struktura plików i $BadClus:$Bad
+
+Domyślnie drzewo plików pokazuje nazwę, rozmiar i czas modyfikacji. **Więcej kolumn** odsłania
+pozostałe daty i flagi. Pełny znacznik czasu, wraz z ułamkiem sekundy i przesunięciem strefy,
+pozostaje dostępny po najechaniu i przy kopiowaniu z drzewa; filtry nadal używają pełnego zapisu.
+
+Na NTFS `$BadClus:$Bad` jest systemowym strumieniem opisującym klastry oznaczone przez system
+plików jako uszkodzone. Duży rozmiar logiczny strumienia może odpowiadać całemu woluminowi,
+nawet jeśli NTFS nie oznaczył żadnego klastra. Zobacz opis w [dokumentacji Microsoft](https://learn.microsoft.com/en-us/windows/win32/devnotes/master-file-table).
+Kliknięcie tego wpisu otwiera domyślnie **Podgląd** z rozmiarem logicznym i liczbą klastrów
+oznaczonych przez NTFS. Analizator liczy je z mapy przydziału w rekordzie MFT, bez odczytu
+zawartości strumienia. Nieczytelną albo nieobsługiwaną mapę oznacza jako niedostępną, a nie jako
+zero. Wynik nie ocenia kondycji dysku i nie jest liczbą błędów odczytu podczas tworzenia obrazu E01.
+ Nie naprawiaj systemu plików
+na oryginale. Jeśli widać tylko metaplik i katalogi systemowe, sprawdź najpierw, czy wybrano
+właściwą partycję i czy nie są włączone filtry. Sam wpis `$BadClus:$Bad` nie dowodzi uszkodzenia.
+
 ## 2. Wybierz detektory
 
 W kreatorze lub po otwarciu wolumenu wybierz **Skanuj**. Dla historii przeglądarek pozostaw zaznaczone `browsers`, dla historii powłoki `shellhistory`, dla mechanizmów autostartu macOS `launchd`. W przykładzie użyto domyślnego zestawu bez dodatkowych baz.

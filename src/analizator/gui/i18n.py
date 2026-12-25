@@ -26,6 +26,7 @@ EN = {
                    "Review indicators and tool errors. No matches do not establish safety.",
     "DETECTION_HINT": "Case-wide ClamAV and known-bad hash matches. Verify the source. "
                       "The same path on the current volume may refer to a different file.",
+    "BADCLUS_LOGICAL_SIZE": "This NTFS system stream spans the logical volume. Its size does not measure bad clusters or errors reading the image.",
     "CORRELATION_NOTE": "A shared value is a lead. Check the host, time and sources across the case.",
     "RESCAN_CONFIRM": "Scan {path} from the beginning? This resets saved progress for these settings. "
                       "Previous results will remain in the case and may appear twice.",

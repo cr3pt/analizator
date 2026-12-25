@@ -64,6 +64,8 @@ def restore(w: Any, state: dict[str, Any]) -> None:
             if text:
                 w.files.filters[i] = text
             w.files.tree.headerItem().setText(i, tr(header) + (" ▼" if text else ""))
+        w.files.details_toggle.setChecked(state.get("file_columns") is True)
+        w.files._details(w.files.details_toggle.isChecked())
         for d, values in zip((w.files.dates, w.ct.dates), state.get("dates", [None, None]), strict=True):
             d.clear()
             if values and (d is not w.files.dates or (getattr(w.session, "catalog", None)

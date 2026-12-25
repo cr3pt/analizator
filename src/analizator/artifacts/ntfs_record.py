@@ -68,12 +68,21 @@ class FileName:
     flags: int
 
 
+@dataclass(frozen=True, slots=True)
+class StreamMapping:
+    first_vcn: int
+    last_vcn: int
+    allocated_bytes: int
+    pairs: bytes
+
+
 @dataclass(slots=True)
 class Stream:
     name: str
     size: int
     resident: bool
     data: bytes | None = None  # resident content only
+    mapping: StreamMapping | None = None
 
 
 @dataclass(slots=True)
@@ -136,7 +145,7 @@ def _resident(rec: Record, typ: int, name: str, v: bytes) -> None:
         rec.object_id = str(uuid.UUID(bytes_le=bytes(v[:16])))
 
 
-def parse_record(raw: bytes, number: int | None = None) -> Record:
+def parse_record(raw: bytes, number: int | None = None, *, mapping_for: str | None = None) -> Record:
     """One FILE record (record size bytes). number: its index in $MFT when the header lacks it."""
     buf = apply_fixup(raw, b"FILE")
     if len(buf) < 48:
@@ -147,25 +156,45 @@ def parse_record(raw: bytes, number: int | None = None) -> Record:
         number = struct.unpack_from("<I", buf, 44)[0] if number is None else number
     rec = Record(number or 0, seq, bool(flags & 1), bool(flags & 2), base, links, lsn)
     end = min(used, len(buf))
+    if mapping_for is not None and not 48 <= aofs < used <= len(buf):
+        raise NtfsError("invalid FILE record bounds")
     off = aofs
-    while off + 16 <= end:
-        typ, length = struct.unpack_from("<II", buf, off)
+    while off + (16 if mapping_for is None else 4) <= end:
+        typ, = struct.unpack_from("<I", buf, off)
         if typ == 0xFFFFFFFF:
+            return rec
+        if off + 16 > end:
             break
+        length, = struct.unpack_from("<I", buf, off + 4)
         if length < 16 or off + length > end:
             raise NtfsError(f"attribute at {off} overruns the record")
         nonres, nlen, nofs = buf[off + 8], buf[off + 9], struct.unpack_from("<H", buf, off + 10)[0]
-        name = bytes(buf[off + nofs:off + nofs + 2 * nlen]).decode("utf-16-le", "replace") if nlen else ""
+        name_end = nofs + 2 * nlen
+        if mapping_for is not None and nlen and not 16 <= nofs < name_end <= length:
+            raise NtfsError("invalid NTFS attribute name bounds")
+        name = bytes(buf[off + nofs:off + name_end]).decode("utf-16-le", "replace") if nlen else ""
         rec.attr_types.append(typ)
         if nonres:
             if length >= 64 and typ == 0x80:
-                rec.streams.append(Stream(name, struct.unpack_from("<Q", buf, off + 48)[0], False))
+                mapping = None
+                if mapping_for is not None and name == mapping_for:
+                    first, last, pairs_ofs = struct.unpack_from("<QQH", buf, off + 16)
+                    flags, = struct.unpack_from("<H", buf, off + 12)
+                    if (nonres != 1 or flags & 0x4001 or (nlen and nofs < 64)
+                            or not max(64, name_end if nlen else 0) <= pairs_ofs < length):
+                        raise NtfsError("invalid NTFS mapping header")
+                    allocated, = struct.unpack_from("<Q", buf, off + 40)
+                    mapping = StreamMapping(first, last, allocated, bytes(buf[off + pairs_ofs:off + length]))
+                rec.streams.append(Stream(name, struct.unpack_from("<Q", buf, off + 48)[0], False,
+                                          mapping=mapping))
         elif length >= 24:
             vlen, vofs = struct.unpack_from("<IH", buf, off + 16)
             if vofs + vlen > length:
                 raise NtfsError(f"resident value of attribute {typ:#x} overruns it")
             _resident(rec, typ, name, bytes(buf[off + vofs:off + vofs + vlen]))
         off += length
+    if mapping_for is not None:
+        raise NtfsError("missing FILE attribute terminator")
     return rec
 
 

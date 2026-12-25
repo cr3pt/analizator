@@ -24,20 +24,21 @@ from analizator.gui.dump_view import CHUNK, ROW, plain
 from analizator.gui.i18n import tr
 
 
-def copy_selection(view: QAbstractItemView) -> None:
+def copy_selection(view: QAbstractItemView, full_role: int | None = None) -> None:
     rows: dict[int, list[str]] = {}
     for idx in sorted(view.selectionModel().selectedIndexes(), key=lambda i: (i.row(), i.column())):
         if isinstance(view, QTableWidget) and view.isRowHidden(idx.row()):
             continue
-        rows.setdefault(idx.row(), []).append(str(idx.data() or ""))
+        full = idx.data(full_role) if full_role is not None else None
+        rows.setdefault(idx.row(), []).append(str(idx.data() or "") if full is None else str(full))
     if rows:
         QApplication.clipboard().setText("\n".join("\t".join(r) for r in rows.values()))
 
 
-def enable_copy(view: QAbstractItemView) -> None:
+def enable_copy(view: QAbstractItemView, full_role: int | None = None) -> None:
     shortcut = QShortcut(QKeySequence(QKeySequence.StandardKey.Copy), view)
     shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-    shortcut.activated.connect(lambda: copy_selection(view))
+    shortcut.activated.connect(lambda: copy_selection(view, full_role))
 
 
 class PreviewTable(QTableWidget):
