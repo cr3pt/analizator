@@ -84,12 +84,12 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         tracker.emit({"phase": "signature_cursor", "cursor": [count, digest],
                       "warnings": [str(e)[:512] for e in errors[:100]]})
 
-    def complete(name: str) -> None:
+    def complete(name: str, **metadata: Any) -> None:
         # A detector can emit results after exhausting its walk. Only its return is a boundary.
         if tracker is not None:
             warnings = dict.fromkeys([*errors, *getattr(fs, "errors", [])])
             tracker.emit({"phase": "complete", "name": name,
-                          "warnings": [str(e)[:512] for e in list(warnings)[:100]]})
+                          "warnings": [str(e)[:512] for e in list(warnings)[:100]], **metadata})
 
     for name, (module, funcs) in SIMPLE.items():
         if name in dets:
@@ -124,10 +124,12 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         yield from scan_clamav(fs, t.walk(index.walk()), p["clamav"], errors, tmp)
         complete("clamav")
     if "yara" in dets:
-        from analizator.detect.yara_scan import scan_yara
+        from analizator.detect.yara_scan import Coverage, scan_yara
 
-        yield from scan_yara(fs, t.walk(index.walk()), rules if rules is not None else _worker_rules(), errors)
-        complete("yara")
+        coverage = Coverage()
+        yield from scan_yara(fs, t.walk(index.walk()), rules if rules is not None else _worker_rules(), errors,
+                             coverage=coverage)
+        complete("yara", yara_coverage=coverage.summary())
 
 
 def validate_clamav(cfg: Any, wanted: bool) -> dict[str, Any] | None:

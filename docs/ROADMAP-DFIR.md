@@ -59,8 +59,8 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **35** [Rozróżnienie brakującego i pustego UserID w regułach Chainsaw](DFIR-34-SILNIKI.md#dfir-35-brakujący-a-pusty-identyfikator-użytkownika-w-regułach-tau): usunięto dwa fałszywe trafienia, zachowano trafienia kontrolne.
 - [x] **36** [Porównanie z wersjonowanym Zircolite](DFIR-36-ZIRCOLITE.md): zgodne trafienia po obsłużeniu diagnostyki niedomkniętego okna; brakujące pola zachowują odrębne liczniki.
 - [x] **37** [Pochodzenie zestawu reguł EVTX](DETEKCJA.md#zestaw-reguł-zapisany-przy-wyniku-evtx): identyfikator i SHA-256 przy nowych trafieniach, w JSON i audycie bez nadpisywania historii.
-- [ ] **38** Porównaj YARA-X na granicach bloków i przy dużych plikach; raportuj rzeczywiście sprawdzony zakres oraz skróconą listę trafień.
-- [ ] **39** Oddziel w YARA-X limity archiwum, dane nieprzydzielone i błąd odczytu; żadnej z tych sytuacji nie przedstawiaj jako pełnej analizy.
+- [x] **38** YARA-X na granicy bloku i pliku 64 MiB: te same pozycje co bezpośrednio w YARA-X, zakres i skrócone listy raportowane.
+- [x] **39** Zakres YARA-X w JSON i audycie: osobno limity, brak analizy wnętrza archiwów i surowej nieprzydzielonej przestrzeni oraz błędy odczytu.
 - [ ] **40** Wykonaj pomiar czasu i pamięci na tym samym wejściu; optymalizuj tylko wykazane wąskie gardło pod warunkiem zgodności wyników.
 
 **Odbiór:** liczba trafień ma kontekst wersji reguł, materiału, błędów i zakresów pominiętych.

@@ -8,6 +8,7 @@ inside the sandboxed worker (scan_yara). yara-python has no wheels for Python 3.
 import hashlib
 import io
 from collections.abc import Iterable, Iterator
+from dataclasses import asdict, dataclass
 from itertools import islice
 from pathlib import Path
 from types import ModuleType
@@ -21,6 +22,41 @@ RULES_FILE = "rules.yarc"
 MAX_SIZE = 64 * 1024 * 1024
 MAX_MATCHES = 20
 SEVERITIES = frozenset({"info", "low", "medium", "high"})
+
+
+@dataclass(slots=True)
+class Coverage:
+    """Actual work, not traversal/index estimates or the size of the volume."""
+
+    files_scanned: int = 0
+    bytes_scanned: int = 0
+    files_skipped_empty: int = 0
+    files_skipped_unallocated: int = 0
+    files_skipped_size: int = 0
+    files_read_error: int = 0
+    files_engine_error: int = 0
+    bytes_read_not_scanned: int = 0
+    rule_matches: int = 0
+    match_lists_truncated: int = 0
+
+    def summary(self, limit: int = MAX_SIZE) -> dict[str, int | str]:
+        return {"schema": 1, "scope": "allocated_file_bytes", "max_file_bytes": limit,
+                "archive_members": "not_scanned", "unallocated_space": "not_scanned", **asdict(self)}
+
+
+def validate_coverage(data: Any) -> dict[str, int | str]:
+    """Check the bounded worker metadata before it becomes audit/report data."""
+    expected = Coverage().summary()
+    constants = {"schema", "scope", "archive_members", "unallocated_space", "max_file_bytes"}
+    if (type(data) is not dict or data.keys() != expected.keys()
+            or any(type(data[key]) is not type(value) or
+                   (data[key] != value if key in constants else not 0 <= data[key] < 2**64)
+                   for key, value in expected.items())
+            or data["match_lists_truncated"] > data["rule_matches"]
+            or not data["files_scanned"] <= data["bytes_scanned"] <= data["files_scanned"] * MAX_SIZE
+            or (not data["files_scanned"] and data["rule_matches"])):
+        raise ValueError("invalid YARA coverage")
+    return dict(data)
 
 
 def load_yara_x() -> ModuleType:
@@ -81,28 +117,71 @@ def _match(e: FileEntry, rule: Any) -> Artifact:
     return Artifact(MODULE, "yara_match", e.path, e.mtime_ns,
                     {"rule": rule.identifier, "namespace": rule.namespace, "tags": list(rule.tags),
                      "meta": meta, "matches": hits, "matches_truncated": truncated,
-                     "severity": sev})
+                     "scan_range": {"offset": 0, "length": e.size, "unit": "file_bytes"}, "severity": sev})
+
+
+def _read_file(fs: FileSystem, entry: FileEntry, stats: Coverage) -> bytes:
+    from analizator.detect.hashlist import file_chunks
+
+    received = 0
+    errors_before = len(getattr(fs, "errors", ()))
+
+    def chunks() -> Iterator[bytes]:
+        nonlocal received
+        for data in file_chunks(fs, entry):
+            received += len(data)
+            if received > entry.size:
+                raise OSError("read exceeded the declared file size")
+            yield data
+
+    try:
+        data = b"".join(chunks())
+        if len(getattr(fs, "errors", ())) != errors_before:
+            raise OSError("filesystem reported an error while reading file bytes")
+    except OSError:
+        stats.files_read_error += 1
+        stats.bytes_read_not_scanned += received
+        raise
+    return data
 
 
 def scan_yara(fs: FileSystem, entries: Iterable[FileEntry], rules: bytes, errors: list[str],
-              max_size: int = MAX_SIZE) -> Iterator[Artifact]:
-    from analizator.detect.hashlist import file_chunks
-
+              max_size: int = MAX_SIZE, *, coverage: Coverage | None = None) -> Iterator[Artifact]:
     yx = load_yara_x()
     scanner = yx.Scanner(yx.Rules.deserialize_from(io.BytesIO(rules)))
+    stats = coverage if coverage is not None else Coverage()
     # No scanner.set_timeout(): yara-x starts a timer thread for it, and thread creation (clone)
     # kills the sandboxed worker. Runaway scans are bounded by the worker's CPU/wall limits.
+    # Scan whole file bytes: 1 MiB reads are I/O chunks, not YARA matching windows.
     for e in entries:
-        if e.kind != "file" or e.size == 0 or not e.allocated:
+        if e.kind != "file":
+            continue
+        if not e.allocated:
+            stats.files_skipped_unallocated += 1
+            continue
+        if e.size == 0:
+            stats.files_skipped_empty += 1
             continue
         if e.size > max_size:
+            stats.files_skipped_size += 1
             errors.append(f"{e.path}: yara skipped, size {e.size} exceeds {max_size}")
             continue
         try:
-            data = b"".join(file_chunks(fs, e))
-            results = scanner.scan(data)
-        except (OSError, yx.ScanError) as exc:
-            errors.append(f"{e.path}: yara: {exc}")
+            data = _read_file(fs, e, stats)
+        except OSError as exc:
+            errors.append(f"{e.path}: yara read error (not scanned): {exc}")
             continue
+        try:
+            results = scanner.scan(data)
+        except yx.ScanError as exc:
+            stats.files_engine_error += 1
+            stats.bytes_read_not_scanned += len(data)
+            errors.append(f"{e.path}: yara scan error (not scanned): {exc}")
+            continue
+        stats.files_scanned += 1
+        stats.bytes_scanned += len(data)
         for rule in results.matching_rules:
-            yield _match(e, rule)
+            artifact = _match(e, rule)
+            stats.rule_matches += 1
+            stats.match_lists_truncated += artifact.data["matches_truncated"] is True
+            yield artifact
