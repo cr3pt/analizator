@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 from analizator.gui.dialogs import pick_dir, pick_open
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import detector_help
-from analizator.gui.rules_model import installed_kind
+from analizator.gui.rules_model import installed_scan_defaults
 from analizator.rules.clamav import SYSTEM
 from analizator.rules.installed import KEYWORD
 
@@ -44,9 +44,11 @@ class ScanDialog(QDialog):
             btn.clicked.connect(lambda _=False, s=state: self.set_all(s))
             toggles.addWidget(btn)
         toggles.addStretch()
-        hash_row, self.hashdb = self._path_row("Hash database (hashdb-import):", False, "nsrl")
-        yara_row, self.yara = self._path_row("YARA rules (file or directory):", True, "yara")
-        clam_row, self.clamav = self._path_row("ClamAV signatures (folder):", True, "clamav", allow_file=False)
+        installed = installed_scan_defaults()
+        hash_row, self.hashdb = self._path_row("Hash database (hashdb-import):", False, "hashdb" in installed)
+        yara_row, self.yara = self._path_row("YARA rules (file or directory):", True, "yara" in installed)
+        clam_row, self.clamav = self._path_row("ClamAV signatures (folder):", True, "clamav" in installed,
+                                              allow_file=False)
         if host_clamav():
             host = QPushButton(tr("Host"))
             host.setToolTip(tr("Signatures kept up to date by the host's own freshclam"))
@@ -65,13 +67,14 @@ class ScanDialog(QDialog):
             lay.addWidget(row)
         lay.addWidget(buttons)
 
-    def _path_row(self, label: str, allow_dir: bool, kind: str, allow_file: bool = True) -> tuple[QWidget, QLineEdit]:
+    def _path_row(self, label: str, allow_dir: bool, installed: bool, allow_file: bool = True) -> tuple[QWidget, QLineEdit]:
         row = QWidget()
         lay = QHBoxLayout(row)
         lay.setContentsMargins(0, 0, 0, 0)
         lbl = QLabel(tr(label))
         lbl.setTextFormat(Qt.TextFormat.PlainText)
-        edit = QLineEdit()
+        edit = QLineEdit(KEYWORD if installed else "")
+        edit.setClearButtonEnabled(True)
         lay.addWidget(lbl)
         lay.addWidget(edit, 1)
         if allow_file:
@@ -82,7 +85,7 @@ class ScanDialog(QDialog):
             pick_d = QPushButton(tr("Folder..."))
             pick_d.clicked.connect(lambda: edit.setText(pick_dir(self, label, edit.text()) or edit.text()))
             lay.addWidget(pick_d)
-        if installed_kind(kind):  # content from Analysis > Rules and databases (T-042f)
+        if installed:  # content from Analysis > Rules and databases (T-042f)
             inst = QPushButton(tr("Installed"))
             inst.setToolTip(tr("Use the content installed by Rules and databases"))
             inst.clicked.connect(lambda: edit.setText(KEYWORD))

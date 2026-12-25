@@ -29,8 +29,10 @@ from analizator.gui.dialogs import is_locked_error
 from analizator.gui.i18n import tr
 from analizator.gui.model import Session, partition_label
 from analizator.gui.open_task import run_open
+from analizator.gui.rules_model import installed_scan_defaults
 from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.wizard_pages import ERRORS, CasePage, Page, SourcePage, UnlockPage, plain
+from analizator.rules.installed import KEYWORD
 
 ROLE = 0x0100  # Qt.ItemDataRole.UserRole
 
@@ -229,6 +231,7 @@ class OptionsPage(Page):
         self.preview.setVisible(allowed)
         self.preview.setChecked(allowed and self.plan.preview_only)
         self.notice.setVisible(self.plan.source == "image")
+        self._show_scan_options()
         self._controls()
 
     def _controls(self) -> None:
@@ -252,11 +255,15 @@ class OptionsPage(Page):
         if dlg.exec():
             self.plan.disabled, self.plan.hashdb, self.plan.yara = dlg.disabled(), dlg.hashdb_path(), dlg.yara_path()
             self.plan.clamav = dlg.clamav_db()
-            off = ", ".join(self.plan.disabled)
-            extra = [x for x in (self.plan.hashdb, self.plan.yara, self.plan.clamav and f"ClamAV {self.plan.clamav}")
-                     if x]
-            self.chosen.setText((f"Disabled: {off}" if off else "All detectors.") +
-                                (f"\nAlso: {', '.join(extra)}" if extra else ""))
+            self._show_scan_options()
+
+    def _show_scan_options(self) -> None:
+        off = ", ".join(self.plan.disabled)
+        extra = [f"{name}: {tr('Installed') if value == KEYWORD else value}"
+                 for name, value in (("NSRL", self.plan.hashdb), ("YARA", self.plan.yara), ("ClamAV", self.plan.clamav))
+                 if value]
+        detectors = tr("Disabled: {detectors}").format(detectors=off) if off else tr("All detectors.")
+        self.chosen.setText("\n".join([detectors, *extra]))
 
     def check(self) -> None:
         p = self.plan
@@ -292,7 +299,9 @@ class OpenWizard(QWizard):
         self.setWindowTitle(tr("Open evidence"))
         self.setOption(QWizard.WizardOption.NoBackButtonOnStartPage)
         self.setWizardStyle(QWizard.WizardStyle.ModernStyle)  # same look on every OS
-        self.plan = wp.Plan(examiner=examiner, tz=tz)
+        defaults = installed_scan_defaults()
+        self.plan = wp.Plan(examiner=examiner, tz=tz, hashdb=defaults.get("hashdb"),
+                            yara=defaults.get("yara"), clamav=defaults.get("clamav"))
         partition = PartitionPage()
         self.timings = partition.timings
         self.finished.connect(partition.release)

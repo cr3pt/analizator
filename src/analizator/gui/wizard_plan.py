@@ -222,7 +222,8 @@ class Plan:
                              self.hashdb, self.yara, self.tz, self.clamav)
 
     def memory_job(self) -> jobs.Job | None:
-        return jobs.memory_scan_job(self.case, self.memory, self.examiner, self.yara) if self.memory else None
+        # The disk scan choices do not configure the separate memory job.
+        return jobs.memory_scan_job(self.case, self.memory, self.examiner) if self.memory else None
 
     def summary(self) -> str:
         """What will happen, with the commands; the secret is never shown (it goes through the env)."""
