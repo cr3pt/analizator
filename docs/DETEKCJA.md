@@ -64,6 +64,26 @@ Importer szuka jednego żywego rekordu o zgodnym komputerze, kanale, EventID i n
 
 Każde trafienie zachowuje silnik, sumę SHA-256 eksportu i pozycję w pliku. Ponowny import identycznego pliku tym samym silnikiem pomija istniejące pozycje. Zmieniony eksport jest nowym źródłem. Dla Chainsaw pewne powtórzenia z wcześniejszego eksportu można dodatkowo pominąć (patrz poniżej). Wspólny UUID reguły i ID artefaktu dają wspólny group_key. Licznik shared_rule_event pokazuje kolejne trafienia w takiej grupie. Zachowujemy osobne artefakty external_detection. Import wykonaj po skanie EVTX, ponieważ ponowny import nie zmienia wcześniejszych powiązań.
 
+### Ponowne dopasowanie po skanie EVTX
+
+```sh
+analizator rematch-detections --case sprawa.noindex --json
+```
+
+Użyj po dodaniu do sprawy wyników kolejnego skanu EVTX. Polecenie nie wymaga
+ponownego dostępu do pliku eksportu. Dla wcześniej niepowiązanego trafienia
+szuka jednego nieodzyskanego zdarzenia o zgodnych hoście, kanale, EventID,
+numerze rekordu oraz dokładnym czasie źródłowym ze strefą. Podsumowania korelacji,
+brak wymaganych pól i niejednoznaczność nie tworzą relacji. Bardzo stare, nietypowane
+trafienia Zircolite sprzed wersjonowania parsera nie dają pewności, że zawierały
+zdarzenie, a nie nagłówek alertu, więc są pomijane.
+
+Zapis `external_detection_link` wskazuje artefakt z eksportu i zdarzenie EVTX.
+Odzwierciedla stan indeksu w chwili próby. Nie modyfikuje wyniku importu ani
+zdarzenia, nie dodaje zdarzenia na osi i nie zastępuje wcześniejszego powiązania.
+Ponowienie nie dubluje relacji. Operacja jest odnotowana w audycie jako
+`rematch_detections`.
+
 ### Liczniki importu
 
 Podsumowanie w terminalu i w zakładce **Log** po imporcie w GUI podaje osobno:

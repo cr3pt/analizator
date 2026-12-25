@@ -14,6 +14,7 @@ from analizator.timeutil import NS
 
 MAX_BYTES = 16 * 1024 * 1024
 KIND = "external_detection"
+LINK_KIND = "external_detection_link"
 # Versions refer to the semantics of our importer, not the generating tool.
 PARSER_VERSIONS = {"hayabusa": 1, "chainsaw": 1, "zircolite": 1}
 Record = dict[str, Any]
@@ -148,6 +149,26 @@ def _lookup(locator: Locator | None, hit: Hit) -> Lookup | None:
     return (locator, stamp) if stamp is not None else None
 
 
+def _index_events(index: dict[Lookup, tuple[int, int | None] | None], rows: Iterable[Record]) -> set[Lookup]:
+    """Fill requested keys only. Multiple live records with the same key are ambiguous."""
+    seen: set[Lookup] = set()
+    if index:
+        for r in rows:
+            d = r["data"]
+            locator = event_locator(d)
+            if locator is None or d.get("recovered"):
+                continue
+            stamp = r["timestamp_ns"]
+            keys = [(locator, None)]
+            if type(stamp) is int:
+                keys.append((locator, stamp))
+            for key in keys:
+                if key in index:
+                    index[key] = None if key in seen else (r["id"], stamp)
+                    seen.add(key)
+    return seen
+
+
 def _records(text: str, grouped_json: bool) -> Iterator[object]:
     try:
         if grouped_json:
@@ -216,21 +237,7 @@ def parse_export(engine: str, raw: bytes, rows: Iterable[Record], source: str,
             skipped[reason or "no_supported_detection"] += 1
     if not pending and not allow_empty:
         raise ValueError("no supported detections for the selected engine")
-    seen: set[Lookup] = set()
-    if index:
-        for r in rows:
-            d = r["data"]
-            locator = event_locator(d)
-            if locator is None or d.get("recovered"):
-                continue
-            stamp = r["timestamp_ns"]
-            keys = [(locator, None)]
-            if type(stamp) is int:
-                keys.append((locator, stamp))
-            for key in keys:
-                if key in index:
-                    index[key] = None if key in seen else (r["id"], stamp)
-                    seen.add(key)
+    _index_events(index, rows)
     out = []
     for i, j, member, hit, locator, key, aggregate_time in pending:
         link = index.get(key) if key is not None else None
@@ -355,3 +362,56 @@ def import_summary(parsed: ParsedExport, plan: ImportPlan, *, stored: int, audit
         "duplicates_exact": plan.duplicates_exact, "duplicates_incremental": plan.duplicates_incremental,
         "stored": stored, "audit_ok": audit_ok,
     }
+
+
+def _stored_exact_key(data: Record) -> Lookup | None:
+    saved = data.get("locator")
+    if not isinstance(saved, (list, tuple)) or len(saved) != 4:
+        return None
+    host, channel, eid, record = saved
+    if type(eid) is not int or type(record) is not int:
+        return None
+    locator = _locator({"Computer": host, "Channel": channel, "EventID": eid, "EventRecordID": record})
+    stamp = _nanoseconds(_str(data.get("source_time")))
+    return (locator, stamp) if locator is not None and stamp is not None else None
+
+
+def rematch(detections: Iterable[Record], existing_links: Iterable[Record],
+            events: Iterable[Record]) -> tuple[list[Artifact], dict[str, int]]:
+    """Link only previously unlinked source hits, without rewriting either input artifact."""
+    related = {r["data"].get("detection_artifact_id") for r in existing_links if r["module"] == "detect.external"
+               and type(r["data"].get("detection_artifact_id")) is int}
+    index: dict[Lookup, tuple[int, int | None] | None] = {}
+    pending: list[tuple[Record, Lookup]] = []
+    counts = dict(already_linked=0, summaries=0, insufficient_source=0, no_event=0, ambiguous=0, stored=0)
+    for row in detections:
+        if row["module"] != "detect.external":
+            continue
+        data = row["data"]
+        kind, engine = data.get("detection_kind"), data.get("engine")
+        if kind == "correlation_summary":
+            counts["summaries"] += 1
+        elif "artifact_id" in data or row["id"] in related:
+            counts["already_linked"] += 1
+        elif (not isinstance(engine, str) or engine not in PARSER_VERSIONS
+              or (engine == "zircolite" and kind != "correlation_member" and "parser_version" not in data)
+              or (key := _stored_exact_key(data)) is None):
+            # Early untyped Zircolite results could be wrappers rather than source events.
+            counts["insufficient_source"] += 1
+        else:
+            index[key] = None
+            pending.append((row, key))
+    seen = _index_events(index, events)
+    links = []
+    for row, key in pending:
+        link = index[key]
+        if link is None:
+            counts["ambiguous" if key in seen else "no_event"] += 1
+            continue
+        data = row["data"]
+        links.append(Artifact("detect.external", LINK_KIND, row["source_path"], None, {
+            "detection_artifact_id": row["id"], "artifact_id": link[0], "event_timestamp_ns": link[1],
+            "basis": "exact_evtx_locator_and_source_time", "locator": key[0], "source_time": data["source_time"],
+        }))
+    counts["stored"] = len(links)
+    return links, counts

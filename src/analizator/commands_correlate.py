@@ -146,3 +146,29 @@ def cmd_import_detections(a: argparse.Namespace) -> int:
         prefix = "Preview (no writes): " if a.preview else ""
         print(prefix + format_import_counts(summary) + suffix + ("" if res.ok else " (audit chain BROKEN)"))
     return EXIT_OK if res.ok else EXIT_INTEGRITY
+
+
+def cmd_rematch_detections(a: argparse.Namespace) -> int:
+    import sqlite3
+
+    from analizator.commands import EXIT_INTEGRITY, EXIT_OK
+    from analizator.commands_report import _open
+
+    case, db, res, _ = _open(a, "rematch-detections", recover_head=True, readonly_on_broken=True)
+    try:
+        if case is None:
+            print(json.dumps({"audit_ok": False}) if a.json else "Audit chain BROKEN; no links created")
+            return EXIT_INTEGRITY
+        stats = db.append_external_links(case.examiner)
+        case.recover_import_audit()
+    except sqlite3.Error as exc:
+        raise ValueError(f"cannot store EVTX links: {exc}") from exc
+    finally:
+        db.close()
+    if a.json:
+        print(json.dumps({"audit_ok": res.ok, **stats}))
+    else:
+        print(f"New EVTX links: {stats['stored']}; Already linked: {stats['already_linked']}; "
+              f"No exact event: {stats['no_event']}; Ambiguous: {stats['ambiguous']}; "
+              f"Insufficient origin data: {stats['insufficient_source']}; Correlation summaries: {stats['summaries']}")
+    return EXIT_OK

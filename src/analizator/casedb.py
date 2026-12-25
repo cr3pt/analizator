@@ -299,10 +299,27 @@ class CaseDB:
             for artifact in plan.new:
                 self._insert_artifact(artifact)
             details = external.import_summary(parsed, plan, stored=len(plan.new), audit_ok=True)
-            receipt = {"actor": actor, "target": target, "sha256": parsed.provenance["sha256"], "details": details}
-            self._db.execute("INSERT INTO case_meta VALUES (?, ?)",
-                             (f"import-audit:{uuid4().hex}", json.dumps(receipt)))
+            self._queue_detection_audit("import_detections", actor, target, parsed.provenance["sha256"], details)
         return plan
+
+    def append_external_links(self, actor: str) -> dict[str, int]:
+        from analizator.detect import external
+
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            links, counts = external.rematch(
+                self.artifacts(external.KIND), self.artifacts(external.LINK_KIND), self.iter_evtx(),
+            )
+            for link in links:
+                self._insert_artifact(link)
+            self._queue_detection_audit("rematch_detections", actor, "windows.evtx", None, counts)
+        return counts
+
+    def _queue_detection_audit(self, action: str, actor: str, target: str, sha256: str | None,
+                               details: dict[str, Any]) -> None:
+        receipt = {"action": action, "actor": actor, "target": target, "sha256": sha256, "details": details}
+        self._db.execute("INSERT INTO case_meta VALUES (?, ?)",
+                         (f"import-audit:{uuid4().hex}", json.dumps(receipt)))
 
     def pending_import_audit(self) -> list[tuple[str, dict[str, Any]]]:
         rows = self._db.execute("SELECT key,value FROM case_meta WHERE key GLOB 'import-audit:*' ORDER BY rowid")

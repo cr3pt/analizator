@@ -30,7 +30,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **16** [Atomowy zapis importu](DETEKCJA.md#zapis-importu) w SQLite: blokada zapisu obejmuje końcową deduplikację i wszystkie nowe wpisy.
 - [x] **17** [Odzyskiwanie audytu importu](DETEKCJA.md#zapis-importu): oczekujący wpis zapisuje się razem z wynikami i jest dopisywany raz po przerwaniu, bez przepisywania historii.
 - [x] **18** [Liczniki importu w GUI i CLI](DETEKCJA.md#liczniki-importu) odróżniają powtórzone pozycje, potwierdzone powtórzenia z wcześniejszych eksportów i brak pewnego powiązania.
-- [ ] **19** Pozwól ręcznie ponowić próbę dopasowania po późniejszym skanie EVTX; zapisz nową relację obok źródłowego trafienia, nie nadpisuj go.
+- [x] **19** [Ponowne dopasowanie po skanie EVTX](DETEKCJA.md#ponowne-dopasowanie-po-skanie-evtx) zapisuje osobną relację bez zmiany źródłowego trafienia.
 - [ ] **20** Zestaw małe, legalne próbki eksportów i przypadki graniczne w jednej regresji od CLI do zapisanej sprawy; uwzględnij ponowny import.
 
 **Odbiór:** można wytłumaczyć, skąd pochodzi każde trafienie, dlaczego jest powiązane i dlaczego ewentualnie nie utworzono nowego wpisu.

@@ -49,9 +49,17 @@ class Case:
 
     def recover_import_audit(self) -> None:
         for import_id, receipt in self.db.pending_import_audit():
-            if not isinstance(receipt, dict) or set(receipt) != {"actor", "target", "sha256", "details"}:
-                raise ValueError("invalid pending import audit record")
-            self.audit.append_import_once(import_id, **receipt)
+            if not isinstance(receipt, dict):
+                raise ValueError("invalid pending detection audit record")
+            action = receipt.pop("action", "import_detections")  # Receipts from older installs omitted the action.
+            if set(receipt) != {"actor", "target", "sha256", "details"}:
+                raise ValueError("invalid pending detection audit record")
+            if action == "import_detections":
+                self.audit.append_import_once(import_id, **receipt)
+            elif action == "rematch_detections":
+                self.audit.append_rematch_once(import_id, **receipt)
+            else:
+                raise ValueError("unknown pending detection audit action")
             self.db.acknowledge_import_audit(import_id)
 
     def close(self) -> None:

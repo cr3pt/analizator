@@ -221,18 +221,28 @@ class AuditLog:
 
     def append_import_once(self, import_id: str, actor: str, target: str, sha256: str,
                            details: dict[str, object]) -> None:
-        """Complete a committed import once, or refuse to extend an invalid audit."""
-        if (not re.fullmatch(r"[a-f0-9]{32}", import_id) or not isinstance(actor, str)
-                or not isinstance(target, str) or not isinstance(sha256, str)
-                or not re.fullmatch(r"[a-f0-9]{64}", sha256) or not isinstance(details, dict)
-                or details.get("sha256") != sha256):
+        if (not isinstance(sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", sha256)
+                or not isinstance(details, dict) or details.get("sha256") != sha256):
             raise ValueError("invalid pending import audit record")
-        details = {**details, "import_id": import_id}
+        self._append_detection_once("import_detections", "import_id", import_id, actor, target, sha256, details)
+
+    def append_rematch_once(self, run_id: str, actor: str, target: str, sha256: None,
+                            details: dict[str, object]) -> None:
+        if sha256 is not None:
+            raise ValueError("invalid pending rematch audit record")
+        self._append_detection_once("rematch_detections", "rematch_id", run_id, actor, target, None, details)
+
+    def _append_detection_once(self, action: str, key: str, run_id: str, actor: str, target: str,
+                               sha256: str | None, details: dict[str, object]) -> None:
+        """Complete a committed detection operation once, or refuse to extend an invalid audit."""
+        if (not re.fullmatch(r"[a-f0-9]{32}", run_id) or not isinstance(actor, str)
+                or not isinstance(target, str) or not isinstance(details, dict)):
+            raise ValueError("invalid pending detection audit record")
+        details = {**details, key: run_id}
         matches: list[AuditEvent] = []
 
         def collect(_line: int, event: AuditEvent) -> None:
-            if (event.action == "import_detections" and isinstance(event.details, dict)
-                    and event.details.get("import_id") == import_id):
+            if event.action == action and isinstance(event.details, dict) and event.details.get(key) == run_id:
                 matches.append(event)
 
         with self._lock, locked(self._path + ".lock"):
@@ -249,9 +259,9 @@ class AuditLog:
             if matches:
                 if len(matches) != 1 or (matches[0].actor, matches[0].target, matches[0].sha256,
                                          matches[0].details) != (actor, target, sha256, details):
-                    raise ValueError("pending import audit record does not match the journal")
+                    raise ValueError("pending detection audit record does not match the journal")
                 return
-            self._write(AuditEvent(time.time_ns(), actor, "import_detections", target, self._head, sha256, details))
+            self._write(AuditEvent(time.time_ns(), actor, action, target, self._head, sha256, details))
 
     def record(self, event: AuditEvent) -> None:
         with self._lock, locked(self._path + ".lock"):

@@ -266,6 +266,10 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument("--preview", action="store_true", help="preview links and skips without writing to the case")
     imp.set_defaults(func=commands_correlate.cmd_import_detections)
 
+    rematch = sub.add_parser("rematch-detections", parents=[case], help="link previously unlinked detections to EVTX")
+    rematch.add_argument("--json", action="store_true")
+    rematch.set_defaults(func=commands_correlate.cmd_rematch_detections)
+
     cr = sub.add_parser("correlate", parents=[case], help="correlate Windows network logons in a case")
     cr.add_argument("--window", type=int, default=300, help="rolling window in seconds (default 300)")
     cr.add_argument("--threshold", type=int, default=5, help="failed attempts or distinct accounts (default 5)")
