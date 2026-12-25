@@ -242,3 +242,20 @@ class TauCastTests(TestCase):
                      {"condition": "A", "A": {"flt(foo)": {"bar": 1.0}}}):
             with self.assertRaises(Unsupported):
                 compile_tau(body)
+
+
+def test_tau_distinguishes_absent_and_explicit_empty_security_user_id():
+    def event(record_id, security):
+        root = Node("Event", children=[Node("System", children=[
+            Node("EventID", children=[4624]), Node("EventRecordID", children=[record_id]), *security,
+        ])])
+        return {**row(record_id), "data": to_event(root)}
+
+    rows = [event(1, []), event(2, [Node("Security")]),
+            event(3, [Node("Security", {"UserID": ""})]),
+            event(4, [Node("Security", {"UserID": "S-1-5-18"})])]
+    pack = pack_for({"Event.System.EventID": 4624, "Event.System.Security_attributes.UserID": ""})
+    assert [a.data["record_id"] for a in pack.match(rows)] == [3]
+    assert rows[0]["data"]["user_sid"] == rows[2]["data"]["user_sid"] == ""
+    positive = pack_for({"Event.System.Security_attributes.UserID": "S-1-5-18"})
+    assert [a.data["record_id"] for a in positive.match(rows)] == [4]

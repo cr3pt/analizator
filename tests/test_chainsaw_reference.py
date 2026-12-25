@@ -38,7 +38,7 @@ class Reference(TestCase):
             "Event.System.TimeCreated_attributes.SystemTime": "1970-01-01T00:00:00.1234567Z",
             "Event.System.Provider_attributes.Guid": "{abababab-abab-abab-abab-abababababab}",
             "Event.System.Execution_attributes.ProcessID": 401}}, "test")
-        pack.add({"title": "standard", "detection": {"s": {"Method": "abc"}, "condition": "s"}}, "sigma")
+        pack.add({"title": "standard", "detection": {"s": {"Method": "abc  "}, "condition": "s"}}, "sigma")
         chainsaw, sigma = pack.match([row])
         self.assertEqual(chainsaw.data["display_fields"],
                          {"Typed": "0x3e7", "Text": "0x000003e7", "Type": 5, "Method": "abc  "})

@@ -56,7 +56,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **32** [Wersjonowane kategorie pomijania reguł EVTX](DETEKCJA.md#powody-pomijania-reguł-evtx) w CLI i audycie, odrębne od wadliwych lub niepełnych zdarzeń.
 - [x] **33** [Zachowanie odstępów w projekcji tekstu do Sigma](DFIR-31-SIGMA.md#dfir-33-poprawka-i-powtórzenie-porównania): zgodne próby dodatnie, ujemne i brak pola na tym samym EVTX.
 - [x] **34** [Porównanie Hayabusa i Chainsaw na tych samych rekordach i regułach](DFIR-34-SILNIKI.md): pięć zgodnych prób i dwie różnice przy końcowych spacjach.
-- [ ] **35** Domknij jedną potwierdzoną rozbieżność lokalnego Chainsaw albo Hayabusa według wpływu na rzeczywiste trafienia.
+- [x] **35** [Rozróżnienie brakującego i pustego UserID w regułach Chainsaw](DFIR-34-SILNIKI.md#dfir-35-brakujący-a-pusty-identyfikator-użytkownika-w-regułach-tau): usunięto dwa fałszywe trafienia, zachowano trafienia kontrolne.
 - [ ] **36** Porównaj lokalne plany Zircolite z wersjonowanym wzorcem dla brakujących pól i okien czasowych; uzupełnij jedną uzasadnioną różnicę.
 - [ ] **37** Zachowaj identyfikator i skrót zestawu reguł przy wyniku uruchomienia; zmiana reguł nie zmienia wcześniejszych wyników.
 - [ ] **38** Porównaj YARA-X na granicach bloków i przy dużych plikach; raportuj rzeczywiście sprawdzony zakres oraz skróconą listę trafień.

@@ -160,6 +160,10 @@ def tau_fields(data: Event, fields: Event) -> Event:
     result = {k: fields[k] for k in ("EventID", "EventRecordID", "Provider_Name", "Computer", "Channel",
                                      "SecurityUserID", "ExecutionProcessID", "ExecutionThreadID", "Level")
               if fields.get(k) is not None}
+    # The display record uses an empty fallback even when Security has no UserID.
+    # An explicit empty attribute is restored by the typed System overlay below.
+    if result.get("SecurityUserID") == "":
+        result.pop("SecurityUserID")
     for key, value in (data.get("system_fields") or {}).items():
         numeric = key in ("Task", "Version", "Opcode") and re.fullmatch(r"[0-9]{1,10}", str(value))
         result[key] = int(value) if numeric else value
