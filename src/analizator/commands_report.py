@@ -35,7 +35,8 @@ def read_audit(path: str) -> list[dict[str, Any]]:
     return out
 
 
-def _open(a: argparse.Namespace, what: str, *, recover_head: bool = False) -> tuple[Any, CaseDB, Any, str]:
+def _open(a: argparse.Namespace, what: str, *, recover_head: bool = False,
+          readonly_on_broken: bool = False) -> tuple[Any, CaseDB, Any, str]:
     if not a.case:
         raise ValueError(f"--case is required for {what}")
     if not (Path(a.case) / "case.db").is_file():
@@ -48,7 +49,8 @@ def _open(a: argparse.Namespace, what: str, *, recover_head: bool = False) -> tu
             res = verify(audit_path)
     # A broken audit log is never appended to: the output is still written, without an entry.
     case = _case(a) if res.ok else None
-    return case, (case.db if case else CaseDB(str(Path(a.case) / "case.db"))), res, audit_path
+    db = case.db if case else CaseDB(str(Path(a.case) / "case.db"), readonly=readonly_on_broken)
+    return case, db, res, audit_path
 
 
 def _write(a: argparse.Namespace, data: bytes) -> None:
