@@ -83,9 +83,8 @@ def test_standalone_qt_preview(tmp_path, monkeypatch):
     try:
         wiz = OpenWizard(win, "jan", None)
         opts, summary = walk(wiz, str(tmp_path / "unused"), str(image))
-        assert not opts.preview.isChecked()
-        opts.preview.setChecked(True)
-        assert not opts.scan.isEnabled() and not opts.timeline.isEnabled()
+        assert opts.quick.isChecked() and opts.full.isEnabled()
+        assert not opts.register_preview.isChecked() and not opts.timeline.isEnabled()
         wiz.next()
         assert wiz.currentPage() is summary and wiz.plan.preview_only
         assert execute(win, wiz.plan)

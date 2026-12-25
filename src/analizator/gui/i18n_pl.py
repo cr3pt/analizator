@@ -267,6 +267,21 @@ PL: dict[str, str] = {
     "Neither option starts a scan.":
         "Otwórz zapisane wyniki bez odczytu obrazu albo otwórz obraz do przeglądania. "
         "Żadna z tych opcji nie uruchamia skanu.",
+    "Analysis mode": "Tryb analizy",
+    "Choose how to open this evidence. The summary on the next page shows what will run.":
+        "Wybierz sposób otwarcia dowodu. Na następnej stronie zobaczysz, co zostanie uruchomione.",
+    "Quick preview": "Szybki podgląd",
+    "Full scan": "Skanowanie pełne",
+    "Browse the evidence without starting disk detectors.": "Otwórz pliki bez uruchamiania skanu dysku.",
+    "Set a hash database below to enable preliminary scan.":
+        "Aby włączyć skanowanie wstępne, wybierz bazę skrótów w ustawieniach detektorów.",
+    "Hash database first, then unrecognized files. Recognized files are scanned afterward in the background.":
+        "Najpierw baza skrótów, potem pliki nierozpoznane. Rozpoznane pliki zostaną sprawdzone w tle.",
+    "Run the selected detectors without using the hash database to change scan order.":
+        "Uruchom wybrane detektory bez dzielenia plików na kolejki według bazy skrótów.",
+    "Register this image in the case without scanning": "Zarejestruj obraz w sprawie bez skanowania",
+    "The device is acquired before the volume can be opened.": "Przed otwarciem woluminu zostanie wykonany obraz urządzenia.",
+    "The selected memory dump is still analyzed separately.": "Wskazany zrzut pamięci zostanie przeanalizowany osobno.",
     "Preliminary scan": "Skanowanie wstępne",
     "Preliminary scan requires a hash database.": "Skanowanie wstępne wymaga bazy skrótów.",
     "Check the hash database first. Scan unrecognized files before recognized files.":
