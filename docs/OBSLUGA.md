@@ -202,6 +202,22 @@ W Artefaktach i na Osi czasu domyślnie widać najważniejsze kolumny. **Więcej
 pokazuje pola techniczne. Zamiast bloku JSON w głównej tabeli widać krótki opis albo
 **Otwórz szczegóły**; kopiowanie i filtrowanie nadal korzystają z pełnych danych.
 
+### Pochodzenie artefaktu i odnośnik w sprawie
+
+Wybierz zapisany artefakt i kliknij **Szczegóły**. Karta **Pochodzenie dowodu**
+pokazuje identyfikator artefaktu, zapisany lokalizator oraz podstawę czasu.
+Dla EVTX pokazuje także identyfikator dowodu (jeśli w sprawie istnieje pasująca
+rejestracja), partycję, ścieżkę dziennika, numer i przesunięcie rekordu.
+Dla bezpośrednio powiązanego trafienia reguły lub importu opisuje osobno rekord
+EVTX i pochodzenie pól alertu. Brak zapisu pozostaje jawny; otwarty obraz
+lub zgodna nazwa pliku nie są podstawą przypisania dowodu. Powiązanie z
+rejestracją nie jest ponowną weryfikacją skrótu obrazu.
+
+**Kopiuj odnośnik w sprawie** kopiuje np. `artifact:42`. Liczba odpowiada
+kolumnie **ID** w widoku artefaktów (włącz **Więcej kolumn**). Odnośnik
+jest ważny tylko w tej sprawie; nie zawiera ścieżki hosta ani nazwy dowodu.
+**Oryginalny JSON** nadal umożliwia odczyt i kopiowanie zapisanych danych.
+
 ## 4. Ustal kolejność zdarzeń
 
 W panelu incydentu zaznacz datowany wpis i wybierz **Pokaż na osi czasu**. Jeśli go nie widzisz, wyczyść filtry i sprawdź strefę czasową. Porównaj zdarzenia z sąsiednich minut, w tym historię przeglądarki i polecenia powłoki.

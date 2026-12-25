@@ -326,7 +326,7 @@ class Logons(QWidget):
 
     def _record(self) -> None:
         if row := self._selected_evtx():
-            self.members.show_text(row, "detail")
+            self.win.open_row(self.members, row, "detail")
 
     def _evidence(self) -> None:
         if row := self._selected_evtx():

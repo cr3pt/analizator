@@ -95,6 +95,84 @@ class CaseView:
         out.sort(key=lambda row: (SEVERITY_ORDER.get(row["severity"], 3), row["time"], row["id"]))
         return out
 
+    def _artifact_record(self, ident: int) -> tuple[sqlite3.Row, dict[str, Any]] | None:
+        rows = self._query("SELECT id, module, kind, source_path, timestamp_ns, data FROM artifacts WHERE id = ?",
+                           (ident,))
+        if not rows:
+            return None
+        row = rows[0]
+        try:
+            info = _loads(row["data"], {})
+        except RecursionError:
+            info = {}
+        return row, info if isinstance(info, dict) else {}
+
+    def artifact_origin(self, ident: int) -> dict[str, Any] | None:
+        """Resolve provenance from the saved row, not UI context or a matching path."""
+        if type(ident) is not int or not 0 < ident < 2**63:
+            return None
+        saved = self._artifact_record(ident)
+        if saved is None:
+            return None
+        row, info = saved
+        module, kind = row["module"], row["kind"]
+        unknown = tr("Not recorded")
+        location: dict[str, Any] = {tr("Case artifact ID"): ident}
+        provenance: dict[str, Any] = {tr("Recorded by"): module or unknown}
+        stamp, _raw = artifact_clock(module, row["timestamp_ns"], info)
+        provenance[tr("Timestamp basis")] = _basis_columns(*clock_basis(module, kind, stamp, info))["timestamp_basis"]
+        if module == "detect.external":
+            lookup = (("engine", "Engine"), ("parser_version", "Import parser version"), ("sha256", "Export SHA-256"),
+                      ("row", "Export row"), ("match", "Export match"), ("evidence_index", "Export member"))
+            for key, label in lookup:
+                value = info.get(key)
+                if key != "evidence_index" or value is not None:
+                    provenance[tr(label)] = _origin_value(value)
+        if module in ("detect.external", "detect.evtx_rules"):
+            provenance[tr("Rule ID")] = _origin_value(info.get("rule_id"))
+        src_row, src_info = row, info
+        raw_evtx = (module, kind) == _RAW_EVTX
+        if not raw_evtx and (module, kind) in _SINGLE_LINKS:
+            target = info.get("artifact_id")
+            many = module == "detect.evtx_rules" and any(
+                k in info for k in ("artifact_ids", "first_artifact_id", "omitted_artifact_ids"))
+            linked = self._artifact_record(target) if not many and type(target) is int and 0 < target < 2**63 else None
+            if linked is not None and (linked[0]["module"], linked[0]["kind"]) == _RAW_EVTX:
+                src_row, src_info = linked
+                raw_evtx = True
+                provenance[tr("Source EVTX artifact ID")] = target
+            else:
+                provenance[tr("Source EVTX artifact ID")] = tr("See event members") if many else unknown
+                if module == "detect.external" and "artifact_id" in info:
+                    provenance[tr("Timestamp basis")] = tr("Basis not recorded")
+        location[tr("Evidence registration ID")] = unknown
+        if raw_evtx:
+            link_row = {"module": src_row["module"], "kind": src_row["kind"], "_scan_origin": src_info.get("scan_origin")}
+            origin = evtx_scan_origin(link_row)
+            target = registered_evtx_evidence(link_row, self.evidence())
+            if target is not None:
+                location[tr("Evidence registration ID")] = target.id
+            for key, label in (("partition", "Partition"), ("volume", "Volume"),
+                               ("snapshot", "Snapshot"), ("shadow", "Shadow copy")):
+                if key in ("partition", "volume") or origin.get(key) is not None:
+                    location[tr(label)] = _origin_value(origin.get(key))
+            location.update({
+                tr("Log path in evidence"): _origin_value(src_row["source_path"]),
+                tr("Channel"): _origin_value(src_info.get("channel")),
+                tr("Record ID"): _origin_value(src_info.get("record_id")),
+                tr("Offset in EVTX file (bytes)"): _origin_value(src_info.get("record_offset")),
+                tr("Inode"): _origin_value(src_info.get("source_inode")),
+                tr("EVTX record status"): _record_status_label(evtx_record_status(*_RAW_EVTX, src_info)) or unknown,
+            })
+            provenance[tr("Record fields source")] = tr(
+                "Imported detection export" if module == "detect.external" else
+                "Rule output linked to EVTX" if module == "detect.evtx_rules" else "Stored EVTX record")
+        else:
+            location[tr("Recorded source locator")] = _origin_value(row["source_path"])
+            provenance[tr("Record fields source")] = (
+                tr("Imported detection export") if module == "detect.external" else tr("Saved artifact fields"))
+        return {tr("Locator"): location, tr("Field provenance"): provenance}
+
     def tags_by_target(self) -> dict[tuple[str, str], list[str]]:
         rows = self._query("SELECT t.name, l.target_type, l.target FROM tags t "
                            "JOIN tag_links l ON l.tag_id = t.id ORDER BY t.name")
@@ -120,6 +198,19 @@ class CaseView:
 
     def exports_dir(self) -> Path:
         return self.dir / "exports"
+
+
+_RAW_EVTX = ("windows.evtx", "evtx_event")
+_SINGLE_LINKS = frozenset({("detect.external", "external_detection"),
+                           ("detect.evtx_rules", "evtx_rule_match")})
+
+
+def _origin_value(value: object) -> str | int:
+    if type(value) is int and value >= 0:
+        return value
+    if isinstance(value, str) and value.strip():
+        return value
+    return tr("Not recorded")
 
 
 def _loads(text: str, default: Any) -> Any:

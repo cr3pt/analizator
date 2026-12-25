@@ -151,7 +151,8 @@ class FieldView(QSplitter):
 
 class CellDialog(QDialog):
     def __init__(self, row: dict[str, Any], key: str, columns: Sequence[tuple[str, str]],
-                 show_file: Callable[[], bool] | None = None, parent: QWidget | None = None) -> None:
+                 show_file: Callable[[], bool] | None = None, parent: QWidget | None = None,
+                 *, source: dict[str, Any] | None = None) -> None:
         super().__init__(parent)
         header = dict(columns).get(key, key)
         self.setWindowTitle(tr(header))
@@ -161,6 +162,10 @@ class CellDialog(QDialog):
         self.cell_view = _viewer(_safe(self.original))
         self.row_view = _viewer(row_text(row, columns))
         self.tabs = QTabWidget()
+        self.source = FieldView(source) if source else None
+        if self.source is not None:
+            self.tabs.addTab(self.source, tr("Evidence provenance"))
+            self.source.tree.expandToDepth(1)
         if self.fields is not None:
             self.tabs.addTab(self.fields, tr("Structured fields"))
         self.tabs.addTab(self.cell_view, tr("Original JSON") if content is not None else tr(header))
@@ -179,6 +184,14 @@ class CellDialog(QDialog):
         original = QPushButton(tr("Copy original"))
         original.clicked.connect(self.copy_original)
         buttons.addButton(original, QDialogButtonBox.ButtonRole.ActionRole)
+        self.reference_button = None
+        ident = row.get("id")
+        if self.source is not None and type(ident) is int and ident > 0:
+            self.reference_button = QPushButton(tr("Copy case reference"))
+            self.reference_button.setToolTip(tr("Works only within this case. Does not include a file path."))
+            self.reference_button.clicked.connect(
+                lambda: QGuiApplication.clipboard().setText(f"artifact:{ident}"))
+            buttons.addButton(self.reference_button, QDialogButtonBox.ButtonRole.ActionRole)
         if show_file is not None:
             self.show_button = QPushButton(tr("Show file"))
             self.show_button.clicked.connect(lambda: self._show_file(show_file))

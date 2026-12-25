@@ -262,8 +262,8 @@ class FilterTable(QWidget):
             self.show_text(data, key)
 
     def show_text(self, row: dict[str, Any], key: str,
-                  show_file: Callable[[], bool] | None = None) -> CellDialog:
-        dialog = CellDialog(row, key, self.model.columns, show_file, self)
+                  show_file: Callable[[], bool] | None = None, *, source: dict[str, Any] | None = None) -> CellDialog:
+        dialog = CellDialog(row, key, self.model.columns, show_file, self, source=source)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.show()
         return dialog
