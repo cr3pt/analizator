@@ -136,6 +136,8 @@ def describe_progress(text: str, preliminary: bool = False) -> tuple[str, int | 
             main = re.sub(r"\((hashes|signatures|macho|binids|clamav|yara)(?:_(unrecognized|recognized))?"
                           r" · (\d+) entries\)", readable, main)
     main = re.sub(r"counting files: (\d+)", lambda m: tr("Counting entries: {n}").format(n=m[1]), main)
+    main = re.sub(r"^(YARA|CLAMAV): scanning with (\d+) workers$",
+                  lambda m: tr("{engine}: scanning with {n} workers").format(engine=m[1], n=m[2]), main)
     readable, pct, left = split_eta(main)
     return readable, pct, left, metrics
 

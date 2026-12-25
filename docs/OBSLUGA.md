@@ -433,6 +433,14 @@ pozostaje jeden worker. Wolumin odblokowany kluczem BitLockera korzysta
 z tych samych progów: każdy worker otwiera tę samą partycję w piaskownicy.
 Klucz nie trafia do kolejki z plikami, raportu ani do argumentów procesu.
 VeraCrypt, zaszyfrowany DMG, migawki i odczyt żywego urządzenia pozostają
-seryjne. Dotyczy to fazy skrótów w skanie wstępnym; pozostałe detektory
-działają jak dotychczas. Po fazie skrótów pasek pokazuje liczbę workerów,
-jeśli użyto puli.
+seryjne. Po fazie skrótów pasek pokazuje liczbę workerów, jeśli użyto puli.
+
+YARA i ClamAV mogą równolegle skanować różne pliki z dużego woluminu. Dotyczy
+to skanu wstępnego i pełnego. Każdy silnik korzysta z osobnych procesów
+w piaskownicy, bez dzielenia pliku na fragmenty do dopasowania reguł.
+W skanie wstępnym skanery nadal kończą kolejkę plików nierozpoznanych przed
+przejściem do plików rozpoznanych. Nie wznawiają ukończonego etapu po
+przerwaniu. Liczba workerów pojawia się w oknie **Postęp skanów**;
+ClamAV może wybrać mniej procesów, ponieważ na każdy przypada osobna baza
+sygnatur i przestrzeń robocza w pamięci. Przy zbyt małym budżecie skan
+pozostaje seryjny. Detektory zależne od całego woluminu bez zmian.

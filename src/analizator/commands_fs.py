@@ -519,14 +519,45 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     job.publish(saved_state(errors, **({"cursor": cursor} if cursor is not None else {})))
 
             def run_detectors(phase: str | None, dets: list[str], *, streaming: bool = False) -> None:
+                nonlocal eta, metrics, tick
                 tick("detectors", force=True)
-                options: dict[str, Any] = {"streaming": True} if streaming else {}
-                if phase is not None:
-                    options["priority"] = (phase, packed)
-                errors.extend(fs.scan(dets, lambda art: store(_BY_MODULE.get(art.module, art.module))(art),
-                                      rules[0] if rules and "yara" in dets else None,
-                                      clam[0] if clam and "clamav" in dets else None,
-                                      on_progress=report(0), cursor=cursor, **options))
+                priority = (phase, packed) if phase is not None else None
+
+                def accept(art: Artifact) -> None:
+                    store(_BY_MODULE.get(art.module, art.module))(art)
+
+                def serial(items: list[str], mark: list[Any] | None = None) -> None:
+                    options: dict[str, Any] = {"streaming": True} if streaming else {}
+                    if priority is not None:
+                        options["priority"] = priority
+                    errors.extend(fs.scan(items, accept, rules[0] if rules and "yara" in items else None,
+                                          clam[0] if clam and "clamav" in items else None,
+                                          on_progress=report(0), cursor=mark, **options))
+
+                choose_plan = getattr(fs, "detector_plan", None)
+                tail = [name for name in ("clamav", "yara") if name in dets]
+                configs = {name: choose_plan(name) for name in tail} if choose_plan and not streaming else {}
+                if not any(configs.values()):
+                    serial(dets, cursor)
+                    return
+
+                prefix = [name for name in dets if name not in tail]
+                if prefix:
+                    serial(prefix, cursor)
+                for name in tail:
+                    config = configs.get(name)
+                    eta = ScanEta(["hashes"] if hdb is not None and not preliminary else [],
+                                  estimate=not preliminary and config is None)
+                    metrics = ScanMetrics()
+                    tick = _progress(line, counts, eta, metrics)
+                    if config is None:
+                        serial([name])
+                        continue
+                    line.show(f"{name.upper()}: scanning with {config.workers} workers", force=True)
+                    errors.extend(fs.scan_parallel(name, config, accept,
+                                                   rules[0] if rules and name == "yara" else None,
+                                                   clam[0] if clam and name == "clamav" else None,
+                                                   report(0), priority))
 
             for phase, requested in phases:
                 dets = remaining(requested, phase)

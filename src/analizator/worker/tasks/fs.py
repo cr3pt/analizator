@@ -41,7 +41,7 @@ MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
-         "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed"}
+         "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -79,6 +79,13 @@ def validate(params: Any) -> dict[str, Any]:
             raise TaskParamsError(f"{option} requires digests without a count or directory filter")
     if p.get("digest_batch") and p.get("digest_feed"):
         raise TaskParamsError("multiple digest input sources")
+    if "scan_feed" in p:
+        from analizator.scan_priority import FILE_ENGINES
+
+        dets = p["detectors"]
+        if (p["scan_feed"] is not True or p["op"] != "scan" or type(dets) is not list
+                or len(dets) != 1 or dets[0] not in FILE_ENGINES or "cursor" in p or "priority_phase" in p):
+            raise TaskParamsError("scan_feed requires a single file detector and no worker-side filter")
     if "index_bytes" in p or "cursor" in p:
         from analizator.worker.tasks.scan_index import MAX_INDEX, valid_cursor
 
@@ -462,8 +469,14 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
             ch.artifact(a)
     else:
         tracker = _tracker(ch) if p["progress"] else None
-        arts = scan_artifacts(fs, p, errors, tracker=tracker) if p["op"] == "scan" \
-            else digest_artifacts(fs, p, errors, tracker, ch=ch)
+        if p.get("scan_feed"):
+            from analizator.worker.digest_batch import feed
+
+            arts = scan_artifacts(fs, p, errors, tracker=tracker, selected=feed(ch, None))
+        elif p["op"] == "scan":
+            arts = scan_artifacts(fs, p, errors, tracker=tracker)
+        else:
+            arts = digest_artifacts(fs, p, errors, tracker, ch=ch)
         for a in arts:
             ch.artifact(a)
     for msg in dict.fromkeys([*errors, *getattr(fs, "errors", [])]):

@@ -339,7 +339,7 @@ class WorkerFs:
                 tail = [res.detail]
             text = " ".join(filter(None, fields + errors[-3:] + tail))
             message = f"worker {res.status}: {printable(text[:500])}"[:500]
-            if params["op"] == "scan" and params.get("index_bytes") and (
+            if params["op"] == "scan" and (params.get("index_bytes") or params.get("scan_feed")) and (
                 res.status in ("memory", "failed") or (res.status == "crashed" and res.signal == 9)
             ):
                 raise ScanResourceFailure(message)
@@ -455,6 +455,112 @@ class WorkerFs:
         return self._run({**params, "clamav": clamav}, on_artifact=sink, files=files, limits=limits,
                          read_dirs=read_dirs(clamav), on_progress=on_progress)
 
+    def _parallel_plan(self, detector: str | None = None) -> Plan | None:
+        if (not self._sandbox or (self._unlock is not None and self._unlock[0] == "veracrypt")
+                or self._shadow is not None or self._snapshot is not None or self._volume):
+            return None
+        from pathlib import Path
+
+        from analizator.isolated import IsolatedImage
+        from analizator.parallel_digests import plan
+
+        if detector == "clamav":
+            # Each worker holds the engine and a private volatile workspace.
+            config = plan(self._part.length, CLAMAV_MEMORY, minimum_lane=CLAMAV_MEMORY,
+                          scratch_per_lane=1 << 30)
+        else:
+            config = plan(self._part.length, self._limits.memory_bytes)
+        if config is None:
+            return None
+        if isinstance(self._img, IsolatedImage):
+            return config if self._img.kind != "encrypted-dmg" else None
+        return config if Path(self._img.info().path).is_file() else None
+
+    def detector_plan(self, detector: str) -> Plan | None:
+        return self._parallel_plan(detector) if detector in ("yara", "clamav") else None
+
+    def scan_parallel(self, detector: str, config: Plan, sink: ArtifactSink,
+                      yara_rules: bytes | None, clamav: dict[str, Any] | None,
+                      on_progress: ProgressSink, priority: tuple[str, bytes] | None) -> list[str]:
+        from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs
+        from analizator.detect.yara_scan import RULES_FILE, Coverage, validate_coverage
+        from analizator.diagnostics import event
+        from analizator.parallel_digests import FeedHandler, run_ordered
+        from analizator.scan_priority import key, stage, unpack
+
+        if detector not in ("yara", "clamav") or (detector == "clamav") != (clamav is not None):
+            raise ValueError("invalid parallel detector")
+        phase, packed = priority or (None, b"")
+        keys = unpack(packed)
+        step = stage(detector, phase)
+        limits = replace(self._limits, memory_bytes=config.lane_bytes,
+                         max_file_bytes=TEMP_BYTES if clamav else 0)
+        files = {RULES_FILE: yara_rules} if yara_rules is not None else {}
+        dirs = read_dirs(clamav) if clamav is not None else ()
+        read_lock, totals_lock = Lock(), Lock()
+        warnings: list[str] = []
+        coverage = Coverage().summary()
+        assigned = 0
+
+        def lane() -> WorkerFs:
+            return WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
+                            snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
+
+        walker = lane()
+
+        def walk(consume: EntrySink) -> list[str]:
+            def route(e: FileEntry) -> None:
+                nonlocal assigned
+                if e.kind != "file":
+                    return
+                matched = bool(keys and e.allocated and e.size and key(e.path) in keys)
+                if phase is None or matched == (phase == "recognized"):
+                    assigned += 1
+                    consume(e)
+
+            return walker._run({"op": "walk", "path": "/", "recursive": True}, on_entry=route,
+                               wrap=lambda source: FeedHandler(source, read_lock))
+
+        def scan(get: Callable[[], bytes], consume: ArtifactSink) -> list[str]:
+            completed = False
+
+            def report(update: dict[str, Any]) -> None:
+                nonlocal completed
+                if update.get("phase") != "complete":
+                    return
+                if completed or update.get("name") != detector:
+                    raise ValueError("invalid parallel detector completion")
+                completed = True
+                if detector == "yara":
+                    incoming = validate_coverage(update.get("yara_coverage"))
+                    with totals_lock:
+                        for name in Coverage.__dataclass_fields__:
+                            coverage[name] = int(coverage[name]) + int(incoming[name])
+
+            params = {"op": "scan", "detectors": [detector], "index_bytes": 0, "scan_feed": True}
+            if clamav is not None:
+                params["clamav"] = clamav
+            errors = lane()._run(params, on_artifact=consume, files=files, read_dirs=dirs, on_progress=report,
+                                 wrap=lambda source: FeedHandler(source, read_lock, get))
+            if not completed:
+                raise ValueError("parallel detector did not report completion")
+            return errors
+
+        event("detector_workers", detector=detector, workers=config.workers, lane_bytes=config.lane_bytes)
+        warnings = run_ordered(workers=config.workers, max_size=None, walk=walk, digest=scan, sink=sink,
+                               progress=on_progress, module=f"detect.{detector}", step=step)
+        self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
+        details: dict[str, Any] = {}
+        if detector == "yara":
+            relevant = ("files_scanned", "files_skipped_empty", "files_skipped_unallocated",
+                        "files_skipped_size", "files_read_error", "files_engine_error")
+            if sum(int(coverage[name]) for name in relevant) != assigned:
+                raise ValueError("parallel YARA coverage does not match the assigned files")
+            details["yara_coverage"] = validate_coverage(coverage)
+        on_progress({"phase": "complete", "name": step, "warnings": [str(w)[:512] for w in warnings[:100]],
+                     **details})
+        return warnings
+
     def _digests_parallel(self, max_size: int, sink: ArtifactSink, on_progress: ProgressSink | None,
                           config: Plan) -> list[str]:
         from analizator.diagnostics import event
@@ -487,20 +593,9 @@ class WorkerFs:
     def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
                 on_progress: ProgressSink | None = None, *, count_first: bool = True) -> list[str]:
         self.digest_workers = 1
-        if (not count_first and path == "/" and self._sandbox
-                and (self._unlock is None or self._unlock[0] in ("password", "recovery", "bek"))
-                and self._shadow is None and self._snapshot is None and not self._volume):
-            from pathlib import Path
-
-            from analizator.isolated import IsolatedImage
-            from analizator.parallel_digests import plan
-
-            # Do not parallelize a live block device. File-backed formats all use the same
-            # partition and worker interface; they differ only in their decoder.
-            config = plan(self._part.length, self._limits.memory_bytes)
-            file_image = (self._img.kind != "encrypted-dmg" if isinstance(self._img, IsolatedImage)
-                          else config is not None and Path(self._img.info().path).is_file())
-            if config is not None and file_image:
+        if not count_first and path == "/":
+            config = self._parallel_plan()
+            if config is not None:
                 return self._digests_parallel(max_size, sink, on_progress, config)
         return self._run({"op": "digests", "max_size": max_size, "path": path, "count_first": count_first},
                          on_artifact=sink, on_progress=on_progress)
