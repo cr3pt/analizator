@@ -18,8 +18,8 @@ from analizator.timeutil import to_iso
 Block = tuple[Any, ...]
 
 
-def _ts(ns: int | None, tz: str | None) -> str:
-    return "" if ns is None else to_iso(ns, tz)
+def _ts(ns: int | None, tz: str | None) -> str | None:
+    return None if ns is None else to_iso(ns, tz)
 
 
 def details(data: dict[str, Any]) -> str:

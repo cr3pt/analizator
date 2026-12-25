@@ -338,6 +338,20 @@ PL: dict[str, str] = {
     "Save visible rows and applied filters, not a full case report":
         "Zapisz widoczne wiersze i zastosowane filtry, nie raport całej sprawy",
     "Export table view (includes filter values)": "Eksport widoku (zawiera wartości filtrów)",
+    "Review report before saving": "Sprawdź raport przed zapisem",
+    "Destination: {}": "Miejsce zapisu: {}",
+    "Report format: {} · time zone: {}": "Format raportu: {} · strefa czasu: {}",
+    "Artifact row limit": "Limit wierszy artefaktów",
+    "Include stored LLM answers": "Dołącz zapisane odpowiedzi LLM",
+    "Artifact rows: {} of {}. Summary counts still cover the whole case.":
+        "Wiersze artefaktów: {} z {}. Podsumowania nadal obejmują całą sprawę.",
+    "Evidence paths: {} · Notes: {} · Examiner conclusions: {} · Tags: {} · Bookmarks: {}":
+        "Ścieżki dowodów: {} · Notatki: {} · Wnioski analityka: {} · Tagi: {} · Zakładki: {}",
+    "Stored LLM answers to include: {}": "Zapisane odpowiedzi LLM do dołączenia: {}",
+    "Evidence paths (sample)": "Ścieżki dowodów (próbka)",
+    "Artifact source paths (sample)": "Ścieżki źródłowe artefaktów (próbka)",
+    "Notes and conclusions (sample)": "Notatki i wnioski (próbka)",
+    "Limitations: {}": "Ograniczenia: {}",
     "Full case report (ignores table filters)": "Raport całej sprawy (bez filtrów widoku)",
     "Build timeline": "Zbuduj oś czasu",
     # dialogs
@@ -517,6 +531,10 @@ PL: dict[str, str] = {
     "UNVERIFIED: no valid record": "NIEPOTWIERDZONE: brak poprawnego rekordu",
     "Removed (not in the given records/catalogue):": "Usunięte (spoza przekazanych rekordów/katalogu):",
     "The model did not return the expected JSON:": "Model nie zwrócił oczekiwanego JSON:",
+    "REPORT_PREVIEW_WARNING":
+        "To próbka, nie pełny podgląd ani anonimizacja. Raport może zawierać dane osobowe, "
+        "pełne ścieżki lokalne (także w audycie), notatki, wnioski i szczegóły artefaktów. "
+        "Zapis tworzy plik lokalny i niczego nie wysyła. Raport odczyta bieżący stan sprawy.",
     "LLM_REPORT_QUESTION": "Dodać do raportu odpowiedzi asystenta LLM? Będą oznaczone jako tekst "
                            "wygenerowany, nie dowód.",
     "Report": "Raport",

@@ -9,7 +9,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from analizator import report, report_pdf
+from analizator import report, report_json, report_pdf
 from analizator.audit import recover_pending_head, verify
 from analizator.casedb import CaseDB
 from analizator.cli_output import printable
@@ -67,8 +67,13 @@ def cmd_report(a: argparse.Namespace) -> int:
                   notes=db.all_notes(), bookmarks=db.list_bookmarks(), tags=db.all_tags(),
                   audit=read_audit(audit_path), verify=res, tz=a.tz, max_rows=a.max_rows,
                   llm=db.llm_answers() if a.include_llm else None)
-        fmt = a.format or ("pdf" if a.out.lower().endswith(".pdf") else "html")
-        data = report_pdf.build_pdf(**kw) if fmt == "pdf" else report.build_html(**kw).encode("utf-8")
+        fmt = a.format or {".pdf": "pdf", ".json": "json"}.get(Path(a.out).suffix.lower(), "html")
+        if fmt == "pdf":
+            data = report_pdf.build_pdf(**kw)
+        elif fmt == "json":
+            data = report_json.build_json(**kw).encode("utf-8")
+        else:
+            data = report.build_html(**kw).encode("utf-8")
         _write(a, data)
         if case:
             case.audit.append(case.examiner, "report_export", a.out,

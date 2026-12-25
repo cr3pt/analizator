@@ -74,9 +74,9 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **45** [Parametry raportu i skanu](OBSLUGA.md#parametry-raportu-i-skanu): ustawienia eksportu w audycie, wybrane ustawienia skanu w raporcie bez poleceń, ścieżek programów i sekretów.
 - [x] **46** [Manifest przekazania](DFIR-46-47-HANDOFF.md): wersjonowany zakres, rozmiary i SHA-256 wybranych eksportów; bez kopiowania dowodów lub pamięci.
 - [x] **47** [Weryfikacja manifestu](DFIR-46-47-HANDOFF.md#weryfikacja) tylko do odczytu: wynik zgodny, brak, różnica lub niemożliwy odczyt. Zgodność nie dowodzi autentyczności.
-- [ ] **48** Dodaj podgląd zawartości przed eksportem zawierającym dane osobowe, notatki lub ścieżki lokalne; użyj istniejących wyborów raportu.
-- [ ] **49** Porównaj semantyczną zgodność HTML/PDF/JSON dla tych samych danych, w tym brak czasu, tekst z dowodu i status audytu.
-- [ ] **50** Sprawdź odtworzenie przykładowego wniosku przez niezależny odczyt raportu, manifestu i oryginalnych rekordów; uzupełnij instrukcję.
+- [x] **48** [Podgląd przed zapisem raportu](DFIR-48-PODGLAD-RAPORTU.md): zakres i próbki danych, limit wierszy oraz jawna, domyślnie wyłączona opcja LLM.
+- [x] **49** [Porównanie znaczenia raportów HTML/PDF/JSON](DFIR-48-50-RAPORT.md#porównaj-formaty): te same sprawdzone fakty, brak czasu i status audytu; ograniczenia PDF opisane.
+- [x] **50** [Odtworzenie wniosku z raportu i manifestu](DFIR-48-50-RAPORT.md#odtwórz-wniosek): niezależny odczyt bajtów i rekordu 755 z publicznego EVTX.
 
 **Odbiór:** odbiorca wie, co dostał, czego nie dostał i jak sprawdzić wybrany wniosek bez zaufania do samego alertu.
 

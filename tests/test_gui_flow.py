@@ -146,7 +146,7 @@ def test_real_child_process_and_cancel(qapp, tmp_path):
     assert dlg.run() == runner.CANCELLED
 
 
-def test_timeline_tz_range_annotations_report_verify(qapp, fake, tmp_path):
+def test_timeline_tz_range_annotations_report_verify(qapp, fake, tmp_path, monkeypatch):
     img, shown = fake
     win = MainWindow()
     ct = win.ct
@@ -196,6 +196,9 @@ def test_timeline_tz_range_annotations_report_verify(qapp, fake, tmp_path):
         kinds = {(r["type"], r["text"]) for r in ct.annotations.all_rows}
         assert {("tag", "malware"), ("note", "dysk z biura"), ("bookmark", "ważny")} <= kinds
         assert win.artifacts.all_rows[0]["tags"] == "malware"
+        from analizator.gui.report_preview import ReportOptions
+
+        monkeypatch.setattr("analizator.gui.case_tabs.review_report", lambda *_: ReportOptions())
         assert ct.export_report(str(tmp_path / "raport")) == 0 and (tmp_path / "raport.html").is_file()
         assert ct.export_report(str(tmp_path / "raport.pdf")) == 0
         assert (tmp_path / "raport.pdf").read_bytes().startswith(b"%PDF")
@@ -277,6 +280,9 @@ def test_broken_audit_is_reported(qapp, fake, tmp_path, monkeypatch):
         audit = win.case.dir / "audit.jsonl"
         audit.write_text(audit.read_text().replace("hash_done", "hash_DONE"))
         assert not win.ct.verify_audit().ok and "FAILED" in shown[-1]
+        from analizator.gui.report_preview import ReportOptions
+
+        monkeypatch.setattr("analizator.gui.case_tabs.review_report", lambda *_: ReportOptions())
         assert win.ct.export_report(str(tmp_path / "r.html")) == 3 and "FAILED verification" in shown[-1]
     finally:
         win.close()

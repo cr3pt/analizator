@@ -248,9 +248,9 @@ def timeline_job(case: str, target: Target, out: str, examiner: str | None = Non
 
 
 def report_job(case: str, out: str, examiner: str | None = None, tz: str | None = None,
-               include_llm: bool = False) -> Job:
-    fmt = "pdf" if out.lower().endswith(".pdf") else "html"
-    args = ("report", *_case(case, examiner), "--out", out, "--format", fmt, *_tz(tz),
+               include_llm: bool = False, *, max_rows: int = 10_000) -> Job:
+    fmt = {".pdf": "pdf", ".json": "json"}.get(Path(out).suffix.lower(), "html")
+    args = ("report", *_case(case, examiner), "--out", out, "--format", fmt, "--max-rows", str(max_rows), *_tz(tz),
             *(["--include-llm"] if include_llm else []))
     return Job(f"Report {Path(out).name}", args, writes=out)
 
