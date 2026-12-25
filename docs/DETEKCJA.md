@@ -205,6 +205,25 @@ eksportu i osobne liczniki `duplicates_exact` (identyczna zawartość i pozycja)
 `duplicates_incremental` (pewne powtórzenie w zmienionym eksporcie). Pozostałe silniki
 zachowują dotychczasowe zasady importu.
 
+## Zestaw reguł zapisany przy wyniku EVTX
+
+Nowe trafienia mają pole `ruleset: {id, sha256}`, tak samo jak odpowiedź
+`analizator evtx-rules` i odpowiadający jej wpis audytu. Po zastosowaniu reguł przez
+`scan --evtx-rules` ten sam identyfikator i skrót są w wyniku JSON i audycie
+`scan_done` jako `evtx_ruleset`. Pole `rules_sha256` polecenia `evtx-rules`
+pozostaje dostępne dla dotychczasowych odbiorców.
+
+Identyfikator `evtx-sha256:…` odnosi się do efektywnego zestawu załadowanych reguł:
+skrót powstaje z posortowanych odcisków reguł obliczonych przez moduł ładujący.
+Nie jest sumą bajtów katalogu ani identyfikatorem konkretnego uruchomienia.
+Reguły pominięte nie są częścią zestawu; informacje o nich mają własne liczniki.
+Zmiana nazwy pliku lub formatowania bez zmiany załadowanych reguł nie zmienia skrótu.
+
+Przy ponownym dopasowaniu to samo trafienie zachowuje zestaw, z którym zapisano je
+po raz pierwszy. Nowe trafienia oznaczane są bieżącym zestawem, a każde uruchomienie
+zachowuje własny wpis audytu. Wyników starszych wersji bez pola `ruleset` nie
+uzupełniamy na podstawie dzisiejszych plików.
+
 ## Powody pomijania reguł EVTX
 
 `analizator evtx-rules` zwraca `skipped_categories_schema: 1` i liczniki

@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import sys
+from dataclasses import replace
 from typing import Any
 
 from analizator.commands import EXIT_INTEGRITY, EXIT_OK, EXIT_PARTIAL
@@ -29,9 +30,14 @@ def apply_rules(case: Any, pack: Any, root: str) -> dict[str, Any]:
     from analizator.detect.evtx_rules import SKIP_SCHEMA_VERSION
 
     digest = hashlib.sha256("".join(sorted(pack.fingerprints)).encode()).hexdigest()
-    stats = case.db.store_evtx_rules(pack.match(case.db.iter_evtx())) if pack.counts else {}
+    # Identify the effective set, not the mutable path from which it was loaded.
+    # This annotation is not part of a hit's deduplication key: a repeated hit
+    # retains the ruleset that first produced its saved record.
+    ruleset = {"id": f"evtx-sha256:{digest}", "sha256": digest}
+    matches = (replace(hit, data={**hit.data, "ruleset": ruleset}) for hit in pack.match(case.db.iter_evtx()))
+    stats = case.db.store_evtx_rules(matches) if pack.counts else {}
     summary = {"rules": dict(pack.counts), "skipped": len(pack.skipped), "stored": sum(stats.values()),
-               "by_severity": dict(stats), "rules_sha256": digest,
+               "by_severity": dict(stats), "rules_sha256": digest, "ruleset": ruleset,
                "skipped_categories_schema": SKIP_SCHEMA_VERSION, "skipped_categories": pack.skipped_categories()}
     if pack.diagnostics:
         summary["plan_diagnostics"] = dict(pack.diagnostics)
