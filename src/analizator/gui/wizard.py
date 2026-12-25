@@ -20,8 +20,10 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.commands_fs import printable
+from analizator.gui import case_credentials
 from analizator.gui import wizard_plan as wp
 from analizator.gui.case_tabs import COMMON_ZONES
+from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import is_locked_error
 from analizator.gui.i18n import tr
 from analizator.gui.model import Session, partition_label
@@ -157,8 +159,27 @@ class PartitionPage(Page):
         p.auto_partition, p.partition = False, item.data(ROLE)
         try:
             session, index, volume = self._session(), p.partition, p.volume
-            fs_type = run_open(self, tr("Opening partition"), lambda: session.open_partition(index, volume),
-                               self.timings.append)
+
+            def check_partition() -> str:
+                return session.open_partition(index, volume)
+
+            try:
+                fs_type = run_open(self, tr("Opening partition"), check_partition, self.timings.append)
+            except ERRORS as exc:
+                if ("BitLocker volume is locked" not in str(exc) or p.new_case or p.source != "case"
+                        or (store := case_credentials.macos_keychain()) is None):
+                    raise
+                actual, info = run_open(self, tr("Reading BitLocker metadata"),
+                                        lambda: session.bitlocker_metadata(index), self.timings.append)
+                target = case_credentials.scope(CaseView(p.case), p.image, session.img, actual, info)
+                if target is None or (saved := case_credentials.load(store, target)) is None:
+                    raise
+                # MainWindow resolves the key again at open time; do not forward it in the wizard plan.
+                session.unlock, session.key_id = saved.pair(), saved.key_id
+                try:
+                    fs_type = run_open(self, tr("Opening partition"), check_partition, self.timings.append)
+                finally:
+                    session.unlock = session.key_id = None
         except ERRORS as exc:
             self.plan.locked = str(exc) if is_locked_error(str(exc)) else ""
             raise ValueError(self._hint(exc)) from exc
