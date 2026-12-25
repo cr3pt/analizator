@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analizator.artifacts.ntfs_badclus import is_badclus
 from analizator.commands_fs import printable
 from analizator.gui.dump_view import FIRST_CHUNK, DumpView, FileBytes, plain, viewer
 from analizator.gui.i18n import tr
@@ -102,6 +103,7 @@ class FileTabs(QTabWidget):
         self.session: Session | None = None
         self.path: str | None = None
         self.is_file = False
+        self._file_size = 0
         self.header = FileHeader(self)
         self.hex_view = DumpView("hex")
         self.text_pane = TextPane(text_limit)
@@ -111,12 +113,13 @@ class FileTabs(QTabWidget):
                               (self.preview_view, "Preview")):
             self.addTab(widget, tr(title))
         self._previewed: tuple[str, str, int, int, str] | None = None
-        self.currentChanged.connect(lambda _i: self.load_preview())
+        self.currentChanged.connect(self._tab_changed)
         self.preview_view.requested.connect(self.load_preview)
         self.preview_view.browse.connect(self.load_preview)
 
     def clear(self) -> None:
         self.session, self.path, self.is_file = None, None, False
+        self._file_size = 0
         self.header.set_path("")
         self.hex_view.clear()
         self.text_pane.clear()
@@ -134,11 +137,32 @@ class FileTabs(QTabWidget):
             self.meta_view.setPlainText(format_meta(meta))
             self.is_file = (kind or meta.get("kind")) == "file"
             if self.is_file:
-                src = FileBytes(lambda off, n: session.preview(path, off, n), int(meta.get("size") or 0))
-                self.hex_view.set_source(src)
-                self.text_pane.set_source(src)
+                self._file_size = int(meta.get("size") or 0)
+                if is_badclus(path, getattr(session, "fs_type", "")):
+                    # The automatic view reads the registry, not the stream's logical contents.
+                    self.setCurrentWidget(self.preview_view)
+                else:
+                    self._load_raw()
         except ERRORS as exc:
             self.meta_view.setPlainText(printable(str(exc)))
+        self.load_preview()
+
+    def _load_raw(self) -> None:
+        session, path = self.session, self.path
+        if session is None or path is None or self.hex_view.src is not None or not self.is_file:
+            return
+        src = FileBytes(lambda off, n: session.preview(path, off, n), self._file_size)
+        self.hex_view.set_source(src)
+        self.text_pane.set_source(src)
+
+    def _tab_changed(self, _index: int) -> None:
+        if self.currentWidget() in (self.hex_view, self.text_pane):
+            try:
+                self._load_raw()
+            except ERRORS as exc:
+                self.hex_view.clear(printable(str(exc)))
+                self.text_pane.clear()
+                self.text_pane.text_view.setPlainText(printable(str(exc)))
         self.load_preview()
 
     def load_preview(self, plugin: str = "auto", page: int = 0, offset: int = 0, query: str = "") -> None:
@@ -154,6 +178,15 @@ class FileTabs(QTabWidget):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             result = self.session.safe_preview(path, plugin, page, offset, query)
+            if plugin == "auto" and is_badclus(path, getattr(self.session, "fs_type", "")):
+                for block in result.blocks:
+                    if block["type"] == "properties" and block.get("title") == "NTFS bad-cluster registry":
+                        block["title"] = tr("NTFS bad-cluster registry")
+                        block["items"] = [[tr(key), tr(value) if key == "Status" else value]
+                                          for key, value in block["items"]]
+                    elif block["type"] == "text" and block.get("title") == "Scope":
+                        block["title"] = tr("Scope")
+                        block["text"] = tr("BADCLUS_LOGICAL_SIZE")
             self.preview_view.show_preview(result)
             self.preview_view.select_plugin(plugin)
             if fmt := mail_format(result, path):

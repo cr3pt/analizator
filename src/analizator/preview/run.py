@@ -9,8 +9,9 @@ import json
 from collections.abc import Callable
 from typing import Any
 
+from analizator.artifacts.ntfs_badclus import is_badclus, summarize_bad_clusters
 from analizator.contracts.types import Artifact
-from analizator.preview.blocks import MAX_BLOCKS, MAX_OUTPUT, Block
+from analizator.preview.blocks import MAX_BLOCKS, MAX_OUTPUT, Block, properties, text
 from analizator.preview.plugin import HEAD, REGISTRY, Options, PreviewError, Source, choose, load
 
 MODULE = "preview"
@@ -120,6 +121,23 @@ def emit(blocks: list[Block], path: str, send: Callable[[Artifact], None]) -> No
 
 def run_preview(fs: Any, path: str, plugin: str, page: int, max_bytes: int,
                 send: Callable[[Artifact], None], offset: int = 0, query: str = "") -> None:
+    if plugin == "auto" and is_badclus(path, getattr(fs, "fs_type", "")):
+        blocks: list[Block] = [{"type": "plugin", "name": "", "choices": []}]
+        fields: list[tuple[str, Any]]
+        try:
+            result = summarize_bad_clusters(fs)
+        except (OSError, ValueError, LookupError) as exc:
+            fields = [("Status", "Bad-cluster map unavailable"), ("Reason", str(exc))]
+        else:
+            fields = [("Logical stream size (bytes)", result.logical_bytes),
+                      ("Cluster size (bytes)", result.cluster_bytes),
+                      ("Clusters marked bad in NTFS", result.marked_clusters),
+                      ("Bytes covered by marked clusters", result.marked_bytes)]
+        blocks.append(properties("NTFS bad-cluster registry", fields))
+        blocks.append(text("Scope", "This is the NTFS registry, not a media health test or an E01 acquisition "
+                           "error count. A sparse logical size is not the amount of damaged data."))
+        emit(blocks, path, send)
+        return
     e = fs.stat(path)
     if e.kind != "file":
         raise PreviewError(f"{path}: not a regular file")

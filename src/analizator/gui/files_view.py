@@ -10,8 +10,10 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
+    QHeaderView,
     QInputDialog,
     QLineEdit,
     QPushButton,
@@ -22,8 +24,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analizator.artifacts.ntfs_badclus import is_badclus
+from analizator.gui.case_panel import label
 from analizator.gui.datefilter_bar import DateFilterBar
 from analizator.gui.file_tabs import ERRORS, FileTabs, mail_format
+from analizator.gui.filter_popup import evidence_tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.inspect_tools import enable_copy
 from analizator.gui.model import Session, human_size
@@ -35,6 +40,8 @@ __all__ = ["ERRORS", "FilesView", "mail_format"]
 PATH_ROLE = Qt.ItemDataRole.UserRole
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1
 TIMES_ROLE = Qt.ItemDataRole.UserRole + 2
+FULL_TEXT_ROLE = Qt.ItemDataRole.UserRole + 3
+EXTRA_COLUMNS = (2, 4, 5, 6)
 TREE_HEADERS = ("Name", "Size", "Created", "Modified", "Accessed", "Changed", "Flags")
 FOUND_COLUMNS = [("path", "Path"), ("size", "Size"), ("created", "Created"), ("modified", "Modified"),
                  ("accessed", "Accessed"), ("changed", "Changed"), ("flags", "Flags")]
@@ -52,12 +59,14 @@ class FilesView(QSplitter):
         self.session: Session | None = None
         self.hidden: set[str] = set()  # known-good paths not shown (View > Hide known files)
         self.tree = QTreeWidget()
+        self.tree.setObjectName("fileBrowserTree")
+        self.tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.tree.setHeaderLabels([tr(h) for h in TREE_HEADERS])
         self.filters: dict[int, str] = {}
         self.tree.header().setSectionsClickable(True)
         self.tree.header().sectionClicked.connect(self.filter_column)
         self.tree.header().setToolTip(tr("Click a column to filter. Clear the text to reset."))
-        enable_copy(self.tree)
+        enable_copy(self.tree, FULL_TEXT_ROLE)
         self.dates = DateFilterBar(lambda: self.session.tz if self.session else None)
         self.dates.changed.connect(self.apply_dates)
         find = QPushButton(tr("Find in whole volume"))
@@ -81,7 +90,8 @@ class FilesView(QSplitter):
         left.addWidget(self.hits)
         pane = QWidget()
         box = QVBoxLayout(pane)
-        box.setContentsMargins(0, 0, 0, 0)
+        box.setContentsMargins(10, 8, 8, 8)
+        box.setSpacing(6)
         self.query = QLineEdit()
         self.query.setClearButtonEnabled(True)
         self.query.setPlaceholderText(tr("Search volume"))
@@ -98,6 +108,19 @@ class FilesView(QSplitter):
             bar.addWidget(widget)
         box.addLayout(bar)
         box.addWidget(self.dates)
+        summary = QHBoxLayout()
+        self.tree_summary = label(tr("File structure"), "heading", wrap=False)
+        self.tree_zone = label("", "muted", wrap=False)
+        self.details_toggle = QCheckBox(tr("More columns"))
+        self.details_toggle.toggled.connect(self._details)
+        summary.addWidget(self.tree_summary)
+        summary.addWidget(self.tree_zone)
+        summary.addStretch(1)
+        summary.addWidget(self.details_toggle)
+        box.addLayout(summary)
+        self.ntfs_note = label("", "muted")
+        self.ntfs_note.hide()
+        box.addWidget(self.ntfs_note)
         box.addWidget(left, 1)
         self.tabs = FileTabs()
         self.hex_view, self.meta_view = self.tabs.hex_view, self.tabs.meta_view
@@ -107,22 +130,45 @@ class FilesView(QSplitter):
         self.tree.setAlternatingRowColors(True)
         self.tree.setUniformRowHeights(True)
         self.tree.setToolTip(tr("Double click a file to preview it in a new window"))
-        for col, width in enumerate((300, 90, 170, 170, 170, 170)):
-            self.tree.setColumnWidth(col, width)
+        header = self.tree.header()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        metrics = self.tree.fontMetrics()
+        date_width = metrics.horizontalAdvance("2000-00-00 00:00:00") + 24
+        size_width = max(metrics.horizontalAdvance("999.9 GiB"), metrics.horizontalAdvance(tr("Size"))) + 24
+        for col in range(1, len(TREE_HEADERS)):
+            self.tree.setColumnWidth(col, size_width if col == 1 else date_width)
+        self._details(False)
         self.addWidget(pane)
         right = QWidget()
         preview = QVBoxLayout(right)
-        preview.setContentsMargins(0, 0, 0, 0)
+        preview.setContentsMargins(8, 8, 10, 8)
+        preview.setSpacing(6)
         preview.addWidget(self.tabs.header)
         preview.addWidget(self.tabs)
         self.addWidget(right)
-        self.setSizes([620, 480])
+        self.setStretchFactor(0, 3)
+        self.setStretchFactor(1, 2)
+        self.setSizes([660, 440])
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._context_menu)
         self.tree.itemExpanded.connect(self._expand)
         self.tree.currentItemChanged.connect(self._select)
         self.tree.itemDoubleClicked.connect(self._double_click)
         self.tabs.mail_found.connect(self.mail_found)
+
+    def _details(self, expanded: bool) -> None:
+        for column in EXTRA_COLUMNS:
+            # A hidden active filter makes a partial listing look complete.
+            self.tree.setColumnHidden(column, not expanded and column not in self.filters)
+
+    @staticmethod
+    def _tree_cell(item: QTreeWidgetItem, column: int) -> str:
+        value = item.data(column, FULL_TEXT_ROLE)
+        return value if isinstance(value, str) else item.text(column)
+
+    def _badclus(self, path: str) -> bool:
+        return bool(self.session and is_badclus(path, getattr(self.session, "fs_type", "")))
 
     @property
     def _previewed(self) -> tuple[str, str, int, int, str] | None:
@@ -139,7 +185,9 @@ class FilesView(QSplitter):
         self.tree.setCurrentItem(item)
         menu = QMenu(self.tree)
         menu.addAction(tr("Copy path"), lambda: QApplication.clipboard().setText(item.data(0, PATH_ROLE)))
-        menu.addAction(tr("Copy cell"), lambda: QApplication.clipboard().setText(item.text(self.tree.columnAt(pos.x()))))
+        column = self.tree.columnAt(pos.x())
+        if column >= 0:
+            menu.addAction(tr("Copy cell"), lambda: QApplication.clipboard().setText(self._tree_cell(item, column)))
         menu.addAction(tr("Export..."), self.export_requested.emit)
         menu.addAction(tr("Hash list..."), self.hashlist_requested.emit)
         menu.exec(self.tree.viewport().mapToGlobal(pos))
@@ -191,15 +239,18 @@ class FilesView(QSplitter):
         else:
             self.filters.pop(column, None)
         self.tree.headerItem().setText(column, tr(TREE_HEADERS[column]) + (" ▼" if text else ""))
+        self._details(self.details_toggle.isChecked())
         self.apply_dates()
 
     def _visible(self, item: QTreeWidgetItem) -> bool:
         directory = item.data(0, KIND_ROLE) == "dir"
         return (self._date_visible(item.data(0, PATH_ROLE), directory, item.data(0, TIMES_ROLE))
-                and (directory or all(q.casefold() in item.text(i).casefold() for i, q in self.filters.items())))
+                and (directory or all(q.casefold() in self._tree_cell(item, i).casefold() for i, q in self.filters.items())))
 
     def show_root(self, session: Session) -> None:
         self.session = session
+        self.tree_zone.setText(session.tz or "UTC")
+        self.ntfs_note.hide()
         self.hits.hide()
         self.hits.set_rows([])
         self.tabs.clear()
@@ -224,6 +275,8 @@ class FilesView(QSplitter):
 
     def clear(self) -> None:
         self.session = None
+        self.tree_zone.clear()
+        self.ntfs_note.hide()
         self.hits.hide()
         self.hits.set_rows([])
         self.tree.clear()
@@ -269,7 +322,17 @@ class FilesView(QSplitter):
             if row.path in self.hidden:
                 continue
             m, a, c, b = (("" if ns is None else to_iso(ns, tz)) for ns in row.times)
-            item = QTreeWidgetItem([row.name, human_size(row.size), b, m, a, c, row.flags])
+            dates = (b, m, a, c)
+            item = QTreeWidgetItem([row.name, human_size(row.size),
+                                    *(value.split(".", 1)[0].replace("T", " ") for value in dates), row.flags])
+            for col, value in enumerate(dates, 2):
+                if value:
+                    item.setData(col, FULL_TEXT_ROLE, value)
+                    item.setToolTip(col, value)
+            item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            if self._badclus(row.path):
+                item.setToolTip(1, tr("Logical stream size, not the size of bad clusters"))
+            item.setToolTip(0, evidence_tooltip(row.path))
             item.setData(0, PATH_ROLE, row.path)
             item.setData(0, KIND_ROLE, row.kind)
             item.setData(0, TIMES_ROLE, row.ns())
@@ -279,7 +342,7 @@ class FilesView(QSplitter):
             if kind in colors:
                 dark = self.tree.palette().base().color().lightness() < 128
                 item.setForeground(0, QColor(colors[kind][int(dark)]))
-                item.setToolTip(0, tr(kind))
+                item.setToolTip(0, evidence_tooltip(row.path + "\n" + tr(kind)))
             if row.is_dir and "deleted" not in row.flags:
                 item.addChild(QTreeWidgetItem(["..."]))
             if parent is None:
@@ -377,9 +440,13 @@ class FilesView(QSplitter):
 
     def _select(self, current: QTreeWidgetItem | None, _previous: QTreeWidgetItem | None = None) -> None:
         self.tabs.clear()
-        if current is None or self.session is None or current.data(0, PATH_ROLE) is None:
+        self.ntfs_note.hide()
+        if current is None or self.session is None or (path := current.data(0, PATH_ROLE)) is None:
             return
-        self.tabs.show_file(self.session, current.data(0, PATH_ROLE), current.data(0, KIND_ROLE))
+        if self._badclus(path):
+            self.ntfs_note.setText(tr("BADCLUS_LOGICAL_SIZE"))
+            self.ntfs_note.show()
+        self.tabs.show_file(self.session, path, current.data(0, KIND_ROLE))
 
     # -- preview windows (T-062) ----------------------------------------------------------------
     def _double_click(self, item: QTreeWidgetItem, _column: int) -> None:

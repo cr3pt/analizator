@@ -50,6 +50,8 @@ QTreeView:focus, QTableView:focus, QListView:focus, QPlainTextEdit:focus,
 QLineEdit:focus { border: 1px solid %(focus)s; }
 QHeaderView::section { background: %(header)s; padding: 5px 8px; font-weight: bold; border: none;
     border-right: 1px solid %(border)s; border-bottom: 1px solid %(border)s; }
+QTreeWidget#fileBrowserTree::item { padding: 3px 4px; }
+QTreeWidget#fileBrowserTree QHeaderView::section { border-right: none; }
 QSplitter::handle { background: %(border)s; }
 QSplitter::handle:horizontal { width: 3px; }
 QSplitter::handle:vertical { height: 3px; }
