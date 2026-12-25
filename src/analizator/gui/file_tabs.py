@@ -98,8 +98,10 @@ class TextPane(QWidget):
 class FileTabs(QTabWidget):
     mail_found = Signal(str, str)  # (path, store format): a previewed file is a mailbox (T-055c)
 
-    def __init__(self, text_limit: int = FIRST_CHUNK, parent: QWidget | None = None) -> None:
+    def __init__(self, text_limit: int = FIRST_CHUNK, parent: QWidget | None = None,
+                 *, preview_first: bool = False) -> None:
         super().__init__(parent)
+        self._preview_first = preview_first
         self.session: Session | None = None
         self.path: str | None = None
         self.is_file = False
@@ -109,8 +111,9 @@ class FileTabs(QTabWidget):
         self.text_pane = TextPane(text_limit)
         self.meta_view = viewer()
         self.preview_view = PreviewView()  # safe preview (T-044): loaded only while its tab is shown
-        for widget, title in ((self.hex_view, "Hex"), (self.text_pane, "Text"), (self.meta_view, "Metadata"),
-                              (self.preview_view, "Preview")):
+        pages = ((self.hex_view, "Hex"), (self.text_pane, "Text"), (self.meta_view, "Metadata"),
+                 (self.preview_view, "Preview"))
+        for widget, title in reversed(pages) if preview_first else pages:
             self.addTab(widget, tr(title))
         self._previewed: tuple[str, str, int, int, str] | None = None
         self.currentChanged.connect(self._tab_changed)
@@ -141,7 +144,7 @@ class FileTabs(QTabWidget):
                 if is_badclus(path, getattr(session, "fs_type", "")):
                     # The automatic view reads the registry, not the stream's logical contents.
                     self.setCurrentWidget(self.preview_view)
-                else:
+                elif not self._preview_first or self.currentWidget() in (self.hex_view, self.text_pane):
                     self._load_raw()
         except ERRORS as exc:
             self.meta_view.setPlainText(printable(str(exc)))

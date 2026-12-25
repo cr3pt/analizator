@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QVBoxLayout,
     QWidget,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from analizator.commands_fs import printable
 from analizator.gui.dump_view import CHUNK, ROW, plain
+from analizator.gui.filter_popup import evidence_tooltip
 from analizator.gui.i18n import tr
 
 
@@ -76,15 +78,40 @@ class PreviewTable(QTableWidget):
                                        for col, query in self.filters.items()))
 
 
+class EvidenceLine(QLabel):
+    """Single line with a plain, accessible full value; neither names nor paths force pane width."""
+
+    def __init__(self, role: str = "") -> None:
+        super().__init__()
+        self._full_text = ""
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        if role:
+            self.setProperty("role", role)
+
+    def set_value(self, text: str, *, tooltip: str | None = None) -> None:
+        self._full_text = printable(text)
+        self.setAccessibleName(self._full_text)
+        self.setToolTip(evidence_tooltip(printable(tooltip if tooltip is not None else text)) if text else "")
+        self._elide()
+
+    def _elide(self) -> None:
+        self.setText(self.fontMetrics().elidedText(self._full_text, Qt.TextElideMode.ElideMiddle,
+                                                  self.contentsRect().width()))
+
+    def resizeEvent(self, event: Any) -> None:  # noqa: N802 - Qt
+        super().resizeEvent(event)
+        self._elide()
+
+
 class FileHeader(QWidget):
     """Both the docked preview and detached windows use the same search controls."""
 
     def __init__(self, tabs: Any) -> None:
         super().__init__()
         self.tabs = tabs
-        self.title = plain()
-        self.title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.title.setWordWrap(True)
+        self.title = EvidenceLine("heading")
+        self.location = EvidenceLine("muted")
         self.query = QLineEdit()
         self.query.setClearButtonEnabled(True)
         self.query.setPlaceholderText(tr("Find in preview"))
@@ -98,6 +125,7 @@ class FileHeader(QWidget):
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.addWidget(self.title)
+        box.addWidget(self.location)
         box.addLayout(bar)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -107,7 +135,7 @@ class FileHeader(QWidget):
         self.query.textChanged.connect(self.reset)
         self.mode.currentIndexChanged.connect(self.reset)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Find), self, self.focus_query)
-        self.reset()
+        self.set_path("")
 
     def focus_query(self) -> None:
         self.query.setFocus()
@@ -122,7 +150,9 @@ class FileHeader(QWidget):
 
     def set_path(self, path: str) -> None:
         self.reset()
-        self.title.setText(printable(path.rsplit("/", 1)[-1] + " — " + path) if path else "")
+        self.title.set_value((path.rsplit("/", 1)[-1] or path) if path else tr("No file selected"))
+        self.location.set_value(path)
+        self.location.setVisible(bool(path))
 
     def find_next(self) -> None:
         if self.timer.isActive():

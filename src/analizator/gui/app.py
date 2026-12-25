@@ -690,7 +690,8 @@ class MainWindow(QMainWindow):
             except ERRORS as exc:
                 self._log(f"Index: {exc}")
             known_view.refresh(self, repopulate=False)
-            self.files.show_root(self.session)
+            snapshot_label = self.snapshot.currentText() if self.snapshot.currentData() else ""
+            self.files.show_root(self.session, volume=self.volume.value(), snapshot=snapshot_label)
             if self.session.catalog:
                 try:
                     self.documents.restore_hits(self.session.catalog)

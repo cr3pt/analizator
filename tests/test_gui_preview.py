@@ -1,6 +1,7 @@
 """Offscreen test of the safe preview tab (T-044a)."""
 import io
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,6 +13,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit, QTableWidget
 
 from analizator import commands_fs
 from analizator.contracts.types import FileEntry
+from analizator.gui import model
 from analizator.gui.app import MainWindow
 
 pytestmark = pytest.mark.integration
@@ -64,6 +66,8 @@ class FakeFs:
 @pytest.fixture
 def win(tmp_path, monkeypatch):
     QApplication.instance() or QApplication([])
+    # Synthetic filesystem fixture: no native worker is needed for the empty image's partition list.
+    monkeypatch.setattr(model, "scan_partitions", lambda _: SimpleNamespace(partitions=()))
     monkeypatch.setattr(commands_fs, "FS_FACTORY", lambda img, part: FakeFs())
     monkeypatch.setattr(commands_fs, "USE_WORKER", False)
     img = tmp_path / "blank.dd"
@@ -84,6 +88,8 @@ def select(win, name):
 
 def test_preview_tab_is_lazy_and_plain(win):
     fv = win.files
+    assert fv.tabs.currentWidget() is fv.preview_view
+    fv.tabs.setCurrentWidget(fv.hex_view)
     select(win, "a.txt")
     assert fv._previewed is None  # not loaded while another tab is shown
     fv.tabs.setCurrentWidget(fv.preview_view)

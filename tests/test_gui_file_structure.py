@@ -139,7 +139,10 @@ def test_narrow_file_list_gives_preview_space_without_changing_selection(monkeyp
         win.compact_button.click()
         app.processEvents()
         assert win.compact_button.arrowType() == Qt.ArrowType.LeftArrow
-        assert not win.search_bar.isHidden() and not win.dates.isHidden()
+        assert not win.search_bar.isHidden() and win.dates.isHidden()
+        assert win.filters_button.text() == tr("Filters • active")
+        win.filters_button.click()
+        assert not win.dates.isHidden()
         assert not win.tree.isColumnHidden(3)
         assert win.current_path() == "/report.txt" and win.filters == {3: "2025"}
         assert abs(win.sizes()[0] - before[0]) <= 3
@@ -169,5 +172,55 @@ def test_case_dock_restores_from_toolbar_after_collapsing(tmp_path):
         assert win.case_dock.isHidden() and win.case_panel_action.isEnabled()
         win.case_panel_action.trigger()
         assert win.case_dock.isVisible() and win.case_panel_action.isChecked()
+    finally:
+        win.close()
+
+
+def test_workspace_identifies_open_image_partition_and_selection(monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QTextDocument
+
+    app = QApplication.instance() or QApplication([])
+    win = FilesView()
+    win.resize(1150, 675)
+    folder = Row("docs", "/docs", "dir", 0, "", "", 1)
+    item = Row("a.txt", "/docs/a.txt", "file", 12, "", "", 2)
+    session = SimpleNamespace(
+        image_path="/media/evidence/<tag>" + "x" * 250 + ".E01",
+        partition_index=9, tz=None, fs_type="ntfs", reference=lambda: (None, ""),
+        children=lambda path: [folder] if path == "/" else [item],
+        metadata=lambda path: {"kind": "dir" if path == "/docs" else "file", "size": 12},
+    )
+    try:
+        from analizator.preview.validate import Preview
+
+        monkeypatch.setattr(win.tabs.preview_view, "show_preview", lambda *_: None)
+        session.safe_preview = lambda *_: Preview()
+        win.show()
+        win.show_root(session, snapshot="VSS 2")
+        app.processEvents()
+        assert win.source.textFormat() == Qt.TextFormat.PlainText
+        assert "<tag>" not in win.source.toolTip()
+        document = QTextDocument()
+        document.setHtml(win.source.toolTip())
+        assert document.toPlainText() == session.image_path
+        assert win.width() == 1150
+        assert tr("Partition {}").format(9) in win.source_scope.accessibleName()
+        assert "VSS 2" in win.source_scope.accessibleName()
+        assert win.dates.isHidden()
+        assert win.reveal("/docs/a.txt")
+        assert win.location.accessibleName() == tr("Folder: {}").format("/docs")
+        assert win.tabs.header.title.accessibleName() == "a.txt"
+        assert win.tabs.header.location.accessibleName() == "/docs/a.txt"
+        assert win.tabs.currentWidget() is win.tabs.preview_view
+        assert win.hex_view.src is None
+
+        win.set_hidden({"/irrelevant"})
+        assert win.tabs.path == "/docs/a.txt"
+        assert "VSS 2" in win.source_scope.accessibleName()
+        win.clear()
+        assert win.source_scope.isHidden()
+        assert win.tabs.header.location.isHidden()
+        assert win.source.accessibleName() == tr("No volume open")
     finally:
         win.close()
