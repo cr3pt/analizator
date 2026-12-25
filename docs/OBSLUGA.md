@@ -111,6 +111,14 @@ są trzy wzajemnie wykluczające się opcje:
 
 Wybrany tryb widać też w podsumowaniu przed uruchomieniem.
 
+### Okno postępu skanów
+
+Otwórz **Widok → Postęp skanów** albo kliknij **Postęp** na pasku obok
+bieżącego skanu. Okno pokazuje czas, aktualny etap i przebieg skanów dysku
+oraz pamięci w tej sesji. Możesz je zamknąć i otworzyć ponownie bez
+przerywania pracy; zatrzymanie skanu nadal wymaga osobnego przycisku
+**Anuluj**. Po zakończeniu aplikacji historia tego okna nie jest zapisywana.
+
 ### Skanowanie wstępne z NSRL
 
 W oknie **Skanuj** wybierz bazę skrótów (np. zainstalowaną NSRL) i zaznacz

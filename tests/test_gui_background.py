@@ -164,3 +164,58 @@ def test_failed_disk_scan_keeps_details_after_popup(qapp, monkeypatch, tmp_path)
         assert details == ["error: scan could not open the volume"]
     finally:
         win.close()
+
+
+def test_scan_progress_window_can_close_and_reopen_while_scan_runs(qapp, noindex_dir):
+    class Staged(jobs.Job):
+        def argv(self):
+            return [
+                sys.executable, "-c",
+                "import time; print('progress: preliminary: hash database', flush=True); "
+                "time.sleep(0.5); print('progress: 0 artifacts (hashes · 1 entries)', flush=True); "
+                "print('progress: 0 artifacts (hashes · 2 entries)', flush=True); "
+                "time.sleep(0.5); print('progress: preliminary: recognized files', flush=True); "
+                "print('fs_type=raw artifacts=7 errors=2', flush=True)",
+            ]
+
+    win = MainWindow()
+    try:
+        assert win.new_case(str(noindex_dir))
+        win.run_background(Staged("Scan disk.dd", ("scan", "--preliminary")))
+        assert win.scan_job.running
+        win.scan_status.progress_btn.click()
+        QCoreApplication.processEvents()
+        dialog = win.scan_progress
+        assert dialog.isVisible() and not dialog.isModal()
+        dialog.close()
+        assert not dialog.isVisible() and win.scan_job.running
+        deadline = time.monotonic() + 10
+        while win.scan_job.running and not dialog._history[0].stages and time.monotonic() < deadline:
+            QCoreApplication.processEvents()
+            time.sleep(0.01)
+        view = next(a.menu() for a in win.menuBar().actions() if a.text() == "&View")
+        next(a for a in view.actions() if a.text() == "Scan progress").trigger()
+        QCoreApplication.processEvents()
+        assert dialog.isVisible()
+        assert dialog.table.item(0, 0).text() == "Scan disk.dd"
+        assert "hash database" in dialog.steps.toPlainText()
+        dialog.close()
+        wait(win.scan_job)
+        assert win.scan_job.code == 0
+        win.show_scan_progress()
+        assert dialog.table.item(0, 1).text() == "partial results"
+        assert "7 artifacts" in dialog.summary.text()
+        assert dialog.steps.toPlainText().count("preliminary: hash database · 2") == 1
+        assert "hash database · 1" not in dialog.steps.toPlainText()
+        assert "recognized files" in dialog.steps.toPlainText()
+        assert dialog.bar.isHidden()
+
+        win.run_background(Slow("Scan second.dd", ("scan",)))
+        wait(win.scan_job)
+        assert dialog.table.rowCount() == 2
+        assert dialog.table.item(0, 1).text() == "done"
+        assert dialog.table.item(1, 0).text() == "Scan disk.dd"
+        dialog.table.selectRow(1)
+        assert "partial results" in dialog.summary.text()
+    finally:
+        win.close()

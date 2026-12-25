@@ -86,6 +86,7 @@ from analizator.gui.model import Session, partition_label
 from analizator.gui.open_task import OpenCancelled, run_open
 from analizator.gui.partition_dialog import PartitionDialog
 from analizator.gui.scan_dialog import ScanDialog
+from analizator.gui.scan_progress import ScanProgressWindow
 from analizator.gui.tables import FilterTable
 from analizator.imageio import sniff
 from analizator.isolated import media_digests
@@ -153,6 +154,8 @@ class MainWindow(QMainWindow):
         self.scan_job: BackgroundJob | None = None
         self.scan_case: Path | None = None
         self.scan_status = ScanStatus()
+        self.scan_progress = ScanProgressWindow(self)
+        self.scan_status.progress_btn.clicked.connect(self.show_scan_progress)
         self.scan_status.show_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.artifacts))
         self.statusBar().addPermanentWidget(self.scan_status)
         self.statusBar().addPermanentWidget(label(tr("STATUS_READONLY"), "muted", wrap=False))
@@ -1037,6 +1040,9 @@ class MainWindow(QMainWindow):
 
         return convert_image(self, out, whole)
 
+    def show_scan_progress(self) -> None:
+        self.scan_progress.open_window()
+
     def run_background(self, job: jobs.Job, then: Callable[[int], object] | None = None, *,
                        intercept: Callable[[BackgroundJob, int], bool] | None = None) -> int:
         """One case-writing job at a time in the background (scan, memory scan, correlate)."""
@@ -1048,6 +1054,7 @@ class MainWindow(QMainWindow):
         bg = self.scan_job = BackgroundJob(self, job)
         self.scan_case = self.case.dir
         self.scan_status.watch(bg)
+        self.scan_progress.track(bg)
         if job.args[:1] == ("scan",) and "--preliminary" in job.args:
             def show_preliminary(text: str) -> None:
                 if (text == "preliminary: recognized files" and self.scan_job is bg
@@ -1078,6 +1085,7 @@ class MainWindow(QMainWindow):
             self._log(line)
         self._log(f"exit {code}\n")
         if intercept is not None and intercept(bg, code):
+            self.scan_progress.end(bg, "Scan retried")
             return
         same_case = self.case is not None and self.case.dir == self.scan_case
         if same_case:
@@ -1103,9 +1111,11 @@ class MainWindow(QMainWindow):
             if import_text:
                 found = f" ({tr('summary in Log')})"
             self.scan_status.ended(f"{tr(title)}: {label}{found}", same_case, details)
+            self.scan_progress.end(bg, "partial results" if count else "done", f"{label}{found}")
             if import_text:
                 self.scan_status.text.setToolTip(import_text)
         elif code == runner.CANCELLED:
+            self.scan_progress.end(bg, "cancelled")
             self.scan_status.ended(f"{title}: {tr('cancelled')}", False)
         else:
             tail = "\n".join(displayed[-15:])
@@ -1113,6 +1123,7 @@ class MainWindow(QMainWindow):
             if disk_scan and same_case:
                 details = tail or tr("The scan did not provide detailed messages.")
             self.scan_status.ended(f"{title}: {tr('failed')} (exit {code})", False, details)
+            self.scan_progress.end(bg, "failed", f"{tr('failed')} (exit {code})")
             saved = self.diagnostic_log.failed_scan(self.scan_case, code)
             if saved:
                 self._log(saved)

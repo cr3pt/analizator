@@ -147,6 +147,8 @@ def _view_menu(win: MainWindow) -> None:
     hide.toggled.connect(lambda on: known_view.set_enabled(win, on))
     menu.addSeparator()
     menu.addAction(win.case_panel_action)
+    progress = menu.addAction(tr("Scan progress"))
+    progress.triggered.connect(win.show_scan_progress)
 
 
 def set_theme(mode: str) -> None:
