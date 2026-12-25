@@ -2,6 +2,58 @@
 Uruchom: `pip install -e ".[dev,fs,e01,gui]"` potem `pytest -m integration -v` (Linux: pakiet e2fsprogs; macOS: `brew install e2fsprogs`).
 Testy same sie pomijaja (skip), gdy brakuje pytsk3/pyewf/PySide6 albo mke2fs/debugfs albo zmiennych srodowiskowych.
 
+## DFIR-51/52/55: co rzeczywiście potwierdza próba
+
+| Rodzaj | Co potwierdza | Czego nie zastępuje |
+| --- | --- | --- |
+| Test jednostkowy / interfejs Qt offscreen | Zachowanie określonej funkcji lub widoku; np. odmowę niebezpiecznej ścieżki | Natywnych okien, workera ani uprawnień systemu |
+| Testowe I/O z prawdziwym dekoderem | Przebieg danych od próbki do wyniku, gdy wejście podaje adapter testowy | Odczytu w izolacji systemowej ani fizycznego nośnika |
+| Natywny worker | Faktyczny odczyt na danym hoście z aktywnym Seatbelt, Landlock/seccomp lub AppContainer | Innego systemu, architektury lub instalacji |
+| Czysta instalacja CLI | Działanie programu z nowo zainstalowanego koła, spoza źródeł | Sprawdzenia wszystkich opcjonalnych silników, natywnego GUI lub producenta obrazu |
+
+### Krótka próba czystej instalacji
+
+Na macOS i Linuksie, w katalogu repozytorium i z dostępnym Pythonem 3.15 oraz
+`uv` (bez `sudo`, Full Disk Access, wyłączania SIP, Gatekeepera ani izolacji):
+
+```sh
+bash scripts/smoke_install.sh python3.15 fs
+```
+
+Skrypt tworzy tymczasowe koło i osobne środowisko, nie zmienia bieżącej
+instalacji. Używa wyłącznie małej, publicznej próbki qcow2/ext2 z repozytorium,
+po sprawdzeniu jej SHA-256. Testuje odczyt i skan przez workera, eksport
+jednego pliku do sprawy `.noindex`, sumę pliku i manifestu, raport JSON,
+audyt i niezmienność próbki. Wymaga rzeczywistej izolacji danej platformy;
+jej błąd przerywa próbę i nie jest pominięciem ani wynikiem pozytywnym.
+Nie pobiera reguł i nie odczytuje dysków użytkownika. Nie używa AppImage,
+starszych spraw, GUI, AD1, E01 ani ClamAV. Praca robocza jest usuwana
+po zakończeniu polecenia.
+
+| Host | Potwierdzone | Poza potwierdzeniem |
+| --- | --- | --- |
+| Linux x86-64, Python 3.15.3 | Budowa koła, instalacja w świeżym środowisku i `--version`; 33 testy instalatora, profilu i ścieżek (5 natywnych Seatbelt pominiętych) | Próba qcow2 zatrzymała się przed odczytem: `landlock_create_ruleset(version)`, errno 38. Nie uruchomiono bez izolacji. |
+| macOS | Próby użytkownika niżej | Współczesny pełny przebieg na czystej instalacji wymaga wyniku natywnego. |
+| Windows 11 / NTFS | Testy jednostkowe zasad ścieżek | Wciąż wymagany natywny scenariusz NTFS (DFIR-54). |
+
+### Stan macOS
+
+- **Potwierdzone osobno:** użytkownik uruchomił aktualizację ClamAV na Macu po
+  poprawkach pakietu i Seatbelt (#319) oraz sprawdził podgląd mapy klastrów
+  NTFS na partycji 9 TechHive (#343). To potwierdza te przypadki, nie pełny
+  skan obrazu ani działanie wersji z bieżącego `main`.
+- **Bieżąca próba czystej instalacji / Seatbelt / eksportu:** środowisko CI
+  przewidziano na macOS arm64; zaliczenie wymaga pełnego przebiegu, nie samego
+  startu workflow lub instalacji. Brak potwierdzonego wyniku bieżącej próby
+  nie jest zaliczeniem DFIR-55.
+- **Osobne próby:** `tests/test_sandbox_macos.py` zawiera testy profilu oraz
+  testy warunkowane `sys.platform == "darwin"`; na Linuksie te drugie są
+  pomijane. `tests/test_mac_samples.py` używa obrazów utworzonych na macOS,
+  ale samo uruchomienie tego testu poza Makiem nie potwierdza działania Seatbelt.
+- Windows/NTFS, Linux/AD1, natywne GUI oraz duża sprawa z małą ilością miejsca
+  pozostają osobnymi scenariuszami. Nie ma próby gotowego AppImage ani
+  wstecznej kompatybilności w uzgodnionym zakresie (DFIR-56/57).
+
 ## T-011v: tests/test_tsk_real.py (ext4 zbudowany z plikow syntetycznych przez `mke2fs -d`)
 - spis plikow, rodzaje (dir/symlink), rozmiary, nazwy UTF-8 zgodne ze stanem wzorcowym; brak bledow walk()
 - mtime/atime = znane sekundy (mke2fs -d zachowuje sekundy, nie nanosekundy); btime (crtime) i ctime obecne
@@ -31,7 +83,7 @@ Na Pythonie 3.15.3 z libewf-python 20260924 sprawdzono wygenerowane segmenty E01
 
 ## T-020c: tests/test_gui_qt.py (PySide6, tryb offscreen)
 `QT_QPA_PLATFORM=offscreen pytest tests/test_gui_qt.py -v`: leniwe rozwijanie drzewa, podglad hex/tekst/metadane, nazwy z sekwencjami sterujacymi, wszystkie QLabel w trybie PlainText, blad otwarcia obrazu bez awarii.
-Nieweryfikowane bez uruchomienia: sam kod app.py (nie byl uruchomiony nigdzie), wyglad, zachowanie na macOS (Retina, natywne dialogi), duze katalogi (UI laduje dzieci w watku glownym).
+Testy offscreen uruchamiają kod `MainWindow`; nie walidują wyglądu Retina, natywnych dialogów macOS ani pracy z dużymi katalogami.
 Reczny test: `analizator gui obraz.dd --case katalog_case.noindex`, wybierz partycje, rozwin katalogi, zaznacz plik, sprawdz karty Hex/Text/Metadata/Artifacts.
 
 ## T-010b: tests/test_apfs_real.py (APFS, opt-in, obraz tworzony na macOS)
