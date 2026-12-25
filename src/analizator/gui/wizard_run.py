@@ -8,6 +8,7 @@ failure; what was done so far stays in the case.
 from __future__ import annotations
 
 from contextlib import nullcontext
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from analizator.gui.case_vault import check_output, prepare_new_case
@@ -39,6 +40,7 @@ def execute(win: MainWindow, plan: Plan) -> bool:
         return False
     finally:
         win.planned_source = None
+        plan.key_file = None
         if plan.unlock and plan.unlock.kind == "recovery" and win.unlocks.get(plan.image) is plan.unlock:
             win.unlocks.pop(plan.image, None)
 
@@ -61,6 +63,9 @@ def _execute(win: MainWindow, plan: Plan, expected: tuple[int, int] | None = Non
         win.tabs.setCurrentWidget(win.files)
         win.status.setText(f"{tr('PREVIEW_ONLY')} · {win.status.text()}")
         return True
+    if not plan.new_case and plan.key_file is not None and plan.key_file.directory == Path(plan.case).resolve():
+        # No password is retained by the plan. The unlocked file is scoped to the current case.
+        win.key_file, plan.key_file = plan.key_file, None
     if expected is not None:
         opened = win.new_case(plan.case, expected_directory=expected)
     else:

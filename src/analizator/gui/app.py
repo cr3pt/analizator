@@ -51,6 +51,9 @@ from analizator.gui import (
 )
 from analizator.gui.background import BackgroundJob, ScanStatus, on_finish
 from analizator.gui.case_fields import ask_new_case
+from analizator.gui.case_key_dialog import open_case_keys
+from analizator.gui.case_key_file import NAME as KEY_FILE_NAME
+from analizator.gui.case_key_file import CaseKeyFile
 from analizator.gui.case_panel import (
     CasePanel,
     EvidenceLocations,
@@ -110,6 +113,8 @@ class MainWindow(QMainWindow):
         self.planned_source: tuple[str, int | None, int] | None = None
         self.unlocks: dict[str, jobs.Unlock] = {}  # image -> password/key, in memory only
         self._session_recovery: dict[int | None, jobs.Unlock] = {}
+        self.key_file: CaseKeyFile | None = None
+        self._key_file_prompted = False
         self.known: set[str] = set()  # known-good (NSRL) paths of the opened filesystem
         self.hide_known = known_view.initial()
         self.files = FilesView()
@@ -217,7 +222,7 @@ class MainWindow(QMainWindow):
 
     def _update_actions(self) -> None:
         self.actions_by_name["interesting"].setEnabled(self.files.session is not None)
-        self.actions_by_name["forget_recovery"].setEnabled(sys.platform == "darwin" and self.case is not None)
+        self.actions_by_name["forget_recovery"].setEnabled(self.case is not None)
         for name in ("index", "add", "tag", "note", "bookmark", "report", "verify", "assistant", "memory"):
             self.actions_by_name[name].setEnabled(self.case is not None)
         for name in ("scan", "timeline", "correlate", "export", "hashlist", "convert"):
@@ -266,6 +271,11 @@ class MainWindow(QMainWindow):
             self._error(str(exc))
             return False
         view_state.save(self)
+        if self.case is None or self.case.dir.resolve() != view.dir.resolve():
+            self._session_recovery.clear()
+            if self.key_file is None or self.key_file.directory != view.dir.resolve():
+                self.key_file = None
+            self._key_file_prompted = self.key_file is not None
         self.documents.reset()
         self.files.clear()
         self.files.dates.clear()
@@ -708,40 +718,54 @@ class MainWindow(QMainWindow):
         except ERRORS:
             return None
 
+    def _case_keys(self, case: CaseView, *, saving: bool = False, explicit: bool = False) -> CaseKeyFile | None:
+        if self.key_file is not None and self.key_file.directory == case.dir.resolve():
+            return self.key_file
+        if not (saving or explicit):
+            if self._key_file_prompted or not os.path.lexists(case.dir / KEY_FILE_NAME):
+                return None
+            self._key_file_prompted = True
+        key_file = open_case_keys(self, case.dir, allow_create=saving)
+        if self.case is case and key_file is not None:
+            self.key_file = key_file
+            self._key_file_prompted = True
+            return key_file
+        return None
+
     def _remember_recovery(self, case: CaseView | None, path: str, session: Session, index: int | None,
                            unlock: jobs.Unlock, previous_scope: case_credentials.Scope | None) -> None:
         if (case is None or self.case is not case or self.session is not session or session.partition_index is None
-                or unlock.from_keychain):
+                or unlock.from_keyfile):
             return
-        store = case_credentials.macos_keychain()
         info = getattr(session.fs, "bitlocker", None)
-        if store is None or not isinstance(info, dict):
+        if not isinstance(info, dict):
             return
         scope = case_credentials.scope(case, path, session.img, session.partition_index, info)
         # Before and after opening must be the same registered evidence/volume/protectors.
         if scope is None or scope != previous_scope or (key := case_credentials.confirmed(scope, unlock, info)) is None:
             return
-        if not ask_yes(self, tr("Remember BitLocker recovery key"), tr("KEYCHAIN_REMEMBER")):
+        if not ask_yes(self, tr("Remember BitLocker recovery key"), tr("CASE_KEYS_REMEMBER")):
             return
-        if (self.case is not case or self.session is not session or
+        store = self._case_keys(case, saving=True)
+        if (store is None or self.case is not case or self.session is not session or
                 case_credentials.scope(case, path, session.img, session.partition_index, info) != scope):
             return
         if not case_credentials.save(store, scope, key):
-            self._error(tr("Could not save the key in Keychain. It remains available for this session only."))
+            self._error(tr("Could not save the file. The recovery key is available in this session only."))
 
     def forget_recovery_key(self) -> None:
         case, session, path = self.case, self.session, self.image
-        store = case_credentials.macos_keychain()
-        if case is None or session is None or path is None or store is None:
+        if case is None or session is None or path is None:
             self._error(tr("Select the BitLocker partition to forget its saved key."))
             return
         scope = self._bitlocker_scope(case, path, session, self.parts.currentData())
         if scope is None or self.case is not case or self.session is not session:
             self._error(tr("No matching BitLocker volume in this case."))
             return
-        if ask_yes(self, tr("Forget saved BitLocker key..."), tr("KEYCHAIN_FORGET")):
-            if not case_credentials.forget(store, scope):
-                self._error(tr("No saved key was removed. Check Keychain Access."))
+        if ask_yes(self, tr("Forget saved BitLocker key..."), tr("CASE_KEYS_FORGET")):
+            store = self._case_keys(case, explicit=True)
+            if store is None or not case_credentials.forget(store, scope):
+                self._error(tr("No saved key was removed."))
             else:
                 message(self, tr("Saved key removed. The current view stays open until you close it."), warning=False)
 
@@ -751,14 +775,14 @@ class MainWindow(QMainWindow):
         index, volume, snap = self.parts.currentData(), self.volume.value(), self.snapshot.currentData()
         cached = self._session_recovery.get(index)
         unlock = cached or self._planned_unlock(path, index)
-        tried_keychain = False
+        tried_keyfile = False
         previous_scope = None
         while True:
             try:
                 session.unlock = unlock.pair() if unlock else None
                 session.key_id = unlock.key_id if unlock else None
-                if (previous_scope is None and unlock and unlock.kind == "recovery" and not unlock.from_keychain
-                        and not cached and case and case_credentials.macos_keychain() is not None):
+                if (previous_scope is None and unlock and unlock.kind == "recovery" and not unlock.from_keyfile
+                        and not cached and case):
                     previous_scope = self._bitlocker_scope(case, path, session, index)
                 fs_type = run_open(self, tr("Opening partition"),
                                    partial(session.open_partition, index, volume, snap, prefetch_root=True), self._log)
@@ -766,13 +790,14 @@ class MainWindow(QMainWindow):
                 why = str(exc)
                 if not is_locked_error(why):
                     raise
-                if not tried_keychain and "BitLocker volume is locked" in why and case:
-                    tried_keychain = True
-                    store = case_credentials.macos_keychain()
-                    if store is not None:
-                        previous_scope = self._bitlocker_scope(case, path, session, index)
-                        if (previous_scope is not None and self.case is case and self.session is session
-                                and (saved := case_credentials.load(store, previous_scope)) is not None):
+                if not tried_keyfile and "BitLocker volume is locked" in why and case:
+                    tried_keyfile = True
+                    previous_scope = self._bitlocker_scope(case, path, session, index)
+                    if previous_scope is not None:
+                        store = self._case_keys(case)
+                        if (store is not None and self.case is case and self.session is session
+                                and (saved := case_credentials.load(store, previous_scope)) is not None
+                                and previous_scope.attachment == stamp(session.img, path)):
                             unlock = saved
                             continue
                 self._session_recovery.pop(index, None)
@@ -1050,6 +1075,8 @@ class MainWindow(QMainWindow):
         view_state.save(self)
         self.documents.stop()
         self.files.close_windows()
+        self.key_file = None
+        self._session_recovery.clear()
         if self.session:
             self.session.close()
         super().closeEvent(event)

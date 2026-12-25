@@ -1,11 +1,7 @@
-"""Case- and volume-scoped BitLocker recovery keys in the macOS login Keychain.
-
-No secret, or copy of a Keychain secret, is written to a case file.
-"""
+"""Match BitLocker recovery records to known evidence in a portable case key file."""
 import json
 import os
 import sqlite3
-import sys
 from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
@@ -14,7 +10,7 @@ from analizator.case_index import digest, stamp
 from analizator.gui.casedata import CaseView
 from analizator.gui.jobs import Unlock
 
-SERVICE = "analizator · BitLocker"
+SERVICE = "case-bitlocker"
 RECOVERY = "recovery password"
 
 
@@ -22,21 +18,6 @@ class Store(Protocol):
     def get_password(self, service: str, username: str) -> str | None: ...
     def set_password(self, service: str, username: str, password: str) -> None: ...
     def delete_password(self, service: str, username: str) -> None: ...
-
-
-def macos_keychain() -> Store | None:
-    if sys.platform != "darwin":
-        return None
-    try:
-        # Never instantiate a user-configured backend: it may be a plaintext file.
-        from keyring.backends.macOS import Keyring
-
-        _ = Keyring.priority
-        backend = Keyring()
-        backend.keychain = None
-        return backend
-    except Exception:  # noqa: BLE001 - optional OS service; no fallback store
-        return None
 
 
 def _guid(value: object) -> str | None:
@@ -53,6 +34,7 @@ def _guid(value: object) -> str | None:
 class Scope:
     account: str
     recovery_ids: frozenset[str]
+    attachment: str
 
 
 def scope(case: CaseView | None, path: str, img: Any, index: int, info: dict[str, Any]) -> Scope | None:
@@ -71,13 +53,12 @@ def scope(case: CaseView | None, path: str, img: Any, index: int, info: dict[str
         ev = next((e for e in reversed(case.evidence()) if os.path.abspath(e.path) == image_path), None)
         if ev is None or not ev.sha256:
             return None
-        db = case.db_path.resolve(strict=True)
-        st = db.stat()
-        key = digest([str(db), st.st_ino, getattr(st, "st_birthtime_ns", 0), ev.id, ev.sha256,
-                      image_path, stamp(img, image_path), index, vol])
+        # The encrypted file identifies the case. Its accounts must survive a path/OS change.
+        key = digest([ev.sha256, index, vol])
+        attachment = stamp(img, image_path)
     except (OSError, sqlite3.Error, ValueError):
         return None
-    return Scope(key, ids)
+    return Scope(key, ids, attachment)
 
 
 def load(store: Store, target: Scope) -> Unlock | None:
@@ -92,8 +73,8 @@ def load(store: Store, target: Scope) -> Unlock | None:
             return None
         if data["key_id"] not in target.recovery_ids:
             return None
-        return Unlock("recovery", data["secret"], data["basis"], data["key_id"], from_keychain=True)
-    except Exception:  # noqa: BLE001 - never include Keychain or decoding errors in diagnostics
+        return Unlock("recovery", data["secret"], data["basis"], data["key_id"], from_keyfile=True)
+    except Exception:  # noqa: BLE001 - never include derived key or decoding errors in diagnostics
         return None
 
 

@@ -35,7 +35,7 @@ class Unlock:
     legal_basis: str
     key_id: str | None = None
     pim: int | None = field(default=None, repr=False)
-    from_keychain: bool = field(default=False, repr=False, compare=False)
+    from_keyfile: bool = field(default=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.kind not in ("password", "recovery", "bek", "veracrypt"):

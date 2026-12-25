@@ -246,14 +246,22 @@ PL: dict[str, str] = {
     "Reason": "Powód",
     "Reading BitLocker metadata": "Odczyt metadanych BitLockera",
     "Remember BitLocker recovery key": "Zapamiętaj klucz odzyskiwania BitLocker",
-    "KEYCHAIN_REMEMBER": "Zapisać sprawdzony klucz BitLockera w Pęku kluczy macOS tylko dla tej sprawy i partycji? Inne aplikacje działające na odblokowanym koncie mogą mieć do niego dostęp.",
-    "KEYCHAIN_FORGET": "Usunąć zapisany klucz tej sprawy i woluminu z Pęku kluczy macOS? Bieżący widok pozostanie otwarty do końca sesji.",
-    "Could not save the key in Keychain. It remains available for this session only.":
-        "Nie udało się zapisać klucza w Pęku kluczy. Jest dostępny tylko w tej sesji.",
+    "CASE_KEYS_REMEMBER": "Zapisać sprawdzony klucz BitLockera w zaszyfrowanym pliku tej sprawy? Przy ponownym otwarciu sprawy plik odblokujesz osobnym hasłem.",
+    "CASE_KEYS_FORGET": "Usunąć klucz tego woluminu z zaszyfrowanego pliku sprawy? Bieżący widok pozostanie odblokowany do końca sesji.",
+    "Unlock case key file": "Odblokuj plik kluczy sprawy",
+    "Password for the encrypted key file:": "Hasło do zaszyfrowanego pliku kluczy:",
+    "Create encrypted key file": "Utwórz zaszyfrowany plik kluczy",
+    "Set a key-file password (at least 16 characters):": "Ustaw hasło do pliku kluczy (co najmniej 16 znaków):",
+    "Repeat the key-file password:": "Powtórz hasło do pliku kluczy:",
+    "The key-file passwords do not match. Nothing was saved.": "Hasła do pliku kluczy są różne. Nic nie zapisano.",
+    "Cannot unlock or create the key file. Check the password and file. No keys were changed.":
+        "Nie udało się odblokować ani utworzyć pliku kluczy. Sprawdź hasło i plik. Żaden klucz nie został zmieniony.",
+    "Could not save the file. The recovery key is available in this session only.":
+        "Nie udało się zapisać pliku. Klucz odzyskiwania jest dostępny tylko w tej sesji.",
     "Forget saved BitLocker key...": "Zapomnij zapisany klucz BitLocker…",
     "Select the BitLocker partition to forget its saved key.": "Wybierz partycję BitLocker, aby usunąć jej zapisany klucz.",
     "No matching BitLocker volume in this case.": "Brak pasującego woluminu BitLocker w tej sprawie.",
-    "No saved key was removed. Check Keychain Access.": "Nie usunięto żadnego klucza. Sprawdź aplikację Dostęp do pęku kluczy.",
+    "No saved key was removed.": "Nie usunięto żadnego zapisanego klucza.",
     "Saved key removed. The current view stays open until you close it.":
         "Usunięto zapisany klucz. Bieżący widok pozostanie otwarty do zamknięcia.",
     "BADCLUS_LOGICAL_SIZE": "Ten strumień systemowy NTFS obejmuje logiczną przestrzeń woluminu. Jego rozmiar nie mówi, ile klastrów oznaczono jako uszkodzone ani czy wystąpiły błędy odczytu obrazu.",
