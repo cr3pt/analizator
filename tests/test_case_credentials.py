@@ -189,3 +189,101 @@ def test_open_case_prompts_for_file_before_opening_saved_partition(specimen, mon
         qt.processEvents()
     finally:
         win.close()
+
+
+def test_wizard_opens_existing_case_with_saved_key_before_disk_access(specimen, monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    widgets = pytest.importorskip("PySide6.QtWidgets")
+    from analizator.case_index import Results
+    from analizator.contracts.types import Partition
+    from analizator.gui import app, case_key_dialog, wizard, wizard_plan
+    from analizator.gui.wizard_run import execute
+
+    qt = widgets.QApplication.instance() or widgets.QApplication([])
+    path, (case, _) = specimen
+    original = credentials.scope(case, path, None, 7, META)
+    store = CaseKeyFile.create(case.dir, PASSWORD)
+    assert credentials.save(store, original, Unlock("recovery", SECRET, BASIS, KEY))
+    cipher = store.path.read_bytes()
+    Results(case.dir).put("case", "view", "", {"source": [path, 7, 0, None, None]})
+    calls = []
+
+    def prompt(_parent, _title, *args, password=False):
+        assert password
+        calls.append("file password")
+        return PASSWORD
+
+    class Demo:
+        partitions = (Partition(9, 0, 1000, "gpt", ""), Partition(7, 1000, 500, "gpt", ""))
+        catalog = None
+
+        def __init__(self, path, tz=None, unlock=None, key_id=None):
+            calls.append("open image")
+            self.image_path, self.tz, self.unlock, self.key_id = path, tz, unlock, key_id
+            self.img = SimpleNamespace(info=lambda: SimpleNamespace(path=path))
+            self.fs = self.partition_index = None
+            self.fs_type = ""
+
+        def close(self):
+            pass
+
+        def reference(self):
+            return None, ""
+
+        def children(self, _path):
+            return []
+
+        def snapshots(self, _volume):
+            return []
+
+        def bitlocker_metadata(self, index):
+            assert index == 7
+            return index, META
+
+        def open_partition(self, index, _volume, _snapshot=None, **_kwargs):
+            calls.append(("open partition", index, bool(self.unlock)))
+            if self.unlock is None:
+                raise RuntimeError("BitLocker volume is locked")
+            assert index == 7 and self.unlock == ("recovery", SECRET) and self.key_id == KEY
+            self.partition_index, self.fs_type = index, "ntfs"
+            self.fs = SimpleNamespace(bitlocker=OPENED)
+            return "ntfs"
+
+    monkeypatch.setattr(case_key_dialog, "ask_text", prompt)
+    monkeypatch.setattr(wizard_plan, "check_image", lambda _path: "e01")
+    monkeypatch.setattr(wizard, "Session", Demo)
+    monkeypatch.setattr(app, "Session", Demo)
+    for module in (app, wizard):
+        monkeypatch.setattr(module, "run_open", lambda _parent, _title, task, _log, *_args: task())
+    monkeypatch.setattr(app, "ask_unlock", lambda *_args: pytest.fail("the recovery key is already saved"))
+    monkeypatch.setattr(app.Volume, "current", lambda *_args: None)
+
+    win = app.MainWindow()
+    wiz = wizard.OpenWizard(win, "examiner", None)
+    try:
+        monkeypatch.setattr(win, "run_scan", lambda *_args, **_kw: pytest.fail("do not rescan existing evidence"))
+        wiz.show()
+        case_page, source, encryption, part, options, summary = wiz.pages
+        case_page.existing.setChecked(True)
+        case_page.path.setText(str(case.dir))
+        wiz.next()
+        assert wiz.currentPage() is source and calls == ["file password"]
+        wiz.next()
+        assert wiz.currentPage() is encryption and not encryption.enabled.isChecked()
+        wiz.next()
+        assert wiz.currentPage() is part and wiz.plan.partition == 7
+        wiz.next()
+        assert wiz.currentPage() is options and not options.scan.isChecked()
+        wiz.next()
+        assert wiz.currentPage() is summary and wiz.plan.unlock is None and not wiz.plan.scan
+        assert execute(win, wiz.plan)
+        assert win.target().unlock.from_keyfile and win.parts.currentData() == 7
+        assert calls.count("file password") == 1
+        assert calls.count(("open partition", 7, True)) == 2  # wizard probe and actual open
+        assert store.path.read_bytes() == cipher
+        note = win.log.toPlainText()
+        assert SECRET not in note and PASSWORD not in note
+    finally:
+        wiz.close()
+        win.close()
+        qt.processEvents()

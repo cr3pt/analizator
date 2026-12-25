@@ -197,6 +197,7 @@ class Plan:
     preview_only: bool = False
     vault_mount: VaultMount | None = None
     key_file: CaseKeyFile | None = field(default=None, repr=False, compare=False)
+    key_file_checked: Path | None = field(default=None, repr=False, compare=False)
 
     def can_preview(self) -> bool:
         return self.vault_mount is None and self.source == "image" and not self.memory and not self.auto_partition

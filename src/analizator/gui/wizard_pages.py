@@ -26,16 +26,19 @@ from PySide6.QtWidgets import (
     QWizardPage,
 )
 
+from analizator.case_index import Results
 from analizator.commands_fs import printable
 from analizator.gui import case_vault
 from analizator.gui import memory_open as mo
 from analizator.gui import unpack_model as um
 from analizator.gui import wizard_plan as wp
 from analizator.gui.case_fields import NewCaseFields
+from analizator.gui.case_key_dialog import open_case_keys
 from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import pick_dir, pick_open, pick_save
 from analizator.gui.i18n import tr
 from analizator.gui.unlock_fields import UnlockFields
+from analizator.gui.view_state import ERRORS as VIEW_ERRORS
 
 ERRORS = (OSError, ValueError, RuntimeError)
 
@@ -160,10 +163,13 @@ class CasePage(Page):
             self.path.setText(path)
 
     def check(self) -> None:
+        previous_case = self.plan.case
         self.plan.new_case = self.new.isChecked()
         self.plan.examiner = wp.check_examiner(self.examiner.text())
         self.plan.vault_mount = None
         if self.plan.new_case:
+            self.plan.key_file = None
+            self.plan.key_file_checked = None
             if self.vault.isChecked():
                 try:
                     self.plan.vault_mount = case_vault.check_mount(self.fields.location.text())
@@ -175,6 +181,19 @@ class CasePage(Page):
         else:
             self.plan.case = wp.check_case(self.path.text(), False)
             self.path.setText(self.plan.case)
+            directory = Path(self.plan.case).resolve()
+            if self.plan.key_file_checked != directory:
+                self.plan.key_file = None
+                self.plan.key_file_checked = directory
+                main = self.wizard().parentWidget()
+                cached = getattr(main, "key_file", None)
+                if cached is not None and cached.directory == directory:
+                    self.plan.key_file = cached
+                else:
+                    self.plan.key_file = open_case_keys(self, directory)
+        if previous_case != self.plan.case:
+            self.plan.image, self.plan.locked, self.plan.unlock = "", "", None
+            self.plan.partition, self.plan.volume, self.plan.auto_partition = None, 0, True
 
 
 class SourcePage(Page):
@@ -244,6 +263,7 @@ class SourcePage(Page):
     def initializePage(self) -> None:  # noqa: N802 - Qt naming
         self.existing.clear()
         self.memory_evidence: set[str] = set()
+        self.saved_source: tuple[str, int | None, int] | None = None
         if not self.plan.new_case:
             try:
                 for ev in CaseView(self.plan.case).evidence():
@@ -252,6 +272,17 @@ class SourcePage(Page):
                         self.memory_evidence.add(ev.path)
             except ERRORS as exc:
                 self.error.setText(printable(str(exc)))
+            try:
+                view = Results(Path(self.plan.case)).get("case", "view")
+                source = view.get("source") if isinstance(view, dict) else None
+                if isinstance(source, list) and len(source) == 5:
+                    path, part, volume = source[:3]
+                    if (isinstance(path, str) and (index := self.existing.findData(path)) >= 0
+                            and (part is None or type(part) is int) and type(volume) is int and 0 <= volume <= 99):
+                        self.existing.setCurrentIndex(index)
+                        self.saved_source = (path, part, volume)
+            except VIEW_ERRORS:
+                pass  # The saved view is optional; the ordinary evidence selection stays available.
         has = self.existing.count() > 0
         self.kinds.button(0).setEnabled(has)
         self.kinds.button(0 if has else 1).setChecked(True)
@@ -336,7 +367,9 @@ class SourcePage(Page):
             p.e01_meta = {k: e.text().strip() for k, e in self.meta.items()} if p.acq_format == "e01" else {}
             self.out.setText(p.image)
         if p.image != previous:
-            p.partition, p.auto_partition, p.unlock, p.locked = None, True, None, ""
+            p.partition, p.volume, p.auto_partition, p.unlock, p.locked = None, 0, True, None, ""
+            if p.source == "case" and self.saved_source is not None and p.image == self.saved_source[0]:
+                p.partition, p.volume, p.auto_partition = self.saved_source[1], self.saved_source[2], False
         if self.memory.text().strip():
             p.memory = wp.check_memory(self.memory.text())
             self.memory.setText(p.memory)
@@ -377,9 +410,13 @@ class UnlockPage(Page):
             self.fields.key_id.setCurrentIndex(0)
             self.fields.key_id.setEditText(self.fields.key_id.itemText(0))
         self.fields.set_protectors(self.plan.locked)
-        self.info.setText("This disk image is encrypted: its password is needed to read it." if dmg else
-                          "Leave this off unless the image or a volume in it (APFS, BitLocker) is encrypted; "
-                          "the next page says so when a volume is locked and lists BitLocker Identifiers.")
+        if self.plan.key_file is not None and self.plan.source == "case" and not dmg:
+            self.info.setText(tr("The case key file is unlocked. Continue without entering a BitLocker key "
+                                 "unless the selected partition has no matching saved key."))
+        else:
+            self.info.setText("This disk image is encrypted: its password is needed to read it." if dmg else
+                              "Leave this off unless the image or a volume in it (APFS, BitLocker) is encrypted; "
+                              "the next page says so when a volume is locked and lists BitLocker Identifiers.")
 
     def show_ids(self) -> None:
         self.enabled.setChecked(True)
