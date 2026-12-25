@@ -31,7 +31,9 @@ def test_csv_neutralizes_formula_injection():
     buf = io.StringIO()
     to_csv(build([e], []), buf)
     lines = buf.getvalue().splitlines()
-    assert lines[0] == "timestamp,macb,source,kind,path,detail"
+    assert lines[0] == (
+        "timestamp,macb,source,kind,path,detail,timestamp_utc,source_time,source_time_utc,source_zone_status"
+    )
     assert "'=cmd" in lines[1] and ",=cmd" not in lines[1]
 
 

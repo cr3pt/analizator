@@ -29,7 +29,9 @@ if TYPE_CHECKING:
 
 TIMELINE_COLUMNS = [("time", "Time"), ("origin", "Origin"), ("severity", "Severity"), ("id", "ID"),
                     ("macb", "MACB"), ("source", "Source"), ("kind", "Kind"), ("attack", "ATT&CK"),
-                    ("path", "Path"), ("detail", "Detail")]
+                    ("path", "Path"), ("detail", "Detail"), ("timestamp_utc", "Event UTC"),
+                    ("source_time", "Source clock"), ("source_time_utc", "Source clock in UTC"),
+                    ("source_zone_status", "Source offset")]
 ANNOTATION_COLUMNS = [("type", "Type"), ("target", "Target"), ("text", "Text"), ("author", "Author"),
                       ("time", "Time")]
 COMMON_ZONES = ["UTC", "Europe/Warsaw", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Tokyo"]

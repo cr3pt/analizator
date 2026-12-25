@@ -13,7 +13,10 @@ from typing import Any
 
 from analizator.audit import VerifyResult, verify
 from analizator.commands_fs import _check_tz, printable
+from analizator.timeline import artifact_clock, clock_columns
 from analizator.timeutil import to_iso
+
+from .i18n import tr
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "info": 2}
 
@@ -66,11 +69,11 @@ class CaseView:
             data = _loads(r["data"], {})
             attack = _loads(r["attack"], [])
             sev = str(data.get("severity", "-")) if isinstance(data, dict) else "-"
+            stamp, raw = artifact_clock(str(r["module"]), r["timestamp_ns"], data if isinstance(data, dict) else {})
             out.append({
-                "id": int(r["id"]), "severity": printable(sev), "module": printable(str(r["module"])),
+                **_clock_columns(stamp, raw), "id": int(r["id"]), "severity": printable(sev), "module": printable(str(r["module"])),
                 "kind": printable(str(r["kind"])), "path": printable(str(r["source_path"])),
-                "ts_ns": r["timestamp_ns"],
-                "time": "" if r["timestamp_ns"] is None else to_iso(r["timestamp_ns"], tz),
+                "ts_ns": stamp, "time": "" if stamp is None else to_iso(stamp, tz),
                 "attack": ", ".join(printable(str(x)) for x in attack) if isinstance(attack, list) else "",
                 "tags": ", ".join(tags.get(("artifact", str(r["id"])), [])),
                 "detail": printable(json.dumps(data, ensure_ascii=False, sort_keys=True)),
@@ -112,6 +115,15 @@ def _loads(text: str, default: Any) -> Any:
         return default
 
 
+def _clock_columns(stamp: int | None, raw: object) -> dict[str, str]:
+    columns = {key: printable(value or "") for key, value in clock_columns(stamp, raw).items()}
+    status = columns["source_zone_status"]
+    columns["source_zone_status"] = tr({
+        "explicit_offset": "Explicit offset", "unknown": "Unknown source zone", "not_recorded": "Not recorded",
+    }[status])
+    return columns
+
+
 def load_timeline(path: str, tz: str | None = None) -> list[dict[str, Any]]:
     """Rows of a `timeline --format json` file, times rendered in tz from ts_ns."""
     _check_tz(tz)
@@ -124,7 +136,7 @@ def load_timeline(path: str, tz: str | None = None) -> list[dict[str, Any]]:
         ts = ev.get("ts_ns") if isinstance(ev, dict) else None
         if not isinstance(ts, int) or isinstance(ts, bool):
             continue
-        out.append({"ts_ns": ts, "time": to_iso(ts, tz), "macb": printable(str(ev.get("macb", ""))),
+        out.append({**_clock_columns(ts, ev.get("source_time")), "ts_ns": ts, "time": to_iso(ts, tz), "macb": printable(str(ev.get("macb", ""))),
                     "source": printable(str(ev.get("source", ""))), "kind": printable(str(ev.get("kind", ""))),
                     "path": printable(str(ev.get("path", ""))), "detail": printable(str(ev.get("detail", "")))})
     return out

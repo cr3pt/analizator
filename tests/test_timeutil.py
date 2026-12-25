@@ -58,3 +58,14 @@ def test_pre_epoch_value():
 def test_unknown_timezone_raises(bad):
     with pytest.raises(ZoneInfoNotFoundError):
         t.to_iso(0, bad)
+
+
+def test_source_clock_never_supplies_a_missing_or_unrecognized_offset():
+    from analizator.timeutil import source_clock
+
+    assert source_clock("2026-01-01T08:03:00.123456789-02:00")[1:] == (
+        "2026-01-01T10:03:00.123456789Z", "explicit_offset",
+    )
+    for raw in ("2026-01-01T08:03:00", "2026-01-01T08:03:00-00:00", "2026-01-01T08:03:00+00:60"):
+        assert source_clock(raw) == (raw, None, "unknown")
+    assert source_clock(None) == (None, None, "not_recorded")

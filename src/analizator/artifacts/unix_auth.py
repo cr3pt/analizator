@@ -3,7 +3,7 @@
 /var/log/secure* (RHEL); macOS /private/var/log/system.log* and secure.log* (sudo before 10.12;
 later sudo goes to Unified Logs). Plain, .gz or .bz2.
 Lines are classic syslog ("Nov 14 22:13:20 host prog[pid]: msg", year
-inferred from the file mtime) or RFC 3339 ("2023-11-14T22:13:20.123+01:00 host prog[pid]: msg").
+suggested from the file mtime, no inferred offset) or RFC 3339 ("2023-11-14T22:13:20.123+01:00 host prog[pid]: msg").
 Recognised: sshd accepted/failed/invalid user, sudo commands, su, new users/groups.
 """
 import bz2
@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.timeutil import parse_rfc3339_ns
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
@@ -46,14 +47,12 @@ _RULES: tuple[tuple[str, re.Pattern[str], str, tuple[str, ...]], ...] = (
 )
 
 
-def parse_time(m: re.Match[str], year: int) -> int | None:
-    try:
-        if "ts" in m.groupdict() and m["ts"]:
-            return int(datetime.fromisoformat(m["ts"].replace("Z", "+00:00")).timestamp() * 10**9)
-        h, mi, s = (int(x) for x in m["hms"].split(":"))
-        return int(datetime(year, _MONTHS[m["mon"]], int(m["day"]), h, mi, s, tzinfo=UTC).timestamp()) * 10**9
-    except (KeyError, ValueError, OverflowError):
-        return None
+def log_clock(m: re.Match[str], year: int) -> tuple[int | None, dict[str, object]]:
+    if ts := m.groupdict().get("ts"):
+        stamp = parse_rfc3339_ns(ts)
+        return stamp, {"source_time": ts}
+    original = m.string[m.start("mon"):m.end("hms")]
+    return None, {"source_time": original, "source_year_hint": year}
 
 
 def events(lines: Iterable[str], path: str, year: int, mtime_month: int) -> Iterator[Artifact]:
@@ -67,9 +66,10 @@ def events(lines: Iterable[str], path: str, year: int, mtime_month: int) -> Iter
             continue
         kind, fields, attack, sev = hit
         y = year - 1 if "mon" in m.groupdict() and m["mon"] and _MONTHS.get(m["mon"], 0) > mtime_month else year
-        yield Artifact(MAC_MODULE if _MAC_LOG.search(path) else MODULE, "auth_event", path, parse_time(m, y), {
+        stamp, clock = log_clock(m, y)
+        yield Artifact(MAC_MODULE if _MAC_LOG.search(path) else MODULE, "auth_event", path, stamp, {
             "severity": sev, "event": kind, "host": m["host"][:255], "program": prog,
-            "pid": int(m["pid"]) if m["pid"] else None, **fields, "line": line[:2000]}, attack)
+            "pid": int(m["pid"]) if m["pid"] else None, **fields, **clock, "line": line[:2000]}, attack)
 
 
 def classify(prog: str, msg: str) -> tuple[str, dict[str, str], tuple[str, ...], str] | None:

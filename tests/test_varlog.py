@@ -98,7 +98,8 @@ def test_syslog_lines_and_tags() -> None:
     assert str(by["cron_command"].data["command"]).startswith("curl") and by["cron_command"].attack == ("T1053.003",)
     assert by["firewall_block"].data["src"] == "198.51.100.7" and by["firewall_block"].data["dport"] == "22"
     assert by["promiscuous_mode"].attack == ("T1040",) and by["boot"].data["version"] == "6.8.0-49-generic"
-    assert by["boot"].timestamp_ns == 1_764_928_800 * 10**9  # Dec 5 10:00 UTC, year from the mtime
+    assert by["boot"].timestamp_ns is None and by["boot"].data["source_year_hint"] == 2025
+    assert by["boot"].data["source_time"] == "Dec  5 10:00:00"
     mac = [a for a in arts if a.module == "macos.syslog"]
     assert mac[0].data["program"] == "syslogd" and mac[0].data["message"] == "ASL Sender Statistics"
 

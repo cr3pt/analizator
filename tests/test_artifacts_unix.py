@@ -42,14 +42,15 @@ def test_auth_log_events_years_and_rotation():
     ev = [a.data["event"] for a in arts]
     assert ev == ["ssh_failed", "ssh_login", "sudo", "sudo", "user_created", "su", "ssh_invalid_user"]
     failed, login, sudo, sudo_bad, user, su, invalid = arts
-    assert failed.timestamp_ns == int(datetime(2023, 12, 31, 23, 59, 58, tzinfo=UTC).timestamp()) * 10**9
+    assert failed.timestamp_ns is None and failed.data["source_year_hint"] == 2023
+    assert failed.data["source_time"] == "Dec 31 23:59:58"
     assert failed.data["user"] == "admin" and failed.data["ip"] == "203.0.113.9" and failed.attack == ("T1110.001",)
     assert login.data["severity"] == "medium" and login.data["method"] == "publickey" and login.attack == ("T1078",)
     assert sudo.data["command"] == "/usr/bin/apt install nmap" and sudo.data["target"] == "root"
     assert sudo_bad.data["error"] == "3 incorrect password attempts" and sudo_bad.data["user"] == "bob"
     assert user.data["user"] == "backdoor" and user.data["severity"] == "medium"
     assert su.data["target"] == "root" and su.data["user"] == "anna"
-    assert invalid.timestamp_ns == int(datetime(2024, 1, 5, 9, 0, 0, 250000, tzinfo=UTC).timestamp() * 10**9)
+    assert invalid.timestamp_ns == int(datetime(2024, 1, 5, 9, 0, 0, tzinfo=UTC).timestamp()) * 10**9 + 250_000_000
     assert all(t in TECHNIQUES for a in arts for t in a.attack)
 
 

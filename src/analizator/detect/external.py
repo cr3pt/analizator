@@ -1,16 +1,14 @@
 """Read external detection exports as data. Never execute embedded SQL or rules."""
 import hashlib
 import json
-import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from analizator.contracts.types import Artifact
-from analizator.timeutil import NS
+from analizator.timeutil import parse_rfc3339_ns
 
 MAX_BYTES = 16 * 1024 * 1024
 KIND = "external_detection"
@@ -21,8 +19,6 @@ Record = dict[str, Any]
 Locator = tuple[str, str, int, int]
 IncrementalKey = tuple[str, int, Locator, int, str, str]  # rule, case ID, event, time, kind, level
 Lookup = tuple[Locator, int | None]  # None selects the legacy lookup without a timestamp.
-_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-_RFC3339 = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.([0-9]{1,9}))?(Z|[+-]\d{2}:\d{2})", re.ASCII)
 CHANNELS = {"sec": "security", "sys": "system", "app": "application",
             "sysmon": "microsoft-windows-sysmon/operational"}
 
@@ -126,26 +122,12 @@ def _with_members(hit: Hit) -> Iterator[tuple[int | None, Hit]]:
         yield index, Hit(hit.title, hit.rule, hit.level, event, _str(event.get("SystemTime")), member_source=source)
 
 
-def _nanoseconds(stamp: str) -> int | None:
-    match = _RFC3339.fullmatch(stamp)
-    if not match:
-        return None
-    wall, fraction, zone = match.groups()
-    if zone != "Z" and (int(zone[1:3]) >= 24 or int(zone[4:]) >= 60 or zone == "-00:00"):
-        return None
-    try:
-        elapsed = datetime.fromisoformat(wall + zone) - _EPOCH
-    except (ValueError, OverflowError):
-        return None
-    return (elapsed.days * 86400 + elapsed.seconds) * NS + int((fraction or "").ljust(9, "0"))
-
-
 def _lookup(locator: Locator | None, hit: Hit) -> Lookup | None:
     if locator is None:
         return None
     if not (hit.aggregate or hit.member_source is not None):
         return locator, None
-    stamp = _nanoseconds(hit.source_time)
+    stamp = parse_rfc3339_ns(hit.source_time)
     return (locator, stamp) if stamp is not None else None
 
 
@@ -285,7 +267,7 @@ def _chainsaw_identity(data: Record, timestamp_ns: object) -> IncrementalKey | N
         return None
     if type(event) is not int or type(record) is not int:
         return None
-    if _nanoseconds(_str(data.get("source_time"))) != timestamp_ns:
+    if parse_rfc3339_ns(_str(data.get("source_time"))) != timestamp_ns:
         return None
     try:
         uid = UUID(_str(data.get("rule_id")))
@@ -372,7 +354,7 @@ def _stored_exact_key(data: Record) -> Lookup | None:
     if type(eid) is not int or type(record) is not int:
         return None
     locator = _locator({"Computer": host, "Channel": channel, "EventID": eid, "EventRecordID": record})
-    stamp = _nanoseconds(_str(data.get("source_time")))
+    stamp = parse_rfc3339_ns(_str(data.get("source_time")))
     return (locator, stamp) if locator is not None and stamp is not None else None
 
 
