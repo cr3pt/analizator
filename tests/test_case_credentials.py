@@ -288,7 +288,7 @@ def test_wizard_only_prompts_for_a_missing_or_rejected_saved_key(specimen, monke
             assert wiz.currentPage() is part and wiz.plan.unlock is None
             assert store.path.read_bytes() == cipher
             return
-        assert wiz.currentPage() is options and not options.scan.isChecked()
+        assert wiz.currentPage() is options and options.quick.isChecked()
         wiz.next()
         assert wiz.currentPage() is summary and wiz.plan.unlock is None and not wiz.plan.scan
         assert execute(win, wiz.plan)

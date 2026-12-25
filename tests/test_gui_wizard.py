@@ -187,6 +187,7 @@ def test_wizard_new_case_image_scan_runs_in_window(qapp, fake, tmp_path):
         opts.tz.setCurrentText("Mars/Olympus")
         assert not wiz.validateCurrentPage() and "time zone" in opts.error.text()
         opts.tz.setCurrentText("Europe/Warsaw")
+        opts.full.click()
         opts.timeline.setChecked(True)
         assert wiz.validateCurrentPage()
         wiz.next()
@@ -201,7 +202,7 @@ def test_wizard_new_case_image_scan_runs_in_window(qapp, fake, tmp_path):
         wiz2 = OpenWizard(win, "jan", None)
         opts2, _ = walk(wiz2, str(tmp_path / "sprawa.noindex"), None, new=False)
         assert wiz2.plan.source == "case" and wiz2.plan.image == img
-        opts2.scan.setChecked(False)
+        opts2.quick.click()
         assert wiz2.validateCurrentPage()
         assert execute(win, wiz2.plan) and win.image == img and not shown
     finally:
@@ -241,7 +242,7 @@ def test_wizard_memory_dump_as_evidence_skips_disk_pages(qapp, fake, tmp_path):
         assert source.detected.text() == "Memory dump (RAM): LiME"
         assert wiz.validateCurrentPage() and wiz.plan.source == wp.MEMORY and wiz.plan.memory == str(dump)
         wiz.next()
-        assert wiz.currentPage() is opts and not opts.scan.isEnabled() and not opts.timeline.isEnabled()
+        assert wiz.currentPage() is opts and opts.full.isHidden() and not opts.timeline.isEnabled()
         assert wiz.validateCurrentPage()
         wiz.next()
         assert "analizator memory scan" in summary.text.toPlainText()
@@ -281,6 +282,8 @@ def test_wizard_disk_with_memory_dump_scans_then_links(qapp, fake, tmp_path):
         wiz.next()
         assert wiz.validateCurrentPage()
         wiz.next()
+        assert wiz.validateCurrentPage()
+        wiz.pages[4].full.click()
         assert wiz.validateCurrentPage()
         assert execute(win, wiz.plan), shown
         log = win.log.toPlainText()
@@ -341,16 +344,73 @@ def test_wizard_existing_case_with_an_image_requires_scan_opt_in(qapp):
         wiz.plan.case, wiz.plan.source, wiz.plan.image = "/case.noindex", "image", "/image.E01"
         wiz.plan.new_case = False
         opts.initializePage()
-        assert not opts.scan.isChecked()
+        assert opts.quick.isChecked()
         opts.check()
         assert not wiz.plan.scan
-        opts.scan.setChecked(True)
+        opts.full.click()
         opts.check()
         assert wiz.plan.scan
         opts.initializePage()
-        assert opts.scan.isChecked()  # Back/Next keeps an explicit choice.
+        assert opts.full.isChecked()  # Back/Next keeps an explicit choice.
         wiz.plan.image = "/other.E01"
         opts.initializePage()
-        assert not opts.scan.isChecked()
+        assert opts.quick.isChecked()
+    finally:
+        wiz.close()
+
+
+@pytest.mark.parametrize(("choice", "scan", "preliminary", "register"), [
+    ("quick", False, False, False),
+    ("quick", False, False, True),
+    ("preliminary", True, True, True),
+    ("full", True, False, True),
+])
+def test_visible_wizard_modes_configure_exactly_one_action(qapp, choice, scan, preliminary, register):
+    from analizator.gui.i18n import tr
+
+    wiz = OpenWizard(None, "analyst", None)
+    opts, summary = wiz.pages[4:]
+    wiz.plan.case = "/unused.noindex"
+    wiz.plan.image, wiz.plan.kind = "/source.E01", "e01"
+    wiz.plan.partition, wiz.plan.auto_partition = 7, False
+    wiz.plan.hashdb = "installed"
+    wiz.setStartId(wiz.options_id)
+    wiz.show()
+    try:
+        assert wiz.currentPage() is opts
+        assert opts.quick.isChecked()
+        for button, label in ((opts.quick, "Quick preview"), (opts.preliminary, "Preliminary scan"),
+                              (opts.full, "Full scan")):
+            assert button.isVisible() and button.text() == tr(label)
+        getattr(opts, choice).click()
+        if register and not scan:
+            opts.register_preview.click()
+        assert sum(button.isChecked() for button in opts.modes.buttons()) == 1
+        wiz.next()
+        assert wiz.currentPage() is summary
+        plan = wiz.plan
+        assert (plan.scan, plan.preliminary, plan.preview_only) == (scan, preliminary, not register)
+        assert bool(plan.add_job()) is register
+        job = plan.scan_job()
+        assert bool(job) is scan
+        if job is not None:
+            assert ("--preliminary" in job.args) is preliminary
+        text = summary.text.toPlainText()
+        assert ("--preliminary" in text) is preliminary
+        assert ("analizator scan " in text) is scan
+    finally:
+        wiz.close()
+
+
+def test_preliminary_mode_stays_visible_when_the_hash_database_is_missing(qapp):
+    wiz = OpenWizard(None, "analyst", None)
+    opts = wiz.pages[4]
+    wiz.plan.hashdb = None
+    wiz.setStartId(wiz.options_id)
+    wiz.show()
+    try:
+        assert opts.preliminary.isVisible() and not opts.preliminary.isEnabled()
+        assert opts.detectors.isEnabled()
+        assert opts.quick.isChecked() and opts.full.isEnabled()
     finally:
         wiz.close()

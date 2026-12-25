@@ -97,9 +97,19 @@ Po kliknięciu **Otwórz sprawę** wybierz **Tylko zapisane wyniki**, żeby prze
 artefaktów bez odczytywania obrazu i bez pytania o hasło do pliku kluczy. Obraz
 możesz otworzyć później, wybierając dowód z listy. **Otwórz z obrazem** od razu
 otwiera ostatnio wybraną partycję do przeglądania, ale nie uruchamia skanu.
-W kreatorze istniejącej sprawy skan detektorami jest domyślnie odznaczony,
-także przy wskazaniu pliku obrazu. Aby rozpocząć analizę, zaznacz tę opcję
-albo użyj **Skanuj** po otwarciu obrazu.
+W kreatorze **Otwórz dowód**, po wybraniu partycji, na stronie **Tryb analizy**
+są trzy wzajemnie wykluczające się opcje:
+
+- **Szybki podgląd** (domyślnie): nie uruchamia skanu dysku. Dla niezarejestrowanego
+  obrazu można obejrzeć pliki bez zakładania sprawy i liczenia sumy całego obrazu.
+  Zaznacz **Zarejestruj obraz w sprawie bez skanowania**, jeśli chcesz go dodać.
+  Dodanie obrazu nadal wymaga obliczenia jego sumy kontrolnej.
+- **Skanowanie wstępne**: najpierw baza skrótów (np. NSRL), potem pliki nierozpoznane,
+  a na końcu odłożone pliki rozpoznane. Jeśli baza nie jest skonfigurowana, wybierz ją
+  w ustawieniach detektorów na tej samej stronie.
+- **Skanowanie pełne**: uruchamia wybrane detektory bez kolejki priorytetowej NSRL.
+
+Wybrany tryb widać też w podsumowaniu przed uruchomieniem.
 
 ### Skanowanie wstępne z NSRL
 

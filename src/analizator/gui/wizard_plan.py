@@ -261,8 +261,10 @@ class Plan:
         part = "largest partition (chosen after reading the image)" if self.auto_partition else (
             "whole image" if self.partition is None else f"partition {self.partition}")
         lines += [f"Partition: {part}, APFS volume {self.volume}", f"Time zone: {self.tz or 'UTC'}"]
-        on = "on" if self.scan else "off"
-        lines.append(f"Scan: {on}" + (f", disabled: {', '.join(self.disabled)}" if self.scan and self.disabled else ""))
+        mode = "Quick preview" if not self.scan else ("Preliminary scan" if self.preliminary else "Full scan")
+        lines.append(f"{tr('Analysis mode')}: {tr(mode)}")
+        if self.scan and self.disabled:
+            lines.append(tr("Disabled: {detectors}").format(detectors=", ".join(self.disabled)))
         lines.append(f"Timeline: {'on' if self.timeline else 'off'}")
         lines += ["", "Commands:"]
         part_arg = None if self.auto_partition else self.partition

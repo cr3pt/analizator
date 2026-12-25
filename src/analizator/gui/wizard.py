@@ -7,6 +7,7 @@ window, which runs every step as the same CLI command as before (audit log, sand
 from zoneinfo import available_timezones
 
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QFormLayout,
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
+    QRadioButton,
     QSpinBox,
     QWidget,
     QWizard,
@@ -220,70 +222,105 @@ class PartitionPage(Page):
 
 class OptionsPage(Page):
     def __init__(self, tz: str | None) -> None:
-        super().__init__("Analysis", "Times are stored in UTC; the zone only changes how they are shown "
-                                     "(timeline, artifacts, report).")
+        super().__init__("Analysis mode", "Choose how to open this evidence. The summary on the next page shows what will run.")
         self.tz = QComboBox()
         self.tz.setEditable(True)
         self.tz.addItems(COMMON_ZONES + sorted(available_timezones() - set(COMMON_ZONES)))
         self.tz.setCurrentText(tz or "UTC")
-        self.preview = QCheckBox(tr("PREVIEW_ONLY"))
-        self.preview.toggled.connect(self._controls)
+        self.modes = QButtonGroup(self)
+        self.quick = QRadioButton(tr("Quick preview"))
+        self.preliminary = QRadioButton(tr("Preliminary scan"))
+        self.full = QRadioButton(tr("Full scan"))
+        for choice in (self.quick, self.preliminary, self.full):
+            self.modes.addButton(choice)
+        self.quick.setChecked(True)
+        self._source: tuple[str, bool, str, str] | None = None
+        self.register_preview = QCheckBox(tr("Register this image in the case without scanning"))
         self.notice = plain()
-        self.scan = QCheckBox(tr("Scan with detectors (persistence, malware, artifacts)"))
-        self.scan.setChecked(True)
-        self._scan_source: tuple[str, bool, str, str] | None = None
+        self.quick_hint = plain()
+        self.preliminary_hint = plain()
+        self.full_hint = plain(tr("Run the selected detectors without using the hash database to change scan order."))
         self.detectors = QPushButton(tr("Detectors, hash database, YARA, ClamAV..."))
         self.detectors.clicked.connect(self._choose)
-        self.scan.toggled.connect(self._controls)
         self.chosen = plain(tr("All detectors."))
         self.timeline = QCheckBox(tr("Build the MACB timeline after the scan"))
         form = QFormLayout()
-        form.addRow(tr("Time zone"), self.tz)
-        form.addRow(self.preview)
+        for choice, hint in ((self.quick, self.quick_hint), (self.preliminary, self.preliminary_hint),
+                             (self.full, self.full_hint)):
+            hint.setContentsMargins(24, 0, 0, 5)
+            form.addRow(choice)
+            form.addRow(hint)
+            if choice is self.quick:
+                self.register_preview.setContentsMargins(24, 0, 0, 5)
+                form.addRow(self.register_preview)
         form.addRow(self.notice)
-        form.addRow(self.scan)
         form.addRow(self.detectors, self.chosen)
         form.addRow(self.timeline)
+        form.addRow(tr("Time zone"), self.tz)
         self.body.addLayout(form)
         self.finish_layout()
+        self.modes.buttonToggled.connect(self._controls)
+        self.register_preview.toggled.connect(self._controls)
 
     def initializePage(self) -> None:  # noqa: N802 - Qt naming
-        window = self.wizard().parentWidget()
-        allowed = self.plan.can_preview() and getattr(window, "case", None) is None
-        self.preview.setVisible(allowed)
-        self.preview.setChecked(allowed and self.plan.preview_only)
-        self.notice.setVisible(self.plan.source == "image")
         source = (self.plan.case, self.plan.new_case, self.plan.source, self.plan.image)
-        if source != self._scan_source:
-            self._scan_source = source
-            self.scan.setChecked(self.plan.new_case)
+        if source != self._source:
+            self._source = source
+            self.quick.setChecked(True)
+            self.register_preview.setChecked(False)
+            self.timeline.setChecked(False)
         self._show_scan_options()
         self._controls()
 
-    def _controls(self) -> None:
-        preview = self.preview.isChecked()
-        disk = self.plan.source != wp.MEMORY and not preview
-        self.notice.setText(tr("PREVIEW_NOTICE" if preview else "PREVIEW_HASH"))
-        for widget in (self.scan, self.detectors, self.chosen, self.timeline):
-            widget.setVisible(not preview)
-        self.scan.setEnabled(disk)
-        self.detectors.setEnabled(disk and self.scan.isChecked())
-        self.chosen.setEnabled(self.detectors.isEnabled())
-        self.timeline.setEnabled(disk)
+    def _standalone_allowed(self) -> bool:
+        window = self.wizard().parentWidget()
+        return self.plan.new_case and self.plan.can_preview() and getattr(window, "case", None) is None
+
+    def _controls(self, *_args: object) -> None:
+        plan = self.plan
+        disk = plan.source != wp.MEMORY
+        quick = self.quick.isChecked()
+        may_preview = disk and self._standalone_allowed()
+        standalone = quick and may_preview and not self.register_preview.isChecked()
+        self.preliminary.setEnabled(disk and bool(plan.hashdb))
+        self.preliminary_hint.setText(tr(
+            "Hash database first, then unrecognized files. Recognized files are scanned afterward in the background."
+            if plan.hashdb else "Set a hash database below to enable preliminary scan."))
+        self.quick_hint.setText(tr("Browse the evidence without starting disk detectors."))
+        self.register_preview.setVisible(quick and may_preview)
+        notices = []
+        if standalone:
+            notices.append(tr("PREVIEW_NOTICE"))
+        elif plan.source == "image":
+            notices.append(tr("PREVIEW_HASH"))
+        elif plan.source == "device":
+            notices.append(tr("The device is acquired before the volume can be opened."))
+        if plan.memory and (not disk or quick):
+            notices.append(tr("The selected memory dump is still analyzed separately."))
+        self.notice.setText("\n".join(notices))
+        self.notice.setVisible(bool(notices))
+        for widget in (self.quick, self.quick_hint, self.preliminary, self.preliminary_hint, self.full,
+                       self.full_hint, self.detectors, self.chosen, self.timeline):
+            widget.setVisible(disk)
+        self.detectors.setEnabled(disk)
+        self.timeline.setEnabled(disk and not quick)
 
     def _choose(self) -> None:
         dlg = ScanDialog(self, self.plan.image)
-        for name, box in dlg.boxes.items():
-            box.setChecked(name not in self.plan.disabled)
-        dlg.hashdb.setText(self.plan.hashdb or "")
-        dlg.yara.setText(self.plan.yara or "")
-        dlg.clamav.setText(self.plan.clamav or "")
-        dlg.preliminary.setChecked(self.plan.preliminary)
-        if dlg.exec():
-            self.plan.disabled, self.plan.hashdb, self.plan.yara = dlg.disabled(), dlg.hashdb_path(), dlg.yara_path()
-            self.plan.clamav = dlg.clamav_db()
-            self.plan.preliminary = dlg.preliminary_mode()
-            self._show_scan_options()
+        try:
+            dlg.preliminary.hide()  # The wizard has its own single choice of scan mode.
+            for name, box in dlg.boxes.items():
+                box.setChecked(name not in self.plan.disabled)
+            dlg.hashdb.setText(self.plan.hashdb or "")
+            dlg.yara.setText(self.plan.yara or "")
+            dlg.clamav.setText(self.plan.clamav or "")
+            if dlg.exec():
+                self.plan.disabled, self.plan.hashdb, self.plan.yara = dlg.disabled(), dlg.hashdb_path(), dlg.yara_path()
+                self.plan.clamav = dlg.clamav_db()
+                self._show_scan_options()
+                self._controls()
+        finally:
+            dlg.deleteLater()
 
     def _show_scan_options(self) -> None:
         off = ", ".join(self.plan.disabled)
@@ -291,20 +328,21 @@ class OptionsPage(Page):
                  for name, value in (("NSRL", self.plan.hashdb), ("YARA", self.plan.yara), ("ClamAV", self.plan.clamav))
                  if value]
         detectors = tr("Disabled: {detectors}").format(detectors=off) if off else tr("All detectors.")
-        if self.plan.preliminary:
-            extra.append(tr("Preliminary scan"))
         self.chosen.setText("\n".join([detectors, *extra]))
 
     def check(self) -> None:
         p = self.plan
         p.tz = wp.check_tz(self.tz.currentText())
-        p.preview_only = p.can_preview() and self.preview.isChecked()
-        p.scan, p.timeline = self.scan.isChecked(), self.timeline.isChecked()
-        if p.source == wp.MEMORY or p.preview_only:
-            p.scan, p.timeline = False, False
-            return
+        disk = p.source != wp.MEMORY
+        p.preview_only = (disk and self.quick.isChecked() and self._standalone_allowed()
+                          and not self.register_preview.isChecked())
+        p.scan = disk and not self.quick.isChecked()
+        p.preliminary = p.scan and self.preliminary.isChecked()
+        p.timeline = p.scan and self.timeline.isChecked()
+        if p.preliminary and not p.hashdb:
+            raise ValueError(tr("Preliminary scan requires a hash database."))
         if p.scan:
-            p.scan_job()  # unknown detectors / nothing enabled -> ValueError here, not after acquisition
+            p.scan_job()  # Validate the selected detectors before executing any disk job.
 
 
 class SummaryPage(Page):
