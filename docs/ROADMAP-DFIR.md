@@ -42,7 +42,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **23** [Aktywny, odzyskany lub nieznany status EVTX](OBSLUGA.md#czas-w-artefaktach-i-na-osi) jest widoczny w Artefaktach, na osi, w Powiązaniach i w eksporcie CSV/JSON.
 - [x] **24** [Z wyniku korelacji do każdego zapisanego rekordu EVTX i jego dowodu](OBSLUGA.md#rekordy-źródłowe-korelacji); brakujące odnośniki są jawne.
 - [x] **25** [Przesłanki i ograniczenia istniejących korelacji logowań](OBSLUGA.md#przesłanki-korelacji-logowań) oraz liczniki brakujących danych; bez zmian progów i decyzji reguł.
-- [ ] **26** Uzupełnij regresję o niespójny zegar i nieznaną strefę; wynik nie łączy hostów wyłącznie na podstawie IP, konta lub czasu.
+- [x] **26** [Regresja rozbieżnych zegarów i nieznanej strefy](OBSLUGA.md#przesłanki-korelacji-logowań): syntetyczne osobne EVTX, granica okna co 100 ns, brak czasu, brak GUID i członek agregatu bez strefy.
 - [ ] **27** Pokaż pokrycie źródłowe: przedział logów, kanały i brakujące materiały rozdzielone według źródeł, nie według samej nazwy komputera.
 - [ ] **28** Zweryfikuj istniejącą korelację na autoryzowanych rzeczywistych dziennikach obu hostów i niezależnym opisie przebiegu, jeśli są dostępne.
 - [ ] **29** Dodaj notatkę analityka o aliasie hosta lub możliwej różnicy zegarów bez zmiany surowej tożsamości albo czasu i bez automatycznego podnoszenia wagi.
