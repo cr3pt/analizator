@@ -171,7 +171,8 @@ def correlate(artifacts: list[Row], aliases: RuleAliases | None = None) -> list[
         groups.append({"reason": tr(reason), "value": printable(value), "scope": printable(scope),
                        "count": len(matches), "severity": LEVELS[top], "sources": len(sources),
                        "matches": matches, "first": matches[0][0]["time"]})
-    groups.sort(key=lambda g: (LEVELS.index(g["severity"]), -g["count"], g["reason"], g["value"]))
+    groups.sort(key=lambda g: (LEVELS.index(g["severity"]), -g["count"], g["reason"], g["value"], g["scope"],
+                               tuple(art["id"] for art, _, _ in g["matches"])))
     return groups
 
 
@@ -180,7 +181,7 @@ def cached_correlate(artifacts: list[Row], directory: Path | None,
     """Reuse default group membership; never write a user-supplied rule map into the case cache."""
     if directory is None or aliases:
         return correlate(artifacts, aliases)
-    h = hashlib.sha256(("v4/" + language()).encode())
+    h = hashlib.sha256(("v5/" + language()).encode())
     for row in artifacts:
         h.update(json.dumps([row.get(k) for k in ("id", "module", "kind", "detail", "path", "ts_ns",
                                                    "severity")]).encode())
