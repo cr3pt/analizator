@@ -443,4 +443,12 @@ przejściem do plików rozpoznanych. Nie wznawiają ukończonego etapu po
 przerwaniu. Liczba workerów pojawia się w oknie **Postęp skanów**;
 ClamAV może wybrać mniej procesów, ponieważ na każdy przypada osobna baza
 sygnatur i przestrzeń robocza w pamięci. Przy zbyt małym budżecie skan
-pozostaje seryjny. Detektory zależne od całego woluminu bez zmian.
+pozostaje seryjny.
+
+Pozostałe niezależne detektory dyskowe są przydzielane do równoległych
+grup na dużych woluminach. Każdy detektor, który potrzebuje całego
+woluminu, nadal widzi go w całości. Grupy nie wykonują osobnego zliczania
+tylko na potrzeby paska postępu. Następna faza czeka na wszystkie grupy,
+a wyniki trafiają do sprawy w dotychczasowej kolejności. Tryb wznowienia
+z zapisanego kursora sygnatur oraz awaryjny odczyt po wyczerpaniu pamięci
+zachowują dotychczasową ścieżkę seryjną.

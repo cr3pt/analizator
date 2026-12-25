@@ -1,5 +1,6 @@
 """Generate deterministic, benign file data and a larger NTFS fixture (no mounts or devices)."""
 import argparse
+import gzip
 import hashlib
 import random
 import subprocess
@@ -31,6 +32,9 @@ def build(output: Path) -> None:
     for name, data in samples():
         input_file.write_bytes(data)
         subprocess.run(["ntfscp", "-f", str(raw), str(input_file), name], check=True)
+    sample = Path(__file__).resolve().parents[1] / "tests/data/evtx/security.evtx.gz"
+    input_file.write_bytes(gzip.decompress(sample.read_bytes()))
+    subprocess.run(["ntfscp", "-f", str(raw), str(input_file), "/Security.evtx"], check=True)
     input_file.unlink()
 
 

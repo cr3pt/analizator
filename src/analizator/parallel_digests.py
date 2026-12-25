@@ -31,23 +31,24 @@ class Plan:
 
 
 def choose(size: int, cpus: int, available: int, worker_limit: int, *,
-           minimum_lane: int = MIN_LANE_MEMORY, scratch_per_lane: int = 0) -> Plan | None:
+           minimum_lane: int = MIN_LANE_MEMORY, scratch_per_lane: int = 0,
+           min_workers: int = 4) -> Plan | None:
     if size < MIN_VOLUME or worker_limit < minimum_lane:
         return None
     budget = max(0, available) * 4 // 5 - HOST_RESERVE
     reserve = LANE_RESERVE + scratch_per_lane
     workers = min(max(1, cpus - 1), max(0, budget) // (minimum_lane + reserve))
     # On a single volume two workers did not improve throughput in the native comparison.
-    if workers < 4:
+    if workers < max(2, min_workers):
         return None
     return Plan(workers, min(worker_limit, budget // workers - reserve))
 
 
 def plan(size: int, worker_limit: int, *, minimum_lane: int = MIN_LANE_MEMORY,
-         scratch_per_lane: int = 0) -> Plan | None:
+         scratch_per_lane: int = 0, min_workers: int = 4) -> Plan | None:
     try:
         return choose(size, os.process_cpu_count() or 1, available_memory(), worker_limit,
-                      minimum_lane=minimum_lane, scratch_per_lane=scratch_per_lane)
+                      minimum_lane=minimum_lane, scratch_per_lane=scratch_per_lane, min_workers=min_workers)
     except (ImportError, OSError):
         return None
 

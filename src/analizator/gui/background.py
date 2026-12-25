@@ -138,6 +138,8 @@ def describe_progress(text: str, preliminary: bool = False) -> tuple[str, int | 
     main = re.sub(r"counting files: (\d+)", lambda m: tr("Counting entries: {n}").format(n=m[1]), main)
     main = re.sub(r"^(YARA|CLAMAV): scanning with (\d+) workers$",
                   lambda m: tr("{engine}: scanning with {n} workers").format(engine=m[1], n=m[2]), main)
+    main = re.sub(r"^scanning independent detectors with (\d+) workers$",
+                  lambda m: tr("Independent detectors: {n} workers").format(n=m[1]), main)
     readable, pct, left = split_eta(main)
     return readable, pct, left, metrics
 

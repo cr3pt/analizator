@@ -89,7 +89,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         keys = unpack(priority_data)
     steps = scan_steps(dets, phase)
     index = ScanIndex(fs, p.get("index_bytes", MAX_INDEX) if len(steps) > 1 or tracker else 0)
-    t.plan(index, steps, count_first=phase is None and selected is None)
+    count_first = phase is None and selected is None and not p.get("scan_no_precount")
+    t.plan(index, steps, count_first=count_first)
 
     def content_entries() -> Iterator[FileEntry]:
         entries = selected if selected is not None else index.walk()
@@ -116,7 +117,7 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                 entries = content_entries() if name in FILE_ENGINES else t.walk(index.walk())
                 if mod is None:
                     mod = importlib.import_module(module)
-                if name == "signatures" and tracker is not None and phase is None and selected is None:
+                if name == "signatures" and tracker is not None and count_first:
                     entries = signature_entries(entries, p.get("cursor"), save)
                 yield from getattr(mod, fn)(fs, entries, errors)
             complete(name)

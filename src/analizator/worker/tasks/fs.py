@@ -41,7 +41,8 @@ MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
-         "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed"}
+         "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed",
+         "scan_no_precount"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -79,6 +80,8 @@ def validate(params: Any) -> dict[str, Any]:
             raise TaskParamsError(f"{option} requires digests without a count or directory filter")
     if p.get("digest_batch") and p.get("digest_feed"):
         raise TaskParamsError("multiple digest input sources")
+    if "scan_no_precount" in p and (p["scan_no_precount"] is not True or p["op"] != "scan" or "cursor" in p):
+        raise TaskParamsError("scan_no_precount requires a scan without a signature cursor")
     if "scan_feed" in p:
         from analizator.scan_priority import FILE_ENGINES
 
