@@ -302,3 +302,55 @@ def test_wizard_only_prompts_for_a_missing_or_rejected_saved_key(specimen, monke
         wiz.close()
         win.close()
         qt.processEvents()
+
+
+@pytest.mark.parametrize(("answers", "unlocked", "warned"), [
+    ([PASSWORD], True, False),
+    (["wrong", "wrong again", PASSWORD], True, False),
+    (["wrong", "wrong again", "still wrong"], False, True),
+    (["wrong", None], False, False),
+])
+def test_existing_key_file_has_at_most_three_password_attempts(specimen, monkeypatch, answers, unlocked, warned):
+    pytest.importorskip("PySide6.QtWidgets")
+    from analizator.gui import case_key_dialog
+    from analizator.gui.i18n import tr
+
+    path, (case, _) = specimen
+    original = credentials.scope(case, path, None, 7, META)
+    store = CaseKeyFile.create(case.dir, PASSWORD)
+    assert credentials.save(store, original, Unlock("recovery", SECRET, BASIS, KEY))
+    ciphertext = store.path.read_bytes()
+    remaining = iter(answers)
+    labels, warnings = [], []
+
+    def prompt(_parent, _title, label, *, password=False):
+        assert password
+        labels.append(label)
+        return next(remaining)
+
+    monkeypatch.setattr(case_key_dialog, "ask_text", prompt)
+    monkeypatch.setattr(case_key_dialog, "message", lambda _parent, label: warnings.append(label))
+    result = case_key_dialog.open_case_keys(None, case.dir)
+    assert (result is not None) is unlocked
+    assert len(labels) == len(answers) and bool(warnings) is warned
+    for attempt, label in enumerate(labels, 1):
+        assert tr("Attempt {attempt} of {total}").format(attempt=attempt, total=3) in label
+    assert store.path.read_bytes() == ciphertext
+    assert all(value not in label for label in labels + warnings for value in answers if value)
+    if result is not None:
+        assert credentials.load(result, original).secret == SECRET
+
+
+def test_a_malformed_key_file_does_not_repeat_the_password_prompt(specimen, monkeypatch):
+    pytest.importorskip("PySide6.QtWidgets")
+    from analizator.gui import case_key_dialog
+
+    _, (case, _) = specimen
+    dest = case.dir / "bitlocker-keys.enc"
+    dest.write_bytes(b"not an encrypted store")
+    prompts, warnings = [], []
+    monkeypatch.setattr(case_key_dialog, "ask_text", lambda *_args, **_kw: prompts.append(True) or PASSWORD)
+    monkeypatch.setattr(case_key_dialog, "message", lambda *_args: warnings.append(True))
+    assert case_key_dialog.open_case_keys(None, case.dir) is None
+    assert prompts == warnings == [True]
+    assert dest.read_bytes() == b"not an encrypted store"
