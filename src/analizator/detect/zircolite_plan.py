@@ -14,6 +14,10 @@ from analizator.detect.zircolite_rules import CIDR_FUNCTION, cidr_contains
 from analizator.detect.zircolite_strict import STRICT, register, sqlite_text
 
 FULLTEXT = [{"table": "logs", "field": "_sigma_fulltext", "representation": "source-values-v1"}]
+# Zircolite v4.11 plans report when the input ends before an absence deadline.
+# It is not a detection and must not cause completed windows to be discarded.
+DIAGNOSTIC_REASONS = frozenset({"invalid_timestamp", "missing_group_key", "incomplete_window"})
+
 FUNCTIONS = frozenset("""
     abs avg char coalesce count dense_rank first_value group_concat ifnull instr json json_array
     json_array_length json_extract json_group_array json_group_object json_object json_quote
@@ -324,7 +328,7 @@ class Projection:
         totals: dict[str, int] = {}
         for index, row in enumerate(result):
             reason, count = row["reason"], row["count"]
-            if index >= 128 or reason not in ("invalid_timestamp", "missing_group_key"):
+            if index >= 128 or not isinstance(reason, str) or reason not in DIAGNOSTIC_REASONS:
                 raise Unsupported("unknown or oversized diagnostic result")
             if not isinstance(count, int) or count < 0:
                 raise Unsupported("invalid diagnostic count")

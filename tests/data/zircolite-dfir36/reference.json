@@ -1,0 +1,79 @@
+{
+  "20fde7d6-8ec4-44f8-8bc3-996daa17a94b": {
+    "diagnostics": {
+      "missing_group_key": 1
+    },
+    "alerts": [
+      {
+        "group": {
+          "Computer": "boundary"
+        },
+        "start": 1767225600.0,
+        "end": 1767225720.0,
+        "metric": "event_count",
+        "count": 2,
+        "records": [
+          101,
+          102
+        ]
+      }
+    ]
+  },
+  "c86074d9-2808-436f-85af-91b975ec2bef": {
+    "diagnostics": {
+      "missing_group_key": 1,
+      "incomplete_window": 1
+    },
+    "alerts": [
+      {
+        "group": {
+          "Computer": "boundary"
+        },
+        "start": 1767225600.0,
+        "end": 1767225720.0,
+        "metric": "temporal",
+        "count": 1,
+        "records": [
+          101,
+          102
+        ]
+      },
+      {
+        "group": {
+          "Computer": "outside"
+        },
+        "start": 1767225600.0,
+        "end": 1767225720.0,
+        "metric": "temporal",
+        "count": 1,
+        "records": [
+          103
+        ]
+      },
+      {
+        "group": {
+          "Computer": "boundary"
+        },
+        "start": 1767225720.0,
+        "end": 1767225840.0,
+        "metric": "temporal",
+        "count": 1,
+        "records": [
+          102
+        ]
+      },
+      {
+        "group": {
+          "Computer": "outside"
+        },
+        "start": 1767225721.0,
+        "end": 1767225841.0,
+        "metric": "temporal",
+        "count": 1,
+        "records": [
+          104
+        ]
+      }
+    ]
+  }
+}

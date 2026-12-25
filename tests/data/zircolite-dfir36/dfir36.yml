@@ -1,0 +1,39 @@
+title: Offline sample arrival
+name: arrival
+logsource:
+  product: windows
+  category: test
+detection:
+  s: {EventID: 9001}
+  condition: s
+level: informational
+---
+title: Offline sample completion
+name: completion
+logsource:
+  product: windows
+  category: test
+detection:
+  s: {EventID: 9002}
+  condition: s
+level: informational
+---
+title: Offline arrivals within two minutes
+id: 20fde7d6-8ec4-44f8-8bc3-996daa17a94b
+correlation:
+  type: event_count
+  rules: [arrival]
+  group-by: [Computer]
+  timespan: 2m
+  condition: {gte: 2}
+level: informational
+---
+title: Offline arrival without completion
+id: c86074d9-2808-436f-85af-91b975ec2bef
+correlation:
+  type: temporal
+  rules: [arrival, completion]
+  group-by: [Computer]
+  timespan: 2m
+  condition: arrival and not completion
+level: informational
