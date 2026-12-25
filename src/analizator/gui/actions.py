@@ -20,7 +20,8 @@ if TYPE_CHECKING:
 
 SP = QStyle.StandardPixmap
 SEP = None
-TOOLBAR = ("wizard", SEP, "open", "add", SEP, "scan", "rescan", "timeline", SEP, "report", "interesting", "malicious", "index")
+# Leave specialized tools in their menus; the toolbar maps the ordinary case workflow.
+TOOLBAR = ("wizard", "open", "add", SEP, "scan", "timeline", SEP, "report")
 THEME_NAMES = {"system": "System", "light": "Light", "dark": "Dark"}
 
 
@@ -113,6 +114,9 @@ def _toolbar(win: MainWindow, actions: dict[str, QAction]) -> None:
             tool.addSeparator()
         else:
             tool.addAction(actions[name])
+            button = tool.widgetForAction(actions[name])
+            if button is not None and name == "wizard":
+                button.setProperty("role", "primary")
     win.addToolBar(tool)
 
 

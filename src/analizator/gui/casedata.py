@@ -83,6 +83,7 @@ class CaseView:
                 "ts_ns": stamp, "time": "" if stamp is None else to_iso(stamp, tz),
                 "attack": ", ".join(printable(str(x)) for x in attack) if isinstance(attack, list) else "",
                 "tags": ", ".join(tags.get(("artifact", str(r["id"])), [])),
+                "summary": artifact_summary(module, kind, info),
                 "detail": printable(json.dumps(data, ensure_ascii=False, sort_keys=True)),
             })
         out.sort(key=lambda row: (SEVERITY_ORDER.get(row["severity"], 3), row["time"], row["id"]))
@@ -120,6 +121,17 @@ def _loads(text: str, default: Any) -> Any:
         return json.loads(text)
     except (ValueError, TypeError):
         return default
+
+
+def artifact_summary(module: str, kind: str, data: dict[str, Any]) -> str:
+    """A short signpost for the result list, never a replacement for the stored detail."""
+    if (module, kind) == ("windows.evtx", "evtx_event") and type(data.get("event_id")) is int:
+        values = [tr("Windows event {}").format(data["event_id"]), data.get("channel"), data.get("computer"),
+                  _record_status_label(evtx_record_status(module, kind, data))]
+    else:
+        values = [data.get(key) for key in ("title", "original_path", "rule", "url", "label", "command", "event", "message")]
+    fields = [printable(value[:128]).strip() for value in values if isinstance(value, str) and value.strip()]
+    return " · ".join(dict.fromkeys(fields))[:200]
 
 
 def _clock_columns(stamp: int | None, raw: object) -> dict[str, str]:

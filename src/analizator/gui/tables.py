@@ -21,6 +21,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -40,6 +41,7 @@ from analizator.gui.inspect_tools import enable_copy
 
 Index = QModelIndex | QPersistentModelIndex
 _ROOT = QModelIndex()
+RAW_CELL = Qt.ItemDataRole.UserRole + 10
 
 
 class RowsModel(QAbstractTableModel):
@@ -48,6 +50,7 @@ class RowsModel(QAbstractTableModel):
         self.columns = list(columns)  # (key, header)
         self.rows: list[dict[str, Any]] = []
         self.filters = ColumnFilters()
+        self.summarize_details = False
         self.order: tuple[str, bool] | None = None  # (column key, descending); `sort` is Qt's
 
     def set_rows(self, rows: list[dict[str, Any]]) -> None:
@@ -62,9 +65,16 @@ class RowsModel(QAbstractTableModel):
         return 0 if parent.isValid() else len(self.columns)
 
     def data(self, index: Index, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
-        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole) and index.isValid():
-            text = str(self.rows[index.row()].get(self.columns[index.column()][0], ""))
-            if role == Qt.ItemDataRole.ToolTipRole and self.columns[index.column()][0] == "attack":
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole, RAW_CELL) and index.isValid():
+            row, key = self.rows[index.row()], self.columns[index.column()][0]
+            text = str(row.get(key, ""))
+            if role == RAW_CELL:
+                return text
+            if self.summarize_details and key == "detail" and text.lstrip().startswith(("{", "[")):
+                text = row.get("summary") or tr("Open details")
+            if self.summarize_details and role == Qt.ItemDataRole.DisplayRole and key == "time" and "T" in text:
+                text = text.split(".", 1)[0].replace("T", " ", 1)
+            if role == Qt.ItemDataRole.ToolTipRole and key == "attack":
                 return tooltip(text)
             return text if role == Qt.ItemDataRole.DisplayRole else evidence_tooltip(text[:2000])
         return None
@@ -97,7 +107,7 @@ class FilterTable(QWidget):
         self.model = RowsModel(columns)
         self.view = QTableView()
         self.view.setModel(self.model)
-        enable_copy(self.view)
+        enable_copy(self.view, RAW_CELL)
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -119,6 +129,8 @@ class FilterTable(QWidget):
         self.filter.textChanged.connect(lambda _t: self._debounce.start())
         self.count = QLabel("")
         self.count.setTextFormat(Qt.TextFormat.PlainText)
+        self._secondary: frozenset[str] = frozenset()
+        self.more_columns: QCheckBox | None = None
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         self.clear_filters = QPushButton(tr("Clear column filters"))
@@ -130,11 +142,42 @@ class FilterTable(QWidget):
         copy = QPushButton(tr("Copy cell"))
         copy.clicked.connect(self.copy_cell)
         top.addWidget(copy)
+        detail_column = next((i for i, (key, _) in enumerate(columns) if key == "detail"), None)
+        if detail_column is not None:
+            self.detail_button = QPushButton(tr("Detail"))
+            self.detail_button.setEnabled(False)
+            selection = self.view.selectionModel()
+            selection.selectionChanged.connect(
+                lambda: self.detail_button.setEnabled(bool(selection.selectedRows())))
+            self.model.modelReset.connect(lambda: self.detail_button.setEnabled(False))
+
+            def inspect() -> None:
+                rows = selection.selectedRows()
+                if rows:
+                    self.open_cell(rows[0].row(), detail_column)
+
+            self.detail_button.clicked.connect(inspect)
+            top.addWidget(self.detail_button)
         self.toolbar = top  # owners add their own controls (time zone, buttons)
         lay = self.box = QVBoxLayout(self)  # owners may insert rows above the table
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addLayout(top)
         lay.addWidget(self.view)
+
+    def compact(self, secondary: tuple[str, ...]) -> None:
+        self._secondary = frozenset(secondary)
+        self.model.summarize_details = True
+        self.more_columns = QCheckBox(tr("More columns"))
+        self.more_columns.toggled.connect(self._compact_columns)
+        self.toolbar.addWidget(self.more_columns)
+        self._compact_columns()
+
+    def _compact_columns(self) -> None:
+        if self.more_columns is not None:
+            expanded = self.more_columns.isChecked()
+            for column, (key, _) in enumerate(self.model.columns):
+                self.view.setColumnHidden(column, key in self._secondary
+                                          and not (expanded or self.model.filters.active(key)))
 
     def set_rows(self, rows: list[dict[str, Any]]) -> None:
         self.all_rows = rows
@@ -155,6 +198,7 @@ class FilterTable(QWidget):
             key, desc = self.model.order
             shown = sort_rows(shown, key, desc, self.sort_by.get(key))
         self.model.set_rows(shown)
+        self._compact_columns()
         self.clear_filters.setVisible(bool(self.model.filters))
         if len(shown) <= 5000:  # sizing reads every row
             self.view.resizeColumnsToContents()
@@ -167,7 +211,7 @@ class FilterTable(QWidget):
 
         index = self.view.currentIndex()
         if index.isValid():
-            QApplication.clipboard().setText(str(index.data() or ""))
+            QApplication.clipboard().setText(str(index.data(RAW_CELL) or ""))
 
     def selected(self) -> dict[str, Any] | None:
         rows = self.view.selectionModel().selectedRows()

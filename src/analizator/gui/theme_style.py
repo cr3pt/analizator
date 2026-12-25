@@ -42,6 +42,16 @@ QTabWidget::pane { background: %(panel)s; border: 1px solid %(border)s; top: -1p
 QTabBar::tab { background: %(tab)s; padding: 7px 16px; border: 1px solid %(border)s; border-bottom: none;
     margin-right: 2px; border-top-left-radius: 4px; border-top-right-radius: 4px; }
 QTabBar::tab:hover { background: %(hover)s; }
+QTabWidget#workspaceTabs::pane { border: none; border-top: 1px solid %(border)s; }
+QTabWidget#workspaceTabs QTabBar::tab { background: %(chrome)s; padding: 8px 11px;
+    border: none; border-bottom: 3px solid transparent; margin-right: 1px; border-radius: 0; }
+QTabWidget#workspaceTabs QTabBar::tab:hover { background: %(hover)s; }
+QTabWidget#workspaceTabs QTabBar::tab:selected { background: %(panel)s;
+    border-bottom: 3px solid %(accent)s; font-weight: bold; }
+QFrame[role="start-option"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 6px; }
+QToolBar QToolButton[role="primary"] { background: %(panel)s; font-weight: bold;
+    border: 1px solid %(border)s; }
+QToolBar QToolButton[role="primary"]:hover { background: %(hover)s; }
 QTabBar::tab:selected { background: %(panel)s; border-top: 3px solid %(accent)s; font-weight: bold; }
 QTreeView, QTableView, QListView, QPlainTextEdit, QTextEdit { background: %(base)s;
     alternate-background-color: %(alt)s; border: 1px solid %(border)s;

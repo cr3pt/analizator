@@ -114,6 +114,8 @@ class MainWindow(QMainWindow):
         self.files.hashlist_requested.connect(self.hash_list)
         self.files.search_requested.connect(self.search_contents)
         self.artifacts = FilterTable(ARTIFACT_COLUMNS)
+        self.artifacts.compact(("id", "module", "evtx_record_status", "attack", "tags", "timestamp_utc",
+                                "source_time", "source_time_utc", "source_zone_status"))
         export = QPushButton(tr("Export JSON"))
         export.clicked.connect(self.export_artifact)
         self.artifacts.toolbar.addWidget(export)

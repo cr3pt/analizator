@@ -27,6 +27,7 @@ def save(w: Any) -> None:
     try:
         tab = next((k for k, v in tabs(w).items() if v is w.tabs.currentWidget()), "files")
         data = {k: dict(text=t.filter.text(), order=t.model.order,
+                        more_columns=t.more_columns is not None and t.more_columns.isChecked(),
                         allowed={key: sorted(vals) for key, vals in t.model.filters.allowed.items()})
                 for k, t in tables(w).items()}
         dates = [[d.field.currentData(), d.op.currentData(), d.first.text(), d.second.text()]
@@ -81,6 +82,8 @@ def restore(w: Any, state: dict[str, Any]) -> None:
             data = state.get("tables", {}).get(key, {})
             valid = {k for k, _ in table.model.columns}
             table.filter.setText(data.get("text", ""))
+            if table.more_columns is not None:
+                table.more_columns.setChecked(data.get("more_columns") is True)
             table.model.filters.clear()
             for column, vals in data.get("allowed", {}).items():
                 if column in valid:
