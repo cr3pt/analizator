@@ -234,12 +234,35 @@ def test_windows_gui_opens_only_the_current_unpack_result(qapp, tmp_path, monkey
     chosen = tmp_path / "Local output with spaces"
     chosen.mkdir()
     parent = QWidget()
-    monkeypatch.setattr(dialogs.QFileDialog, "getExistingDirectory", lambda *args: str(chosen))
+    rejected = tmp_path / "not a directory"
+    rejected.write_bytes(b"untouched")
+    destinations = iter((rejected, chosen, chosen))
+    retries = []
+    calls = []
+    monkeypatch.setattr(dialogs.QFileDialog, "getExistingDirectory", lambda *args: str(next(destinations)))
+    monkeypatch.setattr(unpack_flow, "ask_yes", lambda *args: retries.append(args[-1]) or True)
+
+    def run(job):
+        code, lines = _run_cli(job)
+        out = job.args[job.args.index("--out") + 1]
+        token = job.args[job.args.index("--gui-result") + 1]
+        calls.append((out, token))
+        if out == str(rejected):
+            assert code != 0 and um.destination_rejected(lines, token)
+        else:
+            assert code == 0, lines
+        return code, lines
+
     for filename in ("first.raw", "second.raw"):
         with zipfile.ZipFile(archive, "w") as z:
             z.writestr(f"nested/{filename}", bytes(4096))
-        picked = unpack_flow.unpack(parent, str(archive), run=_run_cli)
+        before = archive.read_bytes()
+        picked = unpack_flow.unpack(parent, str(archive), run=run)
         assert picked == str(chosen / "nested" / filename)
+        assert archive.read_bytes() == before
+    assert [out for out, _ in calls] == [str(rejected), str(chosen), str(chosen)]
+    assert len({token for _, token in calls}) == 3 and len(retries) == 1
+    assert rejected.read_bytes() == b"untouched"
     assert (chosen / "nested" / "first.raw").is_file()
     assert not (tmp_path / "nested").exists()
 
