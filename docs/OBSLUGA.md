@@ -421,7 +421,10 @@ fazy. Proces odczytujący drzewo też liczy się do limitu. Pamięć jest
 przydzielana na żądanie, nie z góry.
 
 Na małym woluminie albo gdy są zasoby na mniej niż cztery procesy,
-pozostaje jeden worker. Tak samo przy otwieraniu zaszyfrowanej partycji
-z kluczem, przy migawkach i odczycie żywego urządzenia. Dotyczy to fazy
-skrótów w skanie wstępnym; sposób uruchamiania pozostałych detektorów się
-nie zmienia. Na pasku po fazie skrótów można zobaczyć liczbę workerów.
+pozostaje jeden worker. Wolumin odblokowany kluczem BitLockera korzysta
+z tych samych progów: każdy worker otwiera tę samą partycję w piaskownicy.
+Klucz nie trafia do kolejki z plikami, raportu ani do argumentów procesu.
+VeraCrypt, zaszyfrowany DMG, migawki i odczyt żywego urządzenia pozostają
+seryjne. Dotyczy to fazy skrótów w skanie wstępnym; pozostałe detektory
+działają jak dotychczas. Po fazie skrótów pasek pokazuje liczbę workerów,
+jeśli użyto puli.
