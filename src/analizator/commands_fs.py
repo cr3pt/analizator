@@ -500,7 +500,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 hash_errors: list[str] = []
                 sink = store("hashes") if preliminary_info is None else lambda _art: None
                 line.show("preliminary: hash database", force=True)
-                known = record_hashes(case.db, scope, fs, hdb, sink, hash_errors, report(0), on_known=order.add)
+                known = record_hashes(case.db, scope, fs, hdb, sink, hash_errors, report(0),
+                                      on_known=order.add, count_first=False)
                 packed = order.pack()
                 classification = {"known": known, "order_sha256": hashlib.sha256(packed).hexdigest(),
                                   "deferred": len(packed) // KEY_BYTES, "limit_exceeded": order.overflow}

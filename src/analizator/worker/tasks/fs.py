@@ -40,7 +40,8 @@ META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
-         "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase"}
+         "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
+         "count_first"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -70,6 +71,8 @@ def validate(params: Any) -> dict[str, Any]:
             raise TaskParamsError(f"{option} must be a bool for export")
     if type(p["progress"]) is not bool:
         raise TaskParamsError("progress must be a bool")
+    if "count_first" in p and (p["op"] != "digests" or type(p["count_first"]) is not bool):
+        raise TaskParamsError("count_first must be a bool for digests")
     if "index_bytes" in p or "cursor" in p:
         from analizator.worker.tasks.scan_index import MAX_INDEX, valid_cursor
 
@@ -210,7 +213,7 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
     from analizator.worker.tasks.fs_progress import NoTracker
 
     t = tracker or NoTracker()
-    t.plan(fs, ["hashes"])
+    t.plan(fs, ["hashes"], count_first=p.get("count_first", True))
     for e, d in digest_files(fs, t.walk(fs.walk(p["path"])), errors, p["max_size"]):
         yield Artifact("detect.hashlist", "file_digest", e.path, e.mtime_ns,
                        {"size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256})

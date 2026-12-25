@@ -39,17 +39,22 @@ def test_preliminary_scan_finishes_unknown_files_before_revisiting_only_known(tm
     signatures.mkdir()
     events = []
     current = ""
+    hash_walk = []
     real_yara = yara_scan.scan_yara
 
     class Files:
         fs_type = "ntfs"
 
         def walk(self, path="/"):
-            return iter(entries)
+            for entry in entries:
+                if current == "hash":
+                    hash_walk.append(("entry", entry.path))
+                yield entry
 
         def read(self, path, offset, size):
             if current == "hash":
                 events.append((current, path))
+                hash_walk.append(("read", path))
             return bodies[path][offset:offset + size]
 
     class Traced(InProcessFs):
@@ -99,19 +104,23 @@ def test_preliminary_scan_finishes_unknown_files_before_revisiting_only_known(tm
     monkeypatch.setattr(yara_scan, "scan_yara", traced_yara)
     monkeypatch.setenv(TMP_ENV, str(tmp_path))
     args = ["scan", str(image), "--case", str(case), "--hashdb", str(db), "--yara", str(rules),
-            "--clamav", str(signatures), "--preliminary", "--json"]
+            "--clamav", str(signatures), "--preliminary", "--progress", "--json"]
     if interrupt:
         with pytest.raises(KeyboardInterrupt):
             main(args)
         with closing(CaseDB(str(case / "case.db"), readonly=True)) as partial:
             assert {a["source_path"] for a in partial.artifacts()} == {unknown, disputed}
     assert main(args) == 0
-    data = json.loads(capsys.readouterr().out)
+    output = capsys.readouterr()
+    assert "counting files" not in output.err
+    assert "hashes · 0 entries" in output.err
+    data = json.loads(output.out)
     assert data["known_files"] == 1
     assert data["preliminary_scan"] == {"deferred": 1, "limit_exceeded": False}
     assert data["yara_coverage"]["files_scanned"] == 3
     assert data["yara_coverage"]["bytes_scanned"] == sum(map(len, bodies.values()))
-    assert [path for engine, path in events if engine == "hash"] == list(bodies) * (2 if interrupt else 1)
+    expected = [(op, path) for path in bodies for op in ("entry", "read")]
+    assert hash_walk == expected * (2 if interrupt else 1)
     assert [e for e in events if e[0] != "hash"] == [
         ("signature", unknown), ("signature", disputed), ("evtx", known), ("evtx", unknown), ("evtx", disputed),
         ("clam", unknown), ("clam", disputed), ("yara", unknown), ("yara", disputed),
@@ -160,3 +169,16 @@ def test_scan_job_can_opt_into_preliminary():
     assert "--preliminary" in jobs.scan_job("case.noindex", t, [], hashdb="installed", preliminary=True).args
     with pytest.raises(ValueError, match="hash database"):
         jobs.scan_job("case.noindex", t, [], preliminary=True)
+
+
+def test_worker_digest_can_stream_without_pre_count(monkeypatch):
+    fs = WorkerFs(None, Partition(0, 0, 123, "none", ""))
+    captured = []
+    monkeypatch.setattr(fs, "_run", lambda params, **kwargs: captured.append(params) or [])
+    assert fs.digests(123, lambda _: None, count_first=False) == []
+    params = {**captured[0], "size": 123}
+    assert validate(params)["count_first"] is False
+    with pytest.raises(TaskParamsError):
+        validate({**params, "count_first": 0})
+    with pytest.raises(TaskParamsError):
+        validate({**params, "op": "scan"})
