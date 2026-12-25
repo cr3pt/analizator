@@ -91,6 +91,16 @@ a po ponownym zamontowaniu baza i pliki wynikowe nadal są w zamontowanym obrazi
 obrazu między krokami kreatora a utworzeniem sprawy ma zakończyć się błędem bez
 zapisu do innego katalogu.
 
+### Otwieranie wcześniejszych wyników
+
+Po kliknięciu **Otwórz sprawę** wybierz **Tylko zapisane wyniki**, żeby przejść do
+artefaktów bez odczytywania obrazu i bez pytania o hasło do pliku kluczy. Obraz
+możesz otworzyć później, wybierając dowód z listy. **Otwórz z obrazem** od razu
+otwiera ostatnio wybraną partycję do przeglądania, ale nie uruchamia skanu.
+W kreatorze istniejącej sprawy skan detektorami jest domyślnie odznaczony,
+także przy wskazaniu pliku obrazu. Aby rozpocząć analizę, zaznacz tę opcję
+albo użyj **Skanuj** po otwarciu obrazu.
+
 ### Zaszyfrowany plik kluczy odzyskiwania BitLocker
 
 Po poprawnym otwarciu zarejestrowanej partycji można zapisać klucz odzyskiwania w osobnym

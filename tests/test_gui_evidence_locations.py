@@ -81,3 +81,59 @@ def test_location_dialog_checks_all_registered_types_on_request(qapp, tmp_path, 
         assert checked == [str(ram), str(missing), "relative.dd"]
     finally:
         win.close()
+
+
+def test_open_case_menu_offers_saved_results_without_touching_image(qapp, tmp_path, monkeypatch):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QMessageBox
+
+    from analizator.case_index import Results
+    from analizator.contracts.types import Artifact
+    from analizator.gui import app
+    from analizator.gui.i18n import tr
+
+    folder = tmp_path / "case.noindex"
+    disk = tmp_path / "evidence.E01"
+    disk.write_bytes(b"synthetic evidence")
+    with closing(Case(str(folder), "Examiner", False)) as case:
+        case.db.add_evidence(ImageInfo(str(disk), 18, "e01", 512))
+        case.db.add_artifact(Artifact("fixture.log", "ordinary", "/saved-result", 1, {}))
+    source = [str(disk), 7, 0, None, None]
+    Results(folder).put("case", "view", "", {"source": source})
+    before = (folder / "case.db").read_bytes()
+    scanned, images, passwords = [], [], []
+    mode = "Saved results only"
+    win = MainWindow()
+    original_exec = QMessageBox.exec
+
+    def choose(dialog):
+        if mode == "Saved results only":
+            assert dialog.defaultButton().text() == tr(mode)
+        button = next(b for b in dialog.buttons() if b.text() == tr(mode))
+        QTimer.singleShot(0, button.click)
+        return original_exec(dialog)
+
+    monkeypatch.setattr(app, "pick_dir", lambda *_args: str(folder))
+    monkeypatch.setattr(QMessageBox, "exec", choose)
+    monkeypatch.setattr(win, "_case_keys", lambda *_args: passwords.append(True))
+    monkeypatch.setattr(win, "load_image", lambda path, **kw: images.append((path, kw.get("restore"))))
+    monkeypatch.setattr(win, "run_scan", lambda *_args, **_kw: scanned.append(True))
+    try:
+        win.actions_by_name["open"].trigger()
+        assert win.tabs.currentWidget() is win.artifacts
+        assert win.case.artifacts()[0]["path"] == "/saved-result"
+        assert win.evidence.currentItem() is None
+        assert not images and not passwords and not scanned
+        assert (folder / "case.db").read_bytes() == before
+        # The choice does not discard the saved partition, even if the case is closed first.
+        from analizator.gui import view_state
+
+        view_state.save(win)
+        assert Results(folder).get("case", "view")["source"] == source
+        win.evidence.setCurrentRow(0)
+        assert images == [(str(disk), (7, 0))] and passwords == [True] and not scanned
+        mode = "Open with image"
+        win.actions_by_name["open"].trigger()
+        assert images == [(str(disk), (7, 0))] * 2 and not scanned
+    finally:
+        win.close()
