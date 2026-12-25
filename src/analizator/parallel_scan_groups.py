@@ -2,10 +2,11 @@
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from queue import Empty, Full, Queue
+from threading import Lock
 from typing import Any
 
 from analizator.contracts.types import Artifact
-from analizator.worker.open_progress import OpenProgress
+from analizator.worker.open_progress import OpenProgress, current_progress
 
 ArtifactSink = Callable[[Artifact], None]
 ProgressSink = Callable[[dict[str, Any]], None]
@@ -18,10 +19,14 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
     """Finish output in scan order; cancel siblings on error; leave case writes with the caller."""
     if len(groups) < 2:
         raise ValueError("parallel scan requires at least two groups")
-    control = OpenProgress()
+    control = OpenProgress(parent=current_progress())
     channels = [Queue[tuple[str, Any]](maxsize=QUEUE_LIMIT) for _ in groups]
 
-    def produce(task: Group, channel: Queue[tuple[str, Any]]) -> None:
+    pending: dict[int, dict[str, Any]] = {}
+    plans: dict[int, dict[str, Any]] = {}
+    progress_lock = Lock()
+
+    def produce(index: int, task: Group, channel: Queue[tuple[str, Any]]) -> None:
         def emit(kind: str, data: Any) -> None:
             while not control.cancelled():
                 try:
@@ -31,16 +36,37 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
                     continue
             raise RuntimeError("detector group cancelled")
 
+        def update(p: dict[str, Any]) -> None:
+            if p.get("phase") in ("plan", "count", "step"):
+                # Slow earlier groups must not stall others just to display progress bars.
+                with progress_lock:
+                    if p["phase"] == "plan":
+                        plans[index] = p
+                        pending.pop(index, None)
+                    else:
+                        pending[index] = p
+            else:
+                emit("progress", p)
+
         with control.track():
-            warnings = task(lambda a: emit("artifact", a), lambda p: emit("progress", p))
+            warnings = task(lambda a: emit("artifact", a), update)
         emit("finished", warnings)
 
     with ThreadPoolExecutor(max_workers=len(groups), thread_name_prefix="disk-detector") as pool:
-        futures = [pool.submit(produce, task, channel) for task, channel in zip(groups, channels, strict=True)]
+        futures = [pool.submit(produce, i, task, channels[i]) for i, task in enumerate(groups)]
         try:
-            for channel, future in zip(channels, futures, strict=True):
+            for i, (channel, future) in enumerate(zip(channels, futures, strict=True)):
                 progress = begin()
                 while True:
+                    if control.cancelled():
+                        raise RuntimeError("detector groups cancelled")
+                    with progress_lock:
+                        plan = plans.pop(i, None)
+                        latest = pending.pop(i, None)
+                    if plan is not None:
+                        progress(plan)
+                    if latest is not None:
+                        progress(latest)
                     try:
                         kind, payload = channel.get(timeout=0.05)
                     except Empty:

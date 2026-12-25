@@ -121,3 +121,41 @@ def test_native_evtx_and_independent_detectors(preliminary, noindex_dir, monkeyp
         if baseline is not None:
             assert (summary, events) == baseline
         baseline = summary, events
+
+
+def test_mixed_scan_uses_one_budget_for_all_running_processes():
+    from analizator.parallel_digests import HOST_RESERVE, LANE_RESERVE, together
+
+    gib = 1 << 30
+    budget = 32 * gib * 4 // 5 - HOST_RESERVE
+    extra = {"clamav": gib, "yara": 0, "groups": 64 << 20}
+    plans = together(100 * gib, 16, 32 * gib, 6 * gib, 6 * gib, structural=4)
+    assert set(plans) == set(extra)
+    assert all(plan.workers >= 2 for plan in plans.values())
+    assert plans["groups"].workers <= 4
+    assert sum(plan.workers for plan in plans.values()) <= 15
+    assert sum(plan.workers * (plan.lane_bytes + LANE_RESERVE + extra[name])
+               for name, plan in plans.items()) <= budget
+    assert not together(100 * gib, 6, 32 * gib, 6 * gib, 6 * gib, structural=4)
+    assert not together(100 * gib, 16, 12 * gib, 6 * gib, 6 * gib, structural=4)
+    assert not together(0, 16, 32 * gib, 6 * gib, 6 * gib, structural=4)
+
+
+def test_later_group_does_not_wait_just_to_show_progress():
+    from threading import Event
+
+    finished = Event()
+    updates = []
+
+    def first(artifact, progress):
+        assert finished.wait(2)
+        return []
+
+    def second(artifact, progress):
+        for i in range(500):
+            progress({"phase": "step", "files": i})
+        finished.set()
+        return []
+
+    run([first, second], lambda _: None, lambda: updates.append, lambda _: None)
+    assert updates == [{"phase": "step", "files": 499}]

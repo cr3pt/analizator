@@ -58,7 +58,7 @@ def test_scan_feed_not_available_for_global_detectors_or_worker_side_priority():
 
 @pytest.mark.integration
 @pytest.mark.skipif(os.environ.get("ANALIZATOR_TEST_PARALLEL_DETECTORS") != "1", reason="needs native worker CI")
-@pytest.mark.parametrize("detector", ["yara", "clamav"])
+@pytest.mark.parametrize("detector", ["yara", "clamav", "both"])
 def test_preliminary_file_detectors_serial_equal_parallel(detector, noindex_dir, monkeypatch, capsys):
     pytest.importorskip("pytsk3")
     pytest.importorskip("pyewf")
@@ -74,12 +74,12 @@ def test_preliminary_file_detectors_serial_equal_parallel(detector, noindex_dir,
     with closing(HashDB(str(db))) as hashes:
         hashes.import_lines("synthetic-nsrl", "good", [KNOWN_SHA])
     args = ["scan", str(image), "--preliminary", "--hashdb", str(db), "--progress", "--json"]
-    if detector == "yara":
+    if detector in ("yara", "both"):
         pytest.importorskip("yara_x")
         rules = noindex_dir / "fixture.yar"
         rules.write_text('rule fixture { strings: $text = "place,user,password" condition: $text }', encoding="utf-8")
         args += ["--yara", str(rules)]
-    else:
+    if detector in ("clamav", "both"):
         lib = os.environ.get("ANALIZATOR_TEST_CLAMAV_LIB")
         if not lib:
             pytest.fail("native detector comparison needs the CI ClamAV library")
@@ -92,7 +92,8 @@ def test_preliminary_file_detectors_serial_equal_parallel(detector, noindex_dir,
         monkeypatch.setattr(commands_fs, "_clamav", lambda *_: (cfg, {"dir": str(sigs)}))
         args += ["--clamav", str(sigs)]
 
-    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [])
+    structural = [("detect.signature", "signatures"), ("windows.mft", "mft")] if detector == "both" else []
+    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", structural)
     monkeypatch.setattr(parallel_digests, "BATCH_ENTRIES", 4)
     baseline = None
     size = min(2 << 30, available_memory() * 4 // 5 // 3 - (16 << 20))
@@ -101,18 +102,27 @@ def test_preliminary_file_detectors_serial_equal_parallel(detector, noindex_dir,
         # The CI runner has fewer cores than the production threshold.
         config = parallel_digests.Plan(3, size) if parallel else None
         monkeypatch.setattr(WorkerFs, "detector_plan", lambda _, _det, selected=config: selected)
+        common = dict.fromkeys(("groups", "clamav", "yara"), parallel_digests.Plan(2, 768 << 20))
+        monkeypatch.setattr(WorkerFs, "mixed_plan", lambda _, n, engines, selected=common if parallel else {}:
+                            selected if n == 2 and len(engines) == 2 else {})
         case = noindex_dir / f"{detector}-{int(parallel)}.noindex"
         rc = main([*args, "--case", str(case)])
         output = capsys.readouterr()
         assert rc == 0, output.err
         summary = json.loads(output.out)
-        assert summary["artifacts"][detector] == 2 and summary["known_files"] == 1
+        active = ("clamav", "yara") if detector == "both" else (detector,)
+        assert summary["known_files"] == 1 and all(summary["artifacts"][name] == 2 for name in active)
+        if detector == "both":
+            assert summary["artifacts"]["mft"] > 0
         # The NTFS fixture stores this short file resident in the MFT. Both
         # views should match: one in the unknown phase, one in the NSRL phase.
         with closing(CaseDB(str(case / "case.db"), readonly=True)) as case_db:
-            matches = [a["source_path"] for a in case_db.artifacts() if a["module"] == f"detect.{detector}"]
-        assert matches == ["/$MFT", "/passwords.txt"]
-        assert (f"{detector.upper()}: scanning with 3 workers" in output.err) == parallel
+            for name in active:
+                matches = [a["source_path"] for a in case_db.artifacts() if a["module"] == f"detect.{name}"]
+                assert matches == ["/$MFT", "/passwords.txt"]
+        message = ("scanning structural detectors, ClamAV and YARA together" if detector == "both"
+                   else f"{detector.upper()}: scanning with 3 workers")
+        assert (message in output.err) == parallel
         if baseline is not None:
             assert summary == baseline
         baseline = summary

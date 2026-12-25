@@ -12,7 +12,7 @@ from analizator.contracts.types import Artifact, FileEntry
 from analizator.known import digests_from
 from analizator.scan_resources import available_memory
 from analizator.worker.digest_batch import CONTROL_FILE, MAX_BATCH_BYTES, pack
-from analizator.worker.open_progress import OpenProgress
+from analizator.worker.open_progress import OpenProgress, current_progress
 
 MIN_VOLUME = 1 << 30
 MIN_LANE_MEMORY = 768 << 20
@@ -53,6 +53,42 @@ def plan(size: int, worker_limit: int, *, minimum_lane: int = MIN_LANE_MEMORY,
         return None
 
 
+def together(size: int, cpus: int, available: int, worker_limit: int, clam_limit: int,
+             structural: int = 0, engines: tuple[str, ...] = ("clamav", "yara")) -> dict[str, Plan]:
+    """Partition one CPU and memory budget; an engine pool includes its filesystem reader."""
+    if size < MIN_VOLUME or worker_limit < MIN_LANE_MEMORY:
+        return {}
+    budget = max(0, available) * 4 // 5 - HOST_RESERVE
+    cores = max(1, cpus - 1)
+    reservations = {"clamav": (clam_limit, clam_limit, LANE_RESERVE + (1 << 30), cores),
+                    "yara": (MIN_LANE_MEMORY, worker_limit, LANE_RESERVE, cores)}
+    reservations = {name: params for name, params in reservations.items() if name in engines}
+    if structural:
+        reservations["groups"] = (MIN_LANE_MEMORY, worker_limit, LANE_RESERVE + (64 << 20), structural)
+    if len(reservations) < 2:
+        return {}
+    counts = dict.fromkeys(reservations, 2)
+    if any(maximum < 2 for _, _, _, maximum in reservations.values()):
+        return {}
+    used = sum(2 * (minimum + extra) for minimum, _, extra, _ in reservations.values())
+    if used > budget or sum(counts.values()) > cores:
+        return {}
+    while sum(counts.values()) < cores:
+        added = False
+        for name, (minimum, _, extra, maximum) in reservations.items():
+            if counts[name] < maximum and used + minimum + extra <= budget:
+                counts[name] += 1
+                used += minimum + extra
+                added = True
+                if sum(counts.values()) == cores:
+                    break
+        if not added:
+            break
+    share = (budget - used) // sum(counts.values())
+    return {name: Plan(counts[name], min(limit, minimum + share))
+            for name, (minimum, limit, _, _) in reservations.items()}
+
+
 class FeedHandler:
     """The feed exposes only queued metadata through a reserved IPC file index."""
 
@@ -86,7 +122,7 @@ def run_ordered(
     """Only the calling thread emits results. Nothing is counted before reading."""
     if workers < 2:
         raise ValueError("a parallel digest plan requires at least two workers")
-    control = OpenProgress()
+    control = OpenProgress(parent=current_progress())
     ready: Queue[tuple[int, list[FileEntry]]] = Queue(maxsize=workers)
     results: Queue[tuple[int, int, list[Artifact]]] = Queue()
     slots = Semaphore(2 * workers)
@@ -225,6 +261,8 @@ def run_ordered(
                 progress({"phase": "plan", "steps": [step], "files": 0, "bytes": 0, "seconds": 0})
                 progress({"phase": "step", "step": 0, "files": 0, "bytes": 0})
             while active or expected is None or next_seq < expected:
+                if control.cancelled():
+                    raise RuntimeError("digest pool cancelled")
                 if expected is None and producer.done():
                     errors, expected = producer.result()
                     warnings.extend(errors[:MAX_WARNINGS])

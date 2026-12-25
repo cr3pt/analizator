@@ -633,6 +633,8 @@ PL: dict[str, str] = {
         "Zamknięcie okna nie przerywa skanu. Historia jest dostępna do zamknięcia aplikacji.",
     "Waiting for scan progress…": "Oczekiwanie na postęp skanu…",
     "Independent detectors: {n} workers": "Niezależne detektory (procesy: {n})",
+    "Parallel structural detectors and {engines}": "Równolegle: detektory systemowe + {engines}",
+    "Parallel: {engines}": "Równolegle: {engines}",
     "{engine}: scanning with {n} workers": "{engine}: skanowanie równoległe (procesy: {n})",
     "Hashes complete ({n} workers)": "Zakończono obliczanie skrótów (procesy: {n})",
     "Counting entries: {n}": "Zliczanie wpisów: {n}",
