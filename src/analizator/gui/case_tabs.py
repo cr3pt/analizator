@@ -43,6 +43,8 @@ class CaseTabs:
     def __init__(self, win: MainWindow, tabs: QTabWidget) -> None:
         self.win = win
         self.timeline = FilterTable(TIMELINE_COLUMNS)
+        self.timeline.compact(("origin", "id", "kind", "evtx_record_status", "attack", "timestamp_utc",
+                               "source_time", "source_time_utc", "source_zone_status"))
         self.dashboard = Dashboard()
         self.dashboard.locate.connect(self.locate_event)
         self.logons = Logons(win)
@@ -78,11 +80,22 @@ class CaseTabs:
         self.range_pred: Callable[[dict], bool] | None = None
         self.hidden: set[str] = set()
         self.annotations = FilterTable(ANNOTATION_COLUMNS)
-        tabs.insertTab(2, self.timeline, tr("Super Timeline"))
-        tabs.insertTab(3, self.annotations, tr("Notes && tags"))
-        tabs.insertTab(4, self.dashboard, tr("Incident Dashboard"))
-        tabs.insertTab(5, self.relations, tr("Correlations"))
-        tabs.insertTab(6, self.logons, tr("Network logons"))
+        tabs.setObjectName("workspaceTabs")
+        tabs.tabBar().setExpanding(False)
+        sections = (
+            (self.timeline, "Timeline", "Sort evidence and artifacts by recorded time"),
+            (self.annotations, "Notes && tags", "Review notes, tags and bookmarks in this case"),
+            (self.dashboard, "Incident overview", "See findings by severity, category and source"),
+            (self.relations, "Correlations", "Compare records and inspect their source evidence"),
+            (self.logons, "Logons", "Review network logons, sessions and their source records"),
+        )
+        for index, (section, title, hint) in enumerate(sections, start=2):
+            position = tabs.insertTab(index, section, tr(title))
+            tabs.setTabToolTip(position, tr(hint))
+        for index, hint in ((0, "Browse and preview files from the selected partition"), (1, "Review the records found by analysis"),
+                            (tabs.count() - 1, "See progress, warnings and errors")):
+            if 0 <= index < tabs.count():
+                tabs.setTabToolTip(index, tr(hint))
         tabs.currentChanged.connect(self._tab_changed)
 
     def _tab_changed(self, index: int) -> None:

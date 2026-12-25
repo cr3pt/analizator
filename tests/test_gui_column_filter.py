@@ -105,6 +105,7 @@ def test_double_click_shows_full_text_safely(qapp):
     text = dialog.cell_view.toPlainText()
     assert "curl http://x | sh" in text and '"cmd"' in text and "‮" not in text and "\\u202e" in text
     assert "Module:\ndetect.launchd" in dialog.row_view.toPlainText()
+    dialog.tabs.setCurrentWidget(dialog.cell_view)
     assert dialog.copy() == text and QApplication.clipboard().text() == text
     assert full_text("[1, 2") == "[1, 2" and full_text("plain") == "plain"
     dialog.close()

@@ -7,6 +7,10 @@ Zrzuty pokazują polski interfejs z ukrytym panelem bocznym sprawy. Wyniki zale�
 
 Po [instalacji](INSTALL.md) uruchom `analizator` bez argumentów. W kreatorze **Otwórz dowód** wybierz nową sprawę, podaj katalog, nazwę i osobę badającą. Do wznowienia pracy wybierz istniejący katalog zawierający `case.db`. Na macOS używaj końcówki `.noindex`.
 
+Górny pasek prowadzi przez główne kroki: otwórz dowód lub sprawę, dodaj obraz, skanuj,
+zbuduj oś czasu i przygotuj raport. **Rescan**, **Indeks sprawy** oraz pozostałe narzędzia
+są w menu **Analiza**. Podpowiedź po najechaniu na zakładkę mówi, co znajdziesz w danym widoku.
+
 Wskaż obraz i sprawdź partycję oraz wolumen. W przykładzie partycja 1 to EFI, a partycja 2 zawiera APFS. Dla obrazu szyfrowanego podaj wymagane dane odblokowania i podstawę prawną w kreatorze.
 
 - **Rejestracja w sprawie** odczytuje cały dysk logiczny i oblicza sumy kontrolne. Pozostaw szybki podgląd wyłączony, jeśli potrzebujesz śladu audytowego.
@@ -146,6 +150,18 @@ pól. Brak pliku głównego w eksporcie, katalog lub niejednoznaczność daje `n
 `read_status: complete` z rozmiarem zero oznacza rzeczywiście pustą wartość;
 `unavailable` oznacza brak zapisanego pliku i brak skrótu, a `partial` oznacza,
 że skróty opisują tylko zapisany fragment.
+
+### Czytaj szczegóły wyniku bez składni JSON
+
+Zaznacz artefakt i kliknij **Szczegóły** lub kliknij dwukrotnie komórkę ze szczegółami.
+W **Polach rekordu** rozwiń grupę albo listę i zaznacz pole, aby przeczytać jego wartość.
+**Cały wiersz** pokazuje także metadane widoczne w tabeli. **Oryginalny JSON** zachowuje
+postać komórki do porównania, a **Kopiuj oryginał** kopiuje pełną treść komórki niezależnie
+od ograniczeń wyświetlania. To nie jest eksport surowego pliku dowodowego.
+
+W Artefaktach i na Osi czasu domyślnie widać najważniejsze kolumny. **Więcej kolumn**
+pokazuje pola techniczne. Zamiast bloku JSON w głównej tabeli widać krótki opis albo
+**Otwórz szczegóły**; kopiowanie i filtrowanie nadal korzystają z pełnych danych.
 
 ## 4. Ustal kolejność zdarzeń
 
