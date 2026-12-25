@@ -111,6 +111,7 @@ class MainWindow(QMainWindow):
         self.session: Session | None = None
         self.image: str | None = None
         self.planned_source: tuple[str, int | None, int] | None = None
+        self.deferred_source: list | None = None
         self.unlocks: dict[str, jobs.Unlock] = {}  # image -> password/key, in memory only
         self._session_recovery: dict[int | None, jobs.Unlock] = {}
         self.key_file: CaseKeyFile | None = None
@@ -260,13 +261,27 @@ class MainWindow(QMainWindow):
 
     def open_case_dialog(self) -> None:
         path = pick_dir(self, tr("Open case directory (*.noindex)"))
-        if path:
-            # A deliberate reopen may retry a password prompt previously cancelled for this case.
-            if self.key_file is None:
-                self._key_file_prompted = False
-            self.open_case(path)
+        if not path:
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("Open case..."))
+        box.setText(tr("Open saved analysis results without reading the image, or open the image for browsing. "
+                       "Neither option starts a scan."))
+        saved = box.addButton(tr("Saved results only"), QMessageBox.ButtonRole.AcceptRole)
+        browse = box.addButton(tr("Open with image"), QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(saved)
+        box.exec()
+        choice = box.clickedButton()
+        box.deleteLater()
+        if choice not in (saved, browse):
+            return
+        # A deliberate reopen may retry a password prompt previously cancelled for this case.
+        if self.key_file is None:
+            self._key_file_prompted = False
+        self.open_case(path, load_evidence=choice is browse)
 
-    def open_case(self, directory: str, *, key_file_checked: bool = False) -> bool:
+    def open_case(self, directory: str, *, key_file_checked: bool = False, load_evidence: bool = True) -> bool:
         try:
             view = CaseView(directory)
             evidence = view.evidence()
@@ -293,6 +308,7 @@ class MainWindow(QMainWindow):
         self.status.setText(tr("Ready"))
         state = view_state.read(self)
         source = [*self.planned_source, None, None] if self.planned_source else state.get("source")
+        self.deferred_source = source if not load_evidence and isinstance(source, list) and len(source) == 5 else None
         if sys.platform == "darwin" and not view.name.endswith(jobs.NOINDEX):
             self._error("This case directory does not end with .noindex: Spotlight may index it and "
                         "commands that change the case will refuse to run. Rename it in Finder.")
@@ -300,7 +316,8 @@ class MainWindow(QMainWindow):
         # The unlocked store is only consulted later for an exact, verified BitLocker scope.
         if key_file_checked:
             self._key_file_prompted = True
-        self._case_keys(view)
+        if load_evidence:
+            self._case_keys(view)
         self.evidence.blockSignals(True)
         self.evidence.clear()
         scanned = set(dump_paths(view))
@@ -320,7 +337,7 @@ class MainWindow(QMainWindow):
         self.ct.exports.clear()
         self.ct.refresh()
         known_view.refresh(self)
-        if self.evidence.count():
+        if load_evidence and self.evidence.count():
             selected = self.evidence.count() - 1
             if isinstance(source, list) and len(source) == 5 and not getattr(self, "_adding", False):
                 for i in range(self.evidence.count()):
@@ -357,7 +374,10 @@ class MainWindow(QMainWindow):
                     self.snapshot.setCurrentIndex(pos)
         self._update_actions()
         view_state.restore(self, state)
-        if getattr(self, "_adding_ad1", None):
+        if not load_evidence:
+            self.tabs.setCurrentWidget(self.artifacts)
+            self.status.setText(tr("Saved results · select evidence to browse its files"))
+        elif getattr(self, "_adding_ad1", None):
             self.tabs.setCurrentWidget(self.artifacts)
         return True
 
@@ -564,10 +584,18 @@ class MainWindow(QMainWindow):
         text = item.data(LABEL_ROLE)
         item.setText(f"{text} · {location_status(state)}" if missing else text)
         if item.data(FORMAT_ROLE) != "ad1" and not missing:
+            if self.deferred_source and self.deferred_source[0] == path:
+                part, volume = self.deferred_source[1:3]
+                if (part is None or type(part) is int) and type(volume) is int and 0 <= volume <= self.volume.maximum():
+                    restore = part, volume
+                if self.case is not None:
+                    self._case_keys(self.case)
             if restore is None:
                 self.load_image(path)
             else:
                 self.load_image(path, restore=restore)
+            if self.session is not None and self.image == path:
+                self.deferred_source = None
             return
         # Missing and logical evidence have no active disk target. Saved records are still available.
         self.documents.reset()

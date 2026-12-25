@@ -231,7 +231,7 @@ class OptionsPage(Page):
         self.notice = plain()
         self.scan = QCheckBox(tr("Scan with detectors (persistence, malware, artifacts)"))
         self.scan.setChecked(True)
-        self._scan_source: tuple[str, str, str] | None = None
+        self._scan_source: tuple[str, bool, str, str] | None = None
         self.detectors = QPushButton(tr("Detectors, hash database, YARA, ClamAV..."))
         self.detectors.clicked.connect(self._choose)
         self.scan.toggled.connect(self._controls)
@@ -253,10 +253,10 @@ class OptionsPage(Page):
         self.preview.setVisible(allowed)
         self.preview.setChecked(allowed and self.plan.preview_only)
         self.notice.setVisible(self.plan.source == "image")
-        source = (self.plan.case, self.plan.source, self.plan.image)
+        source = (self.plan.case, self.plan.new_case, self.plan.source, self.plan.image)
         if source != self._scan_source:
             self._scan_source = source
-            self.scan.setChecked(self.plan.source != "case")
+            self.scan.setChecked(self.plan.new_case)
         self._show_scan_options()
         self._controls()
 

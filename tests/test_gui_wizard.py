@@ -332,3 +332,25 @@ def test_bitlocker_partition_round_trip(qapp, monkeypatch):
             unlock.fields.chosen_id()
     finally:
         wiz.close()
+
+
+def test_wizard_existing_case_with_an_image_requires_scan_opt_in(qapp):
+    wiz = OpenWizard(None, "analyst", None)
+    try:
+        opts = wiz.pages[4]
+        wiz.plan.case, wiz.plan.source, wiz.plan.image = "/case.noindex", "image", "/image.E01"
+        wiz.plan.new_case = False
+        opts.initializePage()
+        assert not opts.scan.isChecked()
+        opts.check()
+        assert not wiz.plan.scan
+        opts.scan.setChecked(True)
+        opts.check()
+        assert wiz.plan.scan
+        opts.initializePage()
+        assert opts.scan.isChecked()  # Back/Next keeps an explicit choice.
+        wiz.plan.image = "/other.E01"
+        opts.initializePage()
+        assert not opts.scan.isChecked()
+    finally:
+        wiz.close()

@@ -263,6 +263,13 @@ PL: dict[str, str] = {
     "Attempt {attempt} of {total}": "Próba {attempt} z {total}",
     "Could not unlock the key file. Check the password and try again.":
         "Nie udało się odblokować pliku kluczy. Sprawdź hasło i spróbuj ponownie.",
+    "Open saved analysis results without reading the image, or open the image for browsing. "
+    "Neither option starts a scan.":
+        "Otwórz zapisane wyniki bez odczytu obrazu albo otwórz obraz do przeglądania. "
+        "Żadna z tych opcji nie uruchamia skanu.",
+    "Saved results only": "Tylko zapisane wyniki",
+    "Open with image": "Otwórz z obrazem",
+    "Saved results · select evidence to browse its files": "Zapisane wyniki · wybierz dowód, aby przeglądać pliki",
     "Unlock case key file": "Odblokuj plik kluczy sprawy",
     "Password for the encrypted key file:": "Hasło do zaszyfrowanego pliku kluczy:",
     "Create encrypted key file": "Utwórz zaszyfrowany plik kluczy",

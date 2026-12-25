@@ -35,7 +35,8 @@ def save(w: Any) -> None:
         dash = w.ct.dashboard
         bar = w.documents.bar
         target = w.target()
-        source = [target.image, target.partition, target.volume, target.snapshot, target.shadow] if target else []
+        source = ([target.image, target.partition, target.volume, target.snapshot, target.shadow] if target
+                  else w.deferred_source or [])
         Results(w.case.dir).put("case", "view", "", dict(
             tab=tab, source=source, tables=data, tree=w.files.filters, dates=dates, query=w.files.query.text(),
             mode=w.files.mode.currentIndex(), category=bar.tabData(bar.currentIndex()) if bar.count() else None,
