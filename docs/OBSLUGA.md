@@ -12,6 +12,12 @@ Wskaż obraz i sprawdź partycję oraz wolumen. W przykładzie partycja 1 to EFI
 - **Rejestracja w sprawie** odczytuje cały dysk logiczny i oblicza sumy kontrolne. Pozostaw szybki podgląd wyłączony, jeśli potrzebujesz śladu audytowego.
 - **Szybki podgląd poza sprawą** pozwala przejrzeć pliki bez zakładania sprawy. Pomija audyt, skan i liczenie sum całego obrazu.
 
+Aby przejść do innej partycji z już zarejestrowanego obrazu E01/Ex01, wybierz **Dodaj obraz**
+i wskaż ten sam plik. Jeśli obraz ma kilka partycji, Analizator pokaże ich listę i zaznaczy,
+która jest teraz otwarta. Dopiero potwierdzenie otwiera wybraną partycję. Nie powstaje drugi wpis
+dowodowy. Jeśli nie można użyć zapisanej weryfikacji, program zapyta o porównanie SHA-256
+dysku logicznego z sumą w sprawie. Po anulowaniu dotychczasowy widok pozostaje otwarty.
+
 Jeśli masz urządzenie lub katalog zamiast obrazu, zacznij od [akwizycji](ACQUISITION.md).
 
 ## 2. Wybierz detektory

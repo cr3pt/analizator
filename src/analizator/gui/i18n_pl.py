@@ -4,6 +4,20 @@ from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
     **LOGON_BASIS_PL,
+    "Open a partition from this image": "Otwórz partycję z tego obrazu",
+    "This image is already in the case. Choose which partition to open.":
+        "Ten obraz jest już w sprawie. Wybierz partycję do otwarcia.",
+    "Currently open": "Aktualnie otwarta",
+    "Open partition": "Otwórz partycję",
+    "Verify image": "Sprawdź obraz",
+    "This registered image has no saved SHA-256. Verify the evidence before reusing it.":
+        "Zarejestrowany obraz nie ma zapisanej sumy SHA-256. Zweryfikuj dowód przed ponownym użyciem.",
+    "The saved verification does not cover the current image files. Compare the logical disk SHA-256 with the case before opening?":
+        "Zapisana weryfikacja nie obejmuje obecnych plików obrazu. Porównać SHA-256 dysku logicznego z zapisem w sprawie przed otwarciem?",
+    "This image no longer matches the case SHA-256. No partition was opened.":
+        "Obraz nie zgadza się z sumą SHA-256 w sprawie. Nie otwarto partycji.",
+    "Image files changed during partition selection. No partition was opened.":
+        "Pliki obrazu zmieniły się podczas wyboru. Nie otwarto partycji.",
     "Show correlation basis": "Pokaż przesłanki korelacji",
     "Checks that matched": "Spełnione warunki",
     "Not verified by this correlation": "Czego korelacja nie weryfikuje",
