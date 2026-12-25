@@ -36,7 +36,8 @@ def super_timeline(export: Iterable[Row], artifacts: Iterable[Row]) -> tuple[lis
             undated += 1
             continue
         rows.append({**art, "origin": origin(art), "source": art["module"], "macb": ""})
-    rows.sort(key=lambda r: (r["ts_ns"], r["path"], r["source"], r.get("id", 0)))
+    rows.sort(key=lambda r: (r["ts_ns"], r["path"], r["source"], r.get("id", 0),
+                             r.get("macb", ""), r.get("detail", "")))
     return rows, undated
 
 

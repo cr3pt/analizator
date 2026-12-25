@@ -112,7 +112,7 @@ def from_artifacts(artifacts: Iterable[Artifact]) -> list[TimelineEvent]:
 
 def build(entries: Iterable[FileEntry], artifacts: Iterable[Artifact]) -> list[TimelineEvent]:
     events = from_entries(entries) + from_artifacts(artifacts)
-    return sorted(events, key=lambda e: (e.ts_ns, e.path, e.source, e.kind))
+    return sorted(events, key=lambda e: (e.ts_ns, e.path, e.source, e.kind, e.macb, e.detail))
 
 
 def safe_cell(cell: str) -> str:
