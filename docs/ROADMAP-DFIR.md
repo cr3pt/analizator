@@ -91,7 +91,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - **57 (poza zakresem)** Nie sprawdzamy zgodności wstecznej ani otwierania spraw ze starszych wersji przed rozpoczęciem użytkowania produktu. Sprawa utworzona na czystej instalacji bieżącej wersji pozostaje częścią testu końcowego (60).
 - [x] **58** [Raport przy braku miejsca](VALIDATION.md#dfir-58-raport-przy-braku-miejsca): 2500 artefaktów, zasymulowane ENOSPC po częściowym zapisie, brak uszkodzonego raportu i niezmieniony dowód.
 - [x] **59** [Macierz możliwości i ograniczeń](VALIDATION.md#dfir-59-macierz-potwierdzonych-możliwości) i [stan FIX](../FIX.md#stan-wdrożenia--25122026) rozróżniają testowe I/O, natywną izolację, próby zablokowane i wyłączenia.
-- [ ] **60** Zrób końcową próbę „dowód → analiza → raport”, porównaj wyniki z punktem wyjścia i opublikuj stan planu wraz z blokadami. Nie publikuj wydania automatycznie.
+- [x] **60** [Końcowa próba z bazą](VALIDATION.md#dfir-60-porównanie-końcowe-z-bazą): zgodny wynik na macOS arm64/Seatbelt, raporty i audyt zweryfikowane osobno. Pozostałe próby: 53 i 54; 28 zablokowany bez pary EVTX. Bez publikowania wydania.
 
 **Odbiór:** procedura działa na wskazanych platformach albo jawnie mówi, czego nie potwierdzono.
 

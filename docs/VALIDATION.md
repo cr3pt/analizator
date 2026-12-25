@@ -288,6 +288,15 @@ git worktree add --detach ../analizator-dfir-base 64cfa1edabda0a686cc664ee11d690
 python3.15 -I scripts/compare_dfir_baseline.py ../analizator-dfir-base
 ```
 
+[GitHub Actions, #384](https://github.com/cr3pt/analizator/actions/runs/51840204052):
+macOS 15.8.3 arm64, CPython 3.15.3, Seatbelt. Obie wersje potwierdziły tę samą
+kopię RAW i ten sam eksport 53 B, skan obu zakończył się bez błędów i bez
+artefaktów detektorów. Oba raporty HTML zawierały wiersz dowodu i poprawny stan
+audytu; sumy obrazu, manifestu i raportu były zgodne z odpowiednimi wpisami.
+Próba nie ocenia czułości detektorów. Na lokalnym Linuksie baza poprawnie
+wykonała akwizycję, lecz pierwszy odczyt workera przerwał błąd Landlock
+(`errno 38`); nie uruchamiano scenariusza bez izolacji.
+
 Ten scenariusz nie obejmuje fizycznego nośnika, TechHive, GUI, AD1/Landlock,
 Windows/NTFS, rzeczywistej pary EVTX ani wydania aplikacji. Te ograniczenia
 pozostają jawne w [planie](ROADMAP-DFIR.md#f-stabilność-wydania-5160).
