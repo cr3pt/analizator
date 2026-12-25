@@ -155,3 +155,26 @@ def test_yara_coverage_survives_interrupted_finalization_without_claiming_hits(t
     events = [json.loads(line)["event"] for line in (case / "audit.jsonl").read_text().splitlines()]
     finalized = [e for e in events if e["action"] == "scan_done"]
     assert len(finalized) == 1 and finalized[0]["details"]["yara_coverage"] == out["yara_coverage"]
+
+
+def test_full_sized_return_with_backend_error_is_not_scanned(tmp_path):
+    class FaultyFiles(Files):
+        def __init__(self, rows, data):
+            super().__init__(rows, data)
+            self.errors = []
+
+        def read(self, path, offset, size):
+            self.errors.append("synthetic filesystem error")
+            return super().read(path, offset, size)
+
+    rules = tmp_path / "r.yar"
+    rules.write_text('rule marker { strings: $text = "dfir-synthetic-marker" condition: $text }', encoding="utf-8")
+    blob, _, _ = ys.compile_rules(str(rules))
+    rows = [FileEntry("/fault", 1, "file", len(MARKER))]
+    stats = ys.Coverage()
+    errors = []
+    fs = FaultyFiles(rows, {"/fault": MARKER})
+    assert list(ys.scan_yara(fs, rows, blob, errors, coverage=stats)) == []
+    assert stats.files_read_error == 1 and stats.bytes_read_not_scanned == len(MARKER)
+    assert stats.files_scanned == stats.bytes_scanned == 0
+    assert len(errors) == 1 and "filesystem reported an error" in errors[0]

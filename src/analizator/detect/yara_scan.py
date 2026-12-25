@@ -126,23 +126,22 @@ def _read_file(fs: FileSystem, entry: FileEntry, stats: Coverage) -> bytes:
     received = 0
     errors_before = len(getattr(fs, "errors", ()))
 
-    def chunks() -> Iterator[bytes]:
-        nonlocal received
-        for data in file_chunks(fs, entry):
-            received += len(data)
-            if received > entry.size:
-                raise OSError("read exceeded the declared file size")
-            yield data
-
     try:
-        data = b"".join(chunks())
-        if len(getattr(fs, "errors", ())) != errors_before:
-            raise OSError("filesystem reported an error while reading file bytes")
+        # Keep one growing buffer instead of retaining every read alongside the joined copy.
+        # YARA-X still receives a single bytes object for whole-file matching.
+        with io.BytesIO() as data:
+            for chunk in file_chunks(fs, entry):
+                received += len(chunk)
+                if received > entry.size:
+                    raise OSError("read exceeded the declared file size")
+                data.write(chunk)
+            if len(getattr(fs, "errors", ())) != errors_before:
+                raise OSError("filesystem reported an error while reading file bytes")
+            return data.getvalue()
     except OSError:
         stats.files_read_error += 1
         stats.bytes_read_not_scanned += received
         raise
-    return data
 
 
 def scan_yara(fs: FileSystem, entries: Iterable[FileEntry], rules: bytes, errors: list[str],
