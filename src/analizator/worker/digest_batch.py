@@ -1,12 +1,14 @@
 """Private handoff of file entries from one isolated walker to isolated digest workers."""
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 from analizator.contracts.types import FileEntry
-from analizator.ipc.messages import EntryMsg, ProtocolError, decode, encode
+from analizator.ipc.messages import MAX_FILE, MAX_READ, EntryMsg, ProtocolError, decode, encode
+from analizator.worker.client import Channel
 
 BATCH_FILE = "digest-batch.json"
-MAX_BATCH_BYTES = 2 << 20
+MAX_BATCH_BYTES = MAX_READ
+CONTROL_FILE = MAX_FILE - 1
 MAX_BATCH_ENTRIES = 256
 ENTRY_ONLY = frozenset({"entry"})
 
@@ -45,3 +47,10 @@ def unpack(data: bytes, max_size: int) -> list[FileEntry]:
             raise ValueError("digest batch requires allocated files within the scan limit")
         entries.append(e)
     return entries
+
+
+
+def feed(ch: Channel, max_size: int) -> Iterator[FileEntry]:
+    """The supervisor supplies bounded batches on a virtual file, never a host path."""
+    while data := ch.read(0, MAX_BATCH_BYTES, CONTROL_FILE):
+        yield from unpack(data, max_size)

@@ -40,3 +40,17 @@ def test_batch_limits_and_scope():
     for extra in ({"count_first": True}, {"op": "scan"}, {"path": "/a"}, {"digest_batch": 1}):
         with pytest.raises(TaskParamsError):
             validate({"op": "digests", "size": 20, "count_first": False, "digest_batch": True, **extra})
+
+
+def test_digest_feed_finishes_on_empty_payload():
+    from unittest.mock import Mock, call
+
+    from analizator.worker.digest_batch import CONTROL_FILE, MAX_BATCH_BYTES, feed
+
+    a, b = FileEntry("/a", 1, "file", 3), FileEntry("/b", 2, "file", 3)
+    ch = Mock()
+    ch.read.side_effect = [pack([a], 3), pack([b], 3), b""]
+    assert list(feed(ch, 3)) == [a, b]
+    assert ch.read.call_args_list == [call(0, MAX_BATCH_BYTES, CONTROL_FILE)] * 3
+    with pytest.raises(TaskParamsError):
+        validate({"op": "digests", "size": 20, "count_first": False, "digest_batch": True, "digest_feed": True})

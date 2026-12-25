@@ -20,7 +20,7 @@ from analizator.fsbackend import FS_LIMITS, TASK
 from analizator.imageio.ewf_writer import EwfWriter
 from analizator.known import digests_from
 from analizator.scan_resources import available_memory
-from analizator.worker.digest_batch import BATCH_FILE, pack
+from analizator.worker.digest_batch import BATCH_FILE, CONTROL_FILE, MAX_BATCH_BYTES, pack
 from analizator.worker.evidence import FileSetHandler
 from analizator.worker.supervisor import run_worker
 
@@ -36,14 +36,19 @@ ORDERS = (COUNTS, COUNTS[::-1], (2, 4, 1))
 
 
 class ReadMeter:
-    def __init__(self, shared):
+    def __init__(self, shared, next_batch=None):
         self.shared = shared
+        self.next_batch = next_batch
         self.requests = self.bytes_served = 0
 
     def stat(self, index):
         return self.shared.stat(index)
 
     def __call__(self, req):
+        if self.next_batch is not None and req.file == CONTROL_FILE:
+            if req.offset != 0 or req.length != MAX_BATCH_BYTES:
+                raise ValueError("unexpected digest feed request")
+            return self.next_batch()
         data = self.shared(req)
         self.requests += 1
         self.bytes_served += len(data)
@@ -80,7 +85,7 @@ def cpu_seconds():
     return children.ru_utime + children.ru_stime + this.ru_utime + this.ru_stime
 
 
-def compare(path, lanes, *, single=False):
+def compare(path, lanes, *, single=False, persistent=False):
     limit = min(FS_LIMITS.memory_bytes, available_memory() * 4 // 5 // lanes)
     if limit < 256 << 20:
         raise RuntimeError("Not enough available RAM for the benchmark's worker budgets")
@@ -107,9 +112,18 @@ def compare(path, lanes, *, single=False):
     start = time.perf_counter()
     before = cpu_seconds()
 
-    def job(index, entries=None):
+    def job(index, entries=None, get_batch=None):
         records = {}
-        meter = ReadMeter(source)
+        assigned = []
+
+        def payload():
+            next_entries = get_batch()
+            if next_entries is None:
+                return b""
+            assigned.extend(next_entries)
+            return pack(next_entries, MAX_FILE)
+
+        meter = ReadMeter(source, payload if get_batch is not None else None)
 
         def take(a):
             if a.module != "detect.hashlist":
@@ -129,9 +143,14 @@ def compare(path, lanes, *, single=False):
         if entries is not None:
             params["digest_batch"] = True
             files = {BATCH_FILE: pack(entries, MAX_FILE)}
+        if get_batch is not None:
+            params["digest_feed"] = True
         result = run_worker(TASK, limits, meter, sandbox=True, on_artifact=take, params=params, files=files)
-        expected = 47 if entries is None else len(entries)
-        skips = (EXPECTED_SKIP,) if entries is None else ()
+        targets = assigned if get_batch is not None else entries
+        expected = 47 if targets is None else len(targets)
+        skips = (EXPECTED_SKIP,) if targets is None else ()
+        if targets is not None and records.keys() != {e.path for e in targets}:
+            raise RuntimeError("actual digest paths do not match the assigned paths")
         if result.status != "ok" or tuple(result.errors) != skips or len(records) != expected:
             raise RuntimeError(f"window {index}: {result.status}, {result.detail}, {result.errors[:3]}")
         return records, meter.requests, meter.bytes_served
@@ -171,19 +190,27 @@ def compare(path, lanes, *, single=False):
                 publish(batch)
 
         producer = pool.submit(walk)
-        try:
-            while not producer.done() or not ready.empty():
+
+        def get_batch():
+            while not stopped.is_set():
                 try:
-                    entries = ready.get(timeout=0.05)
+                    return ready.get(timeout=0.05)
                 except Empty:
-                    if producer.done():
-                        break
-                    continue
-                pending.append(pool.submit(job, 0, entries))
-                if len(pending) >= lanes:
-                    results.append(pending.popleft().result())
-            producer.result()
+                    if producer.done() and ready.empty():
+                        producer.result()
+                        return None
+            return None
+
+        try:
+            if persistent:
+                pending.extend(pool.submit(job, 0, None, get_batch) for _ in range(lanes - 1))
+            else:
+                while (entries := get_batch()) is not None:
+                    pending.append(pool.submit(job, 0, entries))
+                    if len(pending) >= lanes:
+                        results.append(pending.popleft().result())
             results.extend(future.result() for future in pending)
+            producer.result()
         finally:
             stopped.set()
         merged = {}
@@ -216,7 +243,8 @@ def compare(path, lanes, *, single=False):
         raise RuntimeError("NTFS digest coverage differs between windows")
     if known["/d/f1"][0] != 2 or known["/d/f1"][3] != SMALL_FILE_SHA:
         raise RuntimeError("Benchmark did not reach the expected small-file fixture")
-    results = {"scenario": "single-volume" if single else "distinct-windows",
+    scenario = "single-volume-feed" if persistent else "single-volume-batches" if single else "distinct-windows"
+    results = {"scenario": scenario,
                "lanes": lanes, "seconds": round(wall, 4), "first_digest_s": round(first[0], 4),
                "files": len(windows) * len(known), "logical_bytes": len(windows) * sum(x[0] for x in known.values()),
                "ipc_reads": sum(reads), "ipc_bytes": sum(sizes), "cpu_s": round(cpu, 4),
@@ -246,6 +274,11 @@ def main():
                 if actual != reference:
                     raise RuntimeError("a batch changed coverage on the single NTFS volume")
                 print(json.dumps({"iteration": iteration, **row}), flush=True)
+                if lanes > 1:
+                    row, actual = compare(path, lanes, single=True, persistent=True)
+                    if actual != reference:
+                        raise RuntimeError("a persistent worker changed coverage")
+                    print(json.dumps({"iteration": iteration, **row}), flush=True)
 
 
 if __name__ == "__main__":

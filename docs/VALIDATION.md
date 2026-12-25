@@ -323,7 +323,9 @@ wpisy drzewa, a pozostałe haszują rozłączne paczki w miarę ich udostępnian
 bez kolejnego przejścia po katalogach. Kolejka i liczba zadań w toku są
 ograniczone. Wariant jednoworkerowy odczytuje metadane i haszuje w jednym
 procesie; warianty z więcej niż jednym workerem liczą proces enumeracji
-do wspólnego limitu. Skróty muszą być identyczne z przebiegiem seryjnym.
+do wspólnego limitu. Próba porównuje osobny proces dla każdej paczki i stałe
+workery, które pobierają kolejne paczki bez ponownego otwierania dekodera.
+Skróty muszą być identyczne z przebiegiem seryjnym.
 
 To próba odczytu i haszowania NTFS, nie test kompletnego skanu ani symulacja
 dużej partycji TechHive. Nie mierzy fizycznego transferu z dysku ani
