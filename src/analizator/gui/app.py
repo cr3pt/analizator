@@ -17,17 +17,21 @@ from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
+    QHBoxLayout,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QStackedWidget,
+    QStyle,
     QTabWidget,
+    QToolButton,
+    QWidget,
 )
 
 from analizator.case_evidence_status import path_availability
@@ -163,9 +167,44 @@ class MainWindow(QMainWindow):
         self.snapshot.currentIndexChanged.connect(self._snapshot_changed)
         self.case_dock = QDockWidget(tr("Case"), self)
         self.case_dock.setObjectName("case")
-        self.case_dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable)
+        self.case_dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
         self.case_dock.setWidget(self.panel)
+        title = QWidget(self.case_dock)
+        title.setObjectName("caseDockTitle")
+        title_layout = QHBoxLayout(title)
+        title_layout.setContentsMargins(8, 3, 5, 3)
+        title_layout.addWidget(label(tr("Case"), "heading"))
+        title_layout.addStretch(1)
+        self.case_fold = QToolButton(title)
+        self.case_fold.setArrowType(Qt.ArrowType.LeftArrow)
+        self.case_fold.setToolTip(tr("Hide case panel"))
+        self.case_fold.setAccessibleName(tr("Hide case panel"))
+        self.case_fold.clicked.connect(lambda: self._set_case_panel(False))
+        title_layout.addWidget(self.case_fold)
+        self.case_dock.setTitleBarWidget(title)
+
+        self._case_panel_open = True
+        self.case_panel_action = QAction(tr("Case panel"), self)
+        self.case_panel_action.setCheckable(True)
+        self.case_panel_action.triggered.connect(self._set_case_panel)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.case_dock)
+        self._apply_case_panel()
+
+    def _set_case_panel(self, visible: bool) -> None:
+        self._case_panel_open = visible
+        self._apply_case_panel()
+
+    def _apply_case_panel(self) -> None:
+        available = self.case is not None or self.session is not None
+        shown = available and self._case_panel_open
+        self.case_dock.setVisible(shown)
+        self.case_panel_action.setEnabled(available)
+        self.case_panel_action.setChecked(shown)
+        tip = tr("Hide case panel") if shown else tr("Show case panel")
+        arrow = QStyle.StandardPixmap.SP_ArrowLeft if shown else QStyle.StandardPixmap.SP_ArrowRight
+        self.case_panel_action.setIcon(self.style().standardIcon(arrow))
+        self.case_panel_action.setToolTip(tip)
+        self.case_panel_action.setStatusTip(tip)
 
     def _build_central(self) -> None:
         self.start_page = StartPage([("Open evidence...", "Step-by-step wizard", self.open_wizard),
@@ -193,7 +232,7 @@ class MainWindow(QMainWindow):
             self.actions_by_name["scan"].setEnabled(False)
         opened = self.case is not None or self.session is not None
         self.central.setCurrentWidget(self.tabs if opened else self.start_page)
-        self.case_dock.setVisible(opened)
+        self._apply_case_panel()
 
     def _error(self, text: str) -> None:
         message(self, text)

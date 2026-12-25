@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 SP = QStyle.StandardPixmap
 SEP = None
 # Leave specialized tools in their menus; the toolbar maps the ordinary case workflow.
-TOOLBAR = ("wizard", "open", "add", SEP, "scan", "timeline", SEP, "report")
+TOOLBAR = ("case_panel", SEP, "wizard", "open", "add", SEP, "scan", "timeline", SEP, "report")
 THEME_NAMES = {"system": "System", "light": "Light", "dark": "Dark"}
 
 
@@ -84,7 +84,7 @@ def _action(win: MainWindow, text: str, icon: SP, shortcut: str | QKeySequence.S
 
 
 def build(win: MainWindow) -> dict[str, QAction]:
-    actions: dict[str, QAction] = {}
+    actions: dict[str, QAction] = {"case_panel": win.case_panel_action}
     bar = win.menuBar()
     for title, items in _specs(win).items():
         menu = bar.addMenu(tr(title))
@@ -146,7 +146,7 @@ def _view_menu(win: MainWindow) -> None:
     hide.setToolTip(tr("KNOWN_HINT"))
     hide.toggled.connect(lambda on: known_view.set_enabled(win, on))
     menu.addSeparator()
-    menu.addAction(win.case_dock.toggleViewAction())
+    menu.addAction(win.case_panel_action)
 
 
 def set_theme(mode: str) -> None:

@@ -38,6 +38,8 @@ QDialog, QWizard, QMessageBox { background: %(dialog)s; }
 QWidget#panel { background: %(panel)s; border: 1px solid %(border)s; }
 QDockWidget::title { background: %(header)s; padding: 8px; border: 1px solid %(border)s;
     border-bottom: 2px solid %(accent)s; }
+QWidget#caseDockTitle { background: %(header)s; border-bottom: 1px solid %(border)s; }
+QWidget#caseDockTitle QLabel { border: none; }
 QTabWidget::pane { background: %(panel)s; border: 1px solid %(border)s; top: -1px; }
 QTabBar::tab { background: %(tab)s; padding: 7px 16px; border: 1px solid %(border)s; border-bottom: none;
     margin-right: 2px; border-top-left-radius: 4px; border-top-right-radius: 4px; }

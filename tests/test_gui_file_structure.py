@@ -108,3 +108,66 @@ def test_badclus_defaults_to_allocation_preview_and_large_hex_is_lazy():
         app.processEvents()
     finally:
         tabs.close()
+
+
+def test_narrow_file_list_gives_preview_space_without_changing_selection(monkeypatch):
+    from PySide6.QtCore import Qt
+
+    app = QApplication.instance() or QApplication([])
+    win = FilesView()
+    win.resize(1240, 620)
+    node = Row("report.txt", "/report.txt", "file", 12, "", "", 1, (STAMP,)*4)
+    session = SimpleNamespace(tz=None, fs_type="ntfs", reference=lambda: (None, ""), children=lambda _: [node])
+    try:
+        monkeypatch.setattr(win.tabs, "show_file", lambda *_: None)
+        win.show()
+        win.show_root(session)
+        app.processEvents()
+        assert win.reveal("/report.txt")
+        win.filters[3] = "2025"
+        win.apply_dates()
+        before = win.sizes()
+        win.compact_button.click()
+        app.processEvents()
+        assert win.compact_button.arrowType() == Qt.ArrowType.RightArrow
+        assert win.search_bar.isHidden() and win.dates.isHidden()
+        assert not win.filtered_note.isHidden()
+        assert [i for i in range(win.tree.columnCount()) if not win.tree.isColumnHidden(i)] == [0]
+        after = win.sizes()
+        assert after[1] > before[1] and after[1] > after[0]
+        assert win.current_path() == "/report.txt"
+        win.compact_button.click()
+        app.processEvents()
+        assert win.compact_button.arrowType() == Qt.ArrowType.LeftArrow
+        assert not win.search_bar.isHidden() and not win.dates.isHidden()
+        assert not win.tree.isColumnHidden(3)
+        assert win.current_path() == "/report.txt" and win.filters == {3: "2025"}
+        assert abs(win.sizes()[0] - before[0]) <= 3
+    finally:
+        win.close()
+
+
+def test_case_dock_restores_from_toolbar_after_collapsing(tmp_path):
+    from PySide6.QtWidgets import QDockWidget, QToolBar
+
+    from analizator.gui.app import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    win = MainWindow()
+    try:
+        win.show()
+        app.processEvents()
+        assert not win.case_panel_action.isEnabled()
+        assert win.new_case(str(tmp_path / "panel"))
+        assert win.case_dock.isVisible() and win.case_panel_action.isChecked()
+        assert not win.case_dock.features() & QDockWidget.DockWidgetFeature.DockWidgetClosable
+        toolbar = win.findChild(QToolBar, "main")
+        assert win.case_panel_action in toolbar.actions()
+        win.case_fold.click()
+        assert win.case_dock.isHidden() and not win.case_panel_action.isChecked()
+        win._update_actions()  # refreshes must not reopen an explicitly collapsed panel
+        assert win.case_dock.isHidden() and win.case_panel_action.isEnabled()
+        win.case_panel_action.trigger()
+        assert win.case_dock.isVisible() and win.case_panel_action.isChecked()
+    finally:
+        win.close()

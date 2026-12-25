@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSplitter,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -57,6 +58,9 @@ class FilesView(QSplitter):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.session: Session | None = None
+        self._compact_list = False
+        self._expanded_sizes: list[int] | None = None
+        self._expanded_results = (False, False)
         self.hidden: set[str] = set()  # known-good paths not shown (View > Hide known files)
         self.tree = QTreeWidget()
         self.tree.setObjectName("fileBrowserTree")
@@ -103,20 +107,31 @@ class FilesView(QSplitter):
         self.query.returnPressed.connect(self.search)
         export = QPushButton(tr("Export..."))
         export.clicked.connect(self.export_requested.emit)
-        bar = QHBoxLayout()
+        self.search_bar = QWidget()
+        bar = QHBoxLayout(self.search_bar)
+        bar.setContentsMargins(0, 0, 0, 0)
         for widget in (self.query, self.mode, go, export):
             bar.addWidget(widget)
-        box.addLayout(bar)
+        box.addWidget(self.search_bar)
         box.addWidget(self.dates)
         summary = QHBoxLayout()
         self.tree_summary = label(tr("File structure"), "heading", wrap=False)
         self.tree_zone = label("", "muted", wrap=False)
         self.details_toggle = QCheckBox(tr("More columns"))
         self.details_toggle.toggled.connect(self._details)
+        self.compact_button = QToolButton()
+        self.compact_button.setCheckable(True)
+        self.compact_button.setAutoRaise(True)
+        self.compact_button.toggled.connect(self.set_compact_list)
+        self._compact_caption()
+        self.filtered_note = label(tr("Filters active"), "muted", wrap=False)
+        self.filtered_note.hide()
         summary.addWidget(self.tree_summary)
+        summary.addWidget(self.filtered_note)
         summary.addWidget(self.tree_zone)
         summary.addStretch(1)
         summary.addWidget(self.details_toggle)
+        summary.addWidget(self.compact_button)
         box.addLayout(summary)
         self.ntfs_note = label("", "muted")
         self.ntfs_note.hide()
@@ -147,6 +162,7 @@ class FilesView(QSplitter):
         preview.addWidget(self.tabs.header)
         preview.addWidget(self.tabs)
         self.addWidget(right)
+        self.setChildrenCollapsible(False)
         self.setStretchFactor(0, 3)
         self.setStretchFactor(1, 2)
         self.setSizes([660, 440])
@@ -157,10 +173,52 @@ class FilesView(QSplitter):
         self.tree.itemDoubleClicked.connect(self._double_click)
         self.tabs.mail_found.connect(self.mail_found)
 
+    def _compact_caption(self) -> None:
+        text = tr("Expand file panel") if self._compact_list else tr("Narrow file panel for a larger preview")
+        arrow = Qt.ArrowType.RightArrow if self._compact_list else Qt.ArrowType.LeftArrow
+        self.compact_button.setArrowType(arrow)
+        self.compact_button.setToolTip(text)
+        self.compact_button.setAccessibleName(text)
+
+    def set_compact_list(self, compact: bool) -> None:
+        if compact == self._compact_list:
+            return
+        if compact:
+            self._expanded_sizes = self.sizes()
+            self._expanded_results = not self.found.isHidden(), not self.hits.isHidden()
+        self._compact_list = compact
+        self.compact_button.setChecked(compact)
+        self._compact_caption()
+        for widget in (self.search_bar, self.dates, self.details_toggle, self.tree_zone):
+            widget.setVisible(not compact)
+        self.tree_summary.setText(tr("Files") if compact else tr("File structure"))
+        self._details(self.details_toggle.isChecked())
+        self._compact_hint()
+        if compact:
+            self.found.hide()
+            self.hits.hide()
+            self.setStretchFactor(0, 0)
+            self.setStretchFactor(1, 1)
+            width = max(200, min(320, self.width() // 3))
+            self.setSizes([width, max(width, self.width() - width)])
+        else:
+            self.found.setVisible(self._expanded_results[0] and bool(self.found.all_rows))
+            self.hits.setVisible(self._expanded_results[1] and bool(self.hits.all_rows))
+            self.setStretchFactor(0, 3)
+            self.setStretchFactor(1, 2)
+            if self._expanded_sizes and all(self._expanded_sizes):
+                self.setSizes(self._expanded_sizes)
+
+    def _compact_hint(self) -> None:
+        active = bool(self.filters) or self.dates.rule() is not None
+        self.filtered_note.setVisible(self._compact_list and active)
+        self.ntfs_note.setVisible(not self._compact_list and self._badclus(self.current_path() or ""))
+
     def _details(self, expanded: bool) -> None:
-        for column in EXTRA_COLUMNS:
-            # A hidden active filter makes a partial listing look complete.
-            self.tree.setColumnHidden(column, not expanded and column not in self.filters)
+        for column in range(1, self.tree.columnCount()):
+            # In the standard view do not hide an active filter; in names-only show a filter badge.
+            self.tree.setColumnHidden(column, self._compact_list or
+                                      (column in EXTRA_COLUMNS and not expanded and column not in self.filters))
 
     @staticmethod
     def _tree_cell(item: QTreeWidgetItem, column: int) -> str:
@@ -227,7 +285,10 @@ class FilesView(QSplitter):
                              "context": printable(str(data.get("context", "")))})
         self.found.hide()
         self.hits.set_rows(hits)
-        self.hits.show()
+        if self._compact_list:
+            self._expanded_results = (False, True)
+        else:
+            self.hits.show()
 
     def filter_column(self, column: int) -> None:
         text, ok = QInputDialog.getText(self, tr("Column filter"), tr("Contains"),
@@ -382,7 +443,9 @@ class FilesView(QSplitter):
             self.found.setVisible(False)
         elif self._listing:
             self.found.set_rows([r for r in rows if r["path"] not in self.hidden])
-            self.found.setVisible(True)
+            if not self._compact_list:
+                self.found.setVisible(True)
+        self._compact_hint()
 
     def _walk_matches(self, rule: Any) -> list[dict[str, Any]]:
         from PySide6.QtWidgets import QApplication
@@ -445,7 +508,7 @@ class FilesView(QSplitter):
             return
         if self._badclus(path):
             self.ntfs_note.setText(tr("BADCLUS_LOGICAL_SIZE"))
-            self.ntfs_note.show()
+            self.ntfs_note.setVisible(not self._compact_list)
         self.tabs.show_file(self.session, path, current.data(0, KIND_ROLE))
 
     # -- preview windows (T-062) ----------------------------------------------------------------
