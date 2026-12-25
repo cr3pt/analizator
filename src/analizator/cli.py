@@ -15,6 +15,7 @@ from analizator import (
     commands_export,
     commands_expose,
     commands_fs,
+    commands_handoff,
     commands_llm,
     commands_memory,
     commands_recover,
@@ -305,6 +306,7 @@ def build_parser() -> argparse.ArgumentParser:
     hl.add_argument("db")
     hl.add_argument("hash")
     hl.set_defaults(func=commands.cmd_hashdb_lookup)
+    commands_handoff.add_parser(sub)
     commands_rules.add_parser(sub)
     commands_llm.add_parser(sub, case)
     for target in (p, sc, gu):
