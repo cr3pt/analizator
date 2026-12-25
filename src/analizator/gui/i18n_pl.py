@@ -632,6 +632,7 @@ PL: dict[str, str] = {
     "Closing this window does not stop the scan. History is kept for this session.":
         "Zamknięcie okna nie przerywa skanu. Historia jest dostępna do zamknięcia aplikacji.",
     "Waiting for scan progress…": "Oczekiwanie na postęp skanu…",
+    "{engine}: scanning with {n} workers": "{engine}: skanowanie równoległe (procesy: {n})",
     "Hashes complete ({n} workers)": "Zakończono obliczanie skrótów (procesy: {n})",
     "Counting entries: {n}": "Zliczanie wpisów: {n}",
     "Show errors": "Pokaż błędy", "Scan details": "Szczegóły skanu", "Warnings": "ostrzeżenia",

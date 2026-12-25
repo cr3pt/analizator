@@ -1,4 +1,5 @@
 """One filesystem walk and bounded, ordered digest work across isolated processes."""
+import json
 import os
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -20,6 +21,7 @@ BATCH_DATA = 8 << 20
 HOST_RESERVE = 32 << 20
 LANE_RESERVE = 16 << 20
 MAX_WARNINGS = 1000
+MAX_BATCH_RESULTS = 4 << 20
 
 
 @dataclass(frozen=True)
@@ -28,20 +30,24 @@ class Plan:
     lane_bytes: int
 
 
-def choose(size: int, cpus: int, available: int, worker_limit: int) -> Plan | None:
-    if size < MIN_VOLUME or worker_limit < MIN_LANE_MEMORY:
+def choose(size: int, cpus: int, available: int, worker_limit: int, *,
+           minimum_lane: int = MIN_LANE_MEMORY, scratch_per_lane: int = 0) -> Plan | None:
+    if size < MIN_VOLUME or worker_limit < minimum_lane:
         return None
     budget = max(0, available) * 4 // 5 - HOST_RESERVE
-    workers = min(max(1, cpus - 1), max(0, budget) // (MIN_LANE_MEMORY + LANE_RESERVE))
+    reserve = LANE_RESERVE + scratch_per_lane
+    workers = min(max(1, cpus - 1), max(0, budget) // (minimum_lane + reserve))
     # On a single volume two workers did not improve throughput in the native comparison.
     if workers < 4:
         return None
-    return Plan(workers, min(worker_limit, budget // workers - LANE_RESERVE))
+    return Plan(workers, min(worker_limit, budget // workers - reserve))
 
 
-def plan(size: int, worker_limit: int) -> Plan | None:
+def plan(size: int, worker_limit: int, *, minimum_lane: int = MIN_LANE_MEMORY,
+         scratch_per_lane: int = 0) -> Plan | None:
     try:
-        return choose(size, os.process_cpu_count() or 1, available_memory(), worker_limit)
+        return choose(size, os.process_cpu_count() or 1, available_memory(), worker_limit,
+                      minimum_lane=minimum_lane, scratch_per_lane=scratch_per_lane)
     except (ImportError, OSError):
         return None
 
@@ -68,11 +74,13 @@ class FeedHandler:
 def run_ordered(
     *,
     workers: int,
-    max_size: int,
+    max_size: int | None,
     walk: Callable[[Callable[[FileEntry], None]], list[str]],
     digest: Callable[[Callable[[], bytes], Callable[[Artifact], None]], list[str]],
     sink: Callable[[Artifact], None],
     progress: Callable[[dict[str, Any]], None] | None = None,
+    module: str = "detect.hashlist",
+    step: str = "hashes",
 ) -> list[str]:
     """Only the calling thread emits results. Nothing is counted before reading."""
     if workers < 2:
@@ -118,9 +126,9 @@ def run_ordered(
             nonlocal size, wire
             if control.cancelled():
                 raise RuntimeError("digest walk cancelled")
-            if e.kind != "file" or not e.allocated or not e.size:
+            if e.kind != "file" or (max_size is not None and (not e.allocated or not e.size)):
                 return
-            if e.size > max_size:
+            if max_size is not None and e.size > max_size:
                 if len(skipped) < MAX_WARNINGS:
                     skipped.append(f"{e.path}: skipped, size {e.size} exceeds {max_size}")
                 elif len(skipped) == MAX_WARNINGS:
@@ -145,22 +153,27 @@ def run_ordered(
         got: list[Artifact] = []
         index = 0
         missing = 0
+        result_bytes = 0
+        paths: set[str] = set()
 
         def finish() -> None:
             nonlocal missing
             if seq < 0:
                 return
-            missing += len(entries) - len(got)
+            if max_size is not None:
+                missing += len(entries) - len(got)
             results.put((seq, len(entries), got.copy()))
             got.clear()
 
         def request() -> bytes:
-            nonlocal seq, entries, index
+            nonlocal seq, entries, index, result_bytes, paths
             finish()
-            seq, entries, index = -1, [], 0
+            seq, entries, index, result_bytes = -1, [], 0, 0
+            paths = set()
             while not control.cancelled():
                 try:
                     seq, entries = ready.get(timeout=0.05)
+                    paths = {e.path for e in entries}
                     return pack(entries, max_size)
                 except Empty:
                     if producer.done() and ready.empty():
@@ -169,9 +182,19 @@ def run_ordered(
             return b""
 
         def accept(a: Artifact) -> None:
-            nonlocal index
+            nonlocal index, result_bytes
+            if seq < 0 or a.module != module or a.source_path not in paths:
+                raise ValueError("result outside its assigned scan batch")
+            if max_size is None:
+                from analizator.fsbackend import ScanResourceFailure
+
+                result_bytes += len(json.dumps(a.data, ensure_ascii=True)) + len(a.source_path) * 4 + 1024
+                if result_bytes > MAX_BATCH_RESULTS:
+                    raise ScanResourceFailure("parallel detector produced too many results in a single batch")
+                got.append(a)
+                return
             d = digests_from(a)
-            if seq < 0 or a.module != "detect.hashlist" or d is None:
+            if d is None:
                 raise ValueError("invalid parallel digest record")
             while index < len(entries):
                 e = entries[index]
@@ -198,7 +221,7 @@ def run_ordered(
         next_seq = seen = size = 0
         try:
             if progress is not None:
-                progress({"phase": "plan", "steps": ["hashes"], "files": 0, "bytes": 0, "seconds": 0})
+                progress({"phase": "plan", "steps": [step], "files": 0, "bytes": 0, "seconds": 0})
                 progress({"phase": "step", "step": 0, "files": 0, "bytes": 0})
             while active or expected is None or next_seq < expected:
                 if expected is None and producer.done():
@@ -223,7 +246,8 @@ def run_ordered(
                 while next_seq in ordered:
                     count, got = ordered.pop(next_seq)
                     for a in got:
-                        size += int(a.data["size"])
+                        if max_size is not None:
+                            size += int(a.data["size"])
                         sink(a)
                     seen += count
                     next_seq += 1

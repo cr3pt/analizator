@@ -69,7 +69,8 @@ def scan_steps(dets: list[str], phase: str | None = None) -> list[str]:
 
 def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                    rules: bytes | None = None, tracker: Any = None, *,
-                   priority_data: bytes | None = None) -> Iterator[Artifact]:
+                   priority_data: bytes | None = None,
+                   selected: Iterator[FileEntry] | None = None) -> Iterator[Artifact]:
     """Report each detector walk; only full scans pre-count for their ETA."""
     import importlib
 
@@ -88,10 +89,10 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         keys = unpack(priority_data)
     steps = scan_steps(dets, phase)
     index = ScanIndex(fs, p.get("index_bytes", MAX_INDEX) if len(steps) > 1 or tracker else 0)
-    t.plan(index, steps, count_first=phase is None)
+    t.plan(index, steps, count_first=phase is None and selected is None)
 
     def content_entries() -> Iterator[FileEntry]:
-        entries = index.walk()
+        entries = selected if selected is not None else index.walk()
         return t.walk(select(entries, keys, phase) if phase is not None else entries)
 
     def save(count: int, digest: str) -> None:
@@ -115,7 +116,7 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                 entries = content_entries() if name in FILE_ENGINES else t.walk(index.walk())
                 if mod is None:
                     mod = importlib.import_module(module)
-                if name == "signatures" and tracker is not None and phase is None:
+                if name == "signatures" and tracker is not None and phase is None and selected is None:
                     entries = signature_entries(entries, p.get("cursor"), save)
                 yield from getattr(mod, fn)(fs, entries, errors)
             complete(name)
