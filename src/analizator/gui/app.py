@@ -6,11 +6,13 @@ the matching CLI command in a child process (gui/jobs.py, gui/runner.py), so the
 same as in the terminal. Every QLabel is PLAIN text; evidence strings never reach rich text.
 """
 import json
+import os
 import re
 import secrets
 import shlex
 import sys
 from collections.abc import Callable
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
 
@@ -29,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.case_evidence_status import path_availability
-from analizator.case_index import Volume
+from analizator.case_index import Results, Volume, stamp
 from analizator.cli_output import format_import_counts
 from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
@@ -44,7 +46,7 @@ from analizator.gui.case_panel import (
     location_status,
 )
 from analizator.gui.case_tabs import CaseTabs
-from analizator.gui.casedata import CaseView
+from analizator.gui.casedata import CaseView, Evidence
 from analizator.gui.diagnostic_log import DiagnosticLog
 from analizator.gui.dialogs import (
     ask_text,
@@ -66,9 +68,11 @@ from analizator.gui.memory_model import dump_paths
 from analizator.gui.memory_tab import MemoryTab
 from analizator.gui.model import Session, partition_label
 from analizator.gui.open_task import OpenCancelled, run_open
+from analizator.gui.partition_dialog import PartitionDialog
 from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.tables import FilterTable
 from analizator.imageio import sniff
+from analizator.isolated import media_digests
 
 ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module"), ("kind", "Kind"),
                     ("evtx_record_status", "EVTX record status"), ("path", "Path"), ("time", "Time"),
@@ -327,6 +331,16 @@ class MainWindow(QMainWindow):
             kind = sniff(path)
         except OSError:
             kind = "unknown"  # the hash job reports the real error
+        if kind in {"e01", "ex01"}:
+            try:
+                # The last registered version of this exact path is also the one used by the index.
+                registered = next((e for e in reversed(self.case.evidence())
+                                   if os.path.abspath(e.path) == os.path.abspath(path)), None)
+            except ERRORS as exc:
+                self._error(printable(str(exc)))
+                return False
+            if registered is not None and registered.format in {"e01", "ex01"}:
+                return self._open_registered_ewf(registered)
         if kind == "encrypted-dmg" and path not in self.unlocks:
             if not self._ask_unlock(path, "Encrypted disk image: the password is needed to hash it."):
                 return False
@@ -341,6 +355,75 @@ class MainWindow(QMainWindow):
         finally:
             self._adding = False
             self._adding_ad1 = None
+
+    def _open_registered_ewf(self, evidence: Evidence) -> bool:
+        case = self.case
+        assert case is not None
+        if not evidence.sha256:
+            self._error(tr("This registered image has no saved SHA-256. Verify the evidence before reusing it."))
+            return False
+        session: Session | None = None
+        try:
+            session = self._open_session(evidence.path)
+            initial = stamp(session.img, evidence.path)
+            if len(session.partitions) > 1:
+                current = self.target()
+                active = current.partition if current and current.image == evidence.path else None
+                dialog = PartitionDialog(self, Path(evidence.path).name, session.partitions, active)
+                try:
+                    partition = dialog.partition() if dialog.exec() else None
+                finally:
+                    dialog.deleteLater()
+                if partition is None:
+                    return False
+            else:
+                partition = session.partitions[0].index if session.partitions else None
+            if self.case is not case:
+                return False
+            results = Results(case.dir)
+            cached = False
+            with suppress(*ERRORS):
+                cached = results.get(evidence.sha256, "verified", initial) is True
+            if not cached:
+                prompt = tr("The saved verification does not cover the current image files. "
+                            "Compare the logical disk SHA-256 with the case before opening?")
+                if not ask_yes(self, tr("Verify image"), prompt):
+                    return False
+                image = session.img
+                computed = run_open(self, tr("Verify image"), lambda: media_digests(image), self._log)
+                if computed.sha256 != evidence.sha256:
+                    self._error(tr("This image no longer matches the case SHA-256. No partition was opened."))
+                    return False
+            if self.case is not case:
+                return False
+            if stamp(session.img, evidence.path) != initial:
+                self._error(tr("Image files changed during partition selection. No partition was opened."))
+                return False
+            if not cached:
+                with suppress(*ERRORS):
+                    results.put(evidence.sha256, "verified", initial, True)
+            for row in range(self.evidence.count()):
+                item = self.evidence.item(row)
+                if item.data(EVIDENCE_ID_ROLE) == evidence.id:
+                    self.evidence.blockSignals(True)
+                    self.evidence.setCurrentRow(row)
+                    self.evidence.blockSignals(False)
+                    break
+            opened, session = session, None  # load_image takes ownership
+            self.load_image(evidence.path, prepared=opened, partition=partition)
+            if self.session is opened and opened.fs is not None:
+                self.tabs.setCurrentWidget(self.files)
+                return True
+            return False
+        except OpenCancelled as exc:
+            self.status.setText(str(exc))
+            return False
+        except ERRORS as exc:
+            self._error(printable(str(exc)))
+            return False
+        finally:
+            if session is not None:
+                session.close()
 
     def open_wizard(self) -> bool:
         """Step-by-step case, evidence, unlock, partition, time zone and scan (gui/wizard.py)."""
@@ -433,7 +516,7 @@ class MainWindow(QMainWindow):
         if self.memory.take_evidence(path) is None:
             self.load_image(path)
 
-    def load_image(self, path: str) -> None:
+    def load_image(self, path: str, *, prepared: Session | None = None, partition: int | None = None) -> None:
         self.documents.reset()
         if self.session:
             self.session.close()
@@ -443,7 +526,7 @@ class MainWindow(QMainWindow):
         self.parts.blockSignals(True)
         self.parts.clear()
         try:
-            self.session = self._open_session(path)
+            self.session = prepared if prepared is not None else self._open_session(path)
         except ERRORS as exc:
             self.parts.blockSignals(False)
             self.image = None
@@ -463,7 +546,12 @@ class MainWindow(QMainWindow):
                 largest, best = p.length, i
         if not self.session.partitions:
             self.parts.addItem(tr("whole image"), None)
-        if self.planned_source and path == self.planned_source[0]:
+        if prepared is not None:
+            best = self.parts.findData(partition)
+            self.volume.blockSignals(True)
+            self.volume.setValue(0)
+            self.volume.blockSignals(False)
+        elif self.planned_source and path == self.planned_source[0]:
             best = self.parts.findData(self.planned_source[1])
             self.volume.blockSignals(True)
             self.volume.setValue(self.planned_source[2])
