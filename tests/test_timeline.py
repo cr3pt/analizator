@@ -33,7 +33,7 @@ def test_csv_neutralizes_formula_injection():
     lines = buf.getvalue().splitlines()
     assert lines[0] == (
         "timestamp,macb,source,kind,path,detail,timestamp_utc,source_time,source_time_utc,source_zone_status,"
-        "timestamp_basis,timestamp_precision_ns,source_precision_ns"
+        "timestamp_basis,timestamp_precision_ns,source_precision_ns,evtx_record_status"
     )
     assert "'=cmd" in lines[1] and ",=cmd" not in lines[1]
 

@@ -21,7 +21,8 @@ class Relations(QSplitter):
                                    ("count", "Artifacts"), ("sources", "Source types"),
                                    ("severity", "Highest severity"), ("first", "First dated event")])
         self.members = FilterTable([("id", "ID"), ("field", "Matching field"), ("time", "Time"),
-                                    ("severity", "Severity"), ("source_type", "Source"), ("path", "Path"),
+                                    ("severity", "Severity"), ("source_type", "Source"),
+                                    ("evtx_record_status", "EVTX record status"), ("path", "Path"),
                                     ("detail", "Detail")])
         note = QLabel(tr("CORRELATION_NOTE"))
         note.setTextFormat(Qt.TextFormat.PlainText)
