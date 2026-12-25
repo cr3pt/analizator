@@ -32,7 +32,8 @@ def test_csv_neutralizes_formula_injection():
     to_csv(build([e], []), buf)
     lines = buf.getvalue().splitlines()
     assert lines[0] == (
-        "timestamp,macb,source,kind,path,detail,timestamp_utc,source_time,source_time_utc,source_zone_status"
+        "timestamp,macb,source,kind,path,detail,timestamp_utc,source_time,source_time_utc,source_zone_status,"
+        "timestamp_basis,timestamp_precision_ns,source_precision_ns"
     )
     assert "'=cmd" in lines[1] and ",=cmd" not in lines[1]
 
@@ -44,3 +45,63 @@ def test_json_export_has_timestamp_with_tz():
     rows = json.loads(buf.getvalue())
     assert rows[0]["timestamp"] == "1970-01-01T01:00:00.000000000+01:00"
     assert rows[0]["macb"] == "M..."
+
+
+def test_real_unix_epoch_is_not_confused_with_missing_time():
+    blank = Artifact("linux.syslog", "syslog_entry", "classic.log", None, {
+        "source_time": "Jan  1 00:00:00", "source_precision_ns": 10**9,
+    })
+    epoch = Artifact("windows.evtx", "evtx_event", "epoch.evtx", 0, {"timestamp_basis": "evtx_record_header"})
+    entry, = build([], [blank, epoch])
+    output = io.StringIO()
+    to_json([entry], output)
+    row, = json.loads(output.getvalue())
+    assert row["timestamp_utc"] == "1970-01-01T00:00:00.000000000Z"
+    assert row["timestamp_precision_ns"] == 100
+    assert row["timestamp_basis"] == "evtx_record_header"
+    assert row["source_precision_ns"] is None
+
+
+def test_evtx_time_created_basis_uses_typed_filetime():
+    from analizator.artifacts.evtx_binxml import FileTime, Node
+    from analizator.artifacts.evtx_file import to_event
+
+    system_time = Node("TimeCreated", attrs={"SystemTime": FileTime(100)})
+    evt = to_event(Node("Event", children=[Node("System", children=[system_time])]))
+    assert evt is not None and evt["time_ns"] == 100 and evt["timestamp_basis"] == "evtx_time_created"
+
+
+def test_whole_row_details_show_unknown_base_and_explicit_source_resolution(tmp_path, monkeypatch):
+    import pytest
+
+    from analizator.casedb import CaseDB
+    from analizator.gui.casedata import CaseView
+    from analizator.gui.i18n import language, set_language
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    widgets = pytest.importorskip("PySide6.QtWidgets")
+    from analizator.gui.cell_dialog import CellDialog
+
+    app = widgets.QApplication.instance() or widgets.QApplication([])
+    db = CaseDB(str(tmp_path / "case.db"))
+    try:
+        db.add_artifact(Artifact("linux.syslog", "syslog_entry", "/var/log/syslog", None, {
+            "source_time": "Jan  1 00:00:00", "source_precision_ns": 10**9,
+        }))
+    finally:
+        db.close()
+
+    saved_language = language()
+    set_language("pl")
+    try:
+        row, = CaseView(str(tmp_path)).artifacts("Europe/Warsaw")
+        dialog = CellDialog(row, "detail", [("detail", "Detail")])
+        assert row["time"] == ""
+        plain = dialog.row_view.toPlainText()
+        assert "Podstawa daty:\nBrak ustalonego czasu zdarzenia" in plain
+        assert "Rozdzielczość zapisu czasu źródłowego:\n1 s" in plain
+        assert "Rozdzielczość zapisu czasu zdarzenia:\nBrak zapisu" in plain
+        dialog.close()
+        app.processEvents()
+    finally:
+        set_language(saved_language)

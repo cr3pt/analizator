@@ -101,6 +101,17 @@ Nie przepisujemy ich w bazie. Brak czasu tekstowego w pozostałych parserach,
 np. dla natywnych znaczników liczbowych, oznacza brak takiej reprezentacji,
 nie domyślną strefę analityka.
 
+W szczegółach wyniku (**Cały wiersz**) osobno widać podstawę daty, rozdzielczość
+zapisu zdarzenia i rozdzielczość zapisu źródła. W CSV/JSON służą do tego
+`timestamp_basis`, `timestamp_precision_ns` i `source_precision_ns`.
+FILETIME ma jednostkę 100 ns; pole **TimeCreated** i zapasowy czas z nagłówka
+rekordu EVTX są rozróżniane w nowo odczytanych zapisach. Nie oznacza to,
+że zegar był tak dokładny. Dla źródła tekstowego rozdzielczość wynika
+z zapisu, nie z liczby cyfr wyświetlanych przez Analizator. Brak podstawy
+lub rozdzielczości pozostaje jawny. Brak daty nie jest epoką uniksową:
+prawdziwy znacznik równy zero pozostaje na osi.
+
+
 
 ## 5. Dołącz zrzut RAM, jeśli jest dostępny
 

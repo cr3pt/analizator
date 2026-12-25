@@ -393,7 +393,10 @@ class CaseDB:
             if (data.get("scan_source") and type(data.get("record_offset")) is int
                     and data["record_offset"] >= 0 and type(data.get("source_inode")) is int):
                 # The stored canonical JSON includes source, inode, offset and recovery state.
-                key = hashlib.sha256((r["source_path"] + "\0" + r["data"]).encode()).digest()
+                # This display-only annotation was added after the original deduplication contract.
+                canonical = (json.dumps({k: v for k, v in data.items() if k != "timestamp_basis"}, sort_keys=True)
+                             if "timestamp_basis" in data else r["data"])
+                key = hashlib.sha256((r["source_path"] + "\0" + canonical).encode()).digest()
                 if key in seen:
                     continue
                 seen.add(key)

@@ -161,3 +161,18 @@ def test_negative_schema_version_refused(tmp_path):
     conn.close()
     with pytest.raises(ValueError, match="invalid case db schema"):
         CaseDB(path)
+
+
+def test_evtx_clock_annotation_does_not_duplicate_a_located_record(db):
+    from analizator.contracts.types import Artifact
+
+    data = {"scan_source": "one image", "source_inode": 3, "record_offset": 512, "recovered": False}
+    a = db.add_artifact(Artifact("windows.evtx", "evtx_event", "System.evtx", 100, data))
+    db.add_artifact(Artifact("windows.evtx", "evtx_event", "System.evtx", 100, {
+        **data, "timestamp_basis": "evtx_record_header",
+    }))
+    other = db.add_artifact(Artifact("windows.evtx", "evtx_event", "System.evtx", 100, {
+        **data, "timestamp_basis": "evtx_record_header", "scan_source": "different image",
+    }))
+    assert [r["id"] for r in db.iter_evtx()] == [a, other]
+    assert len(db.artifacts("evtx_event")) == 3

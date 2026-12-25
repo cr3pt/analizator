@@ -8,9 +8,10 @@ COCOA_OFFSET_S = 978_307_200  # 2001-01-01 -> 1970-01-01
 FILETIME_OFFSET_S = 11_644_473_600  # 1601-01-01 -> 1970-01-01
 HFS_OFFSET_S = 2_082_844_800  # 1904-01-01 -> 1970-01-01
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-_RFC3339 = re.compile(
-    r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.([0-9]{1,9}))?(Z|[+-]\d{2}:\d{2})", re.ASCII,
-)
+_WALL_CLOCK = r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.([0-9]{1,9}))?"
+_OFFSET = r"(Z|[+-]\d{2}:\d{2})"
+_RFC3339 = re.compile(_WALL_CLOCK + _OFFSET, re.ASCII)
+_CLOCK_PRECISION = re.compile(_WALL_CLOCK + _OFFSET + "?", re.ASCII)
 
 
 def from_unix_s(v: int | float) -> int:
@@ -99,3 +100,16 @@ def source_clock(raw: object) -> tuple[str | None, str | None, str]:
         except OverflowError:
             pass
     return raw, None, "unknown"
+
+
+def source_precision_ns(raw: object) -> int | None:
+    """Resolution of the original text's representation, not accuracy of its clock."""
+    match = _CLOCK_PRECISION.fullmatch(raw.strip()) if isinstance(raw, str) else None
+    if not match:
+        return None
+    wall, fraction, _ = match.groups()
+    try:
+        datetime.fromisoformat(wall)
+    except ValueError:
+        return None
+    return 10 ** (9 - len(fraction or ""))

@@ -183,7 +183,8 @@ def test_timeline_csv_json_force_tz_and_audit(blank, factory, tmp_path, capsys):
     assert main(["timeline", blank, "--case", case, "--tz", "Europe/Warsaw"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == (
-        "timestamp,macb,source,kind,path,detail,timestamp_utc,source_time,source_time_utc,source_zone_status"
+        "timestamp,macb,source,kind,path,detail,timestamp_utc,source_time,source_time_utc,source_zone_status,"
+        "timestamp_basis,timestamp_precision_ns,source_precision_ns"
     )
     assert any(",fs,macb,/readme.txt," in x and x.startswith("1970-01-01T01:00:04") for x in lines)
     assert any(",detect.signature,extension_mismatch,/docs/report.pdf," in x for x in lines)
@@ -221,14 +222,14 @@ def test_timeline_preserves_original_clock_separately_from_view_zone(blank, tmp_
     try:
         # The imported clock and the linked EVTX clock intentionally differ.
         case.db.add_artifact(Artifact("detect.external", "external_detection", "explicit.json", 10**9, {
-            "source_time": "1970-01-01T02:00:02.123456789+02:00",
+            "source_time": "1970-01-01T02:00:02.123456789+02:00", "artifact_id": 1,
         }))
         case.db.add_artifact(Artifact("detect.external", "external_detection", "unknown.json", 2 * 10**9, {
             "source_time": "1970-01-01T02:00:03",
         }))
         case.db.add_artifact(Artifact("linux.syslog", "syslog_entry", "legacy.log", 3 * 10**9, {}))
         case.db.add_artifact(Artifact("linux.syslog", "syslog_entry", "classic.log", None, {
-            "source_time": "Jan  1 04:00:05", "source_year_hint": 1970,
+            "source_time": "Jan  1 04:00:05", "source_year_hint": 1970, "source_precision_ns": 10**9,
         }))
     finally:
         case.close()
@@ -243,6 +244,8 @@ def test_timeline_preserves_original_clock_separately_from_view_zone(blank, tmp_
         assert explicit["source_time_utc"] == "1970-01-01T00:00:02.123456789Z"
         assert explicit["source_time"] == "1970-01-01T02:00:02.123456789+02:00"
         assert explicit["source_zone_status"] == "explicit_offset"
+        assert explicit["timestamp_basis"] == "linked_evtx" and explicit["timestamp_precision_ns"] is None
+        assert explicit["source_precision_ns"] == 1
         assert rows["unknown.json"]["source_zone_status"] == "unknown"
         assert rows["unknown.json"]["source_time_utc"] is None
         assert not {"legacy.log", "classic.log"} & rows.keys()
