@@ -7,11 +7,12 @@ import pytest
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from analizator.gui import jobs, runner
 from analizator.gui.rules_model import installed_kind, large_selected, rows
 from analizator.rules.catalog import SOURCES
+from analizator.rules.store import Store
 
 pytestmark = pytest.mark.integration
 needs_yara = pytest.mark.skipif(__import__("importlib").util.find_spec("yara_x") is None,
@@ -104,8 +105,86 @@ def test_scan_dialog_offers_installed(qapp, tmp_path, monkeypatch):
 
     install_yara(monkeypatch, tmp_path)
     dlg = ScanDialog(None, "x")
-    from PySide6.QtWidgets import QPushButton
+    assert dlg.yara_path() == "installed"
     buttons = [b for b in dlg.findChildren(QPushButton) if b.text() == "Installed"]
     assert len(buttons) == 1  # YARA only: no NSRL installed
     buttons[0].click()
     assert dlg.yara_path() == "installed"
+
+
+def _local_sources(*names):
+    store = Store()
+    for name in names:
+        with store.staging(name) as staged:
+            (staged / "test-resource").write_text("fixture")
+            store.commit(name, staged, {"version": "fixture"})
+
+
+@pytest.mark.parametrize("names,expected", [
+    ((), (None, None, None)),
+    (("yara-forge-core", "sigma-core"), (None, "installed", None)),
+    (("nsrl-modern-minimal", "yara-forge-core", "clamav"), ("installed",) * 3),
+])
+def test_disk_scan_defaults_use_only_local_catalogue(qapp, monkeypatch, names, expected):
+    from analizator.gui import scan_dialog
+
+    # Even available system ClamAV is a separate, explicit choice.
+    monkeypatch.setattr(scan_dialog, "host_clamav", lambda: True)
+    _local_sources(*names)
+    dlg = scan_dialog.ScanDialog(None, "disk.E01")
+    try:
+        assert (dlg.hashdb_path(), dlg.yara_path(), dlg.clamav_db()) == expected
+        assert all(edit.isClearButtonEnabled() for edit in (dlg.hashdb, dlg.yara, dlg.clamav))
+        dlg.hashdb.clear()
+        dlg.yara.setText("/local/custom.yar")
+        dlg.clamav.clear()
+        assert (dlg.hashdb_path(), dlg.yara_path(), dlg.clamav_db()) == (None, "/local/custom.yar", None)
+    finally:
+        dlg.close()
+
+
+def test_wizard_preselects_disk_bases_and_preserves_cleared_values(qapp, monkeypatch):
+    from analizator.gui.scan_dialog import ScanDialog
+    from analizator.gui.wizard import OpenWizard
+
+    _local_sources("nsrl-modern-minimal", "yara-forge-core", "clamav")
+    wiz = OpenWizard(None, "examiner", None)
+    try:
+        wiz.plan.image = "disk.E01"
+        wiz.plan.memory = "memory.raw"
+        # Finishing the wizard without opening the detector picker uses the defaults.
+        scan = wiz.plan.scan_job()
+        assert scan is not None
+        for flag in ("--hashdb", "--yara", "--clamav"):
+            assert scan.args[scan.args.index(flag) + 1] == "installed"
+        mem = wiz.plan.memory_job()
+        assert mem is not None and "--yara" not in mem.args
+
+        options = wiz.page(wiz.options_id)
+        options.initializePage()
+        assert all(text in options.chosen.text() for text in
+                   ("NSRL: Installed", "YARA: Installed", "ClamAV: Installed"))
+
+        def customise(dialog):
+            assert dialog.clamav_db() == "installed"
+            dialog.clamav.clear()
+            dialog.yara.setText("/local/custom.yar")
+            return 1
+
+        monkeypatch.setattr(ScanDialog, "exec", customise)
+        options._choose()
+        options.initializePage()
+        scan = wiz.plan.scan_job()
+        assert "--clamav" not in scan.args and "/local/custom.yar" in scan.args
+        assert "ClamAV" not in options.chosen.text()
+
+        def reopen(dialog):
+            assert dialog.clamav_db() is None and dialog.yara_path() == "/local/custom.yar"
+            dialog.yara.clear()
+            return 0
+
+        monkeypatch.setattr(ScanDialog, "exec", reopen)
+        options._choose()
+        assert wiz.plan.yara == "/local/custom.yar"
+    finally:
+        wiz.close()

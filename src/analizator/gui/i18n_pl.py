@@ -374,6 +374,7 @@ PL: dict[str, str] = {
         "Czasy są zapisywane w UTC; strefa zmienia tylko sposób ich wyświetlania (oś czasu, artefakty, raport).",
     "Time zone": "Strefa czasowa",
     "Scan with detectors (persistence, malware, artifacts)": "Skanuj detektorami (persystencja, malware, artefakty)",
+    "Disabled: {detectors}": "Wyłączone: {detectors}",
     "Detectors, hash database, YARA, ClamAV...": "Detektory, baza hashy, YARA, ClamAV...", "All detectors.": "Wszystkie detektory.",
     "Build the MACB timeline after the scan": "Zbuduj oś czasu MACB po skanowaniu", "Summary": "Podsumowanie",
     "Finish runs these steps in order; each one opens a progress window and stops the chain if it fails.":

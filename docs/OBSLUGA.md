@@ -105,7 +105,7 @@ W kreatorze lub po otwarciu wolumenu wybierz **Skanuj**. Dla historii przegląda
 
 ![Okno skanowania z detektorami i polami na bazę skrótów, YARA oraz ClamAV](screenshots/skan.png)
 
-Puste pola baz są prawidłowe przy pierwszym skanie. Aby użyć lokalnych reguł, wskaż plik lub katalog. Pobrane zestawy możesz sprawdzić poleceniem `analizator rules verify`. Dopasowanie do NSRL oznacza obecność skrótu w bazie. Samo w sobie nie rozstrzyga, czy plik jest bezpieczny.
+W oknie skanowania i kreatorze Analizator domyślnie wybiera zainstalowane lokalnie zestawy NSRL, YARA i ClamAV. Brakująca baza pozostawia puste pole. Wyczyść pole, aby pominąć bazę w tym skanie, lub wskaż własny plik albo katalog. Pobrane zestawy możesz sprawdzić poleceniem `analizator rules verify`. Dopasowanie do NSRL oznacza obecność skrótu w bazie. Samo w sobie nie rozstrzyga, czy plik jest bezpieczny.
 
 Przy wyniku częściowym przycisk **Pokaż błędy** na pasku stanu otwiera komunikaty z ostatniego skanu.
 Ostrzeżenie o pominięciu strumienia z powodu rozmiaru nie oznacza błędu odczytu obrazu.
