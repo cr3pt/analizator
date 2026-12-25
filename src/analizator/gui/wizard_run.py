@@ -88,7 +88,8 @@ def _execute(win: MainWindow, plan: Plan, expected: tuple[int, int] | None = Non
             if win.case is case and win.session is session and win.target() == target:
                 _after_scan(win, plan, code)
 
-        return win.run_scan(plan.disabled, plan.hashdb, plan.yara, plan.clamav, then=complete) == 0
+        options = {"preliminary": True} if plan.preliminary else {}
+        return win.run_scan(plan.disabled, plan.hashdb, plan.yara, plan.clamav, then=complete, **options) == 0
     if plan.timeline and win.ct.build_timeline() != 0:
         return False
     return _memory(win, plan) == 0

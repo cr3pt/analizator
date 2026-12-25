@@ -267,6 +267,14 @@ PL: dict[str, str] = {
     "Neither option starts a scan.":
         "Otwórz zapisane wyniki bez odczytu obrazu albo otwórz obraz do przeglądania. "
         "Żadna z tych opcji nie uruchamia skanu.",
+    "Preliminary scan": "Skanowanie wstępne",
+    "Preliminary scan requires a hash database.": "Skanowanie wstępne wymaga bazy skrótów.",
+    "Check the hash database first. Scan unrecognized files before recognized files.":
+        "Najpierw porównaj skróty z bazą. Przeskanuj pliki nierozpoznane przed rozpoznanymi.",
+    "Unrecognized files": "Pliki nierozpoznane",
+    "Recognized files in background": "Rozpoznane pliki w tle",
+    "preliminary: hash database": "Skanowanie wstępne: porównywanie skrótów z bazą",
+    "preliminary: recognized files": "Weryfikacja rozpoznanych plików w tle",
     "Saved results only": "Tylko zapisane wyniki",
     "Open with image": "Otwórz z obrazem",
     "Saved results · select evidence to browse its files": "Zapisane wyniki · wybierz dowód, aby przeglądać pliki",

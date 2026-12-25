@@ -101,6 +101,28 @@ W kreatorze istniejącej sprawy skan detektorami jest domyślnie odznaczony,
 także przy wskazaniu pliku obrazu. Aby rozpocząć analizę, zaznacz tę opcję
 albo użyj **Skanuj** po otwarciu obrazu.
 
+### Skanowanie wstępne z NSRL
+
+W oknie **Skanuj** wybierz bazę skrótów (np. zainstalowaną NSRL) i zaznacz
+**Skanowanie wstępne**. W CLI użyj `scan --hashdb installed --preliminary`.
+To opcja kolejności, a nie skrót do całego skanu:
+
+1. Analizator oblicza skróty i sprawdza bazę. Próg fazy skrótów nadal wynosi 256 MiB.
+2. Detektory plikowe (sygnatury nagłówków, Mach-O, identyfikatory binariów, ClamAV
+   i YARA) najpierw obsługują pliki nierozpoznane, także pominięte przez fazę skrótów.
+   Dopasowania do list ostrzegawczych nie trafiają do kolejki z niższym priorytetem.
+   Detektory artefaktów systemu (np. MFT i EVTX) działają raz na całym woluminie.
+3. Po pierwszej kolejce wyniki są dostępne w **Artefaktach**, a detektory plikowe
+   weryfikują odłożone pliki w tle. Dany plik jest kierowany do jednej z dwóch kolejek
+   danego detektora. Rozpoznanie pliku przez NSRL nie wyłącza skanu bezpieczeństwa.
+
+Zwykłe limity i błędy odczytu nadal obowiązują. Jeśli lista plików do odłożenia
+przekroczy 524 288 wpisów, skan zgłasza to i sprawdza wszystkie pliki w pierwszym
+przebiegu. Odczyty metadanych i obliczanie skrótów nie są skanem detektorów;
+każdy detektor może potrzebować osobnego odczytu zawartości. Tryb nie gwarantuje
+krótszego czasu od początku do końca. Przy wznowieniu Analizator sprawdza
+klasyfikację ponownie, lecz ukończone etapy detektorów pomija.
+
 ### Zaszyfrowany plik kluczy odzyskiwania BitLocker
 
 Po poprawnym otwarciu zarejestrowanej partycji można zapisać klucz odzyskiwania w osobnym

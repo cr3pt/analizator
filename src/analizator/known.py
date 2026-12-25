@@ -74,7 +74,8 @@ def digests_from(art: Artifact) -> Digests | None:
 
 
 def record_hashes(case_db: CaseDB, scope: Scope, fs: Any, db: HashDB, sink: Callable[[Artifact], None],
-                  errors: list[str], on_progress: Callable[[dict[str, Any]], None] | None = None) -> int:
+                  errors: list[str], on_progress: Callable[[dict[str, Any]], None] | None = None, *,
+                  on_known: Callable[[str], None] | None = None) -> int:
     """Hash list matches of every file of fs: bad/info hits go to sink as artifacts, files found ONLY
     on known-good lists go to known_files (replacing scope's earlier rows). Returns how many."""
     case_db.clear_known(scope.key())
@@ -92,6 +93,8 @@ def record_hashes(case_db: CaseDB, scope: Scope, fs: Any, db: HashDB, sink: Call
             matches: list[dict[str, str]] = hits[0].data["matches"]  # type: ignore[assignment]
             batch.append((art.source_path, d.sha256, [m["list"] for m in matches]))
             total += 1
+            if on_known is not None:
+                on_known(art.source_path)
             if len(batch) >= BATCH:
                 case_db.add_known(scope.key(), batch)
                 batch.clear()

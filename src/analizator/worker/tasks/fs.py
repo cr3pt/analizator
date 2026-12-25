@@ -40,7 +40,7 @@ META_MODULE = "worker.fs"
 MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
-         "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs"}
+         "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -78,6 +78,14 @@ def validate(params: Any) -> dict[str, Any]:
             raise TaskParamsError("invalid scan index budget")
         if "cursor" in p and (not p["progress"] or not valid_cursor(p["cursor"])):
             raise TaskParamsError("invalid signature checkpoint")
+    if "priority_phase" in p:
+        from analizator.scan_priority import FILE_ENGINES, PHASES
+
+        if p["op"] != "scan" or p["priority_phase"] not in PHASES:
+            raise TaskParamsError("invalid preliminary scan phase")
+        if "cursor" in p or (p["priority_phase"] == "recognized" and (
+                type(p["detectors"]) is not list or any(n not in FILE_ENGINES for n in p["detectors"]))):
+            raise TaskParamsError("invalid preliminary scan scope")
     if p["op"] == "search":
         from analizator.detect.search import validate as validate_patterns
 

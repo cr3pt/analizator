@@ -57,7 +57,9 @@ def fmt_left(seconds: float) -> str:
 class ScanEta:
     """later: steps the parent runs after the worker's own (e.g. hashes after the detectors)."""
 
-    def __init__(self, later: list[str] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, later: list[str] | None = None, clock: Callable[[], float] = time.monotonic,
+                 *, estimate: bool = True) -> None:
+        self.estimate = estimate
         self.later, self.clock = list(later or []), clock
         self.start: float | None = None
         self.steps: list[str] = []
@@ -139,10 +141,12 @@ class ScanEta:
             return None
         if not self.steps:
             return f"counting files: {self.counted}"
+        i = min(max(self.cur, 0), len(self.steps) - 1)
+        if not self.estimate:
+            return f"{self.steps[i]} · {self.cur_files} entries"
         left = self.remaining() or 0.0
         done = self.clock() - self.start
         pct = min(99, int(100 * done / (done + left))) if done + left > 0 else 0
-        i = min(max(self.cur, 0), len(self.steps) - 1)
         return f"{self.steps[i]} {i + 1}/{len(self.steps)} {pct}% ETA {fmt_left(left)}"
 
 

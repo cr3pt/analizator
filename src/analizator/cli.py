@@ -128,6 +128,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc = sub.add_parser("scan", parents=[case, fsp], help="run detectors, store artifacts in the case")
     sc.add_argument("image")
     sc.add_argument("--hashdb", metavar="DB", help="hash database from hashdb-import, or 'installed' (NSRL from `rules update`)")
+    sc.add_argument("--preliminary", action="store_true",
+                    help="match the hash database first; then scan unrecognized files before recognized files")
     sc.add_argument("--no-signatures", action="store_true")
     sc.add_argument("--no-launchd", action="store_true")
     sc.add_argument("--no-quarantine", action="store_true", help="skip quarantine xattrs and events DB")
