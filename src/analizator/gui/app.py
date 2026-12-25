@@ -273,6 +273,7 @@ class MainWindow(QMainWindow):
         view_state.save(self)
         if self.case is None or self.case.dir.resolve() != view.dir.resolve():
             self._session_recovery.clear()
+            self.scan_status.clear_details()
             if self.key_file is None or self.key_file.directory != view.dir.resolve():
                 self.key_file = None
             self._key_file_prompted = self.key_file is not None
@@ -1018,20 +1019,34 @@ class MainWindow(QMainWindow):
             known_view.refresh(self)  # a scan with a hash database records known files
         self._update_actions()
         title = bg.job.title
+        disk_scan = bg.job.args[:1] == ("scan",)
         if code == 0:
             m = re.search(r"artifacts=(\d+) errors=(\d+)", "\n".join(bg.output))
-            found = f": {m[1]} {tr('artifacts')}, {m[2]} {tr('errors')}" if m else ""
-            label = tr("partial results") if m and m[2] != "0" else tr("done")
+            count = int(m[2]) if m else 0
+            found = f": {m[1]} {tr('artifacts')}" if m else ""
+            details = ""
+            if disk_scan:
+                warnings = [line.removeprefix("warning: ") for line in displayed if line.startswith("warning: ")]
+                if warnings or count:
+                    found += f", {tr('Warnings')}: {count or len(warnings)}"
+                    if same_case:
+                        details = "\n".join(warnings) or tr("The scan did not provide detailed messages.")
+            elif m:
+                found += f", {count} {tr('errors')}"
+            label = tr("partial results") if count else tr("done")
             if import_text:
                 found = f" ({tr('summary in Log')})"
-            self.scan_status.ended(f"{tr(title)}: {label}{found}", same_case)
+            self.scan_status.ended(f"{tr(title)}: {label}{found}", same_case, details)
             if import_text:
                 self.scan_status.text.setToolTip(import_text)
         elif code == runner.CANCELLED:
             self.scan_status.ended(f"{title}: {tr('cancelled')}", False)
         else:
-            self.scan_status.ended(f"{title}: {tr('failed')} (exit {code})", False)
             tail = "\n".join(displayed[-15:])
+            details = ""
+            if disk_scan and same_case:
+                details = tail or tr("The scan did not provide detailed messages.")
+            self.scan_status.ended(f"{title}: {tr('failed')} (exit {code})", False, details)
             saved = self.diagnostic_log.failed_scan(self.scan_case, code)
             if saved:
                 self._log(saved)
