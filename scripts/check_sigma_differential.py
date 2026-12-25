@@ -12,7 +12,7 @@ import yaml
 
 from analizator.artifacts.evtx_file import iter_file
 from analizator.detect.evtx_rules import load
-from analizator.detect.sigma_windows import to_fields
+from analizator.detect.sigma_windows import sigma_source_text, to_fields
 
 SAMPLE_SHA = "f6a166616d7463c29ff49210bb9323a948a9f109102ba0ab8f1bbca992390d4c"
 MAPPING_SHA = "7a8d08a56665520d9db22fa5399079571ba32f640e4ddbd61a824168b5061b71"
@@ -90,11 +90,11 @@ def compare(sample: Path, binary: Path, mapping: Path) -> dict[str, Any]:
     if errors or len(decoded) != 10 or len(events) != 10 or set(native_records) != RECORDS or set(ref_records) != RECORDS:
         raise ValueError(f"Record/parser check failed: native={len(events)}, reference={len(decoded)}, {errors}")
     missing = {
-        "native": [r for r in LOGONS if "NewProcessName" not in to_fields(native_records[r])[2]],
+        "native": [r for r in LOGONS if "NewProcessName" not in to_fields(sigma_source_text(native_records[r]))[2]],
         "reference": [r for r in LOGONS if "NewProcessName" not in ref_records[r].get("EventData", {})],
     }
     process_names = {
-        "native": [to_fields(native_records[r])[2].get("LogonProcessName") for r in LOGONS],
+        "native": [to_fields(sigma_source_text(native_records[r]))[2].get("LogonProcessName") for r in LOGONS],
         "reference": [ref_records[r].get("EventData", {}).get("LogonProcessName") for r in LOGONS],
     }
     findings = []

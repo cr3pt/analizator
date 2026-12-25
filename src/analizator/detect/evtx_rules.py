@@ -27,7 +27,7 @@ from analizator.detect.chainsaw_rules import (
 from analizator.detect.hayabusa_fields import DEFAULTS, native_view, read_aliases, render, view
 from analizator.detect.sigma_match import SEVERITY
 from analizator.detect.sigma_rule import Event, Matcher, Rule, Unsupported
-from analizator.detect.sigma_windows import to_fields
+from analizator.detect.sigma_windows import sigma_source_text, to_fields
 from analizator.detect.windows_correlation import (
     Evidence,
     Plan,
@@ -133,6 +133,27 @@ def well_formed(d: Event) -> bool:
     return (all(d.get(key) is None or isinstance(d[key], kind) for key, kind in _SHAPES)
             and isinstance(d.get("empty_system_fields", []), list)
             and all(isinstance(v, list) for v in (d.get("user_paths") or {}).values()))
+
+
+def _event_fields(d: Event) -> tuple[set[str], set[str], Event]:
+    services, categories, fields = to_fields(d)
+    fields.update(SecurityUserID=d.get("user_sid"), ExecutionProcessID=d.get("process_id"),
+                  ProviderName=d.get("provider"), ComputerName=d.get("computer"),
+                  EventRecordID=d.get("record_id"), RecordID=d.get("record_id"), Level=d.get("level_id", d.get("level")),
+                  ExecutionThreadID=d.get("thread_id"))
+    for alias, original in ALIASES.items():
+        if original in fields:
+            fields.setdefault(alias, fields[original])
+    if d.get("user_data") and "user_paths" not in d:
+        for key, value in (d.get("fields") or {}).items():
+            fields.setdefault("UserData" + key, value)
+            if key in ("Channel", "SubjectUserName"):
+                fields["LogFileCleared" + key] = value
+            if key == "PossibleCause":
+                fields["OperationEssStartedPossibleCause"] = value
+    for key, item in (d.get("system_fields") or {}).items():
+        fields[key] = item
+    return services, categories, fields
 
 
 Hits = dict[int, dict[tuple[str, tuple[str, ...]], tuple[Entry, Event, dict[int, Evidence]]]]
@@ -430,24 +451,8 @@ class Pack:
             if not (candidates or self.general or db is not None):
                 continue
             hits: Hits = {}
-            services, categories, fields = to_fields(d)
-            fields.update(SecurityUserID=d.get("user_sid"), ExecutionProcessID=d.get("process_id"),
-                          ProviderName=d.get("provider"), ComputerName=d.get("computer"),
-                          EventRecordID=d.get("record_id"), RecordID=d.get("record_id"), Level=d.get("level_id", d.get("level")),
-                          ExecutionThreadID=d.get("thread_id"))
-            for alias, original in ALIASES.items():
-                if original in fields:
-                    fields.setdefault(alias, fields[original])
-            if d.get("user_data") and "user_paths" not in d:
-                for key, value in (d.get("fields") or {}).items():
-                    fields.setdefault("UserData" + key, value)
-                    if key in ("Channel", "SubjectUserName"):
-                        fields["LogFileCleared" + key] = value
-                    if key == "PossibleCause":
-                        fields["OperationEssStartedPossibleCause"] = value
-            for key, item in (d.get("system_fields") or {}).items():
-                fields[key] = item
-            tau = hay = native_fields = lower = None
+            services, categories, fields = _event_fields(d)
+            tau = hay = sigma = native_fields = lower = None
             if z_all or eid in z_ids:
                 lower = event_columns(fields, ecs=need_ecs)
                 lower.pop("_sigma_fulltext", None)
@@ -479,14 +484,18 @@ class Pack:
                             tau = tau_fields(d, fields)
                         event = tau
                     elif entry.engine == "hayabusa_sigma":
-                        if hay is None:
-                            aliases = self.aliases if d.get("user_data") else ordinary
-                            hay = view(d, fields, aliases) if aliases else fields
-                        event = hay
+                        aliases = self.aliases if d.get("user_data") else ordinary
                         if entry.native:
-                            if native_fields is None:
+                            if hay is None:
+                                hay = view(d, fields, aliases) if aliases else fields
                                 native_fields = native_view(d, hay, system_aliases)
                             event = native_fields
+                        else:
+                            if sigma is None:
+                                exact = sigma_source_text(d)
+                                exact_fields = fields if exact is d else _event_fields(exact)[2]
+                                sigma = view(exact, exact_fields, aliases) if aliases else exact_fields
+                            event = sigma
                     elif entry.engine == "zircolite":
                         assert lower is not None
                         if entry.fulltext and "_sigma_fulltext" not in lower:
