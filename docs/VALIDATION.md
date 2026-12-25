@@ -53,11 +53,29 @@ po zakończeniu polecenia.
   testy warunkowane `sys.platform == "darwin"`; na Linuksie te drugie są
   pomijane. `tests/test_mac_samples.py` używa obrazów utworzonych na macOS,
   ale samo uruchomienie tego testu poza Makiem nie potwierdza działania Seatbelt.
-- Windows/NTFS, Linux/AD1, natywne GUI oraz duża sprawa z małą ilością miejsca
-  pozostają osobnymi scenariuszami. Nie ma próby gotowego AppImage ani
-  wstecznej kompatybilności w uzgodnionym zakresie (DFIR-56/57).
+- Windows/NTFS, Linux/AD1 i natywne GUI pozostają osobnymi scenariuszami.
+  [DFIR-58](#dfir-58-raport-przy-braku-miejsca) sprawdził błąd braku miejsca
+  w CLI na Linuksie przez wstrzyknięcie `ENOSPC`, nie przez zapełnienie dysku.
+  Gotowy AppImage i zgodność wsteczna są poza zakresem (DFIR-56/57).
 
 [dfir55]: https://github.com/cr3pt/analizator/actions/runs/51784230233
+
+## DFIR-59: Macierz potwierdzonych możliwości
+
+Stan na 25.12.2026 po scaleniu #382. Każdy wiersz opisuje konkretną próbę, nie
+ogólną deklarację obsługi platformy. Test narzędzia pomocniczego, użycie adaptera
+wejścia i próba rzeczywistej izolacji to trzy różne poziomy potwierdzenia.
+
+| Obszar | Co sprawdzono | Czego nie potwierdzono |
+| --- | --- | --- |
+| Przyjęcie dowodu i eksport | [DFIR-09](#dfir-09-od-akwizycji-raw-do-manifestu-eksportu): publiczne ext4, testowe I/O, niezależne sumy źródła, pliku, xattr i manifestu. | Natywny Linux/AD1 z Landlock (DFIR-53); nie zastępuje go syntetyczny odczyt. |
+| Czysta instalacja i izolacja | [DFIR-55](#stan-macos): zainstalowane koło na macOS arm64, Seatbelt oraz qcow2/ext2, eksport, raport i audyt. Na Linuksie potwierdzono koło i `--version`; natywny odczyt zatrzymał się na errno 38. | Natywne GUI macOS, E01/AD1 w tej próbie oraz natywne rozpakowanie i wybór wyniku na Windows 11 / NTFS (DFIR-54). |
+| Korelacja logowań | Testy syntetyczne sprawdzają przypisanie zdarzeń do hostów i zakres dzienników. | [DFIR-28](#dfir-28-para-rzeczywistych-dzienników-logowań): brak niezależnie opisanej, autoryzowanej pary EVTX. Nie traktujemy dwóch dowolnych logów jako pary. |
+| Raport i weryfikacja źródła | [DFIR-48–50](DFIR-48-50-RAPORT.md): porównanie znaczenia HTML/PDF/JSON; niezależny odczyt rekordu z próbki EVTX przy użyciu raportu i manifestu. [DFIR-58](#dfir-58-raport-przy-braku-miejsca): kontrolowane `ENOSPC` na Linuksie, 2500 artefaktów i niezmieniony dowód. | Brak fizycznej próby pełnego dysku. Wciąż otwarta końcowa regresja względem bazy planu (DFIR-60). |
+| Wstępny skan NSRL i tryby kreatora | [#381](https://github.com/cr3pt/analizator/pull/381): syntetyczne I/O, faktyczny YARA-X, ClamAV zastąpiony w teście. [#382](https://github.com/cr3pt/analizator/pull/382): wybór trybu w Qt offscreen. | Brak natywnej próby pełnego potoku na macOS/TechHive po tych zmianach. |
+
+Zob. [FIX](../FIX.md) dla zabezpieczeń rozpakowania, finalizacji skanu i LLM.
+AppImage i zgodność wsteczna pozostają poza zakresem, a nie zaliczone jako testy.
 
 ## T-011v: tests/test_tsk_real.py (ext4 zbudowany z plikow syntetycznych przez `mke2fs -d`)
 - spis plikow, rodzaje (dir/symlink), rozmiary, nazwy UTF-8 zgodne ze stanem wzorcowym; brak bledow walk()

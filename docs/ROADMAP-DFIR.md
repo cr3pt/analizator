@@ -90,7 +90,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - **56 (poza zakresem)** Nie budujemy, nie publikujemy i nie walidujemy gotowego AppImage w ramach planu. Nie liczymy tego jako zaliczonej próby; sprawdzamy zwykłą instalację i natywny worker osobno.
 - **57 (poza zakresem)** Nie sprawdzamy zgodności wstecznej ani otwierania spraw ze starszych wersji przed rozpoczęciem użytkowania produktu. Sprawa utworzona na czystej instalacji bieżącej wersji pozostaje częścią testu końcowego (60).
 - [x] **58** [Raport przy braku miejsca](VALIDATION.md#dfir-58-raport-przy-braku-miejsca): 2500 artefaktów, zasymulowane ENOSPC po częściowym zapisie, brak uszkodzonego raportu i niezmieniony dowód.
-- [ ] **59** Zaktualizuj tabelę możliwości oraz FIX/VALIDATION o rzeczywiste wyniki; nie oznaczaj niedostępnych platform ani bibliotek jako zaliczonych.
+- [x] **59** [Macierz możliwości i ograniczeń](VALIDATION.md#dfir-59-macierz-potwierdzonych-możliwości) i [stan FIX](../FIX.md#stan-wdrożenia--25122026) rozróżniają testowe I/O, natywną izolację, próby zablokowane i wyłączenia.
 - [ ] **60** Zrób końcową próbę „dowód → analiza → raport”, porównaj wyniki z punktem wyjścia i opublikuj stan planu wraz z blokadami. Nie publikuj wydania automatycznie.
 
 **Odbiór:** procedura działa na wskazanych platformach albo jawnie mówi, czego nie potwierdzono.
