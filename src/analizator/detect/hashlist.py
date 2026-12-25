@@ -243,6 +243,10 @@ def compare_streams(path: str, digests: dict[int, Digests],
 
 
 def file_chunks(fs: FileSystem, e: FileEntry) -> Iterator[bytes]:
+    sequential = getattr(fs, "stream_chunks", None)
+    if sequential is not None:
+        yield from sequential(e.path, e.size, CHUNK)
+        return
     offset = 0
     while offset < e.size:
         data = fs.read(e.path, offset, min(CHUNK, e.size - offset))

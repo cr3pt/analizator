@@ -14,7 +14,7 @@ class _Name:
 
 class _Meta:
     def __init__(self, mtype, size=0, addr=1, **times):
-        self.type, self.size, self.addr = mtype, size, addr
+        self.type, self.size, self.addr, self.flags = mtype, size, addr, 1
         for k in ("mtime", "atime", "ctime", "crtime"):
             setattr(self, k, times.get(k, 0))
         self.mtime_nano = times.get("mtime_nano", 0)
@@ -46,7 +46,7 @@ class _File:
 
     def read_random(self, offset, n, atype=None, aid=None):
         if atype is not None:
-            return next(d for (nm, t, i, d) in self.attrs if (t, i) == (atype, aid))
+            return next(d for (nm, t, i, d) in self.attrs if (t, i) == (atype, aid))[offset : offset + n]
         return self.data[offset : offset + n]
 
     def __iter__(self):
@@ -59,6 +59,7 @@ def make_tsk(dirs, files, fail=False):
         TSK_FS_NAME_FLAG_ALLOC, TSK_FS_NAME_FLAG_UNALLOC = 1, 2
         TSK_FS_META_TYPE_REG, TSK_FS_META_TYPE_DIR, TSK_FS_META_TYPE_LNK = 1, 2, 3
         TSK_FS_TYPE_NTFS, TSK_FS_TYPE_EXT4, TSK_FS_TYPE_HFS = 10, 20, 30
+        TSK_FS_META_FLAG_UNALLOC, TSK_FS_ATTR_TYPE_NTFS_DATA = 2, 128
         offsets = []
 
         class Img_Info:
@@ -176,3 +177,27 @@ def test_open_failure_and_unreadable_dir_recorded():
 
 def test_volume_opens_filesystem():
     assert TskVolume(Img(), PART, build()).open_filesystem().fs_type == "ntfs"
+
+
+@pytest.mark.parametrize("path", ["/a.txt", "/a.txt:Zone.Identifier"])
+def test_scanner_stream_reuses_one_open_and_reads_exact_chunks(monkeypatch, path):
+    from analizator.detect import hashlist
+
+    fs = open_fs()
+    entry = fs.stat(path)
+    expected = fs.read(path, 0, entry.size)
+    open_file = fs._fs.open
+    calls = []
+
+    def opened(name):
+        calls.append(name)
+        return open_file(name)
+
+    monkeypatch.setattr(fs._fs, "open", opened)
+    monkeypatch.setattr(hashlist, "CHUNK", 2)
+    chunks = list(hashlist.file_chunks(fs, entry))
+    assert b"".join(chunks) == expected
+    assert len(chunks) > 1 and all(0 < len(b) <= 2 for b in chunks)
+    assert calls == ["/a.txt"]
+    with pytest.raises(OSError, match="short read"):
+        list(fs.stream_chunks(path, entry.size + 1, 2))
