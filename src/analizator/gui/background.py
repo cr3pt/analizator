@@ -113,8 +113,39 @@ def split_eta(text: str) -> tuple[str, int | None, str | None]:
     return rest, int(m["pct"]), m["left"]
 
 
+def describe_progress(text: str, preliminary: bool = False) -> tuple[str, int | None, str | None, str]:
+    """The same human-readable progress and metrics in the status bar and scan window."""
+    main, _, metrics = text.partition(" | ")
+    if preliminary:
+        labels = {"hashes": "preliminary: hash database", "unrecognized": "Unrecognized files",
+                  "recognized": "Recognized files in background"}
+
+        def readable(match: re.Match[str]) -> str:
+            engine, phase, count = match.groups()
+            if phase is None and engine != "hashes":
+                return match[0]
+            step = tr(labels[phase or engine])
+            return f"({step}{' · ' + engine if phase else ''} · {count})"
+
+        workers = re.fullmatch(r"preliminary: hashes completed with (\d+) workers", main)
+        if workers:
+            main = tr("Hashes complete ({n} workers)").format(n=workers[1])
+        elif main.startswith("preliminary: "):
+            main = tr(main)
+        else:
+            main = re.sub(r"\((hashes|signatures|macho|binids|clamav|yara)(?:_(unrecognized|recognized))?"
+                          r" · (\d+) entries\)", readable, main)
+    main = re.sub(r"counting files: (\d+)", lambda m: tr("Counting entries: {n}").format(n=m[1]), main)
+    readable, pct, left = split_eta(main)
+    return readable, pct, left, metrics
+
+
 def elapsed(secs: int) -> str:
     return f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}" if secs >= 3600 else f"{secs // 60}:{secs % 60:02d}"
+
+
+def is_scan(job: Job) -> bool:
+    return job.args[:1] == ("scan",) or job.args[:2] == ("memory", "scan")
 
 
 class ScanStatus(QWidget):
@@ -129,13 +160,14 @@ class ScanStatus(QWidget):
         self.bar.setMaximumWidth(120)
         self.bar.setTextVisible(False)
         self.cancel = QPushButton(tr("Cancel"))
+        self.progress_btn = QPushButton(tr("Progress"))
         self.show_btn = QPushButton(tr("Show artifacts"))
         self.errors_btn = QPushButton(tr("Show errors"))
         self.errors_btn.clicked.connect(self._show_errors)
         self._details = ""
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        for w in (self.text, self.bar, self.cancel, self.show_btn, self.errors_btn):
+        for w in (self.text, self.bar, self.progress_btn, self.cancel, self.show_btn, self.errors_btn):
             lay.addWidget(w)
         self.cancel.clicked.connect(lambda: self.job and self.job.cancel())
         self._progress = ""
@@ -151,6 +183,7 @@ class ScanStatus(QWidget):
         self.bar.setRange(0, 0)
         self.bar.show()
         self.cancel.show()
+        self.progress_btn.setVisible(is_scan(job.job))
         self.show_btn.hide()
         self.clear_details()
         self.show()
@@ -189,25 +222,9 @@ class ScanStatus(QWidget):
         dialog.deleteLater()
 
     def _on_progress(self, text: str) -> None:
-        main, _, metrics = text.partition(" | ")
+        preliminary = self.job is not None and "--preliminary" in self.job.job.args
+        self._progress, pct, self._left, metrics = describe_progress(text, preliminary)
         self.text.setToolTip(metrics)
-        if self.job is not None and "--preliminary" in self.job.job.args:
-            labels = {"hashes": "preliminary: hash database", "unrecognized": "Unrecognized files",
-                      "recognized": "Recognized files in background"}
-
-            def readable(match: re.Match[str]) -> str:
-                engine, phase, count = match.groups()
-                if phase is None and engine != "hashes":
-                    return match[0]
-                step = tr(labels[phase or engine])
-                return f"({step}{' · ' + engine if phase else ''} · {count})"
-
-            if main.startswith("preliminary: "):
-                main = tr(main)
-            else:
-                main = re.sub(r"\((hashes|signatures|macho|binids|clamav|yara)(?:_(unrecognized|recognized))?"
-                              r" · (\d+) entries\)", readable, main)
-        self._progress, pct, self._left = split_eta(main)
         if pct is None:
             self.bar.setRange(0, 0)
         else:
