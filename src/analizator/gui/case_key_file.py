@@ -23,11 +23,15 @@ class KeyFileError(ValueError):
     """Generic errors only: causes may contain user material."""
 
 
+class KeyFileAuthenticationError(KeyFileError):
+    """The supplied password could not authenticate the encrypted key file."""
+
+
 def _derive(password: str, salt: bytes) -> bytes:
     from argon2.low_level import Type, hash_secret_raw
 
     if not password or len(password) > 1024:
-        raise KeyFileError("Invalid key-file password length")
+        raise KeyFileAuthenticationError("Invalid key-file password length")
     # RFC 9106's second recommended profile. Parameters are fixed by the format version.
     return hash_secret_raw(password.encode("utf-8"), salt, time_cost=3, memory_cost=65536,
                            parallelism=4, hash_len=32, type=Type.ID, version=19)
@@ -67,8 +71,10 @@ def _decode(key: bytes, salt: bytes, nonce: bytes, ciphertext: bytes) -> dict[st
                 for k, v in data.items()):
             raise ValueError("invalid records")
         return data
-    except (InvalidTag, ValueError, RecursionError):
-        raise KeyFileError("Incorrect key-file password or damaged key file") from None
+    except InvalidTag:
+        raise KeyFileAuthenticationError("Incorrect key-file password or damaged key file") from None
+    except (ValueError, RecursionError):
+        raise KeyFileError("Invalid encrypted key file") from None
 
 
 @dataclass(slots=True)

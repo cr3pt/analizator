@@ -107,8 +107,9 @@ obrazu, partycji, woluminu i identyfikatora klucza odzyskiwania. Pytanie o klucz
 się tylko wtedy, gdy wybrany wolumin wymaga odblokowania, a zapisany klucz nie pasuje
 lub nie działa. Ponowny skan jest domyślnie odznaczony. Plik działa w GUI na macOS, Windows i Linuksie;
 po przeniesieniu sprawy i obrazu może być potrzebna rejestracja nowej ścieżki tego samego obrazu.
-Hasło i klucze nie trafiają do dziennika ani raportu. Błędne hasło nie nadpisuje pliku;
-można nadal odblokować wolumin ręcznie. Jeśli anulujesz pytanie o hasło albo nie ma
+Hasło i klucze nie trafiają do dziennika ani raportu. Masz do trzech prób podania hasła
+do pliku kluczy. Poprawne hasło od razu odblokowuje plik, a **Anuluj** kończy próby.
+Żadna próba nie nadpisuje pliku; można nadal odblokować wolumin ręcznie. Jeśli anulujesz pytanie o hasło albo nie ma
 pasującego wpisu dla partycji, zobaczysz zwykłe pytanie o klucz BitLockera. Bez hasła
 nie odtworzysz pliku kluczy.
 

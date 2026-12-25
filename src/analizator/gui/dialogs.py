@@ -71,7 +71,12 @@ def ask_text(parent: QWidget, title: str, label: str, default: str = "", passwor
     for lbl in dlg.findChildren(QLabel):
         lbl.setTextFormat(Qt.TextFormat.PlainText)
     dlg.setLabelText(label)
-    return dlg.textValue() if dlg.exec() else None
+    try:
+        return dlg.textValue() if dlg.exec() else None
+    finally:
+        if password:
+            dlg.setTextValue("")
+        dlg.deleteLater()
 
 
 def message(parent: QWidget, text: str, warning: bool = True) -> None:

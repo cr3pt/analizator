@@ -260,6 +260,9 @@ PL: dict[str, str] = {
     "Unlock cancelled.": "Anulowano odblokowanie.",
     "CASE_KEYS_REMEMBER": "Zapisać sprawdzony klucz BitLockera w zaszyfrowanym pliku tej sprawy? Przy ponownym otwarciu sprawy plik odblokujesz osobnym hasłem.",
     "CASE_KEYS_FORGET": "Usunąć klucz tego woluminu z zaszyfrowanego pliku sprawy? Bieżący widok pozostanie odblokowany do końca sesji.",
+    "Attempt {attempt} of {total}": "Próba {attempt} z {total}",
+    "Could not unlock the key file. Check the password and try again.":
+        "Nie udało się odblokować pliku kluczy. Sprawdź hasło i spróbuj ponownie.",
     "Unlock case key file": "Odblokuj plik kluczy sprawy",
     "Password for the encrypted key file:": "Hasło do zaszyfrowanego pliku kluczy:",
     "Create encrypted key file": "Utwórz zaszyfrowany plik kluczy",
