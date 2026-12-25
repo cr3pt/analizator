@@ -6,8 +6,17 @@ from html import escape
 from itertools import chain, groupby
 
 from analizator.cli_output import format_import_counts
+from analizator.detect.logon_basis import POLISH, UNAVAILABLE, basis_labels
 from analizator.detect.logons import Result, correlate
 from analizator.private_output import private_opener
+
+
+def _basis_html(data: object) -> str:
+    basis = basis_labels(data)
+    if basis is None:
+        return ""
+    return ("<ul><li>Sprawdzone: " + escape("; ".join(POLISH[label] for label in basis[0])) +
+            "</li><li>Nie sprawdzono: " + escape("; ".join(POLISH[label] for label in basis[1])) + "</li></ul>")
 
 
 def graph(result: Result, verified: bool) -> str:
@@ -21,6 +30,12 @@ p{line-height:2}small{color:#485b6d}</style><h1>Logowania sieciowe Windows</h1>"
     if not verified:
         parts.append("<strong>Uszkodzony łańcuch audytu. Wyników nie zapisano w sprawie.</strong>")
     parts.append(f"<p>Alerty: {len(result.alerts)} · Pominięte rekordy: {result.skipped}</p>")
+    if result.unavailable_checks:
+        parts.append("<h2>Dane niedostępne przy sprawdzaniu warunków</h2><ul>")
+        for code, count in sorted(result.unavailable_checks.items()):
+            label = UNAVAILABLE.get(code, code)
+            parts.append(f"<li>{escape(POLISH.get(label, label))}: {count}</li>")
+        parts.append("</ul>")
     parts.append("<p>Rozwiń adres IP, aby zobaczyć konta, hosty docelowe i liczbę prób.</p>")
     for ip, edges in groupby(sorted(result.edges), key=lambda e: e[0]):
         parts.append(f"<details><summary>{escape(ip)}</summary>")
@@ -45,10 +60,12 @@ p{line-height:2}small{color:#485b6d}</style><h1>Logowania sieciowe Windows</h1>"
             parts.append(f"<p>{escape(str(d['source_ip']))} → {escape(str(d['computer']))} · "
                          f"{escape(str(d['user']))} · {seconds:.3f} s · "
                          f"ID {escape(str(d['artifact_ids']))}</p>")
+            parts.append(_basis_html(d.get("basis")))
         parts.append("</details>")
     parts.append("<h2>Alerty i identyfikatory artefaktów źródłowych</h2>")
     for alert in result.alerts:
         parts.append("<p>" + escape(json.dumps(alert.data, ensure_ascii=False)) + "</p>")
+        parts.append(_basis_html(alert.data.get("basis")))
     return "".join(parts) + "</html>"
 
 
@@ -73,6 +90,7 @@ def cmd_correlate(a: argparse.Namespace) -> int:
             "sessions_stored": sessions_stored, "skipped": result.skipped, "edges": len(result.edges),
             "ntlm_validations": sum(result.validations.values()),
             "audit_ok": res.ok, "threshold": a.threshold, "window_seconds": a.window,
+            "unavailable_checks": dict(sorted(result.unavailable_checks.items())),
         }
         if case:
             case.audit.append(case.examiner, "correlate", a.out or "windows.evtx",
@@ -85,6 +103,9 @@ def cmd_correlate(a: argparse.Namespace) -> int:
     else:
         print(f"{len(result.alerts)} alerts, {summary['stored']} new, {len(result.sessions)} sessions, {result.skipped} skipped"
               + ("" if res.ok else " (audit chain BROKEN)"))
+        if result.unavailable_checks:
+            print("Unavailable checks: " + ", ".join(f"{key}={value}"
+                                                    for key, value in sorted(result.unavailable_checks.items())))
     return EXIT_OK if res.ok else EXIT_INTEGRITY
 
 

@@ -79,12 +79,21 @@ def test_correlate_cli(tmp_path, capsys):
     for i in range(1, 6):
         r = event(i)
         case.db.add_artifact(Artifact("windows.evtx", "evtx_event", r["source_path"], r["timestamp_ns"], r["data"]))
+    incomplete = event(6, ip="-")
+    case.db.add_artifact(Artifact("windows.evtx", "evtx_event", incomplete["source_path"],
+                                  incomplete["timestamp_ns"], incomplete["data"]))
     case.close()
     argv = ["correlate", "--case", str(path), "--json"]
     report = tmp_path / "logons.html"
     assert main([*argv, "--out", str(report)]) == 0
-    assert json.loads(capsys.readouterr().out)["stored"] == 1
-    assert "192.0.2.1" in report.read_text(encoding="utf-8")
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["stored"] == 1
+    assert summary["unavailable_checks"] == {"network_identity_unavailable": 1}
+    hit, = summary["findings"]
+    assert "failure_threshold" in hit["basis"]["checked"]
+    html = report.read_text(encoding="utf-8")
+    assert "192.0.2.1" in html and "Liczba odmów osiągnęła próg" in html
+    assert "Kompletność dzienników źródłowych" in html and "Dane niedostępne" in html
     assert main(argv) == 0
     assert json.loads(capsys.readouterr().out)["stored"] == 0
     audit = path / "audit.jsonl"

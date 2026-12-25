@@ -1,10 +1,11 @@
 """Conservative session reconstruction from ordered Windows Security records."""
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from analizator.contracts.types import Artifact
+from analizator.detect.logon_basis import finding_basis
 
 SESSION = "logon_session"
 Fields = dict[str, Any]
@@ -77,6 +78,7 @@ class Sessions:
         self.seen_uses: set[tuple[str, int, int, str]] = set()
         self.closed: list[Artifact] = []
         self.leads: list[Artifact] = []
+        self.unavailable: Counter[str] = Counter()
 
     def _discard(self, guid: str, ident: int) -> None:
         candidates = self.pending.get(guid)
@@ -98,15 +100,23 @@ class Sessions:
         d = row["data"]
         ts, ident = row["timestamp_ns"], row["id"]
         host = _name(d.get("computer"))
-        if not host or ts is None or d.get("recovered") or _name(d.get("channel")) != "security":
-            return
         eid = d.get("event_id")
+        if d.get("recovered") or _name(d.get("channel")) != "security":
+            return
+        if not host or ts is None:
+            if eid == 4648:
+                self.unavailable["credential_use_host_or_time_missing"] += 1
+            return
         if eid in (4608, 4609):
             for start in self.active.pop(host, {}).values():
                 self._retire(start)
             return
         f = d.get("fields")
-        if eid not in (4624, 4634, 4648) or not isinstance(f, dict):
+        if eid not in (4624, 4634, 4648):
+            return
+        if not isinstance(f, dict):
+            if eid == 4648:
+                self.unavailable["credential_use_fields_unavailable"] += 1
             return
         cutoff = ts - self.window * 1_000_000_000
         while self.expiry and self.expiry[0][0] < cutoff:
@@ -115,6 +125,8 @@ class Sessions:
         sessions = self.active.setdefault(host, {})
         luid = _luid(f.get("SubjectLogonId" if eid == 4648 else "TargetLogonId"))
         if not luid:
+            if eid == 4648:
+                self.unavailable["credential_use_session_id_unavailable"] += 1
             return
         user = _account(f, "Target")
         if eid == 4624:
@@ -130,6 +142,8 @@ class Sessions:
             return
         current = sessions.get(luid)
         if current is None or ts < current.ts:
+            if eid == 4648:
+                self.unavailable["credential_use_source_session_unavailable"] += 1
             return
         if eid == 4634:
             del sessions[luid]
@@ -140,13 +154,17 @@ class Sessions:
                 "severity": "info", "computer": host, "user": user, "source_ip": current.ip,
                 "logon_type": current.mode, "logon_id": hex(luid), "start_ns": current.ts,
                 "end_ns": ts, "duration_ns": ts - current.ts, "artifact_ids": [current.ident, ident],
+                "basis": finding_basis("logon_session"),
                 "key": f"session:v1:{current.ident}:{ident}",
             }))
             return
         guid = _guid(f.get("TargetLogonGuid"))
         target = _name(f.get("TargetServerName"))
-        if (guid and target and target != host and user and _name(f.get("TargetDomainName"))
-                and _account(f, "Subject") == current.user):
+        subject = _account(f, "Subject")
+        if not (guid and target and user and _name(f.get("TargetDomainName")) and subject):
+            self.unavailable["credential_use_link_fields_unavailable"] += 1
+            return
+        if target != host and subject == current.user:
             if ts != self.last_use_ts:
                 self.seen_uses.clear()
                 self.last_use_ts = ts
@@ -171,6 +189,7 @@ class Sessions:
             return
         self.leads.append(Artifact("detect.logons", "logon_alert", row["source_path"], dest.ts, {
             "rule": "possible_lateral_movement", "severity": "medium", "window_seconds": self.window,
+            "basis": finding_basis("possible_lateral_movement"),
             "source_computer": origin.host, "computer": dest.host, "source_user": origin.user,
             "target_user": dest.user, "initial_ip": origin.ip, "source_ip": dest.ip,
             "source_logon_id": hex(origin.luid), "target_logon_id": hex(dest.luid),
