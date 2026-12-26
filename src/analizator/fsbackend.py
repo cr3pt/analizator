@@ -515,7 +515,8 @@ class WorkerFs:
 
     def scan_groups(self, groups: list[list[str]], config: Plan, sink: ArtifactSink,
                     begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
-                    priority: tuple[str, bytes] | None, *, read_lock: Any = None) -> None:
+                    priority: tuple[str, bytes] | None, *, read_lock: Any = None,
+                    observe: Callable[[int, dict[str, Any]], None] | None = None) -> None:
         from analizator.diagnostics import event
         from analizator.parallel_scan_groups import run
 
@@ -535,12 +536,13 @@ class WorkerFs:
             return execute
 
         event("detector_groups", workers=len(groups), lane_bytes=config.lane_bytes)
-        run([task(lane, names) for lane, names in zip(lanes, groups, strict=True)], sink, begin, on_result)
+        run([task(lane, names) for lane, names in zip(lanes, groups, strict=True)], sink, begin, on_result, observe=observe)
         self.fs_type, self.bitlocker = lanes[-1].fs_type, lanes[-1].bitlocker
 
     def scan_mixed(self, groups: list[list[str]], configs: dict[str, Plan], sink: ArtifactSink,
                    begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
-                   yara_rules: bytes | None, clamav: dict[str, Any] | None, priority: tuple[str, bytes] | None) -> None:
+                   yara_rules: bytes | None, clamav: dict[str, Any] | None, priority: tuple[str, bytes] | None, *,
+                   observe: Callable[[int, dict[str, Any]], None] | None = None) -> None:
         from analizator.parallel_scan_groups import run
 
         read_lock = Lock()
@@ -564,7 +566,7 @@ class WorkerFs:
         tasks = [structural(names, lane(configs["groups"])) for names in groups]
         engines = [(name, lane()) for name in ("clamav", "yara") if name in configs]
         tasks.extend(engine(name, fs) for name, fs in engines)
-        run(tasks, sink, begin, on_result)
+        run(tasks, sink, begin, on_result, observe=observe)
         fs = engines[-1][1]
         self.fs_type, self.bitlocker = fs.fs_type, fs.bitlocker
 

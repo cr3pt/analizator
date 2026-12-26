@@ -3,6 +3,20 @@
 from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
+    "Scan checklist": "Lista etapów skanu",
+    "Waiting": "Oczekuje",
+    "Scan finished, results pending": "Skan gotowy, wyniki czekają na zapis",
+    "Completed": "Ukończono",
+    "Skipped": "Pominięto",
+    "Interrupted": "Przerwano",
+    "Not run": "Nie uruchomiono",
+    "Hashes and reference database": "Hasze i baza referencyjna",
+    "EVTX rules": "Reguły EVTX",
+    "Save scan result": "Zapis wyniku skanu",
+    "File signatures": "Sygnatury plików",
+    "USN Journal": "Dziennik USN",
+    "NTFS transaction log": "Dziennik transakcji NTFS",
+    "Completed stages: {} / {}": "Ukończone etapy: {} / {}",
     "Review individual findings that need attention": "Sprawdź pojedyncze znaleziska wymagające uwagi",
     "Saved findings marked critical, high or medium. Open details to verify the source.":
         "Zapisane znaleziska o wadze krytycznej, wysokiej lub średniej. Otwórz szczegóły, aby sprawdzić źródło.",

@@ -219,3 +219,37 @@ def test_scan_progress_window_can_close_and_reopen_while_scan_runs(qapp, noindex
         assert "partial results" in dialog.summary.text()
     finally:
         win.close()
+
+
+def test_checklist_marks_only_completed_steps_and_survives_window_close(qapp, noindex_dir):
+    class StageJob(jobs.Job):
+        def argv(self):
+            return [
+                sys.executable, "-c",
+                "import os,time; prefix=os.environ['ANALIZATOR_SCAN_CHECKLIST']; "
+                """print(prefix+'{"rows":[["signatures","done"],["clamav","active"],["yara","pending"]]}',flush=True); """
+                """print('steps-'+'0'*32+':{"name":"yara","state":"done"}',flush=True); """
+                "time.sleep(30)",
+            ]
+
+    win = MainWindow()
+    try:
+        assert win.new_case(str(noindex_dir))
+        win.run_background(StageJob("Scan example.dd", ("scan",)))
+        dialog = win.scan_progress
+        win.show_scan_progress()
+        deadline = time.monotonic() + 8
+        while not dialog._history[0].checklist and time.monotonic() < deadline:
+            QCoreApplication.processEvents()
+            time.sleep(0.01)
+        dialog._refresh()
+        assert [dialog.checklist.item(i).text()[0] for i in range(dialog.checklist.count())] == ["✓", "▶", "○"]
+        dialog.close()
+        assert win.scan_job.running
+        win.scan_job.cancel()
+        wait(win.scan_job)
+        win.show_scan_progress()
+        assert [dialog.checklist.item(i).text()[0] for i in range(dialog.checklist.count())] == ["✓", "!", "○"]
+        assert "Not run" in dialog.checklist.item(2).text()
+    finally:
+        win.close()

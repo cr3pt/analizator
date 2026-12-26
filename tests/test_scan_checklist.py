@@ -1,0 +1,114 @@
+import os
+from threading import Event
+
+import pytest
+
+from analizator.parallel_scan_groups import run
+from analizator.scan_checklist import CHANNEL, Checklist, decode
+
+PREFIX = "steps-" + "0" * 32 + ":"
+
+
+def _events(text):
+    return [decode(line.removeprefix(PREFIX)) for line in text.splitlines() if line.startswith(PREFIX)]
+
+
+def test_checklist_uses_only_valid_stage_events(monkeypatch, capsys):
+    monkeypatch.setenv(CHANNEL, PREFIX)
+    progress = Checklist()
+    progress.plan(["hashes", "ransomware", "yara_recognized"], done=["hashes"], skipped=["yara_recognized"])
+    progress.observe(1, {"phase": "plan", "files": 4, "bytes": 42, "seconds": 0.1, "steps": ["ransomware"]})
+    step = {"phase": "step", "step": 0, "files": 0, "bytes": 0}
+    progress.observe(1, step)
+    progress.observe(1, step)
+    progress.observe(1, {"phase": "complete", "name": "unplanned"})
+    progress.observe(1, {"phase": "complete", "name": "ransomware"})
+    progress.observe(1, step)
+    progress.mark("ransomware", "done")
+    first = _events(capsys.readouterr().err)
+    assert first == [
+        {"rows": [["hashes", "done"], ["ransomware", "pending"], ["yara_recognized", "skipped"]]},
+        {"name": "ransomware", "state": "active"},
+        {"name": "ransomware", "state": "processed"},
+        {"name": "ransomware", "state": "done"},
+    ]
+    progress.plan(["hashes", "ransomware"], done=["hashes"])
+    assert _events(capsys.readouterr().err) == [{"rows": [["hashes", "done"], ["ransomware", "pending"]]}]
+    for text in ('{"name":"bad path","state":"done"}', '{"name":"hashes","state":"forged"}',
+                 '{"rows":[["hashes","done"],["hashes","pending"]]}', '{"name":"hashes","state":[]}',
+                 "[" * 5000):
+        assert decode(text) is None
+
+
+def test_parallel_worker_checklist_can_finish_before_earlier_checkpoint(monkeypatch, capsys):
+    monkeypatch.setenv(CHANNEL, PREFIX)
+    checklist = Checklist()
+    checklist.plan(["signatures", "ransomware"])
+    late_done = Event()
+    recorded = []
+
+    def make_task(name):
+        def task(_sink, progress):
+            progress({"phase": "plan", "files": 4, "bytes": 42, "seconds": 0.1, "steps": [name]})
+            progress({"phase": "step", "step": 0, "files": 0, "bytes": 0})
+            if name == "signatures":
+                assert late_done.wait(timeout=5)
+            progress({"phase": "complete", "name": name, "warnings": []})
+            if name == "ransomware":
+                late_done.set()
+            return []
+        return task
+
+    def begin():
+        def accept(msg):
+            if msg["phase"] == "complete":
+                recorded.append(msg["name"])
+                checklist.mark(msg["name"], "done")
+        return accept
+
+    run([make_task("signatures"), make_task("ransomware")], lambda _: None, begin, lambda _: None,
+        observe=checklist.observe)
+    events = _events(capsys.readouterr().err)
+    assert recorded == ["signatures", "ransomware"]
+    assert events.index({"name": "ransomware", "state": "processed"}) < events.index(
+        {"name": "signatures", "state": "done"})
+
+
+@pytest.mark.parametrize("preliminary", [False, True])
+def test_scan_cli_publishes_actual_checklist_for_a_synthetic_case(tmp_path, monkeypatch, capsys, preliminary):
+    from analizator import commands_fs
+    from analizator.cli import main
+    from analizator.detect.hashlist import HashDB
+    from analizator.imageio.raw import RawImage
+    from analizator.partitions import scan
+    from tests.test_cli_fs import FakeFs
+
+    path = tmp_path / "synthetic.dd"
+    path.write_bytes(bytes(32768))
+    monkeypatch.setenv(CHANNEL, PREFIX)
+    # No native worker in this fixture: the source is synthetic and the file tree comes from FakeFs.
+    monkeypatch.setattr(commands_fs, "open_evidence", lambda path, **_kwargs: RawImage(path))
+    monkeypatch.setattr(commands_fs, "scan_partitions", lambda image, _sandbox: scan(image))
+    monkeypatch.setattr(commands_fs, "USE_WORKER", False)
+    monkeypatch.setattr(commands_fs, "FS_FACTORY", lambda _img, _part: FakeFs())
+    names = {"ransomware", "signatures"} if preliminary else {"ransomware"}
+    disabled = [f"--no-{name}" for _, name in commands_fs.SCAN_DETECTORS if name not in names]
+    options = []
+    if preliminary:
+        hash_path = str(tmp_path / "empty.db")
+        HashDB(hash_path).close()
+        options = ["--preliminary", "--hashdb", hash_path]
+    assert main(["scan", os.fspath(path), "--case", str(tmp_path / "case.noindex"), *disabled, *options]) == 0
+    events = _events(capsys.readouterr().err)
+    if preliminary:
+        assert {"rows": [["open_source", "done"], ["hashes", "pending"], ["signatures_unrecognized", "pending"],
+                         ["ransomware", "pending"], ["signatures_recognized", "pending"],
+                         ["finalize", "pending"]]} in events
+        assert {"name": "hashes", "state": "done"} in events
+        assert {"name": "signatures_recognized", "state": "skipped"} in events
+        assert {"name": "signatures_recognized", "state": "done"} not in events
+    else:
+        assert {"rows": [["open_source", "done"], ["ransomware", "pending"], ["finalize", "pending"]]} in events
+    assert {"name": "ransomware", "state": "active"} in events
+    assert {"name": "ransomware", "state": "done"} in events
+    assert events[-1] == {"name": "finalize", "state": "done"}
