@@ -34,7 +34,7 @@ po zakończeniu polecenia.
 | --- | --- | --- |
 | Linux x86-64, Python 3.15.3 | Budowa koła, instalacja w świeżym środowisku i `--version`; 33 testy instalatora, profilu i ścieżek (5 natywnych Seatbelt pominiętych) | Próba qcow2 zatrzymała się przed odczytem: `landlock_create_ruleset(version)`, errno 38. Nie uruchomiono bez izolacji. |
 | macOS 15.8.3 arm64, Python 3.15.3 | [#373, natywny przebieg CI][dfir55]: czysta instalacja koła, worker Seatbelt, eksport, raport i audyt na małym qcow2/ext2. | Natywny GUI, Intel, macOS 27, E01/AD1, inne systemy plików i próby z ograniczonym dyskiem nie były częścią tego wykonania. |
-| Windows 11 / NTFS | Testy jednostkowe zasad ścieżek | Wciąż wymagany natywny scenariusz NTFS (DFIR-54). |
+| Windows 11 ARM64 / NTFS | [DFIR-54](#dfir-54-windows-11-arm64--ntfs): natywny worker, manifest, odmowa złego celu i wybór bieżącego wyniku w logice GUI. | Windows x64, emulacja x64 i ręczna obsługa dialogu Qt nie były częścią zaliczonej próby. |
 
 ### DFIR-53: natywny Linux/AD1
 
@@ -49,6 +49,23 @@ wykonano, bez pominięć i bez uruchamiania programu referencyjnego.
 
 To wynik jednego natywnego hosta dla AD1, nie powtórzenie scenariusza
 qcow2 z tabeli ani dowód działania na wszystkich jądrach Linuksa.
+
+### DFIR-54: Windows 11 ARM64 / NTFS
+
+[Próba GitHub Actions](https://github.com/cr3pt/analizator/actions/runs/51881708464)
+na Windows 11 ARM64 używa natywnego Pythona 3.15.3 i lokalnego NTFS.
+Pakiet instaluje się w świeżym venv przez kopiowanie, bez dowiązań
+twardych do plików w pamięci podręcznej.
+Nie wyłączano ani nie łagodzono AppContainera. Emulowany wariant x64 nie
+przeszedł i nie stanowi wyniku dla Windows x64.
+
+Dwa testy na archiwach syntetycznych potwierdzają rozpakowanie z manifestem
+i SHA-256, brak nadpisania istniejącego pliku, odmowę nieprawidłowego celu
+i ponowienie z prawidłowym katalogiem, niezmienność archiwum oraz wybór
+obrazu z bieżącego zadania. Test logiki GUI podstawia odpowiedzi okien Qt;
+nie jest ręczną próbą interfejsu. Kontrola pliku wejściowego nadal odrzuca
+zmiany na otwartym uchwycie; przy porównaniu uchwytu ze ścieżką używa
+zgodnych pól zamiast dwóch różnych znaczeń `ctime` w CPython na Windows.
 
 ### Stan macOS
 
@@ -83,7 +100,7 @@ wejścia i próba rzeczywistej izolacji to trzy różne poziomy potwierdzenia.
 | Obszar | Co sprawdzono | Czego nie potwierdzono |
 | --- | --- | --- |
 | Przyjęcie dowodu i eksport | [DFIR-09](#dfir-09-od-akwizycji-raw-do-manifestu-eksportu): publiczne ext4, testowe I/O, niezależne sumy źródła, pliku, xattr i manifestu. | [DFIR-53](#dfir-53-natywny-linuxad1) jest osobną próbą Ubuntu dla AD1, nie dowolnego nośnika. |
-| Czysta instalacja i izolacja | [DFIR-55](#stan-macos): zainstalowane koło na macOS arm64, Seatbelt oraz qcow2/ext2, eksport, raport i audyt. Na Linuksie potwierdzono koło i `--version`; natywny odczyt zatrzymał się na errno 38. | Natywne GUI macOS, E01/AD1 w tej próbie oraz natywne rozpakowanie i wybór wyniku na Windows 11 / NTFS (DFIR-54). |
+| Czysta instalacja i izolacja | [DFIR-55](#stan-macos): zainstalowane koło na macOS arm64, Seatbelt oraz qcow2/ext2, eksport, raport i audyt. Na Linuksie potwierdzono koło i `--version`; natywny odczyt zatrzymał się na errno 38. | Natywne GUI macOS ani E01/AD1 nie były częścią tej próby; osobno wykonano [DFIR-54](#dfir-54-windows-11-arm64--ntfs). |
 | Korelacja logowań | Testy syntetyczne sprawdzają przypisanie zdarzeń do hostów i zakres dzienników. | [DFIR-28](#dfir-28-para-rzeczywistych-dzienników-logowań): brak niezależnie opisanej, autoryzowanej pary EVTX. Nie traktujemy dwóch dowolnych logów jako pary. |
 | Raport i weryfikacja źródła | [DFIR-48–50](DFIR-48-50-RAPORT.md): porównanie znaczenia HTML/PDF/JSON; niezależny odczyt rekordu z próbki EVTX przy użyciu raportu i manifestu. [DFIR-58](#dfir-58-raport-przy-braku-miejsca): kontrolowane `ENOSPC` na Linuksie, 2500 artefaktów i niezmieniony dowód. | Brak fizycznej próby pełnego dysku. Wciąż otwarta końcowa regresja względem bazy planu (DFIR-60). |
 | Wstępny skan NSRL i tryby kreatora | [#381](https://github.com/cr3pt/analizator/pull/381): syntetyczne I/O, faktyczny YARA-X, ClamAV zastąpiony w teście. [#382](https://github.com/cr3pt/analizator/pull/382): wybór trybu w Qt offscreen. | Brak natywnej próby pełnego potoku na macOS/TechHive po tych zmianach. |
