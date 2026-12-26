@@ -119,6 +119,11 @@ oraz pamięci w tej sesji. Możesz je zamknąć i otworzyć ponownie bez
 przerywania pracy; zatrzymanie skanu nadal wymaga osobnego przycisku
 **Anuluj**. Po zakończeniu aplikacji historia tego okna nie jest zapisywana.
 
+Dla skanów dysku okno pokazuje listę zaplanowanych etapów. Ptaszek oznacza ukończony etap;
+przy równoległym skanie ukończona praca może chwilowo czekać na zapis wyników w ustalonej kolejności.
+Lista odróżnia etapy w toku, oczekujące, pominięte i przerwane. Zamknięcie okna nie zatrzymuje skanu.
+Wznowienie korzysta z zachowanych etapów, a nie z liczby plików z ostatniego komunikatu.
+
 ### Skanowanie wstępne z NSRL
 
 W oknie **Skanuj** wybierz bazę skrótów (np. zainstalowaną NSRL) i zaznacz

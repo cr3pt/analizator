@@ -6,8 +6,10 @@ child process works. Progress and a Cancel button sit in the status bar (ScanSta
 goes to the Log tab when the job ends.
 """
 import re
+import secrets
 import time
 from collections.abc import Callable
+from dataclasses import replace
 
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -27,10 +29,12 @@ from analizator.gui.diagnostic_log import consume
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import Job
 from analizator.gui.process import start_job
+from analizator.scan_checklist import CHANNEL, decode
 
 
 class BackgroundJob(QObject):
     progress = Signal(str)
+    checklist = Signal(object)
     finished = Signal(int)
 
     def __init__(self, parent: QObject | None, job: Job) -> None:
@@ -41,6 +45,7 @@ class BackgroundJob(QObject):
         self.started = time.monotonic()
         self._buf = b""
         self._cancelled = False
+        self._checklist_prefix = ""
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read)
@@ -58,7 +63,11 @@ class BackgroundJob(QObject):
             self.output = dlg.output
             self._done(dlg.code if dlg.code is not None else 1)
             return
-        start_job(self.proc, self.job)
+        launch = self.job
+        if launch.args[:1] == ("scan",):
+            self._checklist_prefix = "steps-" + secrets.token_hex(16) + ":"
+            launch = replace(launch, env={**launch.env, CHANNEL: self._checklist_prefix})
+        start_job(self.proc, launch)
 
     def cancel(self) -> None:
         if self.code is None:
@@ -73,6 +82,11 @@ class BackgroundJob(QObject):
             self._line(raw.decode("utf-8", errors="replace"))
 
     def _line(self, text: str) -> None:
+        if self._checklist_prefix and text.startswith(self._checklist_prefix):
+            event = decode(text[len(self._checklist_prefix):])
+            if event is not None:
+                self.checklist.emit(event)
+            return
         if consume(self.proc, text.rstrip("\r")):
             return
         line = runner.clean(text)
