@@ -55,6 +55,7 @@ SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
     "packages": ("analizator.artifacts.unix_packages", ("scan_packages",)),
     "minidump": ("analizator.artifacts.windows_minidump", ("scan_minidump",)),
     "mysql": ("analizator.artifacts.mysql", ("scan_mysql",)),
+    "ransomware": ("analizator.detect.ransomware", ("scan_ransomware",)),
     "binids": ("analizator.artifacts.binary_ids", ("scan_binids",)),
 }
 
