@@ -68,7 +68,7 @@ SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launch
                   ("browser.webstorage", "webstorage"), ("mail.store", "mail"), ("macos.apfs", "apfsmeta"), ("windows.evtx", "evtx"),
                   ("windows.activity", "winactivity"),
                   ("linux.syslog", "syslog"), ("linux.logins", "logins"), ("linux.packages", "packages"),
-                  ("windows.minidump", "minidump"), ("mysql", "mysql"))
+                  ("windows.minidump", "minidump"), ("mysql", "mysql"), ("detect.ransomware", "ransomware"))
 _BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "detect.clamav": "clamav", "macos.auth": "authlog",
               "linux.origin": "quarantine",
               "macos.syslog": "syslog", "macos.packages": "packages"}

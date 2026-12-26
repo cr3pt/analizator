@@ -240,6 +240,22 @@ W wynikach wybierz moduł `mysql`. Otwórz plik źródłowy, np. `binlog.000001`
 - Po błędzie CRC32 odczyt zatrzymuje się. Sprawdź **Binlog warnings** i [limity odczytu](INTERFACES.md#binlogi-i-dzienniki-mysql).
 - Artefakt konta nie zawiera skrótu hasła. Treść SQL i obraz wiersza mogą zawierać dane poufne. Sprawdź je przed udostępnieniem raportu.
 
+
+### Ślady działania ransomware
+
+Domyślny detektor `ransomware` działa na wybranym woluminie w skanowaniu wstępnym i pełnym
+(nie w Szybkim podglądzie). Szuka notatek z informacją o zaszyfrowaniu danych i żądaniem zapłaty.
+W tym samym katalogu sprawdza, czy pliki zachowały różne pierwotne rozszerzenia i mają wspólną,
+nietypową końcówkę. W zakładce **Artefakty** filtruj moduł `detect.ransomware`: wynik pokazuje
+ścieżkę notatki oraz, gdy znaleziono takie powiązanie, przykładowe nazwy plików. Detektor czyta
+ograniczoną liczbę bajtów kandydatów w piaskownicy; nie otwiera odsyłaczy i nie kopiuje treści notatki do raportu.
+
+To poszlaki, nie potwierdzenie zaszyfrowania ani identyfikacja rodziny. Detektor nie odtwarza historii
+zmiany nazw i nie obejmuje wszystkich wzorców notatek, języków ani ataków bez notatek. Zwykłe szyfrowanie
+woluminu, np. BitLocker, samo nie uruchamia alertu. Zobacz [MITRE ATT&CK T1486](https://attack.mitre.org/techniques/T1486/).
+Wyłączenie: odznacz `ransomware` w opcjach skanu lub użyj `analizator scan --no-ransomware …`.
+
+
 ## 3. Sprawdź podejrzany plik
 
 W **Panelu incydentu** kliknij **Wysoka**. W przykładzie sześć wpisów spełnia filtr. Pierwszy dotyczy `obraz.jpg`. Detektor `extension_mismatch` wskazuje rozbieżność między rozszerzeniem a rozpoznaną zawartością.
