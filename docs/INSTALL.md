@@ -52,7 +52,7 @@ Zerwane lub zawieszone pobieranie jest ponawiane i wznawiane od miejsca przerwan
 uruchomieniu); NSRL ma zapasowe endpointy S3 (NIST nie udostepnia innego lustra).
 NSRL po pobraniu jest rozpakowywany i importowany (komunikaty z postepem): wymaga duzo miejsca (iOS: archiwum
 5,6 GB -> baza 35 GiB tymczasowo; modern ~3x wiecej) i trwa godzinami. Przerwany import nie pobiera pliku ponownie.
-Domyślny zestaw: sygnatury ClamAV (na macOS wymagają pakietu Cisco zainstalowanego osobno), na innych systemach pakiet z menedżera (apt / dnf / pacman / zypper,
+Domyślny zestaw: sygnatury ClamAV (na macOS wymagają podpisanego pakietu Cisco), na innych systemach pakiet z menedżera (apt / dnf / pacman / zypper,
 Windows: winget Cisco.ClamAV), na Ubuntu i Debianie także aktualizacja już zainstalowanych pakietów, i wszystkie zrodla z tabeli, takze NSRL (~24 GB pobierania, import godzinami).
 Wlasny zestaw = odejmowanie: `--without nsrl,clamav,sigma-all` / `-Without ...` (nazwy zrodel albo rodzaje: yara, sigma, attack,
 nsrl, clamav), skroty `--no-nsrl` / `-NoNsrl` i `--no-clamav` / `-NoClamAV` (bez pakietu i sygnatur). `--no-rules` / `-NoRules`
@@ -82,6 +82,16 @@ a w oknie skanu przycisk "Zainstalowane" wpisuje `installed` dla YARA i bazy has
 Komendy: `analizator rules list --available`, `analizator rules update --dry-run`, `analizator rules path`.
 
 ## Podpisany pakiet ClamAV na macOS
+
+Przy instalacji interaktywnej z sygnaturami ClamAV skrypt może sam pobrać i zainstalować
+zweryfikowaną wersję Cisco. Gdy nie ma `/usr/local/clamav`, zapyta osobno o zgodę, sprawdzi
+SHA-256, podpis i ocenę Gatekeepera, a dopiero potem użyje systemowego instalatora przez `sudo`.
+Nie zastępuje istniejącej instalacji. Opcje `--yes` i `--no-system` pomijają tę propozycję;
+jeśli odmówisz lub instalacja się nie uda, pozostałe bazy nadal można pobrać.
+
+Aby ograniczyć pobieranie baz do sygnatur ClamAV, uruchom `./install.sh --rules clamav`.
+Jeśli Analizator jest już zainstalowany, możesz też użyć poniższej procedury ręcznej.
+
 
 Pobierz plik `clamav-1.5.5.macos.universal.pkg` z [wydania Cisco Talos](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5)
 i zainstaluj go przez standardowy Instalator macOS. System może poprosić o zgodę administratora.

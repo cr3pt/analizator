@@ -3,6 +3,8 @@ import hashlib
 import os
 import stat
 import subprocess
+import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,7 +12,11 @@ from pathlib import Path
 VERSION = "1.5.5"
 RELEASE = f"https://github.com/Cisco-Talos/clamav/releases/tag/clamav-{VERSION}"
 _TEAM = "DE8Y96K9QP"
-# Regular files from the vendor's macos.universal.pkg (SHA-256 b69eecbf…205fb51).
+_PACKAGE = f"clamav-{VERSION}.macos.universal.pkg"
+_PACKAGE_URL = f"https://github.com/Cisco-Talos/clamav/releases/download/clamav-{VERSION}/{_PACKAGE}"
+_PACKAGE_SHA256 = "b69eecbfc4eba394d7ee44b07abe9d0215801c14819465876b6e5c739205fb51"
+_PACKAGE_SIZE = 153_556_707
+# Regular files from the vendor's macos.universal.pkg.
 # Keep the original signatures, bytes and layout; don't relocate or re-sign binaries.
 _FILES = {
     "bin/freshclam": "b616a4066d1fcad1e55612c3e4628dc89c0f69c65c2db65eaa01f841de75e3d2",
@@ -54,7 +60,7 @@ def print_install_hint(command: str) -> None:
         return
     print(
         f"\nUWAGA: Nie znaleziono wymaganego ClamAV w {base}. Analizator dziala bez tego skanera.\n"
-        f"  1. Pobierz i otworz podpisany pakiet clamav-{VERSION}.macos.universal.pkg:\n"
+        f"  1. Pobierz i otworz podpisany pakiet {_PACKAGE}:\n"
         f"     {RELEASE}\n"
         f"  2. Po instalacji pakietu pobierz tylko sygnatury ClamAV: {command} rules update clamav"
     )
@@ -65,6 +71,72 @@ def _safe_metadata(path: Path, kind: int) -> bool:
     return info.st_uid == 0 and stat.S_IFMT(info.st_mode) == kind and not (
         kind != stat.S_IFLNK and info.st_mode & 0o022
     )
+
+
+def _install_target_missing(base: Path) -> bool:
+    # Do not replace an existing path, even a dangling symlink or partial install.
+    try:
+        base.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        return False
+
+    for folder in reversed(base.parents):
+        try:
+            if not _safe_metadata(folder, stat.S_IFDIR):
+                raise ValueError(f"niezaufany katalog docelowy: {folder}")
+        except FileNotFoundError:
+            continue
+    return True
+
+
+def _install_package(package: Path, base: Path) -> None:
+    subprocess.run(
+        ("/usr/bin/curl", "--disable", "--fail", "--location", "--proto", "=https",
+         "--proto-redir", "=https", "--max-filesize", str(_PACKAGE_SIZE), "--max-time", "900",
+         "--output", str(package), _PACKAGE_URL),
+        check=True, timeout=910,
+    )
+    if package.stat().st_size != _PACKAGE_SIZE:
+        raise ValueError("rozmiar pakietu ClamAV nie zgadza sie z wydaniem Cisco")
+    with package.open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != _PACKAGE_SHA256:
+            raise ValueError("suma SHA-256 pakietu ClamAV nie zgadza sie z wydaniem Cisco")
+    subprocess.run(
+        ("/usr/sbin/pkgutil", "--check-signature", str(package)), check=True, timeout=120,
+    )
+    subprocess.run(
+        ("/usr/sbin/spctl", "--assess", "--type", "install", str(package)), check=True, timeout=120,
+    )
+    if not _install_target_missing(base):
+        raise ValueError(f"katalog {base} juz istnieje; nie zostanie zastapiony")
+    subprocess.run(
+        ("/usr/bin/sudo", "/usr/sbin/installer", "-pkg", str(package), "-target", "/"), check=True,
+    )
+
+
+def offer_install() -> None:
+    """Optional setup step; the rule updater itself never installs software."""
+    if sys.platform != "darwin" or not sys.stdin.isatty() or os.geteuid() == 0:
+        return
+    base = root()
+    try:
+        if not _install_target_missing(base):
+            return
+        answer = input(
+            f"Brak ClamAV w {base}. Pobrac {_PACKAGE} z Cisco Talos "
+            "i po weryfikacji zainstalowac przez sudo? [t/N] "
+        )
+        if answer.strip().lower() not in {"t", "tak", "y", "yes"}:
+            return
+        with tempfile.TemporaryDirectory(prefix="analizator-clamav-") as work:
+            _install_package(Path(work) / _PACKAGE, base)
+        print("ClamAV: pakiet zainstalowany. Nastepny krok pobierze i zweryfikuje sygnatury.")
+    except (EOFError, KeyboardInterrupt):
+        print("\nClamAV: przerwano instalacje pakietu.", file=sys.stderr)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"ClamAV: nie udalo sie zainstalowac pakietu: {exc}", file=sys.stderr)
 
 
 def locate(base: Path) -> Runtime:

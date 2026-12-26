@@ -1,11 +1,14 @@
 import hashlib
 import stat
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
+
+import pytest
 
 from analizator.detect import clamav_lib
 from analizator.rules import clamav
@@ -183,3 +186,80 @@ def test_installer_hint_only_when_vendor_updater_is_missing(tmp_path, monkeypatc
     updater.chmod(0o755)
     rt.print_install_hint("analizator")
     assert not capsys.readouterr().out
+
+@pytest.mark.parametrize(("tty", "answer", "installs"), [
+    (True, "tak", True),
+    (True, "", False),
+    (True, "nie", False),
+    (False, "tak", False),
+])
+def test_macos_package_install_requires_separate_consent(tmp_path, monkeypatch, tty, answer, installs):
+    base = tmp_path / "clamav"
+    monkeypatch.setattr(rt, "sys", SimpleNamespace(platform="darwin", stdin=SimpleNamespace(isatty=lambda: tty)))
+    monkeypatch.setattr(rt.os, "geteuid", lambda: 501, raising=False)
+    monkeypatch.setattr(rt, "root", lambda: base)
+    monkeypatch.setattr(rt, "_install_target_missing", lambda path: path == base)
+    calls = []
+    observed = []
+
+    def prompt(message):
+        observed.append(message)
+        return answer
+
+    def install(package, path):
+        assert package.parent.is_dir()
+        assert package.name == rt._PACKAGE
+        assert path == base
+        calls.append(package)
+
+    monkeypatch.setattr("builtins.input", prompt)
+    monkeypatch.setattr(rt, "_install_package", install)
+    rt.offer_install()
+    assert bool(observed) == tty
+    assert bool(calls) == installs
+    if installs:
+        assert not calls[0].parent.exists()
+
+
+@pytest.mark.parametrize(("failure", "commands"), [
+    ("size", ["curl"]),
+    ("digest", ["curl"]),
+    ("signature", ["curl", "pkgutil"]),
+    ("gatekeeper", ["curl", "pkgutil", "spctl"]),
+    ("target", ["curl", "pkgutil", "spctl"]),
+    (None, ["curl", "pkgutil", "spctl", "sudo"]),
+])
+def test_vendor_package_checks_precede_sudo(tmp_path, monkeypatch, failure, commands):
+    expected = b"pinned-package"
+    package = tmp_path / rt._PACKAGE
+    monkeypatch.setattr(rt, "_PACKAGE_SHA256", hashlib.sha256(expected).hexdigest())
+    monkeypatch.setattr(rt, "_PACKAGE_SIZE", len(expected))
+    monkeypatch.setattr(rt, "_install_target_missing", lambda _path: failure != "target")
+    calls = []
+
+    def run(args, *, check, **kwargs):
+        assert check
+        name = Path(args[0]).name
+        calls.append(name)
+        if name == "curl":
+            assert args[1] == "--disable"
+            assert args[-1] == rt._PACKAGE_URL and "=https" in args
+            package.write_bytes({"size": b"", "digest": b"?" * len(expected)}.get(failure, expected))
+        if (failure, name) in {("signature", "pkgutil"), ("gatekeeper", "spctl")}:
+            raise subprocess.CalledProcessError(1, args)
+        if name == "sudo":
+            assert args == ("/usr/bin/sudo", "/usr/sbin/installer", "-pkg", str(package), "-target", "/")
+
+    monkeypatch.setattr(rt.subprocess, "run", run)
+    if failure:
+        with pytest.raises((ValueError, subprocess.CalledProcessError)):
+            rt._install_package(package, tmp_path / "target")
+    else:
+        rt._install_package(package, tmp_path / "target")
+    assert calls == commands
+
+
+def test_macos_install_never_replaces_existing_path(tmp_path):
+    base = tmp_path / "clamav"
+    base.mkdir()
+    assert not rt._install_target_missing(base)

@@ -261,7 +261,7 @@ plan_clamav() {  # libclamav + freshclam hosta (T-046); skan i tak idzie w worke
     return 0
   fi
   if [ "$OS" = Darwin ]; then
-    CLAMAV="podpisany pakiet Cisco dla macOS (instalowany osobno)"
+    CLAMAV="podpisany pakiet Cisco dla macOS"
     return 0
   fi
   [ -n "$CLAMAV" ] && return 0
@@ -318,12 +318,26 @@ rules_args() {  # argumenty `analizator rules update` (bez YARA, gdy brak extra 
   return 0
 }
 
+plan_macos_clamav_install() {
+  [ "$OS" = Darwin ] && [ "$NO_SYSTEM" = 0 ] && [ "$YES" = 0 ] || return 0
+  wants_clamav || return 0
+  local code='from analizator.rules.clamav_runtime import offer_install; offer_install()'
+  local launcher
+  if [ "$DEV" = 1 ]; then
+    launcher="cd $(q "$SRC") && uv run --no-sync --python $PY_VER python"
+  else
+    launcher="\"\$(uv tool dir)/analizator/bin/python\""
+  fi
+  add "ClamAV na macOS: jesli brak, mozliwa instalacja podpisanego pakietu Cisco (osobne pytanie)" \
+    "$launcher -I -c $(q "$code") || echo 'UWAGA: pominieto instalacje pakietu ClamAV' >&2"
+}
+
 plan_rules() {
   [ "$NO_RULES" = 1 ] && return 0
   local args cmd; args="$(rules_args)"
   if [ "$DEV" = 1 ]; then cmd="cd $(q "$SRC") && uv run --python $PY_VER analizator"
   else cmd="\"\$(uv tool dir --bin)/analizator\""; fi
-  add "Reguly i bazy do analizy: $(rules_desc) (siec tylko w tym kroku; YARA kompilowana w sandboxie workera)" \
+  add "Reguly i bazy do analizy: $(rules_desc) (pobieranie baz; YARA kompilowana w sandboxie workera)" \
     "$cmd rules update${args:+ $args} || echo 'UWAGA: czesc regul nie zostala pobrana; ponow: analizator rules update' >&2"
 }
 
@@ -433,7 +447,7 @@ main() {
   detect; resolve_extras; resolve_source
   export PATH="$HOME/.local/bin:$PATH"
   if [ "$PKG" = brew ] && [ "$BREW" != brew ]; then PATH="$(dirname "$BREW"):$PATH"; export PATH; fi
-  plan_system; plan_clamav; plan_uv; plan_app; plan_rules
+  plan_system; plan_clamav; plan_uv; plan_app; plan_macos_clamav_install; plan_rules
   show_env; show_plan
   if [ "$DRY" = 1 ]; then say ""; say "--dry-run: niczego nie zmieniono."; exit 0; fi
   confirm
