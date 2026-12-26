@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import stat
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -86,6 +87,20 @@ def test_source_changed_status_is_not_certified(tmp_path):
           pytest.raises(UnpackError, match="archive changed")):
         unpack_archive(str(archive))
     assert not list(tmp_path.rglob("*.unpack*.json"))
+
+
+@pytest.mark.parametrize(("field", "changed"), [
+    ("st_ctime_ns", False), ("st_ino", True), ("st_dev", True), ("st_size", True),
+    ("st_mtime_ns", True), ("st_birthtime_ns", True), ("st_file_attributes", True),
+])
+def test_windows_path_stamp_does_not_compare_distinct_ctime_fields(field, changed):
+    from analizator.unpack.run import _same_source_path
+
+    fields = dict(st_dev=7, st_ino=4, st_size=16, st_mtime_ns=20, st_ctime_ns=30,
+                  st_birthtime_ns=10, st_mode=stat.S_IFREG, st_file_attributes=0)
+    alternate = stat.FILE_ATTRIBUTE_REPARSE_POINT if field == "st_file_attributes" else fields[field] + 1
+    assert _same_source_path(SimpleNamespace(**fields), SimpleNamespace(**(fields | {field: alternate})),
+                             windows=True) is not changed
 
 
 @pytest.mark.parametrize("fail", [False, True])

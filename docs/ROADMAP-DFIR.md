@@ -7,7 +7,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 
 ## A. Przyjęcie dowodu i niezmienność (01–10)
 
-- [x] **01** Wybór lokalnego NTFS przez wspólne okno Qt bez natywnego podglądu ([#302](https://github.com/cr3pt/analizator/pull/302)); natywna próba pozostaje w DFIR-54.
+- [x] **01** Wybór lokalnego NTFS przez wspólne okno Qt bez natywnego podglądu ([#302](https://github.com/cr3pt/analizator/pull/302)); natywna próba logiki rozpakowania w DFIR-54.
 - [x] **02** Windows GUI po odrzuceniu katalogu przed rozpakowaniem pozwala wybrać inny, zachowując wskazane archiwum. Bez automatycznej zmiany celu.
 - [x] **03** Odczytowe `evidence-status` rozdziela wynik historycznej weryfikacji od dostępności ścieżki; nie modyfikuje zapisów sprawy.
 - [x] **04** Zakres skrótów jest jawny w CLI, audycie i nowych manifestach rozpakowania; przegląd sprawy nie domyśla się pochodzenia.
@@ -85,13 +85,13 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **51** [Macierz weryfikacji](VALIDATION.md#dfir-515255-co-rzeczywiście-potwierdza-próba): jednostki, testowe I/O, natywny worker i czysta instalacja opisane osobno.
 - [x] **52** [Krótka regresja CLI](VALIDATION.md#krótka-próba-czystej-instalacji): potwierdzona na macOS arm64; Linux zablokowany przed odczytem przez Landlock w środowisku testowym.
 - [x] **53** [Natywny Linux/AD1](VALIDATION.md#dfir-53-natywny-linuxad1): zainstalowane koło, workery Landlock/seccomp, cztery segmenty FTK, rejestracja i audyt sprawy. [#397](https://github.com/cr3pt/analizator/pull/397).
-- [ ] **54** Przygotuj/uruchom natywny scenariusz Windows na NTFS: wybór celu, odmowa złego celu, manifest i wybranie wyniku bieżącego zadania.
+- [x] **54** [Windows 11 ARM64 / NTFS](VALIDATION.md#dfir-54-windows-11-arm64--ntfs): odmowa złego celu, manifest z sumą i wybór obrazu z bieżącego zadania ([#398](https://github.com/cr3pt/analizator/pull/398)).
 - [x] **55** [Natywny scenariusz macOS](VALIDATION.md#stan-macos): worker Seatbelt, lokalny eksport i audyt w czystej instalacji CLI na macOS 15.8.3 arm64.
 - **56 (poza zakresem)** Nie budujemy, nie publikujemy i nie walidujemy gotowego AppImage w ramach planu. Nie liczymy tego jako zaliczonej próby; sprawdzamy zwykłą instalację i natywny worker osobno.
 - **57 (poza zakresem)** Nie sprawdzamy zgodności wstecznej ani otwierania spraw ze starszych wersji przed rozpoczęciem użytkowania produktu. Sprawa utworzona na czystej instalacji bieżącej wersji pozostaje częścią testu końcowego (60).
 - [x] **58** [Raport przy braku miejsca](VALIDATION.md#dfir-58-raport-przy-braku-miejsca): 2500 artefaktów, zasymulowane ENOSPC po częściowym zapisie, brak uszkodzonego raportu i niezmieniony dowód.
 - [x] **59** [Macierz możliwości i ograniczeń](VALIDATION.md#dfir-59-macierz-potwierdzonych-możliwości) i [stan FIX](../FIX.md#stan-wdrożenia--25122026) rozróżniają testowe I/O, natywną izolację, próby zablokowane i wyłączenia.
-- [x] **60** [Końcowa próba z bazą](VALIDATION.md#dfir-60-porównanie-końcowe-z-bazą): zgodny wynik na macOS arm64/Seatbelt, raporty i audyt zweryfikowane osobno. Pozostała próba Windows 54; 28 zablokowany bez pary EVTX. Bez publikowania wydania.
+- [x] **60** [Końcowa próba z bazą](VALIDATION.md#dfir-60-porównanie-końcowe-z-bazą): zgodny wynik na macOS arm64/Seatbelt, raporty i audyt zweryfikowane osobno. Pozostał punkt 28, zablokowany bez autoryzowanej pary EVTX. Bez publikowania wydania.
 
 **Odbiór:** procedura działa na wskazanych platformach albo jawnie mówi, czego nie potwierdzono.
 

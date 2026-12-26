@@ -1,0 +1,65 @@
+name: DFIR-54 Windows 11 NTFS
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/dfir-windows-ntfs.yml"
+      - "tests/test_gui_unpack.py"
+      - "tests/test_unpack_windows_output.py"
+      - "src/analizator/gui/unpack_*.py"
+      - "src/analizator/unpack*.py"
+      - "src/analizator/private_output*.py"
+
+permissions:
+  contents: read
+
+jobs:
+  native-ntfs:
+    runs-on: windows-11-arm
+    timeout-minutes: 18
+    env:
+      ANALIZATOR_TEST_WINDOWS_UNPACK: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.15.3"
+          # Use a native process; x64 emulation needs dynamic code on this host.
+          architecture: arm64
+      - name: Confirm Windows 11 and an NTFS test directory
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -I -c "import platform; assert platform.machine().lower() in ('arm64', 'aarch64'), platform.machine()"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $os = Get-CimInstance Win32_OperatingSystem
+          $drive = [System.IO.DriveInfo]::new((Get-Item $env:RUNNER_TEMP).PSDrive.Root)
+          Write-Host "$($os.Caption) $($os.Version), $($drive.DriveFormat)"
+          if ($os.Caption -notmatch 'Windows 11' -or $drive.DriveFormat -ne 'NTFS' -or
+              $drive.DriveType -ne [System.IO.DriveType]::Fixed) { throw 'Expected a local Windows 11 NTFS volume' }
+      - name: Install Analizator and Qt
+        shell: pwsh
+        run: |
+          python -m pip install uv==0.13.15
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv venv --python (Get-Command python).Source "$env:RUNNER_TEMP/analizator-win-venv"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $vpy = "$env:RUNNER_TEMP/analizator-win-venv/Scripts/python.exe"
+          # Copy into the fresh venv so packages inherit its ACL, not a wheel-cache hardlink's ACL.
+          uv pip install --python $vpy --link-mode copy ".[gui]" pytest
+          exit $LASTEXITCODE
+      - name: Verify native archive output, refusal and current GUI result
+        shell: pwsh
+        run: |
+          $vpy = "$env:RUNNER_TEMP/analizator-win-venv/Scripts/python.exe"
+          & $vpy -I -m pytest -vv --basetemp "$env:RUNNER_TEMP/analizator-ntfs" --junitxml "$env:RUNNER_TEMP/ntfs-results.xml" tests/test_unpack_windows_output.py::test_native_windows_zip_output tests/test_gui_unpack.py::test_windows_gui_opens_only_the_current_unpack_result
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          [xml]$results = Get-Content "$env:RUNNER_TEMP/ntfs-results.xml"
+          $cases = @($results.testsuites.testsuite.testcase)
+          if ($cases.Count -ne 2 -or ($cases | Where-Object { $_.skipped -or $_.failure -or $_.error })) {
+            throw 'Both Windows acceptance tests must run and pass'
+          }
