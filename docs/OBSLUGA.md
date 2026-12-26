@@ -221,6 +221,29 @@ na głównym pasku (lub w menu **Widok**). W karcie **Pliki** strzałka nad drze
 środkowy panel do listy nazw i zostawia więcej miejsca po prawej. Druga strona strzałki
 przywraca wcześniejszy podział, wyszukiwanie i kolumny. Wybrany plik i filtry pozostają bez zmian.
 
+## Aktualizacje
+
+W menu **Pomoc → Aktualizacje** są dwa niezależne przełączniki. Domyślnie oba są wyłączone.
+Można też wykonać jednorazowe sprawdzenie z tego samego menu.
+
+- **Reguły i bazy.** Odświeżanie dotyczy tylko zainstalowanych źródeł. Niezmienione archiwa
+  nie są pobierane ponownie, a błędne pobranie nie zastępuje działającej bazy. Zmiana
+  zainstalowanego wydania NSRL może oznaczać duże pobranie i import. Aktualizacja czeka na
+  zakończenie skanu, nie uruchamia ponownie programu, a pasek stanu informuje o jej pracy.
+  W terminalu odpowiednik to `analizator rules update --installed-only`.
+- **Program.** Pobranie zmian z `cr3pt/analizator` nie zmienia roboczych plików. Aktualizator
+  obsługuje instalację `uv tool` z lokalnej kopii oficjalnego repozytorium na gałęzi `main`.
+  Jeśli są lokalne zmiany albo gałąź się rozeszła, nie instaluje niczego i nie resetuje plików.
+  Zamknij inne okna Analizatora przed aktualizacją programu.
+
+**Zainstaluj i uruchom ponownie** zamyka dopiero bezczynne okno, aktualizuje do zaakceptowanego
+commita przez fast-forward i uruchamia program z zapisanymi wynikami ostatniej sprawy.
+**Zainstaluj przy następnym zamknięciu** robi to po normalnym zamknięciu, ale nie otwiera okna
+ponownie. Instalacja programu nie uruchamia instalatora systemowego i nie pobiera reguł ani NSRL.
+Aktualizator używa zatwierdzonego commita z oficjalnej gałęzi, nie podpisanych wydań dystrybucyjnych.
+Dziennik ostatniej próby: `updates/last-update.log` w katalogu danych programu
+(na macOS: `~/Library/Application Support/analizator`).
+
 ## 2. Wybierz detektory
 
 W kreatorze lub po otwarciu wolumenu wybierz **Skanuj**. Dla historii przeglądarek pozostaw zaznaczone `browsers`, dla historii powłoki `shellhistory`, dla mechanizmów autostartu macOS `launchd`. W przykładzie użyto domyślnego zestawu bez dodatkowych baz.

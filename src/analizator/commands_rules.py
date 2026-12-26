@@ -1,14 +1,16 @@
 # FILE: src/analizator/commands_rules.py
 """CLI `rules`: list / update / verify / path for downloaded detection content (T-042)."""
 import argparse
+import contextlib
 import json
+import sys
 from typing import Any
 
 from analizator.rules.catalog import SOURCES, select
-from analizator.rules.store import Store
+from analizator.rules.store import Store, StoreBusy
 from analizator.rules.update import summary
 
-EXIT_OK, EXIT_ERR, EXIT_INTEGRITY = 0, 1, 3
+EXIT_OK, EXIT_ERR, EXIT_INTEGRITY, EXIT_BUSY = 0, 1, 3, 75
 
 
 def add_parser(sub: Any) -> None:
@@ -24,6 +26,8 @@ def add_parser(sub: Any) -> None:
     up.add_argument("--without", metavar="LIST", default="",
                     help="leave out these sources or kinds, comma-separated (e.g. nsrl,clamav or sigma-all)")
     up.add_argument("--all", action="store_true", help="every source (the default; kept for older scripts)")
+    up.add_argument("--installed-only", action="store_true",
+                    help="refresh only sources already installed, without installing new sources")
     up.add_argument("--force", action="store_true",
                     help="download and rebuild even when the installed copy is intact and the server reports it unchanged")
     up.add_argument("--dry-run", action="store_true", help="show what would be fetched; no network")
@@ -69,13 +73,35 @@ def cmd_list(a: argparse.Namespace) -> int:
 def cmd_update(a: argparse.Namespace) -> int:
     from analizator.rules.update import plan, update
 
+    installed_only = getattr(a, "installed_only", False)
+    if installed_only and (a.sources or a.all or a.force):
+        raise ValueError("--installed-only cannot be combined with source names, --all or --force")
     sources = select(a.sources or None, a.all, [w for w in a.without.split(",") if w])
     store = Store()
-    print("\n".join(plan(sources, store)))
+
+    def selected():
+        if not installed_only:
+            return sources
+        have = store.manifest()["sources"]
+        return [s for s in sources if isinstance(have.get(s.name), dict) and store.path(s.name).is_dir()]
+
     if a.dry_run:
+        print("\n".join(plan(selected(), store)))
         print("--dry-run: nothing downloaded")
         return EXIT_OK
-    failed = update(sources, store, sandbox=not a.unsafe_no_sandbox, force=a.force)
+    # Acquire before selecting: another process may have changed the local manifest.
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(store.lease(timeout=0))
+        except StoreBusy:
+            print("Rules and databases are in use; update deferred.", file=sys.stderr)
+            return EXIT_BUSY
+        wanted = selected()
+        if not wanted:
+            print("No selected sources installed; nothing downloaded.")
+            return EXIT_OK
+        print("\n".join(plan(wanted, store)))
+        failed = update(wanted, store, sandbox=not a.unsafe_no_sandbox, force=a.force)
     return EXIT_ERR if failed else EXIT_OK
 
 

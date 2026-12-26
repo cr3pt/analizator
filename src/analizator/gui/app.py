@@ -49,6 +49,7 @@ from analizator.gui import (
     theme,
     view_state,
 )
+from analizator.gui.auto_rules import AutoRules
 from analizator.gui.background import BackgroundJob, ScanStatus, on_finish
 from analizator.gui.case_fields import ask_new_case
 from analizator.gui.case_key_dialog import open_case_keys
@@ -85,6 +86,7 @@ from analizator.gui.memory_tab import MemoryTab
 from analizator.gui.model import Session, partition_label
 from analizator.gui.open_task import OpenCancelled, run_open
 from analizator.gui.partition_dialog import PartitionDialog
+from analizator.gui.program_updates import ProgramUpdates
 from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.scan_progress import ScanProgressWindow
 from analizator.gui.tables import FilterTable
@@ -103,7 +105,8 @@ LABEL_ROLE = EVIDENCE_ROLE + 3
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, image: str | None = None, case: str | None = None, tz: str | None = None) -> None:
+    def __init__(self, image: str | None = None, case: str | None = None, tz: str | None = None, *,
+                 saved_results: bool = False) -> None:
         super().__init__()
         self.setWindowTitle("analizator")
         self.tz = tz
@@ -159,8 +162,15 @@ class MainWindow(QMainWindow):
         self.scan_status.show_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.artifacts))
         self.statusBar().addPermanentWidget(self.scan_status)
         self.statusBar().addPermanentWidget(label(tr("STATUS_READONLY"), "muted", wrap=False))
+        self._job_depth = 0
+        self.auto_rules = AutoRules(self, self.update_idle, self._log, self._refresh_rules_summary)
+        self.rules_status = label(tr("Refreshing installed rules…"), "muted", wrap=False)
+        self.statusBar().addPermanentWidget(self.rules_status)
+        self.rules_status.hide()
+        self.auto_rules.running_changed.connect(self.rules_status.setVisible)
+        self.program_updates = ProgramUpdates(self, self.update_idle)
         if case:
-            self.open_case(case)
+            self.open_case(case, load_evidence=not saved_results)
         if image:
             self.load_image(image)
 
@@ -882,7 +892,11 @@ class MainWindow(QMainWindow):
     # -- jobs ---------------------------------------------------------------------------------
     def run(self, job: jobs.Job) -> int:
         self._log("$ analizator " + shlex.join(job.args))
-        code, output = runner.run_job(self, job)
+        self._job_depth += 1
+        try:
+            code, output = runner.run_job(self, job)
+        finally:
+            self._job_depth -= 1
         for line in output:
             if not line.startswith("progress: "):
                 self._log(line)
@@ -1051,6 +1065,9 @@ class MainWindow(QMainWindow):
                        intercept: Callable[[BackgroundJob, int], bool] | None = None) -> int:
         """One case-writing job at a time in the background (scan, memory scan, correlate)."""
         assert self.case is not None
+        if self.auto_rules.running:
+            self._error(tr("Wait for the rule update to finish."))
+            return 1
         if self.scanning:
             self._error(tr("A scan is already running. Wait for it or cancel it first."))
             return 1
@@ -1136,14 +1153,29 @@ class MainWindow(QMainWindow):
         if then is not None:
             then(code)
 
+    def update_idle(self) -> bool:
+        return (not self.scanning and not self._job_depth and not self.documents.task
+                and not self.auto_rules.running and QApplication.activeModalWidget() is None)
+
+    def update_installed_rules(self) -> None:
+        if not self.auto_rules.check_now():
+            self._error(tr("Wait for active work before updating."))
+
+    def _refresh_rules_summary(self) -> None:
+        from analizator.rules.installed import attack_catalogue
+
+        attack_catalogue.cache_clear()
+        self.ct.dashboard.refresh(self.artifacts.all_rows)
+
     def rules_dialog(self) -> None:
         """YARA/Sigma/ATT&CK/NSRL content (T-042f); needs no case and reads no evidence."""
         from analizator.gui.rules_dialog import RulesDialog
-        from analizator.rules.installed import attack_catalogue
 
+        if self.auto_rules.running or self.scanning:
+            self._error(tr("Wait for active work before updating."))
+            return
         RulesDialog(self, run=self.run).exec()
-        attack_catalogue.cache_clear()
-        self.ct.dashboard.refresh(self.artifacts.all_rows)
+        self._refresh_rules_summary()
 
     def assistant_dialog(self) -> None:
         """Local LLM over the open case (T-045e); reads only the case database, never evidence."""
@@ -1161,6 +1193,14 @@ class MainWindow(QMainWindow):
         LlmSettingsDialog(self).exec()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if self.auto_rules.running:
+            self._error(tr("Wait for the rule update to finish."))
+            event.ignore()
+            return
+        if self.program_updates.queued is not None and not self.update_idle():
+            self._error(tr("Finish active work before closing with a queued update."))
+            event.ignore()
+            return
         if self.scanning:
             ask = QMessageBox.question(self, "analizator", tr("A scan is still running. Stop it and quit?"))
             if ask != QMessageBox.StandardButton.Yes:
@@ -1168,6 +1208,10 @@ class MainWindow(QMainWindow):
                 return
             assert self.scan_job is not None
             self.scan_job.cancel()
+        if not self.program_updates.before_close():
+            event.ignore()
+            return
+        self.auto_rules.stop()
         view_state.save(self)
         self.documents.stop()
         self.files.close_windows()
@@ -1178,7 +1222,7 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
-def run(image: str | None, case: str | None, tz: str | None) -> int:
+def run(image: str | None, case: str | None, tz: str | None, *, saved_results: bool = False) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     assert isinstance(app, QApplication)
     app.setApplicationName("analizator")
@@ -1186,7 +1230,7 @@ def run(image: str | None, case: str | None, tz: str | None) -> int:
     prefs = actions.settings()
     i18n.init(prefs.value("ui/lang", None))  # type: ignore[arg-type]
     theme.apply(app, str(prefs.value("ui/theme", "system")))
-    win = MainWindow(image, case, tz)
+    win = MainWindow(image, case, tz, saved_results=True) if saved_results else MainWindow(image, case, tz)
     win.resize(1280, 800)
     win.show()
     if not image and not case:
