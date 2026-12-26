@@ -316,6 +316,15 @@ pól. Brak pliku głównego w eksporcie, katalog lub niejednoznaczność daje `n
 `unavailable` oznacza brak zapisanego pliku i brak skrótu, a `partial` oznacza,
 że skróty opisują tylko zapisany fragment.
 
+### ALERTS: pojedyncze znaleziska
+
+Zakładka **ALERTS** pokazuje po jednym wierszu na zapisane znalezisko o wadze krytycznej,
+wysokiej lub średniej, zaczynając od najważniejszych. Lista korzysta z wyników sprawy, więc
+działa również bez podłączonego obrazu i nie uruchamia skanu. Kliknij dwukrotnie znalezisko
+albo wybierz **Szczegóły**, aby sprawdzić zapis i jego źródło bez otwierania pliku z bieżącego obrazu.
+**Artefakty** nadal pokazują pełną listę, a **Panel incydentu** podsumowanie.
+Brak alertów nie jest dowodem braku zagrożeń.
+
 ### Czytaj szczegóły wyniku bez składni JSON
 
 Zaznacz artefakt i kliknij **Szczegóły** lub kliknij dwukrotnie komórkę ze szczegółami.
