@@ -165,7 +165,8 @@ class InProcessFs:
             sink(a)
         return self._errors(errors)
 
-    def carve(self, types: list[str], scope: str, sink: ArtifactSink) -> list[str]:
+    def carve(self, types: list[str], scope: str, sink: ArtifactSink, *,
+              text: str | None = None, max_hits: int = 1000) -> list[str]:
         raise RuntimeError("carving reads the raw partition and needs the worker backend")
 
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
@@ -707,10 +708,14 @@ class WorkerFs:
                           "include_ads": include_ads, "include_xattrs": include_xattrs},
                          on_artifact=sink, meta_kind=KIND)
 
-    def carve(self, types: list[str], scope: str, sink: ArtifactSink) -> list[str]:
+    def carve(self, types: list[str], scope: str, sink: ArtifactSink, *,
+              text: str | None = None, max_hits: int = 1000) -> list[str]:
         from analizator.recover import KIND
 
-        return self._run({"op": "carve", "types": types, "scope": scope}, on_artifact=sink, meta_kind=KIND)
+        request = {"op": "carve", "types": types, "scope": scope}
+        if text is not None:
+            request.update(query=text, max_hits=max_hits)
+        return self._run(request, on_artifact=sink, meta_kind=KIND)
 
     def dump(self, sink: Callable[[int, bytes], None]) -> list[str]:
         """Decoded bytes of the partition in order (T-065); decrypted when the backend has a secret, as

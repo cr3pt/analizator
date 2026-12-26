@@ -12,6 +12,9 @@ def run_carve(ch: Channel, image: RemoteImage | Any, p: dict[str, Any], fs: Any)
     from analizator.carve import carve_messages
 
     errors: list[str] = []
+    query = p.get("query", "")
+    if query and getattr(fs, "fs_type", None) != "ntfs":
+        raise ValueError("carve text requires NTFS with a verifiable allocation bitmap")
     if fs is None:
         ch.artifact(Artifact(META_MODULE, "fs_info", "/", None, {"fs_type": "raw"}))
         ranges = [(0, p["size"])]
@@ -21,7 +24,13 @@ def run_carve(ch: Channel, image: RemoteImage | Any, p: dict[str, Any], fs: Any)
         ranges = unallocated_ranges(fs, limit=p["size"])
     else:
         raise ValueError(f"unallocated space is not known for {fs.fs_type}; carve with scope 'all'")
-    for a in carve_messages(image.read_at, ranges, p["types"], errors):
+    if query:
+        from analizator.carve_text import text_messages
+
+        messages = text_messages(image.read_at, ranges, query, p["max_hits"], errors)
+    else:
+        messages = carve_messages(image.read_at, ranges, p["types"], errors)
+    for a in messages:
         ch.artifact(a)
     for msg in dict.fromkeys([*errors, *getattr(fs, "errors", [])]):
         ch.error(msg)

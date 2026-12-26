@@ -118,7 +118,16 @@ def validate(params: Any) -> dict[str, Any]:
         if type(p["types"]) is not list or p["scope"] not in ("unallocated", "all"):
             raise TaskParamsError("carve: types must be a list and scope unallocated|all")
         try:
-            header_regex(p["types"])
+            if "query" in params:
+                from analizator.carve_text import MAX_HITS as TEXT_LIMIT
+                from analizator.carve_text import validate as validate_text
+
+                validate_text(p["query"])
+                if (p["types"] or p["scope"] != "unallocated" or p["snapshot"] is not None
+                        or p["shadow"] is not None or not 1 <= p["max_hits"] <= TEXT_LIMIT):
+                    raise ValueError("carve text requires unallocated space on a live volume and a valid hit limit")
+            else:
+                header_regex(p["types"])
         except (ValueError, TypeError) as exc:
             raise TaskParamsError(str(exc)) from exc
     if p["op"] == "windows_records" and (type(p["query"]) is not str or len(p["query"]) > 1024
