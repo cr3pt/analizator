@@ -100,6 +100,7 @@ PL: dict[str, str] = {
     "EVTX record status": "Status rekordu EVTX",
     "Active EVTX record": "Rekord aktywny",
     "Recovered EVTX record": "Rekord odzyskany",
+    "EVTX record outside declared chunks": "Rekord spoza zakresu nagłówka EVTX",
     "Unknown EVTX record status": "Nieznany status rekordu",
     "Event time resolution": "Rozdzielczość zapisu czasu zdarzenia",
     "Source clock resolution": "Rozdzielczość zapisu czasu źródłowego",

@@ -338,11 +338,19 @@ W szczegółach wyniku (**Cały wiersz**) osobno widać podstawę daty, rozdziel
 zapisu zdarzenia i rozdzielczość zapisu źródła. W CSV/JSON służą do tego
 `timestamp_basis`, `timestamp_precision_ns` i `source_precision_ns`.
 
-Kolumna **Status rekordu EVTX** w Artefaktach, na Osi czasu i w Powiązaniach rozróżnia zapis
-odczytany z aktywnej części dziennika od zapisu odzyskanego z wolnego miejsca w jego fragmencie.
-Gdy czytnik nie zapisał tej informacji, status jest nieznany. To pochodzenie zapisu, nie
-potwierdzenie autentyczności ani zmiana warunków korelacji. Eksport CSV/JSON przechowuje
-`evtx_record_status` (`active`, `recovered`, `unknown`; brak wartości dla innych typów rekordów).
+Kolumna **Status rekordu EVTX** w Artefaktach, na Osi czasu i w Powiązaniach rozróżnia
+rekord aktywny, odzyskany z wolnego miejsca w bloku oraz rekord spoza liczby bloków
+zadeklarowanej w nagłówku pliku. Odzysk z dodatkowych bloków jest przydatny np. wtedy,
+gdy Windows nie zdążył zaktualizować nagłówka. Nie potwierdza to jednak, że rekordy
+należą do aktywnego dziennika. Podgląd i eksport rozróżniają te przypadki; w CSV/JSON
+pole `evtx_record_status` ma wartość `active`, `recovered`,
+`outside_declared_chunks` albo `unknown`.
+
+Rekordy spoza zadeklarowanego zakresu pozostają dostępne do przeglądania i dopasowania
+pojedynczych reguł. Nie zasilają korelacji logowań ani agregacji reguł EVTX.
+Istniejąca baza sprawy nie jest przepisywana. Żeby ponownie ocenić wyniki starszego
+skanu, wykonaj skan w **nowej sprawie**; ponowny skan w tej samej sprawie zachowuje
+również stare wyniki.
 
 FILETIME ma jednostkę 100 ns; pole **TimeCreated** i zapasowy czas z nagłówka
 rekordu EVTX są rozróżniane w nowo odczytanych zapisach. Nie oznacza to,
