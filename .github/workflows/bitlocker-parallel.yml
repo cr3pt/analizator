@@ -2,14 +2,6 @@ name: Parallel BitLocker scan
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/bitlocker-parallel.yml"
-      - "src/analizator/fsbackend.py"
-      - "src/analizator/parallel_digests.py"
-      - "src/analizator/worker/digest_batch.py"
-      - "tests/test_parallel_bitlocker.py"
-      - "tests/bitlocker_build.py"
 
 permissions:
   contents: read

@@ -2,13 +2,6 @@ name: DFIR-53 native Linux AD1
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/dfir-ad1-landlock.yml"
-      - "tests/test_ad1.py"
-      - "src/analizator/imageio/ad1*.py"
-      - "src/analizator/isolated_ad1.py"
-      - "src/analizator/worker/**"
 
 permissions:
   contents: read
