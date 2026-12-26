@@ -261,7 +261,7 @@ plan_clamav() {  # libclamav + freshclam hosta (T-046); skan i tak idzie w worke
     return 0
   fi
   if [ "$OS" = Darwin ]; then
-    CLAMAV="prywatny pakiet macOS przy aktualizacji sygnatur"
+    CLAMAV="podpisany pakiet Cisco dla macOS (instalowany osobno)"
     return 0
   fi
   [ -n "$CLAMAV" ] && return 0
@@ -399,6 +399,18 @@ print("Python", sys.version.split()[0]); sys.exit(v.releaselevel != "final")' \
   fi
 }
 
+macos_clamav_notes() {
+  wants_clamav || return 0
+  local code='from analizator.rules.clamav_runtime import print_install_hint; import sys; print_install_hint(sys.argv[1])'
+  if [ "$DEV" = 1 ]; then
+    (cd "$SRC" && uv run --no-sync --python "$PY_VER" python -I -c "$code" "uv run analizator") ||
+      warn "nie udalo sie sprawdzic obecnosci ClamAV"
+  else
+    "$(uv tool dir)/analizator/bin/python" -I -c "$code" analizator ||
+      warn "nie udalo sie sprawdzic obecnosci ClamAV"
+  fi
+}
+
 final_notes() {
   say ""; say "== Dalej"
   if [ "$DEV" = 1 ]; then
@@ -411,6 +423,7 @@ final_notes() {
     say "Full Disk Access (tylko do analizy zywego systemu lub /dev/rdiskN): Ustawienia systemowe >"
     say "  Prywatnosc i ochrona > Pelny dostep do dysku > dodaj Terminal. Instalator tego nie zmienia."
     say "SIP i Gatekeeper zostaja wlaczone; analizator ich nie wymaga wylaczac."
+    macos_clamav_notes
   fi
 }
 

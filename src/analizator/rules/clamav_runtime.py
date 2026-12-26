@@ -46,6 +46,20 @@ def root() -> Path:
     return Path("/usr/local/clamav")
 
 
+def print_install_hint(command: str) -> None:
+    """Explain a missing updater without executing it or claiming package validity."""
+    base = root()
+    updater = base / "bin/freshclam"
+    if updater.is_file() and os.access(updater, os.X_OK):
+        return
+    print(
+        f"\nUWAGA: Nie znaleziono wymaganego ClamAV w {base}. Analizator dziala bez tego skanera.\n"
+        f"  1. Pobierz i otworz podpisany pakiet clamav-{VERSION}.macos.universal.pkg:\n"
+        f"     {RELEASE}\n"
+        f"  2. Po instalacji pakietu pobierz tylko sygnatury ClamAV: {command} rules update clamav"
+    )
+
+
 def _safe_metadata(path: Path, kind: int) -> bool:
     info = path.lstat()
     return info.st_uid == 0 and stat.S_IFMT(info.st_mode) == kind and not (

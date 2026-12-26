@@ -85,6 +85,7 @@ Komendy: `analizator rules list --available`, `analizator rules update --dry-run
 
 Pobierz plik `clamav-1.5.5.macos.universal.pkg` z [wydania Cisco Talos](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5)
 i zainstaluj go przez standardowy Instalator macOS. System może poprosić o zgodę administratora.
+Jeśli przy instalacji z sygnaturami brakuje `freshclam` z pakietu Cisco, podsumowanie instalatora pokaże nazwę pakietu, link do wydania i polecenie pobrania tylko sygnatur ClamAV.
 Pakiet trafia do `/usr/local/clamav`. Nie zmieniaj SIP, Gatekeepera ani walidacji bibliotek.
 Analizator nie pobiera ani nie modyfikuje zainstalowanych binariów. Prywatne kopie poprzedniego instalatora
 nie są używane. Nie ma automatycznego przełączania na Homebrew.
