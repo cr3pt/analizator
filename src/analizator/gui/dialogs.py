@@ -6,8 +6,9 @@ Windows shell dialog runs thumbnail and icon handlers on the files it lists, and
 rendered by system components (SPEC 4.1). Each picker starts in the last folder used (home at first).
 """
 from pathlib import Path
+from sys import platform
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -44,18 +45,60 @@ def _remember(path: str, is_dir: bool = False) -> str:
     return path
 
 
+def _macos_volumes() -> Path | None:
+    mounts = Path("/Volumes")
+    return mounts if platform == "darwin" and mounts.is_dir() else None
+
+
+def _pick_macos(parent: QWidget, title: str, start: str, filters: str, mounts: Path,
+                mode: QFileDialog.FileMode, accept: QFileDialog.AcceptMode) -> str:
+    dlg = QFileDialog(parent)
+    try:
+        # Set the non-native option first, before populating paths or changing modes.
+        dlg.setOptions(_OPTS | (QFileDialog.Option.ShowDirsOnly if mode == QFileDialog.FileMode.Directory
+                               else QFileDialog.Option(0)))
+        dlg.setWindowTitle(title)
+        dlg.setAcceptMode(accept)
+        dlg.setFileMode(mode)
+        dlg.setDirectory(start)
+        if filters:
+            dlg.setNameFilter(filters)
+        links = dlg.sidebarUrls()
+        shortcut = QUrl.fromLocalFile(str(mounts))
+        if shortcut not in links:
+            dlg.setSidebarUrls([*links, shortcut])
+        return dlg.selectedFiles()[0] if dlg.exec() else ""
+    finally:
+        dlg.deleteLater()
+
+
 def pick_open(parent: QWidget, title: str, filters: str = "", start: str = "") -> str:
-    path, _ = QFileDialog.getOpenFileName(parent, title, _start(start), filters, options=_OPTS)
+    initial = _start(start)
+    if (mounts := _macos_volumes()) is not None:
+        path = _pick_macos(parent, title, initial, filters, mounts, QFileDialog.FileMode.ExistingFile,
+                           QFileDialog.AcceptMode.AcceptOpen)
+    else:
+        path, _ = QFileDialog.getOpenFileName(parent, title, initial, filters, options=_OPTS)
     return _remember(path)
 
 
 def pick_save(parent: QWidget, title: str, filters: str = "", start: str = "") -> str:
-    path, _ = QFileDialog.getSaveFileName(parent, title, _start(start), filters, options=_OPTS)
+    initial = _start(start)
+    if (mounts := _macos_volumes()) is not None:
+        path = _pick_macos(parent, title, initial, filters, mounts, QFileDialog.FileMode.AnyFile,
+                           QFileDialog.AcceptMode.AcceptSave)
+    else:
+        path, _ = QFileDialog.getSaveFileName(parent, title, initial, filters, options=_OPTS)
     return _remember(path)
 
 
 def pick_dir(parent: QWidget, title: str, start: str = "") -> str:
-    path = QFileDialog.getExistingDirectory(parent, title, _start(start), _OPTS | QFileDialog.Option.ShowDirsOnly)
+    initial = _start(start)
+    if (mounts := _macos_volumes()) is not None:
+        path = _pick_macos(parent, title, initial, "", mounts, QFileDialog.FileMode.Directory,
+                           QFileDialog.AcceptMode.AcceptOpen)
+    else:
+        path = QFileDialog.getExistingDirectory(parent, title, initial, _OPTS | QFileDialog.Option.ShowDirsOnly)
     return _remember(path, is_dir=True)
 
 
