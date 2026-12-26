@@ -49,6 +49,10 @@ def level(art: Row) -> str:
     return value if value in LEVELS else "other"
 
 
+def finding_order(art: Row) -> tuple[int, bool, int, int]:
+    return LEVELS.index(level(art)), art["ts_ns"] is None, -(art["ts_ns"] or 0), art["id"]
+
+
 @dataclass
 class Overview:
     levels: Counter[str]
@@ -79,7 +83,6 @@ def overview(artifacts: list[Row]) -> Overview:
             first = art
         if last is None or ts > last["ts_ns"]:
             last = art
-    findings = sorted(artifacts, key=lambda a: (LEVELS.index(level(a)), a["ts_ns"] is None,
-                                               -(a["ts_ns"] or 0), a["id"]))
+    findings = sorted(artifacts, key=finding_order)
     return Overview(levels, modules, techniques, first["time"] if first else "", last["time"] if last else "",
                     undated, findings)

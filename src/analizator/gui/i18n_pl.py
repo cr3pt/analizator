@@ -3,6 +3,18 @@
 from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
+    "Review individual findings that need attention": "Sprawdź pojedyncze znaleziska wymagające uwagi",
+    "Saved findings marked critical, high or medium. Open details to verify the source.":
+        "Zapisane znaleziska o wadze krytycznej, wysokiej lub średniej. Otwórz szczegóły, aby sprawdzić źródło.",
+    "No recorded alerts. This does not mean the evidence is safe.":
+        "Brak zapisanych alertów. To nie znaczy, że w materiale nie ma zagrożeń.",
+    "Possible ransom note": "Możliwa notatka z żądaniem okupu",
+    "Possible ransomware impact": "Możliwe ślady działania ransomware",
+    "ClamAV match": "Trafienie ClamAV",
+    "YARA match": "Trafienie YARA",
+    "Known-bad hash match": "Zgodność z hashem złośliwego pliku",
+    "Suspicious logon": "Podejrzane logowanie",
+    "File type does not match extension": "Typ pliku nie zgadza się z rozszerzeniem",
     "Store the new case on an encrypted volume": "Zapisz nową sprawę na zaszyfrowanym woluminie",
     "CASE_VAULT_SETUP": ("W Narzędziu dyskowym utwórz pusty obraz typu pakiet rzadki z APFS i wybierz AES‑256. "
                          "Otwórz obraz w Finderze, a powyżej wybierz zamontowany wolumin. "

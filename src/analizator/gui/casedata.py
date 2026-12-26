@@ -226,7 +226,7 @@ def artifact_summary(module: str, kind: str, data: dict[str, Any]) -> str:
         values = [tr("Windows event {}").format(data["event_id"]), data.get("channel"), data.get("computer"),
                   _record_status_label(evtx_record_status(module, kind, data))]
     else:
-        values = [data.get(key) for key in ("title", "original_path", "rule", "url", "label", "command", "event", "message")]
+        values = [data.get(key) for key in ("title", "original_path", "rule", "signature", "url", "label", "command", "event", "message")]
     fields = [printable(value[:128]).strip() for value in values if isinstance(value, str) and value.strip()]
     return " · ".join(dict.fromkeys(fields))[:200]
 

@@ -547,6 +547,10 @@ class MainWindow(QMainWindow):
         except ERRORS as exc:
             self.artifacts.set_rows([])
             self._error(str(exc))
+        self.ct.alerts.refresh(self.artifacts.all_rows)
+        index = self.tabs.indexOf(self.ct.alerts)
+        count = len(self.ct.alerts.all_rows)
+        self.tabs.setTabText(index, f"ALERTS ({count})" if count else "ALERTS")
         self.mail.refresh()
         self.memory.refresh()
         self.documents.refresh_detections()
@@ -558,12 +562,12 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentWidget(self.files)
         return True
 
-    def open_row(self, table: FilterTable, row: dict, key: str) -> None:
+    def open_row(self, table: FilterTable, row: dict, key: str, *, preview: bool = True) -> None:
         """Double click: the Path cell previews the file in a new window (a directory: selects it in Files);
         any other cell (or a missing file) shows its full text."""
         module, kind = row.get("module"), row.get("kind")
         path = str(row.get("path", ""))
-        safe_preview = ((module, kind) != ("windows.evtx", "evtx_event")
+        safe_preview = (preview and (module, kind) != ("windows.evtx", "evtx_event")
                         and module not in ("detect.external", "detect.evtx_rules"))
         if safe_preview and key == "path" and (self.files.open_window(path) or self.show_file(path)):
             return
