@@ -5,7 +5,7 @@ Zrzuty pokazują polski interfejs z ukrytym panelem bocznym sprawy. Wyniki zale�
 
 ## 1. Otwórz materiał
 
-Po [instalacji](INSTALL.md) uruchom `analizator` bez argumentów. W kreatorze **Otwórz dowód** wybierz nową sprawę, podaj katalog, nazwę i osobę badającą. Do wznowienia pracy wybierz istniejący katalog zawierający `case.db`. Na macOS używaj końcówki `.noindex`.
+Po [instalacji](INSTALL.md) uruchom `analizator` bez argumentów. W kreatorze **Otwórz dowód** wybierz nową sprawę, podaj katalog, nazwę i osobę badającą. Do wznowienia pracy wybierz istniejący katalog zawierający `case.db`. Na macOS używaj końcówki `.noindex`. Dyski zewnętrzne wybierzesz w oknie plików przez skrót **Volumes** na pasku bocznym. Jeśli wolumin nie pojawia się na liście, sprawdź, czy macOS go zamontował, albo wklej pełną ścieżkę bezpośrednio w pole **Obraz**.
 
 Górny pasek prowadzi przez główne kroki: otwórz dowód lub sprawę, dodaj obraz, skanuj,
 zbuduj oś czasu i przygotuj raport. **Rescan**, **Indeks sprawy** oraz pozostałe narzędzia
