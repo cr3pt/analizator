@@ -28,12 +28,14 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.15.3"
-          # Qt and the packaged decoders use the Windows x64 build.
-          architecture: x64
+          # Use a native process; x64 emulation needs dynamic code on this host.
+          architecture: arm64
       - name: Confirm Windows 11 and an NTFS test directory
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          python -I -c "import platform; assert platform.machine().lower() in ('arm64', 'aarch64'), platform.machine()"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $os = Get-CimInstance Win32_OperatingSystem
           $drive = [System.IO.DriveInfo]::new((Get-Item $env:RUNNER_TEMP).PSDrive.Root)
           Write-Host "$($os.Caption) $($os.Version), $($drive.DriveFormat)"
