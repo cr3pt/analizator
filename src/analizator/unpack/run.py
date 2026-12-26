@@ -8,6 +8,7 @@ every unpacked file to the archive by MD5/SHA-1/SHA-256.
 import json
 import os
 import secrets
+import stat
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -76,6 +77,21 @@ def _source_stamp(st: os.stat_result) -> tuple[int, ...]:
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
+def _same_source_path(opened: os.stat_result, named: os.stat_result, *, windows: bool) -> bool:
+    if not windows:
+        return _source_stamp(opened) == _source_stamp(named)
+    # On Windows, fstat().st_ctime can be change time while lstat().st_ctime
+    # is creation time (CPython #157671). Compare equivalent path/handle fields.
+    # The separate check on the original descriptor still requires stable change time.
+    if not stat.S_ISREG(named.st_mode) or named.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return False
+
+    def identity(info: os.stat_result) -> tuple[int, ...]:
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_birthtime_ns
+
+    return identity(opened) == identity(named)
+
+
 def _hash_file(blob: FileBlob) -> Digests:
     def chunks() -> Iterator[bytes]:
         offset = 0
@@ -120,7 +136,8 @@ def _unpack_archive(path: str, password: str | None, out_dir: str | None, sandbo
     except OSError as exc:
         raise UnpackError(f"cannot open archive {path}: {exc}") from exc
     try:
-        before = _source_stamp(blob.stat())
+        source_stat = blob.stat()
+        before = _source_stamp(source_stat)
         fmt = _detect_format(blob, path)
         proposed = os.path.abspath(out_dir or unpack_folder(path))
         if os.name == "posix":
@@ -163,7 +180,8 @@ def _unpack_archive(path: str, password: str | None, out_dir: str | None, sandbo
             try:
                 digests = hasher.result()
                 if (before != _source_stamp(blob.stat()) or
-                        before != _source_stamp(os.stat(path, follow_symlinks=False))):
+                        not _same_source_path(source_stat, os.stat(path, follow_symlinks=False),
+                                              windows=os.name == "nt")):
                     raise UnpackError("archive changed during unpacking; manifest not written")
             except OSError as exc:
                 raise UnpackError(f"cannot verify archive {path}: {exc}") from exc
