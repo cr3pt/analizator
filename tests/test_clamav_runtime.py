@@ -166,3 +166,20 @@ def test_permission_denial_does_not_trigger_database_redownload(tmp_path):
             raise AssertionError("a permission denial must remain an error")
     assert freshclam.call_count == check.call_count == 1
     assert (previous / "daily.cld").read_bytes() == (stage / "daily.cld").read_bytes() == b"unchanged"
+
+
+def test_installer_hint_only_when_vendor_updater_is_missing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rt, "root", lambda: tmp_path)
+    updater = tmp_path / "bin" / "freshclam"
+    updater.parent.mkdir()
+    updater.touch()
+    updater.chmod(0o644)
+    rt.print_install_hint("analizator")
+    out = capsys.readouterr().out
+    assert "Nie znaleziono wymaganego ClamAV" in out
+    assert f"clamav-{rt.VERSION}.macos.universal.pkg" in out
+    assert rt.RELEASE in out
+    assert "analizator rules update clamav" in out
+    updater.chmod(0o755)
+    rt.print_install_hint("analizator")
+    assert not capsys.readouterr().out
