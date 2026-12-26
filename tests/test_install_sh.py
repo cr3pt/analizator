@@ -222,3 +222,21 @@ def test_macos_tool_install_prints_clamav_instruction_after_failed_update(tmp_pa
     assert "czesc regul nie zostala pobrana" in proc.stderr
     assert proc.stdout.index("== Dalej") < proc.stdout.index("CLAMAV_HINT")
     assert "analizator rules update" in log
+
+
+@pytest.mark.parametrize(("options", "planned"), [
+    (("--rules", "clamav"), True),
+    (("--no-rules",), False),
+    (("--no-system",), False),
+    (("--no-clamav",), False),
+    (("--yes",), False),
+    (("--rules", "sigma-core"), False),
+])
+def test_macos_plan_keeps_optional_engine_before_signatures(tmp_path, options, planned):
+    stubs = {"sw_vers": "echo 27.2", "xcode-select": "exit 0", "brew": "exit 0", "uv": "exit 0", "cc": "exit 0"}
+    proc, log = _run(tmp_path, stubs, "--dry-run", *options, uname="Darwin", arch="arm64")
+    assert proc.returncode == 0, proc.stderr
+    assert ("offer_install" in proc.stdout) == planned
+    assert "offer_install" not in log
+    if planned:
+        assert proc.stdout.index("offer_install") < proc.stdout.index("rules update clamav")
