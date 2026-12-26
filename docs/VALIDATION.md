@@ -101,7 +101,7 @@ wejścia i próba rzeczywistej izolacji to trzy różne poziomy potwierdzenia.
 | --- | --- | --- |
 | Przyjęcie dowodu i eksport | [DFIR-09](#dfir-09-od-akwizycji-raw-do-manifestu-eksportu): publiczne ext4, testowe I/O, niezależne sumy źródła, pliku, xattr i manifestu. | [DFIR-53](#dfir-53-natywny-linuxad1) jest osobną próbą Ubuntu dla AD1, nie dowolnego nośnika. |
 | Czysta instalacja i izolacja | [DFIR-55](#stan-macos): zainstalowane koło na macOS arm64, Seatbelt oraz qcow2/ext2, eksport, raport i audyt. Na Linuksie potwierdzono koło i `--version`; natywny odczyt zatrzymał się na errno 38. | Natywne GUI macOS ani E01/AD1 nie były częścią tej próby; osobno wykonano [DFIR-54](#dfir-54-windows-11-arm64--ntfs). |
-| Korelacja logowań | Testy syntetyczne sprawdzają przypisanie zdarzeń do hostów i zakres dzienników. | [DFIR-28](#dfir-28-para-rzeczywistych-dzienników-logowań): brak niezależnie opisanej, autoryzowanej pary EVTX. Nie traktujemy dwóch dowolnych logów jako pary. |
+| Korelacja logowań | [DFIR-28](#dfir-28-para-rzeczywistych-dzienników-logowań): syntetyczna para daje jedno prawidłowe powiązanie, kontrola z innym GUID nie daje żadnego. | Próby jednego logowania na dwóch rzeczywistych systemach Windows nie wykonano; odłożona poza zakres tego etapu. |
 | Raport i weryfikacja źródła | [DFIR-48–50](DFIR-48-50-RAPORT.md): porównanie znaczenia HTML/PDF/JSON; niezależny odczyt rekordu z próbki EVTX przy użyciu raportu i manifestu. [DFIR-58](#dfir-58-raport-przy-braku-miejsca): kontrolowane `ENOSPC` na Linuksie, 2500 artefaktów i niezmieniony dowód. | Brak fizycznej próby pełnego dysku. Wciąż otwarta końcowa regresja względem bazy planu (DFIR-60). |
 | Wstępny skan NSRL i tryby kreatora | [#381](https://github.com/cr3pt/analizator/pull/381): syntetyczne I/O, faktyczny YARA-X, ClamAV zastąpiony w teście. [#382](https://github.com/cr3pt/analizator/pull/382): wybór trybu w Qt offscreen. | Brak natywnej próby pełnego potoku na macOS/TechHive po tych zmianach. |
 
@@ -261,7 +261,16 @@ działającego natywnego workera i nie zmienia ustawień sandboxa.
 
 ## DFIR-28: para rzeczywistych dzienników logowań
 
-**Niezweryfikowane na takiej parze.** [Przykładowe dzienniki Nextron](https://github.com/NextronSystems/evtx-baseline#windows-2022-ad-interaction)
+**Zamknięte w ograniczonym zakresie: test syntetyczny zaliczony, próba natywna odłożona.**
+26 grudnia 2026 Analizator zaimportował dwie pary syntetycznych `Security.evtx` z
+`LAB-A` i `LAB-B`, używając rzeczywistego dekodera i testowego adaptera I/O, bez
+natywnego workera. CLI `analizator correlate --window 3 --json` zgłosiło jedno
+powiązanie przy zgodnym identyfikatorze logowania i zero po zmianie GUID, przy
+niezmienionym koncie i czasie. Audyt przeszedł w obu próbach. Zewnętrzny parser
+potwierdził nagłówki i granice rekordów, ale nie odczytał syntetycznego BinXML.
+To wynik testu logiki Analizatora, nie dowód zachowania dwóch systemów Windows.
+
+**Próba natywna (odłożona).** [Przykładowe dzienniki Nextron](https://github.com/NextronSystems/evtx-baseline#windows-2022-ad-interaction)
 opisują interakcję klienta z serwerem, ale opis nie identyfikuje dwóch odpowiadających sobie
 eksportów z dokładną osią jednego logowania. Nie przyjmujemy osobnego zestawu klienta jako drugiego
 końca tej samej sesji. Testy `test_multihost_case.py` i `test_multihost_clock.py` używają syntetycznych EVTX.
