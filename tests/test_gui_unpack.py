@@ -237,12 +237,24 @@ def test_windows_gui_opens_only_the_current_unpack_result(qapp, tmp_path, monkey
     rejected = tmp_path / "not a directory"
     rejected.write_bytes(b"untouched")
     destinations = iter((rejected, chosen, chosen))
+    from analizator.unpack import run as unpack_runtime
+
+    stamps = []
+    stamp = unpack_runtime._source_stamp
+
+    def observe(info):
+        value = stamp(info)
+        stamps.append(value)
+        return value
+
+    monkeypatch.setattr(unpack_runtime, "_source_stamp", observe)
     retries = []
     calls = []
     monkeypatch.setattr(dialogs.QFileDialog, "getExistingDirectory", lambda *args: str(next(destinations)))
     monkeypatch.setattr(unpack_flow, "ask_yes", lambda *args: retries.append(args[-1]) or True)
 
     def run(job):
+        stamps.clear()
         code, lines = _run_cli(job)
         out = job.args[job.args.index("--out") + 1]
         token = job.args[job.args.index("--gui-result") + 1]
@@ -250,7 +262,10 @@ def test_windows_gui_opens_only_the_current_unpack_result(qapp, tmp_path, monkey
         if out == str(rejected):
             assert code != 0 and um.destination_rejected(lines, token)
         else:
-            assert code == 0, lines
+            fields = ("device", "inode", "size", "mtime", "ctime")
+            changed = [[name for name, old, new in zip(fields, stamps[0], saved, strict=True) if old != new]
+                       for saved in stamps[1:]]
+            assert code == 0, (lines, changed)
         return code, lines
 
     for filename in ("first.raw", "second.raw"):
