@@ -6,7 +6,10 @@ on:
     paths:
       - ".github/workflows/parallel-detectors.yml"
       - "tests/test_parallel_file_detectors.py"
+      - "src/analizator/fsbackend.py"
       - "src/analizator/parallel_digests.py"
+      - "src/analizator/parallel_scan_groups.py"
+      - "tests/test_parallel_digests.py"
       - "src/analizator/worker/digest_batch.py"
       - "src/analizator/worker/tasks/fs_scan.py"
 
