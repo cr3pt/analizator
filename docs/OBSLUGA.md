@@ -250,6 +250,26 @@ Otwórz **Artefakty** i wpisz `obraz.jpg` w filtr. Porównaj ścieżkę, czas, m
 
 ![Artefakty przed filtrowaniem z kolumnami ID, waga, ścieżka i szczegóły](screenshots/artefakty.png)
 
+### Szukanie fragmentów tekstu w nieprzydzielonej przestrzeni NTFS
+
+Jeżeli znasz nazwę funkcji lub kawałek kodu, ale nie ma go już w drzewie plików,
+użyj dokładnego tekstu (bez wyrażeń regularnych):
+
+```bash
+analizator carve obraz.E01 --partition 9 --case odzysk.noindex --text 'def nazwa_funkcji' --json
+```
+
+Analizator szuka w UTF-8 i UTF-16LE tylko w zakresach, które mapa NTFS pozwala
+uznać za nieprzydzielone. Nie odczytuje strumienia `$BadClus:$Bad` w poszukiwaniu
+tekstu, nie zmienia obrazu i nie łączy trafień przez przerwy w wolnej przestrzeni.
+Próba wymaga bieżącego woluminu NTFS; `--all`, migawki i kopie VSS nie działają w tym trybie.
+
+Pliki `.txt` zawierają oryginalne bajty trafienia i do 256 bajtów czytelnego
+kontekstu z każdej strony. `manifest.json` podaje kodowanie, SHA-256 oraz osobno
+położenie początku fragmentu i samego trafienia względem partycji i logicznego
+obrazu. To fragmenty, nie odtworzone w całości pliki. Parametr `--max-hits` ogranicza
+wyniki (domyślnie 1000); gdy istnieją dalsze trafienia, raport zgłasza wynik częściowy.
+
 ### Eksport plików i strumieni NTFS (ADS)
 
 W zakładce **Pliki** wybierz plik lub folder i użyj **Eksportuj pliki**. Aby dołączyć ukryte pod nazwą pliku strumienie NTFS, zaznacz **Dołącz alternatywne strumienie danych NTFS (ADS)**. Bez tej opcji eksport folderu pomija ADS. Strumień wybrany bezpośrednio można wyeksportować bez tej opcji.
