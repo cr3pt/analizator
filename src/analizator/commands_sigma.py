@@ -23,8 +23,11 @@ def rules_root(value: str) -> tuple[str, str]:
 
 
 def cmd_sigma_match(a: argparse.Namespace) -> int:
-    root, label = rules_root(a.rules)
-    rs = sigma_match.load_rules(root, a.min_level)
+    from analizator.rules.installed import use_lease
+
+    with use_lease(a.rules):
+        root, label = rules_root(a.rules)
+        rs = sigma_match.load_rules(root, a.min_level)
     case, db, res, _ = _open(a, "sigma-match")
     try:
         arts = db.artifacts()

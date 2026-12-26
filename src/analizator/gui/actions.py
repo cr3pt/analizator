@@ -97,6 +97,23 @@ def build(win: MainWindow) -> dict[str, QAction]:
             menu.addAction(actions[name])
     _view_menu(win)
     help_menu = bar.addMenu(tr("&Help"))
+    updates = help_menu.addMenu(tr("Updates"))
+    check = updates.addAction(tr("Check for program updates"))
+    check.triggered.connect(lambda: win.program_updates.check())
+    log = updates.addAction(tr("View last program update log"))
+    log.triggered.connect(lambda: win.program_updates.show_log())
+    rules = updates.addAction(tr("Refresh installed rules"))
+    rules.triggered.connect(win.update_installed_rules)
+    for title, key, enable in (
+        ("Automatically check for program updates", "updates/program_enabled",
+         lambda enabled: win.program_updates.set_enabled(enabled)),
+        ("Automatically refresh installed rules", "updates/rules_enabled",
+         lambda enabled: win.auto_rules.set_enabled(enabled)),
+    ):
+        action = updates.addAction(tr(title))
+        action.setCheckable(True)
+        action.setChecked(settings().value(key, False, type=bool))
+        action.toggled.connect(enable)
     about = help_menu.addAction(tr("About analizator"))
     about.triggered.connect(lambda: message(win, tr("ABOUT") + "\n\n(c) Cr3pT [MM] 2026", warning=False))
     _toolbar(win, actions)

@@ -28,7 +28,7 @@ from analizator.isolated import partition_table as scan_partitions
 from analizator.known import Scope, digests_from, hidden_paths, record_hashes  # noqa: F401 - digests_from re-exported
 from analizator.private_output import private_opener
 from analizator.progress_line import ProgressLine
-from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, yara_rules
+from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, use_lease, yara_rules
 from analizator.scan_checklist import Checklist
 from analizator.scan_eta import ScanEta
 from analizator.scan_metrics import ScanMetrics
@@ -300,6 +300,7 @@ def _audit_disk_done(case: Any, image: str, final: dict[str, Any], *, replay: bo
 
 def cmd_scan(a: argparse.Namespace) -> int:
     with contextlib.ExitStack() as stack:
+        stack.enter_context(use_lease(*(getattr(a, name, None) for name in ("hashdb", "yara", "clamav", "evtx_rules"))))
         return _cmd_scan(a, stack)
 
 

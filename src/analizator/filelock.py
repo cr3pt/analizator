@@ -12,11 +12,11 @@ from collections.abc import Iterator
 
 
 @contextlib.contextmanager
-def locked(path: str, timeout: float = 60.0) -> Iterator[None]:
-    """Holds an exclusive lock on path (created if missing) for the with block."""
+def locked(path: str, timeout: float = 60.0, *, shared: bool = False) -> Iterator[None]:
+    """Hold a lock on path (created if missing); POSIX also supports shared readers."""
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        _acquire(fd, timeout)
+        _acquire(fd, timeout, shared)
         try:
             yield
         finally:
@@ -25,11 +25,11 @@ def locked(path: str, timeout: float = 60.0) -> Iterator[None]:
         os.close(fd)
 
 
-def _acquire(fd: int, timeout: float) -> None:
+def _acquire(fd: int, timeout: float, shared: bool) -> None:
     deadline = time.monotonic() + timeout
     while True:
         try:
-            _try_lock(fd)
+            _try_lock(fd, shared)
             return
         except OSError:
             if time.monotonic() >= deadline:
@@ -40,7 +40,7 @@ def _acquire(fd: int, timeout: float) -> None:
 if sys.platform == "win32":
     import msvcrt
 
-    def _try_lock(fd: int) -> None:
+    def _try_lock(fd: int, shared: bool) -> None:
         os.lseek(fd, 0, os.SEEK_SET)
         msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
 
@@ -50,8 +50,8 @@ if sys.platform == "win32":
 else:
     import fcntl
 
-    def _try_lock(fd: int) -> None:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    def _try_lock(fd: int, shared: bool) -> None:
+        fcntl.flock(fd, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
 
     def _release(fd: int) -> None:
         fcntl.flock(fd, fcntl.LOCK_UN)

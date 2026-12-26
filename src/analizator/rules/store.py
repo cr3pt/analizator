@@ -12,13 +12,19 @@ import shutil
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
+
+from analizator.filelock import locked
 
 DATA_ENV = "ANALIZATOR_DATA_DIR"
 MANIFEST = "manifest.json"
 FORMAT = 1
+
+
+class StoreBusy(RuntimeError):
+    """An installed-rule reader or writer already owns the store lease."""
 
 
 def data_dir() -> Path:
@@ -52,6 +58,17 @@ class Store:
         self.root.mkdir(parents=True, exist_ok=True)
         if sys.platform == "darwin":  # rules contain malware strings: keep Spotlight out
             (self.root / ".metadata_never_index").touch(exist_ok=True)
+
+    @contextmanager
+    def lease(self, *, shared: bool = False, timeout: float = 0.0) -> Iterator[None]:
+        """Keep installed files stable while a case command reads them."""
+        self.ensure()
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(locked(str(self.root / ".update.lock"), timeout=timeout, shared=shared))
+            except TimeoutError:
+                raise StoreBusy("Rules and databases are busy. Try again after the update or scan finishes.") from None
+            yield
 
     def manifest(self) -> dict[str, Any]:
         p = self.root / MANIFEST
@@ -94,14 +111,24 @@ class Store:
                                     for p in sorted(staged.rglob("*")) if p.is_file()},
                  "installed_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         dest, old = self.path(name), self.root / f".old-{name}-{os.getpid()}"
-        if dest.exists():
-            os.replace(dest, old)
-        os.replace(staged, dest)
-        shutil.rmtree(old, ignore_errors=True)
         data = self.manifest()
         data["sources"][name] = entry
         data["updated_utc"] = entry["installed_utc"]
-        self._write_manifest(data)
+        had_old = dest.exists()
+        if had_old:
+            os.replace(dest, old)
+        try:
+            os.replace(staged, dest)
+            try:
+                self._write_manifest(data)
+            except OSError:
+                os.replace(dest, staged)
+                raise
+        except OSError:
+            if had_old:
+                os.replace(old, dest)
+            raise
+        shutil.rmtree(old, ignore_errors=True)
 
     def verify(self, name: str, quick: bool = False) -> list[str]:
         """Problems with an installed source: missing, changed or unexpected files.

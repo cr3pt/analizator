@@ -230,6 +230,7 @@ def build_parser() -> argparse.ArgumentParser:
     gu = sub.add_parser("gui", help="graphical viewer (needs PySide6; read-only)")
     gu.add_argument("image", nargs="?")
     gu.add_argument("--case", metavar="DIR", help="existing case directory whose artifacts to show")
+    gu.add_argument("--saved-results", action="store_true", help="open case without loading its evidence")
     gu.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
     gu.set_defaults(func=launch.cmd_gui)
 
