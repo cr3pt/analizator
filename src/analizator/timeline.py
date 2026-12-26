@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from typing import IO
 
+from analizator.artifacts.evtx_file import OUTSIDE_DECLARED_CHUNKS
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.timeutil import parse_rfc3339_ns, source_clock, source_precision_ns, to_iso
 
@@ -37,7 +38,7 @@ def evtx_record_status(module: object, kind: object, data: Mapping[str, object])
         return None
     recovered = data.get("recovered")
     if recovered is True:
-        return "recovered"
+        return OUTSIDE_DECLARED_CHUNKS if data.get("recovery_basis") == OUTSIDE_DECLARED_CHUNKS else "recovered"
     if recovered is False:
         return "active"
     return "unknown"

@@ -153,3 +153,45 @@ def test_sigma_windows_rules() -> None:
     ev = sigma_match.to_event(ARTS[1])
     assert ev is not None and ev.fields["Image"].endswith("whoami.exe") and ev.fields["User"] == "PC\\jan"
     assert ev.product == "windows" and ev.categories == {"process_creation"} and ev.services == {"security"}
+
+
+def test_undeclared_chunk_visible_but_not_aggregated() -> None:
+    import struct
+
+    from analizator.detect.evtx_rules import Pack
+    from analizator.timeline import evtx_record_status
+    from tests.test_multihost_case import fixture_evtx
+
+    def chunk(rid: int) -> bytes:
+        return fixture_evtx("lab", "Security", rid, [(18_000_000_000_000_000 + rid, 4624, {})])[HEADER:]
+
+    header = bytearray(SEC[:HEADER])
+    struct.pack_into("<I4H", header, 32, 128, 1, 3, HEADER, 1)
+    struct.pack_into("<I", header, 120, 1)
+    sample = bytes(header) + chunk(1) + chunk(2)
+    a, b = events(sample)
+    assert a["recovered"] is False
+    assert b["recovered"] is True
+    assert evtx_record_status("windows.evtx", "evtx_event", b) == "outside_declared_chunks"
+
+    collector = Collector()
+    prun.emit(prun.render(MemSource(sample, "Security.evtx"), "auto", Options()), "/Security.evtx", collector.add)
+    tables = {block.get("title"): block for block in collector.result().blocks}
+    props = dict(map(tuple, tables["Windows Event Log"]["items"]))
+    assert props["outside declared chunks"] == 1 and props["recovered from slack"] == 0
+    assert tables["Events"]["rows"][1][7] == "Outside declared chunks"
+
+    def matches(rows: list[dict[str, Any]]) -> list:
+        pack = Pack()
+        pack.add({"title": "Login", "name": "login",
+                  "detection": {"e": {"EventID": 4624}, "condition": "e"}}, "login")
+        pack.add({"title": "Two logins", "correlation": {"type": "event_count", "rules": ["login"],
+                  "group-by": ["Computer"], "timespan": "5s", "condition": {"gte": 2}}}, "pair")
+        assert not pack.skipped
+        return list(pack.match({"id": r["record_id"], "timestamp_ns": r["time_ns"], "source_path": "/Security.evtx",
+                                "data": r} for r in rows))
+
+    assert any(hit.data.get("correlation") == "event_count" for hit in matches([a, {**a, "record_id": 2}]))
+    hits = matches([a, b])
+    assert not any(hit.data.get("correlation") for hit in hits)
+    assert any(hit.data.get("recovery_basis") == "outside_declared_chunks" for hit in hits)

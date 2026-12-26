@@ -1,10 +1,10 @@
 # FILE: src/analizator/artifacts/evtx_file.py
-"""Windows Event Log files (T-056a): chunks, records, records recovered from chunk slack.
+"""Windows Event Log files (T-056a): active and recovered records.
 
 File header (4 KiB, "ElfFile\\0"), then 64 KiB chunks ("ElfChnk\\0", records from offset 512).
 Every 64 KiB block after the header is tried as a chunk, so chunks past the header's count
 (not yet flushed or left from an older file) are read too. Records between the chunk's free
-space offset and its end are old records that were not overwritten: reported as recovered.
+space offset and its end, and all records in undeclared chunks, are reported as recovered.
 Each record becomes a flat event: System fields + EventData/UserData fields by name.
 """
 import struct
@@ -25,6 +25,7 @@ from analizator.artifacts.evtx_binxml import (
 FILE_MAGIC, CHUNK_MAGIC = b"ElfFile\x00", b"ElfChnk\x00"
 RECORD_MAGIC = b"\x2a\x2a\x00\x00"
 HEADER, CHUNK = 4096, 65536
+OUTSIDE_DECLARED_CHUNKS = "outside_declared_chunks"
 MAX_FIELDS = 200
 MAX_VALUE = 4096
 LEVELS = {1: "critical", 2: "error", 3: "warning", 4: "information", 5: "verbose"}
@@ -228,12 +229,25 @@ def _slack(p: Parser, start: int, errors: list[str], where: str, base: int | Non
 
 
 def iter_file(read: Read, size: int, errors: list[str], where: str, *, with_offsets: bool = False) -> Iterator[dict[str, Any]]:
-    if read(0, 8) != FILE_MAGIC:
+    header = read(0, 128)
+    if not header.startswith(FILE_MAGIC):
         errors.append(f"evtx: {where}: no ElfFile header")
         return
-    for off in range(HEADER, size - 512 + 1, CHUNK):
+    # Do not interpret an absent or unrecognizable layout as a declared count
+    # of zero. The dirty flag is not an authenticity or completeness guarantee.
+    declared = None
+    if len(header) >= 128:
+        header_size, _, major, chunk_offset, count = struct.unpack_from("<I4H", header, 32)
+        if (header_size, major, chunk_offset) == (128, 3, HEADER):
+            declared = count
+    for index, off in enumerate(range(HEADER, size - 512 + 1, CHUNK)):
         chunk = read(off, CHUNK)
         if chunk[:8] != CHUNK_MAGIC:
             continue
-        yield from chunk_events(chunk.ljust(CHUNK, b"\0"), errors, f"{where} chunk @{off}",
-                                base=off if with_offsets else None)
+        outside = declared is not None and index >= declared
+        for event in chunk_events(chunk.ljust(CHUNK, b"\0"), errors, f"{where} chunk @{off}",
+                                  base=off if with_offsets else None):
+            if outside:
+                event["recovered"] = True
+                event["recovery_basis"] = OUTSIDE_DECLARED_CHUNKS
+            yield event

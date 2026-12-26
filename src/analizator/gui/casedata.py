@@ -290,6 +290,7 @@ def _record_status_label(status: str | None) -> str:
     if status is None:
         return ""
     return tr({
+        "outside_declared_chunks": "EVTX record outside declared chunks",
         "active": "Active EVTX record", "recovered": "Recovered EVTX record", "unknown": "Unknown EVTX record status",
     }[status])
 

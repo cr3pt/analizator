@@ -139,8 +139,9 @@ def _fixture_backend(args):
     yield None, InProcessFs(volume), Partition(0, 0, len(volume.data), "none", "")
 
 
-@pytest.mark.parametrize("ambiguous", [False, True], ids=["unique-source", "ambiguous-sources"])
-def test_correlate_multihost_case(tmp_path, capsys, monkeypatch, ambiguous):
+@pytest.mark.parametrize(("ambiguous", "target_outside"), [(False, False), (True, False), (False, True)],
+                         ids=["unique-source", "ambiguous-sources", "target-outside-declared-range"])
+def test_correlate_multihost_case(tmp_path, capsys, monkeypatch, ambiguous, target_outside):
     # Use the normal scan/finalization path and real EVTX parser, with test-only filesystem I/O.
     # This is not a test of the host sandbox or of real Windows telemetry.
     monkeypatch.setattr(commands_fs, "opened", _fixture_backend)
@@ -148,6 +149,12 @@ def test_correlate_multihost_case(tmp_path, capsys, monkeypatch, ambiguous):
     paths = {}
     digests = {}
     for host, data in _records(ambiguous).items():
+        if target_outside and host == "files":
+            # Keep the target event readable, but outside a valid one-chunk header.
+            header = bytearray(data[:HEADER])
+            struct.pack_into("<I4H", header, 32, 128, 1, 3, HEADER, 1)
+            struct.pack_into("<I", header, 120, 1)
+            data = bytes(header) + CHUNK_MAGIC.ljust(CHUNK, b"\0") + data[HEADER:]
         source = tmp_path / host / "Security.evtx"
         source.parent.mkdir()
         source.write_bytes(data)
@@ -197,7 +204,12 @@ def test_correlate_multihost_case(tmp_path, capsys, monkeypatch, ambiguous):
             assert linked is not None and linked.id == registered[host] and linked.path == str(paths[host])
             assert str(paths[host]) not in gui[record["id"]]["detail"]
 
-    assert refs["files", 1]["data"]["record_offset"] == refs["other", 1]["data"]["record_offset"]
+    target = refs["files", 1]
+    assert target["data"]["record_offset"] == refs["other", 1]["data"]["record_offset"] + CHUNK * target_outside
+    assert target["data"]["recovered"] is target_outside
+    if target_outside:
+        assert target["data"]["recovery_basis"] == "outside_declared_chunks"
+        assert gui[target["id"]]["evtx_record_status"]
     assert refs["files", 1]["timestamp_ns"] == refs["other", 1]["timestamp_ns"]
     assert refs["files", 1]["source_path"] == refs["other", 1]["source_path"] == LOG
     if ambiguous:
@@ -207,7 +219,7 @@ def test_correlate_multihost_case(tmp_path, capsys, monkeypatch, ambiguous):
     assert main(argv) == 0
     summary = json.loads(capsys.readouterr().out)
     expected_ids = [refs["jump", 1]["id"], refs["jump", 2]["id"], refs["files", 1]["id"]]
-    if ambiguous:
+    if ambiguous or target_outside:
         assert summary["findings"] == [] and summary["stored"] == 0
     else:
         hit, = summary["findings"]
