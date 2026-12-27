@@ -95,9 +95,14 @@ zapisu do innego katalogu.
 
 **Otwórz sprawę** od razu pokazuje zapisane artefakty i alerty. Nie otwiera
 obrazu, nie prosi o hasło do pliku kluczy i nie pyta o uruchomienie skanu.
-Nośnik otworzysz później, wybierając konkretny dowód z listy. Skan lub
-ponowny skan to oddzielne polecenie; dla tego samego obrazu, partycji,
-woluminu i migawki formularz podpowiada zapamiętane ustawienia.
+Panel **Sprawa** pokazuje ostatni otwarty nośnik i zakres. Kliknij
+**Otwórz zapisany nośnik**, żeby przeglądać pliki, albo **Skanuj…**, żeby
+otworzyć ten sam zakres i przejść do ustawień skanowania. Nie trzeba dodawać
+obrazu ponownie. Nośnik i zakres są zapisywane po pomyślnym otwarciu także
+bez wykonania skanu. Jeśli nośnika, partycji lub migawki nie ma, program
+nie wybiera innego dowodu ani zakresu w ich miejsce.
+Formularz skanowania tego samego obrazu, partycji, woluminu i migawki
+podpowiada zapamiętane ustawienia.
 
 W zakładce **Artefakty → Zapisane skany…** widać zakończone skany z
 potwierdzonego audytu: tryb, zakres, detektory, liczbę artefaktów i ostrzeżeń.

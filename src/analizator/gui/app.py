@@ -131,6 +131,7 @@ class MainWindow(QMainWindow):
         self.image: str | None = None
         self.planned_source: tuple[str, int | None, int] | None = None
         self.deferred_source: list | None = None
+        self._restoring_saved_disk = False
         self.saved_scans: tuple[case_scans.ScanRun, ...] = ()
         self.saved_scans_verified = True
         self.unlocks: dict[str, jobs.Unlock] = {}  # image -> password/key, in memory only
@@ -223,6 +224,7 @@ class MainWindow(QMainWindow):
         self.evidence, self.parts, self.volume = self.panel.evidence, self.panel.parts, self.panel.volume
         self.evidence.currentItemChanged.connect(self._evidence_changed)
         self.panel.locations.clicked.connect(self.show_evidence_locations)
+        self.panel.open_saved.clicked.connect(self.open_saved_evidence)
         self.parts.currentIndexChanged.connect(self._partition_changed)
         self.volume.valueChanged.connect(self._partition_changed)
         self.snapshot = self.panel.snapshot
@@ -290,8 +292,27 @@ class MainWindow(QMainWindow):
         self.actions_by_name["rescan"].setEnabled(can_rescan and not logical)
         self.actions_by_name["match_ad1"].setEnabled(can_rescan and logical)
         self.actions_by_name["rescan_memory"].setEnabled(can_rescan)
-        if self.scanning:
-            self.actions_by_name["scan"].setEnabled(False)
+        disk_open = self.session is not None and self.files.session is self.session
+        pending = None if disk_open else self._saved_disk_item()
+        self.actions_by_name["scan"].setEnabled(can_rescan and (disk_open or pending is not None))
+        self.panel.open_saved.setVisible(pending is not None)
+        self.panel.open_saved.setEnabled(can_rescan)
+        if pending is None:
+            self.panel.saved_scope.hide()
+        else:
+            title = str(pending.data(LABEL_ROLE))
+            scope = self.deferred_source
+            if scope is not None and scope[0] == pending.data(EVIDENCE_ROLE):
+                part = tr("whole image") if scope[1] is None else f"{tr('Partition')} {scope[1]}"
+                title += f" · {part}"
+                if scope[2]:
+                    title += f" · {tr('Volume')} {scope[2]}"
+                if scope[4] is not None:
+                    title += f" · VSS {scope[4]}"
+                elif scope[3]:
+                    title += f" · {printable(scope[3])}"
+            self.panel.saved_scope.setText(tr("Saved media: {scope}").format(scope=title))
+            self.panel.saved_scope.show()
         opened = self.case is not None or self.session is not None
         self.central.setCurrentWidget(self.tabs if opened else self.start_page)
         self._apply_case_panel()
@@ -361,9 +382,11 @@ class MainWindow(QMainWindow):
         self.status.setText(tr("Ready"))
         state = view_state.read(self)
         source = [*self.planned_source, None, None] if self.planned_source else state.get("source")
-        if not load_evidence and (not isinstance(source, list) or len(source) != 5):
-            source = next((scope for scan in self.saved_scans if (scope := scan.disk_source())), None)
-        self.deferred_source = source if not load_evidence and isinstance(source, list) and len(source) == 5 else None
+        if not load_evidence:
+            source = view_state.last_disk(self) or view_state.disk_scope(source)
+            if source is None:
+                source = next((scope for scan in self.saved_scans if (scope := scan.disk_source())), None)
+        self.deferred_source = source if not load_evidence else None
         if sys.platform == "darwin" and not view.name.endswith(jobs.NOINDEX):
             self._error("This case directory does not end with .noindex: Spotlight may index it and "
                         "commands that change the case will refuse to run. Rename it in Finder.")
@@ -640,6 +663,37 @@ class MainWindow(QMainWindow):
         table.show_text(row, key, show, source=origin)
 
     # -- image --------------------------------------------------------------------------------
+    def _saved_disk_item(self) -> QListWidgetItem | None:
+        if self.case is None:
+            return None
+        current = self.evidence.currentItem()
+        if current is not None:
+            return current if current.data(FORMAT_ROLE) != "ad1" else None
+        disks = [self.evidence.item(i) for i in range(self.evidence.count())
+                 if self.evidence.item(i).data(FORMAT_ROLE) != "ad1"]
+        if self.deferred_source is not None:
+            return next((row for row in reversed(disks) if row.data(EVIDENCE_ROLE) == self.deferred_source[0]), None)
+        return disks[0] if len(disks) == 1 else None
+
+    def open_saved_evidence(self) -> bool:
+        if self.scanning or (item := self._saved_disk_item()) is None:
+            return False
+        path, case = item.data(EVIDENCE_ROLE), self.case
+        # Select the registered row but open it exactly once, including after a failed attempt.
+        blocked = self.evidence.blockSignals(True)
+        try:
+            self.evidence.setCurrentItem(item)
+        finally:
+            self.evidence.blockSignals(blocked)
+        self._evidence_changed(item)
+        return (self.case is case and self.image == path and self.session is not None
+                and self.files.session is self.session and self.target() is not None)
+
+    @staticmethod
+    def _matches_saved_scope(target: jobs.Target, scope: list) -> bool:
+        part_matches = target.partition == scope[1] or target.partition is None and scope[1] == 0
+        return part_matches and (target.volume, target.snapshot, target.shadow) == tuple(scope[2:])
+
     def _evidence_changed(self, item: QListWidgetItem | None, _prev: QListWidgetItem | None = None,
                           *, availability: str | None = None, restore: tuple[int | None, int] | None = None) -> None:
         if item is None:
@@ -657,16 +711,34 @@ class MainWindow(QMainWindow):
                     restore = part, volume
                 if self.case is not None:
                     self._case_keys(self.case)
-            if restore is None:
-                self.load_image(path)
-            else:
-                self.load_image(path, restore=restore)
-            if self.session is not None and self.image == path:
-                if deferred:
-                    snap = ("vss", deferred[4]) if deferred[4] is not None else deferred[3]
-                    if snap is not None and (pos := self.snapshot.findData(snap)) >= 0:
-                        self.snapshot.setCurrentIndex(pos)
-                self.deferred_source = None
+            self._restoring_saved_disk = deferred is not None
+            try:
+                if restore is None:
+                    self.load_image(path)
+                else:
+                    self.load_image(path, restore=restore)
+                if self.session is not None and self.image == path and self.files.session is self.session:
+                    if deferred:
+                        snap = ("vss", deferred[4]) if deferred[4] is not None else deferred[3]
+                        if snap is not None:
+                            pos = next((i for i in range(self.snapshot.count()) if self.snapshot.itemData(i) == snap), -1)
+                            if pos >= 0:
+                                self.snapshot.setCurrentIndex(pos)
+                        target = self.target()
+                        if (target is None or self.files.session is not self.session
+                                or not self._matches_saved_scope(target, deferred)):
+                            self.files.clear()
+                            blocked = self.parts.blockSignals(True)
+                            self.parts.setCurrentIndex(-1)
+                            self.parts.blockSignals(blocked)
+                            self.status.setText(tr("Saved volume or snapshot unavailable. Select it before scanning."))
+                            self._update_actions()
+                            return
+                        if self.case:
+                            view_state.remember_disk(self, target)
+                    self.deferred_source = None
+            finally:
+                self._restoring_saved_disk = False
             return
         # Missing and logical evidence have no active disk target. Saved records are still available.
         self.documents.reset()
@@ -741,8 +813,9 @@ class MainWindow(QMainWindow):
             self.volume.blockSignals(True)
             self.volume.setValue(self.planned_source[2])
             self.volume.blockSignals(False)
-        elif restore is not None and (saved_index := self.parts.findData(restore[0])) >= 0:
-            best = saved_index
+        elif restore is not None:
+            saved_part = None if not self.session.partitions and restore[0] == 0 else restore[0]
+            best = self.parts.findData(saved_part)
             self.volume.blockSignals(True)
             self.volume.setValue(restore[1])
             self.volume.blockSignals(False)
@@ -751,6 +824,8 @@ class MainWindow(QMainWindow):
         self._update_actions()
         if best >= 0:
             self._partition_changed()
+        elif restore is not None:
+            self.status.setText(tr("Saved volume or snapshot unavailable. Select it before scanning."))
 
     def _ask_unlock(self, path: str, reason: str) -> bool:
         unlock = ask_unlock(self, path, reason)
@@ -773,7 +848,7 @@ class MainWindow(QMainWindow):
                     raise
 
     def target(self) -> jobs.Target | None:
-        if self.image is None or self.parts.count() == 0:
+        if self.image is None or self.parts.currentIndex() < 0:
             return None
         view = self.snapshot.currentData()
         shadow = view[1] if isinstance(view, tuple) else None
@@ -828,7 +903,14 @@ class MainWindow(QMainWindow):
             self.status.setText(printable(f"{self.image}: {exc}"))
             if not isinstance(exc, OpenCancelled):
                 self.memory.open_failed(self.image or "", str(exc))
+            self._update_actions()
             return False
+        if not self._restoring_saved_disk and self.case and (target := self.target()) and any(
+            self.evidence.item(i).data(EVIDENCE_ROLE) == target.image for i in range(self.evidence.count())
+        ):
+            view_state.remember_disk(self, target)
+            self.deferred_source = None
+        self._update_actions()
         snap = self.snapshot.currentData()
         self.status.setText(f"{printable(self.session.img.info().path)} | {fs_type}"
                             + (printable(f" | {self.snapshot.currentText()}") if snap else "")
@@ -963,15 +1045,20 @@ class MainWindow(QMainWindow):
     def rescan(self) -> None:
         if self.case is None or self.scanning:
             return
-        if self.tabs.currentWidget() is self.memory.view or self.session is None:
+        if self.tabs.currentWidget() is self.memory.view:
             self.memory.rescan()
-        else:
+        elif self.session is not None or self._saved_disk_item() is not None:
             self.scan(rescan=True)
+        elif not self.evidence.count():
+            self.memory.rescan()
 
     def scan(self, *, rescan: bool = False) -> None:
         target = self.target()
-        if self.case is None or target is None:
+        if self.case is None or self.scanning:
             return
+        if target is None or getattr(self, "session", self.files.session) is not self.files.session:
+            if not self.open_saved_evidence() or (target := self.target()) is None:
+                return
         dlg = ScanDialog(self, f"{target.image} partition {target.partition} volume {target.volume}")
         if rescan:
             dlg.setWindowTitle(tr("Rescan"))
