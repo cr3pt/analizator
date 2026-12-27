@@ -150,9 +150,11 @@ Przycisk **Skanowane teraz pliki** otwiera osobne okno, które pokazuje próbki
 bieżącej pracy w podziale na silnik i proces roboczy. Obejmuje haszowanie,
 sygnatury plików, Mach-O, identyfikatory binarne, ClamAV oraz YARA. Pozostałe
 etapy, w tym przetwarzanie metadanych i zapis wyników, nadal widać na liście
-etapów. Podgląd zaczyna się przy następnej śledzonej operacji; bardzo szybkie
-pliki mogą nie pojawić się na ekranie. Po zamknięciu okna tabela jest czyszczona
-i śledzenie wyłącza się bez zmiany pracy skanu. Ścieżki podglądu nie trafiają
+etapów. Podgląd zaczyna się przy następnej śledzonej operacji. Po jej zakończeniu
+ścieżka zostaje w wierszu jako **Ostatnio sprawdzany**, aż worker zgłosi następną
+próbkę. Kolumna **Od zmiany** podaje czas od aktualizacji stanu lub ścieżki.
+Tabela odświeża się raz na sekundę, bez dodatkowych odczytów obrazu. Po jej
+zamknięciu ścieżki są czyszczone, a śledzenie wyłącza się bez zmiany pracy skanu. Ścieżki podglądu nie trafiają
 do historii, dziennika diagnostycznego ani akt sprawy.
 
 ### Trafienia na żywo

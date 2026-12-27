@@ -778,6 +778,13 @@ PL: dict[str, str] = {
     "Files being scanned": "Skanowane teraz pliki",
     "Starts with the next tracked file. Phases without file tracking stay in the scan checklist.":
         "Podgląd zaczyna się od następnego śledzonego pliku. Etapy bez śledzenia plików nadal widać na liście etapów skanu.",
+    "Since change": "Od zmiany",
+    "Scanning sample": "Skanowanie",
+    "Last checked file": "Ostatnio sprawdzany",
+    "Shows one sample per worker. The last file stays visible until another sample arrives. "
+    "Phases without file tracking stay in the scan checklist.":
+        "Jedna próbka na proces roboczy. Ostatni plik zostaje do następnej próbki. "
+        "Etapy bez śledzenia plików są na liście etapów skanu.",
     "No tracked files right now.": "W tej chwili brak śledzonych plików.",
     "Binary identifiers": "Identyfikatory plików binarnych",
     "Mach-O": "Mach-O",
