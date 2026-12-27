@@ -46,6 +46,37 @@ def save(w: Any) -> None:
         w._log(f"View: {exc}")
 
 
+def disk_scope(value: object) -> list[Any] | None:
+    if type(value) is not list or len(value) != 5:
+        return None
+    path, part, volume, snapshot, shadow = value
+    if (type(path) is not str or not path or "\0" in path or
+            not (part is None or type(part) is int and part >= 0) or
+            not (type(volume) is int and 0 <= volume <= 99) or
+            not (snapshot is None or type(snapshot) is str and len(snapshot) <= 1024) or
+            not (shadow is None or type(shadow) is int and shadow > 0) or
+            snapshot is not None and shadow is not None):
+        return None
+    return value
+
+
+def remember_disk(w: Any, target: Any) -> None:
+    try:
+        scope = disk_scope([target.image, target.partition, target.volume, target.snapshot, target.shadow])
+        if scope is not None:
+            Results(w.case.dir).put("case", "last-opened-disk", "", scope)
+    except ERRORS as exc:
+        w._log(f"View: {exc}")
+
+
+def last_disk(w: Any) -> list[Any] | None:
+    try:
+        return disk_scope(Results(w.case.dir).get("case", "last-opened-disk"))
+    except ERRORS as exc:
+        w._log(f"View: {exc}")
+        return None
+
+
 def read(w: Any) -> dict[str, Any]:
     try:
         state = Results(w.case.dir).get("case", "view")

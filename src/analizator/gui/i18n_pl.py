@@ -370,6 +370,10 @@ PL: dict[str, str] = {
     "Recognized files in background": "Rozpoznane pliki w tle",
     "preliminary: hash database": "Skanowanie wstępne: porównywanie skrótów z bazą",
     "preliminary: recognized files": "Weryfikacja rozpoznanych plików w tle",
+    "Open saved media": "Otwórz zapisany nośnik",
+    "Saved media: {scope}": "Zapisany nośnik: {scope}",
+    "Saved volume or snapshot unavailable. Select it before scanning.":
+        "Zapisany wolumin lub migawka są niedostępne. Wybierz właściwy zakres przed skanowaniem.",
     "Saved scans": "Zapisane skany",
     "Saved scans…": "Zapisane skany…",
     "Memory scan": "Skan pamięci",
