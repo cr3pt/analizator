@@ -100,7 +100,8 @@ def test_open_existing_case_and_errors(qapp, fake, tmp_path):
         win.new_case(str(tmp_path / "c"))
         win.add_image(img)
         other = MainWindow(case=str(tmp_path / "c.noindex"))
-        assert other.evidence.count() == 1 and other.image == img
+        assert other.evidence.count() == 1 and other.image is None
+        assert other.evidence.currentItem() is None
         other.close()
         assert win.run_scan(list(jobs.detector_help())) == 1  # nothing enabled: refused before running
         assert "no detectors" in shown[-1]
