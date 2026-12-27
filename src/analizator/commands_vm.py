@@ -6,7 +6,7 @@ import secrets
 from contextlib import suppress
 from pathlib import Path
 
-from analizator.vm import history, host, protocol
+from analizator.vm import archive_scope, history, host, protocol
 
 
 def command(args) -> int:
@@ -19,6 +19,9 @@ def command(args) -> int:
     if (getattr(args, "unsafe_no_sandbox", False) or not path.startswith("/") or path == "/"
             or "\0" in path or len(path) > 4096 or any(p in (".", "..") for p in path.split("/"))):
         raise ValueError("VM analysis requires an exact file path and sandboxed evidence reading")
+    documents = getattr(args, "archive_documents", False)
+    if documents and not archive_scope.named_archive(path):
+        raise ValueError("select a TAR, GZ, ZIP, 7z, RAR or ARJ archive")
     expected = args.expect_sha256
     if expected is not None and not protocol.DIGEST.fullmatch(expected):
         raise ValueError("invalid expected sample SHA-256")
@@ -37,6 +40,8 @@ def command(args) -> int:
             content = fs.read(path, off, size)
             if len(content) != size:
                 raise ValueError("incomplete sample; not sent to VM")
+            if documents and not off and not archive_scope.identify(content[:512]):
+                raise ValueError("archive signature does not match a supported format; not sent to VM")
             parts.append(content)
         if initial != fs.stat(path)[0] or before != [fingerprint(member) for member in members]:
             raise ValueError("evidence changed; sample not sent to VM")
@@ -51,7 +56,7 @@ def command(args) -> int:
                       digest=hashlib.sha256(payload).hexdigest(), partition=partition.index,
                       volume=args.volume, snapshot=args.snapshot, shadow=args.shadow)
     try:
-        result = host.analyse(payload, root)
+        result = host.analyse(payload, root, documents=True) if documents else host.analyse(payload, root)
     except (OSError, RuntimeError, ValueError, KeyboardInterrupt) as exc:
         if folder is not None:
             with suppress(OSError, ValueError):
@@ -75,6 +80,7 @@ def add_parser(sub):
     parser.add_argument("--snapshot")
     parser.add_argument("--shadow", type=int)
     parser.add_argument("--expect-sha256")
+    parser.add_argument("--archive-documents", action="store_true", help="inspect documents only inside an archive")
     parser.add_argument("--case", help="save result privately in this existing case")
     parser.add_argument("--attempt-id", help=argparse.SUPPRESS)
     add_arguments(parser)

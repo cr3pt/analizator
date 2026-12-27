@@ -61,7 +61,7 @@ def validate_root(root: Path) -> Path:
     return root
 
 
-def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT) -> bytes:
+def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *, documents: bool = False) -> bytes:
     assert proc.stdin is not None and proc.stdout is not None
     rfd, wfd = proc.stdout.fileno(), proc.stdin.fileno()
     os.set_blocking(rfd, False)
@@ -71,7 +71,7 @@ def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT) ->
     sent = 0
     ready = False
     size = None
-    head = p.header(b"SAMP", len(sample))
+    head = p.header(b"ADOC" if documents else b"SAMP", len(sample))
     data = memoryview(sample)
     with selectors.DefaultSelector() as selector:
         selector.register(rfd, selectors.EVENT_READ)
@@ -110,7 +110,7 @@ def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT) ->
                         selector.unregister(wfd)
 
 
-def _pipe_exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT) -> bytes:
+def _pipe_exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *, documents: bool = False) -> bytes:
     """Bounded protocol for Windows anonymous pipes (not selectable with selectors)."""
     assert proc.stdin is not None and proc.stdout is not None
     outcome = queue.Queue(maxsize=1)
@@ -119,7 +119,7 @@ def _pipe_exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEO
         try:
             if p.read_exact(proc.stdout, 4) != b"AVM1":
                 raise ValueError("invalid VM startup response")
-            proc.stdin.write(p.header(b"SAMP", len(sample)))
+            proc.stdin.write(p.header(b"ADOC" if documents else b"SAMP", len(sample)))
             for offset in range(0, len(sample), 1 << 20):
                 proc.stdin.write(sample[offset:offset + (1 << 20)])
             proc.stdin.flush()
@@ -160,7 +160,7 @@ def _win_job(proc: subprocess.Popen):
     return lambda: k.kernel32.CloseHandle(job)
 
 
-def analyse(sample: bytes, root: Path, *, diagnostics: bool = False) -> dict:
+def analyse(sample: bytes, root: Path, *, diagnostics: bool = False, documents: bool = False) -> dict:
     if not 0 < len(sample) <= p.MAX_SAMPLE:
         raise ValueError("sample exceeds the VM size limit")
     kind, arch = backend.current()
@@ -189,7 +189,7 @@ def analyse(sample: bytes, root: Path, *, diagnostics: bool = False) -> dict:
             proc.stdin.write(b"G")
             proc.stdin.flush()
         runner = _pipe_exchange if kind == "whpx" else exchange
-        return p.decode_report(runner(proc, sample), sample)
+        return p.decode_report(runner(proc, sample, documents=True) if documents else runner(proc, sample), sample)
     finally:
         if close_job:
             close_job()

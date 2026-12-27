@@ -121,7 +121,9 @@ przerywania pracy; zatrzymanie skanu nadal wymaga osobnego przycisku
 
 Dla skanów dysku okno pokazuje listę zaplanowanych etapów. Ptaszek oznacza ukończony etap;
 przy równoległym skanie ukończona praca może chwilowo czekać na zapis wyników w ustalonej kolejności.
-Lista odróżnia etapy w toku, oczekujące, pominięte i przerwane. Zamknięcie okna nie zatrzymuje skanu.
+Etapy w toku są zielone, ukończone niebieskie, a przerwane z powodu błędu
+czerwone. Oczekujące, pominięte i ręcznie przerwane etapy zachowują zwykły
+kolor. Każdy stan ma też symbol i opis. Zamknięcie okna nie zatrzymuje skanu.
 Wznowienie korzysta z zachowanych etapów, a nie z liczby plików z ostatniego komunikatu.
 
 ### Trafienia na żywo
@@ -658,5 +660,14 @@ z zapisanego kursora sygnatur oraz awaryjny odczyt po wyczerpaniu pamięci
 zachowują dotychczasową ścieżkę seryjną.
 
 ## Analiza próbek w VM (prototyp)
+
+Zakładka **VM** pokazuje, czy środowisko jest gotowe, nieskonfigurowane czy
+niedostępne. Jeśli go brakuje, opcje analizy pozostają widoczne i po użyciu
+pokazują instrukcję konfiguracji. Nie ma zastępstwa na hoście.
+
+W otwartej sprawie kliknij prawym przyciskiem plik archiwum i wybierz
+**Sprawdź dokumenty i skrypty w tym archiwum (VM)…**. To analiza statyczna
+PDF, Office, RTF i PowerShell, bez uruchamiania zawartości. Ograniczenia
+formatów i wymagania aktualizacji obrazu gościa opisano poniżej.
 
 [Zakres, ograniczenia i procedura testu VM na Apple silicon](VM.md).

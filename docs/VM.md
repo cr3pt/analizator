@@ -29,6 +29,16 @@ przed natywną próbą. Budowa gościa jest osobnym krokiem, włączanym jawnie.
    gościa je obsługuje. Zagnieżdżenie do 2, maks. 64 wpisy, 32 MiB na wpis,
    128 MiB rozpakowanych danych. ClamAV ma odrębne limity własnego parsera.
    Zaszyfrowane, niedostępne i przekraczające limity części mogą być pominięte.
+   W otwartej sprawie „Sprawdź dokumenty i skrypty w tym archiwum (VM)…”
+   pojawia się tylko dla plików TAR, GZ/TGZ, ZIP, 7z, RAR i ARJ;
+   program potwierdza nagłówek przed przesłaniem. W gościu sprawdzane są
+   PDF, DOC/DOCX, RTF, XLS/XLSX, PPT/PPTX i PS1, m.in. makra i osadzone
+   obiekty, zewnętrzne powiązania oraz ślady poleceń PowerShell.
+   Próbki nie są uruchamiane ani eksportowane. W ARJ inspekcja
+   statyczna obsługuje wpisy bez kompresji; skompresowane wpisy dają
+   wynik częściowy, a cały ARJ trafia też do ClamAV. Dla strumienia GZ
+   skrypt PS1 wymaga nazwy zapisanej w nagłówku GZip. Funkcja wymaga nowej
+   generacji VM: starszy obraz nie przyjmie tego trybu.
 5. **ALERTS.** „Kolejka VM · ClamAV…” zbiera zapisane, nowe trafienia dla
    aktualnego obrazu i woluminu, również innych typów niż PDF. Wyniki typu
    przekroczenie limitu ClamAV nie są podejrzanymi plikami. Kolejka nie

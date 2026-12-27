@@ -142,6 +142,7 @@ class MainWindow(QMainWindow):
         self.files.search_requested.connect(self.search_contents)
         self.files.archive_pdf_requested.connect(self.inspect_image_archive)
         self.files.vm_scan_requested.connect(self.inspect_image_vm)
+        self.files.archive_documents_requested.connect(self.inspect_image_archive_documents)
         self.artifacts = FilterTable(ARTIFACT_COLUMNS)
         self.artifacts.compact(("id", "module", "evtx_record_status", "attack", "tags", "timestamp_utc",
                                 "source_time", "source_time_utc", "source_zone_status"))
@@ -1049,14 +1050,17 @@ class MainWindow(QMainWindow):
             return None
         return target
 
-    def inspect_image_vm(self, path: str) -> None:
+    def inspect_image_archive_documents(self, path: str) -> None:
+        self.inspect_image_vm(path, documents=True)
+
+    def inspect_image_vm(self, path: str, *, documents: bool = False) -> None:
         if self.case is None:
             self._error("Otwórz sprawę, żeby zapisać historię analizy w VM.")
             return
         if target := self._vm_target():
             self._job_depth += 1
             try:
-                vm_scan.inspect(self, self.case.dir, target, path)
+                vm_scan.inspect(self, self.case.dir, target, path, documents=documents)
             finally:
                 self._job_depth -= 1
                 self.vm_history.refresh(self.case.dir if self.case else None, self.tz)

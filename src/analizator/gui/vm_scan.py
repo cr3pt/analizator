@@ -2,18 +2,28 @@
 import hashlib
 import json
 import secrets
+import sys
 from contextlib import suppress
 from pathlib import Path
 
-from PySide6.QtWidgets import QAbstractItemView, QDialog, QListWidget, QPushButton, QVBoxLayout
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QDialog,
+    QLabel,
+    QListWidget,
+    QPushButton,
+    QVBoxLayout,
+)
 
 from analizator.gui import runner
 from analizator.gui.archive_pdf import _run_job, _show_report
 from analizator.gui.dialogs import message
+from analizator.gui.i18n import tr
 from analizator.gui.jobs import Job, Target
 from analizator.gui.tables import FilterTable
 from analizator.timeutil import to_iso
-from analizator.vm import history, host, protocol
+from analizator.vm import backend, history, host, protocol
 
 
 def queue_rows(artifacts, target: Target):
@@ -34,9 +44,11 @@ def queue_rows(artifacts, target: Target):
         yield path, digest
 
 
-def _scan(parent, case, target, path, expected=None):
+def _scan(parent, case, target, path, expected=None, *, documents=False):
     attempt = secrets.token_hex(16)
     args = ("vm-scan-image", *target.args(), "--path", path, "--case", str(case), "--attempt-id", attempt)
+    if documents:
+        args += ("--archive-documents",)
     if expected:
         args += ("--expect-sha256", expected)
     code, output = _run_job(parent, Job("Analiza pliku w VM", args, env=target.env()))
@@ -45,6 +57,9 @@ def _scan(parent, case, target, path, expected=None):
             history.finish(case, attempt, "cancelled")
         return None, "Anulowano"
     if code:
+        if documents:
+            return None, ("Nie wykonano analizy: wymagane jest prawidłowe archiwum do 128 MiB "
+                          "i aktualny obraz VM. Po aktualizacji uruchom ponownie instalator VM.")
         return None, "Nie wykonano: sprawdź stan VM oraz zgodność i limit pliku (128 MiB)."
     try:
         row = json.loads(output)
@@ -82,10 +97,21 @@ class HistoryTab(FilterTable):
         reload = QPushButton("Odśwież")
         reload.clicked.connect(lambda: self.refresh(self.case, self.tz))
         self.toolbar.addWidget(reload)
+        self.status_label = QLabel()
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.toolbar.addWidget(self.status_label)
         self.tz = None
+        self._refresh_status()
+
+    def _refresh_status(self):
+        title, detail = _runtime_status()
+        self.status_label.setText(title)
+        self.status_label.setToolTip(detail)
+        self.status_label.setAccessibleDescription(detail)
 
     def refresh(self, case: Path | None, tz):
         self.case, self.tz = case, tz
+        self._refresh_status()
         try:
             rows = history.rows(case) if case is not None else []
         except (ValueError, OSError) as exc:
@@ -112,18 +138,33 @@ class HistoryTab(FilterTable):
             message(self, str(exc))
 
 
-def _ready(parent):
+def _runtime_status() -> tuple[str, str]:
+    setup = (r".\install.ps1 -NoRules" if sys.platform == "win32" else "./tools/vm/setup-native.sh")
     try:
+        kind, arch = backend.current()
         host.runtime()
-        return True
+        if kind != "apple":
+            backend.qemu_binary(kind, arch)
+    except FileNotFoundError:
+        return tr("VM: not configured"), tr("Prepare the isolated VM first: {command}").format(command=setup)
     except (OSError, ValueError) as exc:
-        message(parent, str(exc))
-        return False
+        if str(exc).startswith("VM runtime is not installed"):
+            return tr("VM: not configured"), tr("Prepare the isolated VM first: {command}").format(command=setup)
+        return tr("VM: unavailable"), f"{exc}\n" + tr("VM setup: {command}").format(command=setup)
+    hypervisor = {"apple": "Apple Virtualization", "kvm": "KVM", "whpx": "WHPX"}[kind]
+    return tr("VM: ready ({backend})").format(backend=hypervisor), ""
 
 
-def inspect(parent, case: Path, target: Target, path: str) -> None:
+def _ready(parent):
+    title, detail = _runtime_status()
+    if detail:
+        message(parent, f"{title}\n\n{detail}")
+    return not detail
+
+
+def inspect(parent, case: Path, target: Target, path: str, *, documents: bool = False) -> None:
     if _ready(parent):
-        report, state = _scan(parent, case, target, path)
+        report, state = _scan(parent, case, target, path, documents=documents)
         if report:
             _show_report(parent, report, vm=True)
         elif state != "Anulowano":

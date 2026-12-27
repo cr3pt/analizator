@@ -23,7 +23,7 @@ def _worker_detail(worker: WorkerResult) -> str:
     return " | ".join(filter(None, (worker.status, worker.detail, *relevant[:3], *worker.errors[:1])))
 
 
-def scan(sample: bytes) -> dict:
+def scan(sample: bytes, *, documents: bool = False) -> dict:
     from analizator.commands_fs import _clamav, _yara
     from analizator.detect.clamav_scan import read_dirs
     from analizator.detect.yara_scan import RULES_FILE
@@ -65,7 +65,7 @@ def scan(sample: bytes) -> dict:
                 TASK, Limits(memory_bytes=(6 << 30) if cfg else (1 << 30), cpu_seconds=60,
                              wall_seconds=80, max_artifacts=1, max_file_bytes=(512 << 20) if cfg else 0),
                 EvidenceReadHandler(len(sample), lambda offset, length: sample[offset:offset + length]),
-                params={"size": len(sample), "engine": engine, "clamav": cfg}, on_artifact=rows.append,
+                params={"size": len(sample), "engine": engine, "clamav": cfg, "documents": documents}, on_artifact=rows.append,
                 files={RULES_FILE: yara[0]} if yara else None,
                 read_dirs=read_dirs(cfg) if cfg else (), sandbox=True)
             if worker.status == "ok" and len(rows) == 1 and rows[0].module == TASK and rows[0].kind == engine:
@@ -90,8 +90,8 @@ def main() -> int:
         tty.setraw(port.fileno())
         # Ready byte prevents the host sending evidence before the port is raw.
         port.write(b"AVM1")
-        sample = p.read_frame(port, b"SAMP", p.MAX_SAMPLE)
-        reply = json.dumps(scan(sample), ensure_ascii=True, separators=(",", ":")).encode("ascii")
+        tag, sample = p.read_tagged_frame(port, p.SAMPLE_TAGS, p.MAX_SAMPLE)
+        reply = json.dumps(scan(sample, documents=tag == b"ADOC"), ensure_ascii=True, separators=(",", ":")).encode("ascii")
         p.decode_report(reply, sample)
         for part in (p.header(b"RSLT", len(reply)), reply):
             view = memoryview(part)
