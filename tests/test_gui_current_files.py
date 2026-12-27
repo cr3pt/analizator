@@ -42,9 +42,8 @@ with scan_activity.open_gate(os.environ[scan_activity.GATE_ENV]) as gate:
         print(prefix + json.dumps({"lane": pid, "event": {"engine": engine,
               "path": path, "generation": generation}}), flush=True)
     event(1, "yara", "/file-A")
-    event(2, "clamav", "/file-B")
-    time.sleep(1)
     event(1, "yara", "")
+    event(2, "clamav", "/file-B")
     while gate[0]:
         time.sleep(0.01)
     event(2, "clamav", "/late-must-not-leak")
@@ -72,8 +71,10 @@ with scan_activity.open_gate(os.environ[scan_activity.GATE_ENV]) as gate:
         assert view.isVisible() and job._activity_gate[0] > 0
         _until(lambda: view.table.rowCount() == 2)
         assert {view.table.item(i, 3).text() for i in range(2)} == {"/file-A", "/file-B"}
-        _until(lambda: view.table.rowCount() == 1)
-        assert view.table.item(0, 3).text() == "/file-B"
+        assert {view.table.item(i, 3).text(): view.table.item(i, 4).text() for i in range(2)} == {
+            "/file-A": "Last checked file", "/file-B": "Scanning sample",
+        }
+        assert all(view.table.item(i, 5).text() for i in range(2))
         dialog.close()
         assert view.table.rowCount() == 0 and not view.isVisible()
         assert job._activity_gate[:] == b"\0"
@@ -86,3 +87,37 @@ with scan_activity.open_gate(os.environ[scan_activity.GATE_ENV]) as gate:
         if win.scan_job and win.scan_job.running:
             win.scan_job.cancel()
         win.close()
+
+
+def test_last_sample_stays_readable_then_replaced_in_same_row(qapp, monkeypatch):
+    from analizator.gui import current_files
+
+    now = [100.0]
+    monkeypatch.setattr(current_files, "monotonic", lambda: now[0])
+    toggles = []
+    view = current_files.CurrentFiles(None, toggles.append)
+    view.show()
+    try:
+        def update(engine, path):
+            view.update_file(1, "Scan", {"lane": 24, "event": {"engine": engine, "path": path}})
+
+        update("signatures", "/<a>.bin")
+        update("signatures", "")
+        now[0] += 12
+        view.refresh()
+        assert view.table.rowCount() == 1
+        assert view.table.item(0, 3).text() == "/<a>.bin"
+        assert "&lt;a&gt;" in view.table.item(0, 3).toolTip()
+        assert view.table.item(0, 5).text() == "0:12"
+
+        update("yara", "/next.bin")
+        update("signatures", "")  # stale end for another engine
+        view.refresh()
+        assert view.table.rowCount() == 1
+        assert view.table.item(0, 3).text() == "/next.bin"
+        assert view.table.item(0, 4).text() == "Scanning sample"
+        assert view.table.item(0, 5).text() == "0:00"
+    finally:
+        view.close()
+        assert view.table.rowCount() == 0
+        assert toggles == [True, False]

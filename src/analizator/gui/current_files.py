@@ -1,5 +1,8 @@
 """Non-modal live view of bounded samples of file work, never a scan history."""
 from collections.abc import Callable
+from dataclasses import dataclass
+from html import escape
+from time import monotonic
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QHideEvent, QShowEvent
@@ -14,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analizator.gui.background import elapsed
 from analizator.gui.case_panel import label
 from analizator.gui.i18n import tr
 from analizator.scan_activity import safe_path
@@ -23,23 +27,38 @@ _ENGINES = {"signatures": "File signatures", "hashes": "Hashes and reference dat
             "macho": "Mach-O", "binids": "Binary identifiers", "yara": "YARA", "clamav": "ClamAV"}
 
 
+@dataclass(frozen=True)
+class Sample:
+    scan: str
+    engine: str
+    engine_label: str
+    path: str
+    changed: float
+    active: bool = True
+
+
 class CurrentFiles(QDialog):
     def __init__(self, parent: QWidget, toggle: Callable[[bool], None]) -> None:
         super().__init__(parent)
         self.toggle = toggle
-        self._rows: dict[tuple[int, int], tuple[str, str, str]] = {}
+        self._rows: dict[tuple[int, int], Sample] = {}
         self._dirty = False
         self.setWindowTitle(tr("Files being scanned"))
-        self.resize(820, 420)
-        self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels([tr("Scan"), tr("Engine"), tr("Worker"), tr("File")])
+        self.resize(1020, 420)
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels([
+            tr("Scan"), tr("Engine"), tr("Worker"), tr("File"), tr("Status"), tr("Since change"),
+        ])
+        for col in (0, 1, 2, 4, 5):
+            self.table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.table.setAlternatingRowColors(True)
-        self.hint = label(tr("Starts with the next tracked file. Phases without file tracking stay in the scan checklist."),
-                          "muted")
+        self.hint = label(tr(
+            "Shows one sample per worker. The last file stays visible until another sample arrives. "
+            "Phases without file tracking stay in the scan checklist."), "muted")
         self.hint.setWordWrap(True)
         self.empty = label(tr("No tracked files right now."), "muted")
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -48,7 +67,7 @@ class CurrentFiles(QDialog):
         for widget in (self.hint, self.table, self.empty, buttons):
             layout.addWidget(widget)
         self.timer = QTimer(self)
-        self.timer.setInterval(200)
+        self.timer.setInterval(1000)
         self.timer.timeout.connect(self.refresh)
 
     def update_file(self, job: int, title: str, message: dict) -> None:
@@ -56,12 +75,21 @@ class CurrentFiles(QDialog):
             return
         key = job, message["lane"]
         event = message["event"]
+        previous = self._rows.get(key)
+        engine = event["engine"]
         if event["path"]:
-            if key not in self._rows and len(self._rows) >= MAX_ROWS:
-                return
-            self._rows[key] = safe_path(title), tr(_ENGINES[event["engine"]]), safe_path(event["path"])
+            if previous is None and len(self._rows) >= MAX_ROWS:
+                inactive = next((k for k, row in self._rows.items() if not row.active), None)
+                if inactive is None:
+                    return
+                del self._rows[inactive]
+            self._rows[key] = Sample(safe_path(title), engine, tr(_ENGINES[engine]),
+                                     safe_path(event["path"]), monotonic())
+        elif previous is not None and previous.active and previous.engine == engine:
+            self._rows[key] = Sample(previous.scan, engine, previous.engine_label,
+                                     previous.path, monotonic(), active=False)
         else:
-            self._rows.pop(key, None)
+            return
         self._dirty = True
 
     def forget(self, job: int) -> None:
@@ -69,14 +97,23 @@ class CurrentFiles(QDialog):
         self._dirty = True
 
     def refresh(self) -> None:
-        if not self._dirty:
-            return
-        self._dirty = False
-        self.table.setRowCount(len(self._rows))
-        for row, ((_, pid), (scan, engine, path)) in enumerate(self._rows.items()):
-            for col, value in enumerate((scan, engine, str(pid), path)):
-                self.table.setItem(row, col, QTableWidgetItem(value))
-        self.empty.setVisible(not self._rows)
+        if self._dirty:
+            self._dirty = False
+            self.table.setRowCount(len(self._rows))
+            for row, ((_, pid), sample) in enumerate(self._rows.items()):
+                state = tr("Scanning sample") if sample.active else tr("Last checked file")
+                for col, value in enumerate((sample.scan, sample.engine_label, str(pid), sample.path, state, "")):
+                    item = self.table.item(row, col)
+                    if item is None:
+                        item = QTableWidgetItem()
+                        self.table.setItem(row, col, item)
+                    item.setText(value)
+                    if col == 3:
+                        item.setToolTip(f"<qt>{escape(value)}</qt>")
+            self.empty.setVisible(not self._rows)
+        now = monotonic()
+        for row, sample in enumerate(self._rows.values()):
+            self.table.item(row, 5).setText(elapsed(max(0, int(now - sample.changed))))
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
