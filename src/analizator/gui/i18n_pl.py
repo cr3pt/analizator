@@ -402,6 +402,20 @@ PL: dict[str, str] = {
     "Rescan memory dump...": "Skanuj zrzut pamięci od początku...",
     "RESCAN_CONFIRM": "Rozpocząć skan od początku dla {path}? Program wyzeruje postęp dla tych ustawień. "
                       "Poprzednie wyniki pozostaną w sprawie i mogą się powtórzyć.",
+    "Inspect PDFs in this archive…": "Sprawdź PDF-y w tym archiwum…",
+    "Open an image and select an archive in its file tree.":
+        "Otwórz obraz i wybierz archiwum w drzewie plików.",
+    "The open partition does not match the selected archive.":
+        "Otwarta partycja nie odpowiada lokalizacji wybranego archiwum.",
+    "In-image archive limit: 128 MiB.": "Limit rozmiaru archiwum w obrazie: 128 MiB.",
+    "{n} checked": "Sprawdzono: {n}",
+    "Optional scanners (installed rules only, no download):":
+        "Opcjonalne skanery (tylko zainstalowane reguły, bez pobierania):",
+    "Optional scanners": "Opcjonalne skanery",
+    "Scanner unavailable": "Skaner niedostępny",
+    "Scanner failed": "Błąd skanera",
+    "Partial scan": "Skan częściowy",
+    "Copy report": "Kopiuj raport",
     "Inspect PDFs in an archive...": "Sprawdź PDF-y w archiwum...",
     "Select a ZIP or TAR archive": "Wybierz archiwum ZIP lub TAR",
     "Select": "Wybierz",

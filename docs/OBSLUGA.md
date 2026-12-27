@@ -177,6 +177,23 @@ w JSON. Wybierz wpisy przez powtarzane `--member N` i podaj
 `--expect-sha256 HASH` z inwentarza. Bez tych opcji polecenie sprawdza
 dostępne dokumenty w granicach tych samych limitów.
 
+Na otwartym obrazie kliknij prawym przyciskiem archiwum w drzewie **Pliki**
+i wybierz **Sprawdź PDF-y w tym archiwum…**. Nie eksportuje to ani
+archiwum, ani dokumentów. Skaner czyta ZIP lub nieskompresowany TAR (do
+128 MiB) do pamięci procesu w piaskownicy, z bieżącej partycji, woluminu
+i migawki. Ten tryb działa na żądanie, nie przy każdym skanie obrazu.
+
+W oknie wyboru możesz włączyć **YARA** i **ClamAV**. Używają zainstalowanych
+reguł, niczego nie pobierają i nie wysyłają. Raport odróżnia wykonany
+skan silnikiem od błędu i braku silnika lub reguł. Błąd jednego silnika nie
+usuwa analizy struktury ani wyników drugiego. ClamAV może użyć prywatnej
+przestrzeni roboczej w RAM; nie przełącza się na pliki tymczasowe na dysku.
+
+Odpowiednik CLI: `analizator archive-pdf-image obraz.E01 --partition 9
+--path /katalog/archiwum.zip --list`. Następnie zamiast `--list` podaj
+`--member N --expect-sha256 HASH` z inwentarza oraz opcjonalne `--yara`
+i `--clamav`. W obu wywołaniach zachowaj tę samą partycję i widok.
+
 ### Filtrowanie artefaktów i alertów
 
 Nad tabelami **Artefakty** i **ALERTS** możesz połączyć wyszukiwanie tekstowe,

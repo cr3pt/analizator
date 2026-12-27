@@ -1,17 +1,20 @@
 """Entrypoint and private-process tests for the archive inspection GUI."""
 import json
 import sys
+from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QDialog, QLabel, QPlainTextEdit
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMenu, QPlainTextEdit
 
 from analizator.gui import archive_pdf
 from analizator.gui.app import MainWindow
 from analizator.gui.archive_pdf import ArchiveMembers
-from analizator.gui.jobs import Job
+from analizator.gui.i18n import tr
+from analizator.gui.jobs import SECRET_VAR, Job, Unlock
+from analizator.gui.model import Row
 
 _DIGEST = "b" * 64
 
@@ -103,3 +106,88 @@ def test_private_runner_does_not_log_child_output(qtbot):
     assert status == 0
     assert json.loads(stdout) == {"sample": 1}
     assert win.log.toPlainText() == "" and not win.diagnostic_log.lines
+
+
+@pytest.mark.parametrize(("view", "extra"), [
+    ("apfs-snapshot", ("--volume", "2", "--snapshot", "apfs-snapshot")),
+    (("vss", 3), ("--shadow", "3")),
+])
+def test_image_tree_context_action_uses_exact_volume_and_private_unlock(qtbot, monkeypatch, tmp_path, view, extra):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.resize(1400, 800)
+    win.central.setCurrentWidget(win.tabs)
+    win.tabs.setCurrentWidget(win.files)
+    win.show()
+    image = str(tmp_path / "device.E01")
+    path = "/home/some archive (renamed).bin"
+    secret = "test-fixture-credential-not-for-argv"
+    assert win.case is None
+    win.image = image
+    with QSignalBlocker(win.parts), QSignalBlocker(win.volume), QSignalBlocker(win.snapshot):
+        win.parts.addItem("Second partition", 2)
+        win.volume.setValue(2 if isinstance(view, str) else 0)
+        win.snapshot.addItem("Snapshot", view)
+        win.snapshot.setCurrentIndex(win.snapshot.count() - 1)
+    win._session_recovery[2] = Unlock("recovery", secret, "authorized test")
+    rows = [
+        Row("archive.bin", path, "file", 250, "", "", 1),
+        Row("deleted.zip", "/deleted.zip", "file", 250, "", "deleted", 2),
+        Row("symlink.zip", "/symlink.zip", "symlink", 250, "", "symlink", 3),
+        Row("folder.zip", "/folder.zip", "dir", 250, "", "", 4),
+    ]
+    session = SimpleNamespace(partition_index=2, tz=None, fs_type="ntfs", fs=object(), children=lambda _p: rows,
+                              close=lambda: None)
+    win.session = win.files.session = session
+    win.files._populate(None, "/")
+    jobs, reports, availability = [], [], []
+
+    def select_member():
+        dialog = win.findChild(ArchiveMembers)
+        assert not any(check.isChecked() for check in dialog.engines.values())
+        dialog.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+        dialog.engines["yara"].setChecked(True)
+        dialog.engines["clamav"].setChecked(True)
+        qtbot.mouseClick(dialog.inspect, Qt.MouseButton.LeftButton)
+
+    def run(_parent, job):
+        jobs.append(job)
+        if "--list" in job.args:
+            QTimer.singleShot(0, select_member)
+            return 0, json.dumps(_inventory())
+        return 0, json.dumps({
+            **_inventory("analysed"),
+            "engines": {"yara": {"status": "complete", "checked": 1}, "clamav": {"status": "unavailable", "checked": 0}},
+            "results": [{"index": 4, "name": "sample.pdf", "size": 20, "sha256": "c" * 64, "version": "1.7",
+                         "objects": 1, "indicators": ["YARA: sample match"], "warnings": ["ClamAV not installed"]}],
+        })
+
+    def select_action():
+        menu = QApplication.activePopupWidget()
+        assert isinstance(menu, QMenu)
+        action = next((a for a in menu.actions() if a.text() == tr("Inspect PDFs in this archive…")), None)
+        availability.append(action is not None)
+        menu.close()
+        if action is not None:
+            action.trigger()
+
+    monkeypatch.setattr(archive_pdf, "_run_job", run)
+    monkeypatch.setattr(archive_pdf, "_show_report", lambda _parent, report: reports.append(report))
+
+    for i in range(len(rows)):
+        item = win.files.tree.topLevelItem(i)
+        pos = win.files.tree.visualItemRect(item).center()
+        with QSignalBlocker(win.files.tree):
+            QTimer.singleShot(0, select_action)
+            win.files._context_menu(pos)
+
+    expected = ("archive-pdf-image", image, "--partition", "2", *extra,
+                "--recovery-key-env", SECRET_VAR, "--legal-basis", "authorized test", "--path", path)
+    assert availability == [True, False, False, False]
+    assert [job.args for job in jobs] == [(*expected, "--list"),
+        (*expected, "--member", "4", "--expect-sha256", _DIGEST, "--yara", "--clamav")]
+    assert all(job.env == {SECRET_VAR: secret} and job.writes is None and secret not in repr(job) for job in jobs)
+    assert len(reports) == 1
+    assert path in reports[0] and "YARA: sample match" in reports[0] and "ClamAV not installed" in reports[0]
+    assert tr("{n} checked").format(n=1) in reports[0] and secret not in reports[0]
+    assert not win.diagnostic_log.lines and not win.log.toPlainText()

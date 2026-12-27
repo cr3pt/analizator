@@ -135,3 +135,116 @@ def add_parser(sub: Any) -> None:
     mode.add_argument("--member", type=int, action="append", help="inspect this inventory index (repeatable)")
     parser.add_argument("--expect-sha256", help="require this archive hash before inspecting selected entries")
     parser.set_defaults(func=command)
+
+    from analizator.unlock import add_arguments as unlock_arguments
+
+    image = sub.add_parser("archive-pdf-image", help="inspect PDF members of a ZIP or TAR inside an image, no export")
+    image.add_argument("image")
+    image.add_argument("--path", required=True, help="absolute file path inside the selected filesystem")
+    image.add_argument("--partition", type=int)
+    image.add_argument("--volume", type=int, default=0)
+    image.add_argument("--snapshot")
+    image.add_argument("--shadow", type=int)
+    mode = image.add_mutually_exclusive_group()
+    mode.add_argument("--list", action="store_true", help="list archive entries without analysing them")
+    mode.add_argument("--member", type=int, action="append", help="inspect this inventory index (repeatable)")
+    image.add_argument("--expect-sha256")
+    image.add_argument("--yara", action="store_true", help="also check selected PDFs using installed YARA rules")
+    image.add_argument("--clamav", action="store_true", help="also check selected PDFs using installed ClamAV signatures")
+    unlock_arguments(image)
+    image.set_defaults(func=command_image, tz=None)
+
+
+def _image_report(fs: Any, path: str, options: dict[str, Any], *,
+                  yara: bytes | None = None, clamav: dict[str, Any] | None = None) -> dict[str, Any]:
+    from analizator.worker.tasks.archive_pdf_image import MAX_IMAGE_ARCHIVE
+
+    collector = _Report(options["list_only"], options["selected"])
+    source: dict[str, Any] | None = None
+
+    def accept(row: Artifact) -> None:
+        nonlocal source
+        if row.module == spec.MODULE and row.kind == "source":
+            data = row.data
+            if (source is not None or row.source_path or set(data) != {"archive_sha256", "format", "size"}
+                    or data["format"] not in spec.FORMATS or type(data["archive_sha256"]) is not str
+                    or not spec.SHA256.fullmatch(data["archive_sha256"])
+                    or type(data["size"]) is not int or not 0 < data["size"] <= MAX_IMAGE_ARCHIVE
+                    or (options["expected"] is not None and options["expected"] != data["archive_sha256"])):
+                raise ProtocolError("invalid archive source identity")
+            source = dict(data)
+        elif source is None:
+            raise ProtocolError("archive worker did not report the source first")
+        else:
+            collector.feed(row)
+
+    worker_warnings = fs.inspect_archive_pdf(path, options, accept, yara=yara, clamav=clamav)
+    if worker_warnings or source is None:
+        raise ValueError("archive image worker did not confirm a complete read")
+    return collector.finish(source["format"], source["archive_sha256"])
+
+
+def _merge_engine(report: dict[str, Any], supplemental: dict[str, Any], name: str) -> dict[str, Any]:
+    initial = {result["index"]: result for result in report["results"]}
+    incoming = {result["index"]: result for result in supplemental["results"]}
+    if (supplemental["archive_sha256"] != report["archive_sha256"] or incoming.keys() != initial.keys()
+            or any(incoming[index]["sha256"] != record["sha256"] for index, record in initial.items())):
+        raise ValueError("scanner output does not match the previously inspected PDFs")
+    checked = 0
+    label = "YARA" if name == "yara" else "ClamAV"
+    for index, raw in incoming.items():
+        dest = initial[index]
+        dest["indicators"].extend(f"{label}: {detail}" for detail in raw["indicators"])
+        dest["warnings"].extend(f"{label}: {detail}" for detail in raw["warnings"])
+        checked += int(not raw["warnings"])
+    return {"status": "complete" if checked == len(initial) else "partial", "checked": checked}
+
+
+def command_image(args: argparse.Namespace) -> int:
+    from analizator.commands_fs import _clamav, _yara, opened
+    from analizator.fsbackend import WorkerFs
+    from analizator.rules.installed import use_lease
+    from analizator.worker.tasks.archive_pdf_image import validate
+
+    selection = args.member or []
+    options = {"list_only": args.list, "selected": selection, "expected": args.expect_sha256, "engine": None}
+    validate(options, args.path, None)
+    if not args.path.startswith("/") or getattr(args, "unsafe_no_sandbox", False):
+        raise ValueError("archive inspection requires an absolute path inside the image and sandboxed parsing")
+    names = [name for name in ("yara", "clamav") if getattr(args, name)]
+    if names and (args.list or not selection):
+        raise ValueError("select archive entries before requesting YARA or ClamAV")
+    with opened(args) as (_, fs, partition):
+        if not isinstance(fs, WorkerFs):
+            raise ValueError("archive inspection requires a sandboxed filesystem worker")
+        report = _image_report(fs, args.path, options)
+        report["source"] = {"image": os.path.basename(args.image), "path": args.path,
+                            "partition": partition.index, "volume": args.volume,
+                            "snapshot": args.snapshot, "shadow": args.shadow}
+        report["engines"] = {}
+        for name in names:
+            status = {"status": "unavailable", "checked": 0}
+            if report["results"]:
+                try:
+                    with use_lease("installed"):
+                        yara = _yara("installed") if name == "yara" else None
+                        clam = _clamav("installed", 32) if name == "clamav" else None
+                        if yara is None and clam is None:
+                            raise ValueError("no installed scanner resources")
+                        status["status"] = "failed"
+                        extra = _image_report(fs, args.path, {**options, "engine": name,
+                                              "expected": report["archive_sha256"],
+                                              "selected": [row["index"] for row in report["results"]]},
+                                              yara=yara[0] if yara else None, clamav=clam[0] if clam else None)
+                        status = _merge_engine(report, extra, name)
+                except (ImportError, OSError, RuntimeError, ValueError):
+                    report["status"] = "partial"
+                    report["warnings"].append(f"{name}: {status['status']}; static results kept")
+            else:
+                status["status"] = "not_run"
+            if status["status"] == "partial":
+                report["status"] = "partial"
+                report["warnings"].append(f"{name}: some PDF contents could not be checked")
+            report["engines"][name] = status
+    print(json.dumps(report, ensure_ascii=True, separators=(",", ":")))
+    return 0

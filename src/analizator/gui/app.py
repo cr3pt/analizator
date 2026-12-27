@@ -46,6 +46,7 @@ from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
 from analizator.gui import (
     actions,
+    archive_pdf,
     case_credentials,
     i18n,
     jobs,
@@ -138,6 +139,7 @@ class MainWindow(QMainWindow):
         self.files.export_requested.connect(self.export_files)
         self.files.hashlist_requested.connect(self.hash_list)
         self.files.search_requested.connect(self.search_contents)
+        self.files.archive_pdf_requested.connect(self.inspect_image_archive)
         self.artifacts = FilterTable(ARTIFACT_COLUMNS)
         self.artifacts.compact(("id", "module", "evtx_record_status", "attack", "tags", "timestamp_utc",
                                 "source_time", "source_time_utc", "source_zone_status"))
@@ -1029,6 +1031,21 @@ class MainWindow(QMainWindow):
         out = pick_save(self, tr("Export JSON"), "JSON (*.json)", f"artifact-{row['id']}.json")
         if out:
             self.run(jobs.artifact_job(str(self.case.dir), row["id"], out, self.examiner))
+
+    def inspect_image_archive(self, path: str) -> None:
+        target = self.target()
+        if (self.session is None or self.session.fs is None or self.files.session is not self.session
+                or target is None):
+            self._error(tr("Open an image and select an archive in its file tree."))
+            return
+        if target.partition is not None and self.session.partition_index != target.partition:
+            self._error(tr("The open partition does not match the selected archive."))
+            return
+        self._job_depth += 1
+        try:
+            archive_pdf.inspect_image(self, target, path)
+        finally:
+            self._job_depth -= 1
 
     def search_contents(self, text: str) -> None:
         target = self.target()

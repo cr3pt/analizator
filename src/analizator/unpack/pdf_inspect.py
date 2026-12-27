@@ -52,7 +52,8 @@ def _entries(fh: IO[bytes], fmt: str) -> Iterator[tuple[str, int | None, str, Ca
 
 
 def inspect(fh: IO[bytes], fmt: str, list_only: bool, selected: list[int],
-            send: Callable[[Artifact], None]) -> None:
+            send: Callable[[Artifact], None], *,
+            scanner: Callable[[bytes, str], tuple[list[str], list[str]]] | None = None) -> None:
     """List metadata or inspect selected entries without filesystem extraction or rendering."""
     import zipfile
     import zlib
@@ -106,8 +107,14 @@ def inspect(fh: IO[bytes], fmt: str, list_only: bool, selected: list[int],
                                             if len(payload) != size:
                                                 data["status"] = "read_error"
                                             else:
+                                                if scanner is None:
+                                                    detail = inspect_structure(payload)
+                                                else:
+                                                    indicators, warnings = scanner(payload, name[:512])
+                                                    detail = {"version": "?", "objects": 0, "indicators": indicators,
+                                                              "warnings": warnings}
                                                 data.update(status="analysed", sha256=hashlib.sha256(payload).hexdigest(),
-                                                            **inspect_structure(payload))
+                                                            **detail)
                                         finally:
                                             del payload
                         except (OSError, EOFError, ValueError, RuntimeError, zipfile.BadZipFile, zlib.error):

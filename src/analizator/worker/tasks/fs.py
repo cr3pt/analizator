@@ -27,7 +27,7 @@ __all__ = ["SIMPLE", "scan_artifacts"]
 
 OPS = frozenset({"windows_records", "probe", "index", "history", "browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
                  "snapshots", "bitlocker", "export", "dump", "serve",
-                 "shadows"})
+                 "shadows", "archive_pdf"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -42,7 +42,7 @@ _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
          "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed",
-         "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume"}
+         "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume", "archive_pdf"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -149,6 +149,12 @@ def validate(params: Any) -> dict[str, Any]:
     if p["op"] == "windows_records" and (type(p["query"]) is not str or len(p["query"]) > 1024
                                           or p["plugin"] not in ("literal", "regex")):
         raise TaskParamsError("invalid record search")
+    if p["op"] == "archive_pdf" or "archive_pdf" in p:
+        from analizator.worker.tasks.archive_pdf_image import validate as validate_archive_pdf
+
+        if p["op"] != "archive_pdf":
+            raise TaskParamsError("archive PDF options require the archive_pdf operation")
+        validate_archive_pdf(p.get("archive_pdf"), p["path"], p["clamav"])
     if p["op"] == "preview":
         from analizator.preview.run import check_params
 
@@ -176,7 +182,8 @@ def validate(params: Any) -> dict[str, Any]:
     if type(dets) is not list or any(d not in DETECTORS for d in dets) or len(set(dets)) != len(dets):
         raise TaskParamsError(f"detectors must be a subset of {sorted(DETECTORS)}")
     try:
-        p["clamav"] = validate_clamav(p["clamav"], "clamav" in dets)
+        archive_clamav = p["op"] == "archive_pdf" and p["archive_pdf"]["engine"] == "clamav"
+        p["clamav"] = validate_clamav(p["clamav"], "clamav" in dets or archive_clamav)
     except ValueError as exc:
         raise TaskParamsError(str(exc)) from exc
     return p
@@ -496,6 +503,10 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
 
         for record in browse(fs, p["path"], p["query"], p["plugin"] == "regex", p["max_hits"], errors):
             ch.artifact(record)
+    elif p["op"] == "archive_pdf":
+        from analizator.worker.tasks.archive_pdf_image import run as inspect_archive_pdf
+
+        inspect_archive_pdf(fs, p["path"], p["archive_pdf"], p["clamav"], ch.artifact)
     elif p["op"] == "preview":
         from analizator.preview.run import run_preview
 
