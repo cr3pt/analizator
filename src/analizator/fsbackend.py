@@ -517,7 +517,7 @@ class WorkerFs:
                     begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
                     priority: tuple[str, bytes] | None, *, read_lock: Any = None,
                     observe: Callable[[int, dict[str, Any]], None] | None = None,
-                    preview: ArtifactSink | None = None) -> None:
+                    preview: Callable[[Artifact], Artifact | None] | None = None) -> None:
         from analizator.diagnostics import event
         from analizator.parallel_scan_groups import run
 
@@ -544,7 +544,7 @@ class WorkerFs:
                    begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
                    yara_rules: bytes | None, clamav: dict[str, Any] | None, priority: tuple[str, bytes] | None, *,
                    observe: Callable[[int, dict[str, Any]], None] | None = None,
-                    preview: ArtifactSink | None = None) -> None:
+                    preview: Callable[[Artifact], Artifact | None] | None = None) -> None:
         from analizator.parallel_scan_groups import run
 
         read_lock = Lock()
@@ -575,7 +575,7 @@ class WorkerFs:
     def scan_parallel(self, detector: str, config: Plan, sink: ArtifactSink,
                       yara_rules: bytes | None, clamav: dict[str, Any] | None,
                       on_progress: ProgressSink, priority: tuple[str, bytes] | None, *, read_lock: Any = None,
-                      preview: ArtifactSink | None = None) -> list[str]:
+                      preview: Callable[[Artifact], Artifact | None] | None = None) -> list[str]:
         from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs
         from analizator.detect.yara_scan import RULES_FILE, Coverage, validate_coverage
         from analizator.diagnostics import event

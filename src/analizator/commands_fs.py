@@ -515,9 +515,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 def sink(art: Artifact) -> None:
                     if art.module == "windows.evtx" and art.kind == "evtx_event":
                         art = replace(art, data={**art.data, "scan_source": source_id, "scan_origin": scan_origin})
-                    job.stage(art)
                     if preview_here and preview is not None:
-                        preview(art)
+                        art = preview(art)
+                    job.stage(art)
                     counts[name] += 1
                     severity[str(art.data.get("severity", "-"))] += 1
                     tick(name)

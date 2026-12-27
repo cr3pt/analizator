@@ -71,9 +71,10 @@ class Checkpoint:
 
     def stage(self, art: Artifact) -> None:
         art = art.normalized_time()
-        self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?)",
+        self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?,?)",
                         (art.module, art.kind, art.source_path, art.timestamp_ns,
-                         json.dumps(art.data, sort_keys=True), json.dumps(list(art.attack))))
+                         json.dumps(art.data, sort_keys=True), json.dumps(list(art.attack)),
+                         getattr(art, "review_key", None)))
 
     def memory_input(self) -> bytes:
         rows = self.db.execute("SELECT kind,value,n,phys FROM scan_tally WHERE job=? ORDER BY rowid", (self.key,))

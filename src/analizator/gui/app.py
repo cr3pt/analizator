@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import shlex
+import sqlite3
 import sys
 from collections.abc import Callable
 from contextlib import suppress
@@ -20,8 +21,11 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
+    QDialogButtonBox,
     QDockWidget,
     QHBoxLayout,
+    QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
@@ -31,6 +35,7 @@ from PySide6.QtWidgets import (
     QStyle,
     QTabWidget,
     QToolButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -81,6 +86,7 @@ from analizator.gui.filter_popup import evidence_tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.index_view import IndexView
 from analizator.gui.live_hits import LiveHitView
+from analizator.gui.live_review_dialog import LiveReviewDialog
 from analizator.gui.mail_tab import MailTab
 from analizator.gui.memory_model import dump_paths
 from analizator.gui.memory_tab import MemoryTab
@@ -93,6 +99,7 @@ from analizator.gui.scan_progress import ScanProgressWindow
 from analizator.gui.tables import FilterTable
 from analizator.imageio import sniff
 from analizator.isolated import media_digests
+from analizator.live_review import Review, list_reviews, save_review
 
 ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module"), ("kind", "Kind"),
                     ("evtx_record_status", "EVTX record status"), ("path", "Path"), ("time", "Time"),
@@ -134,6 +141,12 @@ class MainWindow(QMainWindow):
         export = QPushButton(tr("Export JSON"))
         export.clicked.connect(self.export_artifact)
         self.artifacts.toolbar.addWidget(export)
+        marked = QPushButton(tr("Export marked…"))
+        marked.clicked.connect(self.export_marked)
+        self.artifacts.toolbar.addWidget(marked)
+        drafts = QPushButton(tr("Review drafts…"))
+        drafts.clicked.connect(self.review_drafts)
+        self.artifacts.toolbar.addWidget(drafts)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(20000)
@@ -142,7 +155,8 @@ class MainWindow(QMainWindow):
         for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.diagnostic_log, "Log")):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
-        self.live_hits = LiveHitView(self.artifacts, self.ct.alerts)
+        self.live_hits = LiveHitView(self.artifacts, self.ct.alerts, self.review_hit)
+        self.review_windows: dict[tuple[Path, str], LiveReviewDialog] = {}
         self.documents = Documents(self)
         self.mail = MailTab(self)  # tab shown only when mail stores are found (T-055c)
         self.memory = MemoryTab(self)  # tab shown only when the case has memory dumps (T-059d)
@@ -1060,6 +1074,113 @@ class MainWindow(QMainWindow):
 
         return convert_image(self, out, whole)
 
+    def _apply_live_review(self) -> None:
+        if self.case is None or self.scanning:
+            return
+        try:
+            if list_reviews(self.case.dir):
+                self.run(jobs.live_review_job(str(self.case.dir), self.examiner))
+        except (*ERRORS, sqlite3.Error) as exc:
+            self._error(str(exc))
+
+    def export_marked(self) -> None:
+        if not self.case:
+            return
+        if self.scanning:
+            self._error(tr("Wait for the scan to finish before exporting marked artifacts."))
+            return
+        self._apply_live_review()
+        out = pick_save(self, tr("Export marked artifacts"), "JSON (*.json)",
+                        str(self.case.dir / "marked-artifacts.json"))
+        if out:
+            self.run(jobs.marked_export_job(str(self.case.dir), self.examiner, out))
+
+    def review_hit(self, row: dict, *, allow_file: bool = True) -> None:
+        case = self.case
+        if case is None:
+            return
+        try:
+            before = case.db_path.stat()
+            key = row["review_key"]
+            draft = next(iter(list_reviews(case.dir, key)), None)
+            if draft is None:
+                draft = Review(key, row["path"], row["kind"], "", False, False, self.examiner)
+        except (*ERRORS, sqlite3.Error) as exc:
+            self._error(str(exc))
+            return
+        target = self.scan_job.job.scan_target if self.scan_job is not None else None
+        path = row["path"]
+
+        def show_file() -> bool:
+            return (self.case is case and self.target() == target
+                    and (self.files.open_window(path) or self.show_file(path)))
+
+        safe_path = (allow_file and self.scanning and target is not None and self.scan_case == case.dir
+                     and self.target() == target and path.startswith("/") and not path.endswith("…")
+                     and "\\u" not in path and row.get("module") not in
+                     {"windows.evtx", "detect.evtx_rules", "detect.external"})
+        binding = (case.dir, draft.key)
+        if previous := self.review_windows.get(binding):
+            previous.raise_()
+            previous.activateWindow()
+            return
+        dialog = LiveReviewDialog(row, draft, self, show_file=show_file if safe_path else None)
+        self.review_windows[binding] = dialog
+
+        def finish(accepted: int) -> None:
+            self.review_windows.pop(binding, None)
+            dialog.deleteLater()
+            if accepted != QDialog.DialogCode.Accepted:
+                return
+            result = dialog.result_draft()
+            try:
+                now = case.db_path.stat()
+                if self.case is not case or (before.st_dev, before.st_ino) != (now.st_dev, now.st_ino):
+                    raise ValueError(tr("The case changed. The note was not saved."))
+                save_review(case.dir, result)
+            except (*ERRORS, sqlite3.Error) as exc:
+                self._error(str(exc))
+                return
+            labels = [tr(name) for name, enabled in (("Your note", bool(result.note.strip())),
+                                                     ("Important", result.important), ("For export", result.export))
+                      if enabled]
+            self.live_hits.marked(row, labels)
+            if not self.scanning:
+                self._apply_live_review()
+                self.ct.refresh()
+
+        dialog.finished.connect(finish)
+        dialog.show()
+
+    def review_drafts(self) -> None:
+        if not self.case:
+            return
+        if not self.scanning:
+            self._apply_live_review()
+            self.ct.refresh()
+        try:
+            drafts = list_reviews(self.case.dir)
+        except (*ERRORS, sqlite3.Error) as exc:
+            self._error(str(exc))
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("Review drafts…"))
+        dialog.resize(720, 340)
+        box = QVBoxLayout(dialog)
+        box.addWidget(label(tr("Drafts without a saved result are kept here, even after cancellation.")))
+        listing = QListWidget(dialog)
+        for draft in drafts:
+            listing.addItem(printable(f"{draft.kind} · {draft.path}"))
+        box.addWidget(listing)
+        listing.itemDoubleClicked.connect(lambda item: self.review_hit(
+            {"review_key": drafts[listing.row(item)].key, "path": drafts[listing.row(item)].path,
+             "kind": drafts[listing.row(item)].kind, "detail": "{}"}, allow_file=False))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dialog.reject)
+        box.addWidget(buttons)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.show()
+
     def show_scan_progress(self) -> None:
         self.scan_progress.open_window()
 
@@ -1126,6 +1247,8 @@ class MainWindow(QMainWindow):
             return
         same_case = self.case is not None and self.case.dir == self.scan_case
         if same_case:
+            if bg.job.args[:1] == ("scan",):
+                self._apply_live_review()
             self.ct.refresh()
             known_view.refresh(self)  # a scan with a hash database records known files
         self._update_actions()

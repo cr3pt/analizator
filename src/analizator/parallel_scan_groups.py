@@ -16,7 +16,7 @@ QUEUE_LIMIT = 4
 
 def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], ProgressSink],
         on_result: Callable[[list[str]], None], *, observe: Callable[[int, dict[str, Any]], None] | None = None,
-        preview: ArtifactSink | None = None, preview_groups: int | None = None) -> None:
+        preview: Callable[[Artifact], Artifact | None] | None = None, preview_groups: int | None = None) -> None:
     """Finish output in scan order; cancel siblings on error; leave case writes with the caller."""
     if len(groups) < 2:
         raise ValueError("parallel scan requires at least two groups")
@@ -53,7 +53,7 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
 
         def artifact(a: Artifact) -> None:
             if preview is not None and (preview_groups is None or index < preview_groups):
-                preview(a)
+                a = preview(a) or a
             emit("artifact", a)
 
         with control.track():

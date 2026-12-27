@@ -4,6 +4,7 @@ import argparse
 import re
 import sqlite3
 import stat
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -251,6 +252,73 @@ def cmd_tag(a: argparse.Namespace) -> int:
         case.close()
 
 
+
+def cmd_apply_live_review(a: argparse.Namespace) -> int:
+    from analizator.live_review import FOR_EXPORT, IMPORTANT, list_reviews, remove_applied
+
+    case = _open(a)
+    try:
+        applied = waiting = 0
+        for draft in list_reviews(case.dir):
+            row = case.db._db.execute("SELECT id FROM artifacts WHERE review_key=?", (draft.key,)).fetchone()
+            if row is None:
+                waiting += 1
+                continue
+            target = str(row[0])
+            tags = [name for name, enabled in ((IMPORTANT, draft.important), (FOR_EXPORT, draft.export)) if enabled]
+            with case.db._db:
+                # The note and tag links share one commit. Replaying a draft after interruption
+                # does not duplicate its note. Never match on an image path or display text.
+                if draft.note:
+                    body = _text(draft.note, "note", TEXT_MAX)
+                    case.db._db.execute(
+                        "INSERT INTO notes(target_type,target,body,author,created_ns,limitations)"
+                        " SELECT 'artifact',?,?,?,?,NULL WHERE NOT EXISTS (SELECT 1 FROM notes"
+                        " WHERE target_type='artifact' AND target=? AND body=? AND author=? AND limitations IS NULL)",
+                        (target, body, draft.author, time.time_ns(), target, body, draft.author))
+                for name in tags:
+                    case.db._db.execute("INSERT OR IGNORE INTO tags(name) VALUES(?)", (name,))
+                    case.db._db.execute("INSERT OR IGNORE INTO tag_links"
+                                        " SELECT id,'artifact',? FROM tags WHERE name=?", (target, name))
+            case.audit.append(case.examiner, "live_review_applied", f"artifact:{target}",
+                              details={"note": bool(draft.note), "tags": tags, "author": draft.author})
+            remove_applied(case.dir, draft)
+            applied += 1
+        print(f"applied={applied} waiting={waiting}")
+        return EXIT_OK
+    finally:
+        case.close()
+
+
+def cmd_export_marked(a: argparse.Namespace) -> int:
+    import json
+
+    from analizator.live_review import FOR_EXPORT
+    from analizator.private_output import check_destination, private_opener
+
+    case = _open(a)
+    try:
+        ids = [row[0] for row in case.db._db.execute(
+            "SELECT a.id FROM artifacts a JOIN tag_links l ON l.target=CAST(a.id AS TEXT)"
+            " JOIN tags t ON t.id=l.tag_id WHERE l.target_type='artifact' AND t.name=? ORDER BY a.id",
+            (FOR_EXPORT,))]
+        if not ids:
+            raise ValueError("No saved artifacts marked for export")
+        check_destination(a.out)
+        with open(a.out, "x", encoding="utf-8", opener=private_opener) as stream:
+            stream.write('{"schema_version":1,"scope":"marked_artifacts","artifacts":[\n')
+            for index, ident in enumerate(ids):
+                if index:
+                    stream.write(",\n")
+                stream.write(json.dumps(case.db.artifact(ident), ensure_ascii=True))
+            stream.write("\n]}\n")
+        case.audit.append(case.examiner, "marked_artifacts_export", "artifact",
+                          details={"path": str(Path(a.out).absolute()), "count": len(ids)})
+        print(f"exported={len(ids)}")
+        return EXIT_OK
+    finally:
+        case.close()
+
 def cmd_bookmark(a: argparse.Namespace) -> int:
     case = _open(a)
     try:
@@ -342,6 +410,12 @@ def add_parsers(sub: Any, case: argparse.ArgumentParser) -> None:
     match.add_argument("--evidence", required=True, type=int, metavar="ID")
     match.add_argument("--hashdb", required=True, metavar="FILE")
     match.set_defaults(func=cmd_match_ad1)
+
+    review = sub.add_parser("apply-live-review", parents=[case], help="attach saved scan review drafts to exact results")
+    review.set_defaults(func=cmd_apply_live_review)
+    marked = sub.add_parser("export-marked", parents=[case], help="export saved artifacts marked for export")
+    marked.add_argument("--out", required=True)
+    marked.set_defaults(func=cmd_export_marked)
 
     no = sub.add_parser("note", parents=[case], help="attach a note to an artifact, file or evidence")
     target_opts(no)

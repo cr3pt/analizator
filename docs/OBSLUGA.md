@@ -137,6 +137,18 @@ Po zakończeniu skanu podgląd znika, a zakładki wczytują wyniki z bazy sprawy
 Po anulowaniu w bazie pozostają wyłącznie wyniki z zapisanych punktów
 kontrolnych; nie każde trafienie z podglądu musiało już zostać zapisane.
 
+Dwuklik trafienia lub **Szczegóły i notatka** otwiera podgląd wybranych
+pól artefaktu. Z tego okna można podejrzeć plik, jeśli nadal jest otwarte
+to samo źródło i aplikacja może odczytać tę ścieżkę. Dodaj notatkę, zaznacz
+**Ważne** lub **Do eksportu** i zapisz. Szkic jest zapisywany w katalogu
+sprawy od razu; po skanie jest przypisywany wyłącznie do dokładnie tego
+artefaktu, jeśli znalazł się w bazie. Jeśli przerwiesz skan przed zapisem
+artefaktu, notatkę znajdziesz w **Artefakty → Szkice notatek…**, ale szkic
+nie jest dowodem ani nie zostaje przypisany na podstawie samej ścieżki.
+Przycisk **Eksportuj oznaczone…** zapisuje do nowego JSON-a tylko zapisane
+artefakty z oznaczeniem **Do eksportu**. Eksport zawiera pełne dane tych
+artefaktów; nie zawiera treści notatek.
+
 ### Skanowanie wstępne z NSRL
 
 W oknie **Skanuj** wybierz bazę skrótów (np. zainstalowaną NSRL) i zaznacz
