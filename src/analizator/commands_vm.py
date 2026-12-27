@@ -1,8 +1,12 @@
 """Read one allocated file from an exact volume; send bytes only to the VM."""
+import argparse
 import hashlib
 import json
+import secrets
+from contextlib import suppress
+from pathlib import Path
 
-from analizator.vm import host, protocol
+from analizator.vm import history, host, protocol
 
 
 def command(args) -> int:
@@ -40,7 +44,22 @@ def command(args) -> int:
         del parts
     if expected and hashlib.sha256(payload).hexdigest() != expected:
         raise ValueError("sample differs from the original ClamAV hit; not sent to VM")
-    result = host.analyse(payload, root)
+    folder = Path(args.case) if getattr(args, "case", None) else None
+    attempt = getattr(args, "attempt_id", None) or secrets.token_hex(16)
+    if folder is not None:
+        history.start(folder, attempt, image=Path(args.image).name, path=path,
+                      digest=hashlib.sha256(payload).hexdigest(), partition=partition.index,
+                      volume=args.volume, snapshot=args.snapshot, shadow=args.shadow)
+    try:
+        result = host.analyse(payload, root)
+    except (OSError, RuntimeError, ValueError, KeyboardInterrupt) as exc:
+        if folder is not None:
+            with suppress(OSError, ValueError):
+                history.finish(folder, attempt, "cancelled" if isinstance(exc, KeyboardInterrupt) else "failed")
+        raise
+    if folder is not None:
+        state = "complete" if all(r["status"] == "complete" for r in result["engines"].values()) else "partial"
+        history.finish(folder, attempt, state, result)
     print(json.dumps({**result, "partition": partition.index}, ensure_ascii=True, separators=(",", ":")))
     return 0
 
@@ -56,5 +75,7 @@ def add_parser(sub):
     parser.add_argument("--snapshot")
     parser.add_argument("--shadow", type=int)
     parser.add_argument("--expect-sha256")
+    parser.add_argument("--case", help="save result privately in this existing case")
+    parser.add_argument("--attempt-id", help=argparse.SUPPRESS)
     add_arguments(parser)
     parser.set_defaults(func=command, tz=None)

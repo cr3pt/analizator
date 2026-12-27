@@ -137,3 +137,46 @@ def test_cli_binds_the_exact_sample_and_ever_only_passes_bytes(tmp_path, monkeyp
     assert commands_vm.command(args) == 0
     assert calls == [(content, tmp_path)]
     assert json.loads(capsys.readouterr().out)["partition"] == 9
+
+
+def test_private_history_retains_known_and_unconfirmed_attempts(tmp_path):
+    import os
+
+    from analizator.vm import history
+
+    case = tmp_path / "example.noindex"
+    case.mkdir()
+    (case / "case.db").touch()
+    assert history.rows(case) == []
+    a, b = "a" * 32, "b" * 32
+    args = {"image": "image.E01", "path": "/test.zip", "digest": "1" * 64, "partition": 9,
+            "volume": 0, "snapshot": None, "shadow": 2}
+    history.start(case, a, **args)
+    history.start(case, b, **args)
+    assert history.rows(case)[0]["status"] == "pending"
+    history.finish(case, a, "complete", report(b"sample"))
+    history.finish(case, a, "cancelled")  # late cancel cannot replace a finished report
+    history.finish(case, b, "cancelled")
+    assert {row["status"] for row in history.rows(case)} == {"complete", "cancelled"}
+    assert history.result(case, a) == report(b"sample")
+    assert history.result(case, b) is None
+    if os.name == "posix":
+        assert (case / history.NAME).stat().st_mode & 0o077 == 0
+
+
+def test_vm_history_tab_loads_result_without_image(tmp_path, qtbot):
+    pytest.importorskip("PySide6")
+    from analizator.gui.vm_scan import HistoryTab
+    from analizator.vm import history
+
+    case = tmp_path / "one.noindex"
+    case.mkdir()
+    (case / "case.db").touch()
+    history.start(case, "a" * 32, image="image.E01", path="/file.pdf", digest="1" * 64,
+                  partition=9, volume=0, snapshot=None, shadow=None)
+    tab = HistoryTab()
+    qtbot.addWidget(tab)
+    tab.refresh(case, None)
+    assert tab.all_rows[0]["state"] == "Brak potwierdzonego wyniku"
+    tab.refresh(None, None)
+    assert not tab.all_rows

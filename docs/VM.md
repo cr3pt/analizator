@@ -32,8 +32,14 @@ instaluje ani nie pobiera obrazu gościa automatycznie.
    przekroczenie limitu ClamAV nie są podejrzanymi plikami. Kolejka nie
    rusza sama; zaznaczone pozycje można uruchomić razem. Każda próbka
    jest weryfikowana SHA-256 z momentu trafienia. Starsze wpisy bez tej
-   metryki wymagają ponownego skanu. Raporty są do podglądu i kopiowania,
-   ale prototyp nie zapisuje ich automatycznie w bazie sprawy.
+   metryki wymagają ponownego skanu. Osobna zakładka **VM** pokazuje
+   ostatnie 2000 prób w otwartej sprawie, również bez podłączonego obrazu.
+   Prywatny plik `vm-history.db` przechowuje metadane, wyniki i stany, bez
+   treści dokumentu, kluczy i danych z innych spraw. Dwuklik pokazuje raport
+   z zakresem dowodu oraz stanem poszczególnych silników. Przerwanie nie
+   zamienia się w „brak trafień”; przy nagłej utracie procesu niepotwierdzona
+   próba pozostaje bez wyniku. Brak gotowej VM ani niespójny plik nie tworzy
+   wpisu sugerującego przesłanie próbki.
 
 ## Przygotowanie zaufanego środowiska do testu
 
@@ -71,7 +77,8 @@ Pierwsza próba tylko na znanym nieszkodliwym pliku z obrazu testowego:
 analizator vm-scan-image obraz.raw --path /test.zip
 ```
 
-Dla obrazu z tablicą partycji dodaj `--partition NUMER`. Brak helpera,
+Dla obrazu z tablicą partycji dodaj `--partition NUMER`. Z CLI można też
+wybrać istniejącą sprawę: `--case /sciezka/sprawa.noindex`. Brak helpera,
 brak plików gościa, niezgodne dane lub brak odpowiedzi mają dać błąd bez
 awaryjnego uruchomienia analizy poza VM. Następnie sprawdź raport PDF z
 URI, odmowę po zmianie oczekiwanej sumy oraz to, czy wybranie Anuluj

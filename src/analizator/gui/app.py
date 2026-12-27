@@ -162,6 +162,8 @@ class MainWindow(QMainWindow):
         for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.diagnostic_log, "Log")):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
+        self.vm_history = vm_scan.HistoryTab()
+        self.tabs.addTab(self.vm_history, "VM")
         vm_queue = QPushButton("Kolejka VM · ClamAV…")
         vm_queue.clicked.connect(self.inspect_clamav_queue)
         self.ct.alerts.toolbar.addWidget(vm_queue)
@@ -589,6 +591,7 @@ class MainWindow(QMainWindow):
             self.artifacts.set_rows([])
             self._error(str(exc))
         self.ct.alerts.refresh(self.artifacts.all_rows)
+        self.vm_history.refresh(self.case.dir if self.case else None, self.tz)
         index = self.tabs.indexOf(self.ct.alerts)
         count = len(self.ct.alerts.all_rows)
         self.tabs.setTabText(index, f"ALERTS ({count})" if count else "ALERTS")
@@ -1047,20 +1050,28 @@ class MainWindow(QMainWindow):
         return target
 
     def inspect_image_vm(self, path: str) -> None:
+        if self.case is None:
+            self._error("Otwórz sprawę, żeby zapisać historię analizy w VM.")
+            return
         if target := self._vm_target():
             self._job_depth += 1
             try:
-                vm_scan.inspect(self, target, path)
+                vm_scan.inspect(self, self.case.dir, target, path)
             finally:
                 self._job_depth -= 1
+                self.vm_history.refresh(self.case.dir if self.case else None, self.tz)
 
     def inspect_clamav_queue(self) -> None:
+        if self.case is None:
+            self._error("Otwórz sprawę, żeby odczytać kolejkę ClamAV.")
+            return
         if target := self._vm_target():
             self._job_depth += 1
             try:
-                vm_scan.queue(self, target, self.artifacts.all_rows)
+                vm_scan.queue(self, self.case.dir, target, self.artifacts.all_rows)
             finally:
                 self._job_depth -= 1
+                self.vm_history.refresh(self.case.dir if self.case else None, self.tz)
 
     def inspect_image_archive(self, path: str) -> None:
         target = self.target()
