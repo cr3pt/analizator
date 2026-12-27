@@ -196,6 +196,6 @@ Wyniki analizy i audyt nadal trafiają do sprawy. Pobieranie i sprawdzanie sygna
 Na macOS ARM64, Ubuntu 64-bit i Windows 64-bit Pro, Enterprise lub Education
 instalator domyślnie próbuje przygotować VM dla właściwego hypervisora.
 Budowa wymaga lokalnego Dockera oraz osobno zainstalowanych narzędzi
-wirtualizacji. Można pominąć krok przez `--without-vm` lub `-WithoutVm`;
+wirtualizacji. Na macOS polecamy OrbStack jako lokalny silnik Dockera. Można pominąć krok przez `--without-vm` lub `-WithoutVm`;
 bez sprawdzonej VM tryb izolowany jest niedostępny, bez powrotu do hosta.
 [Instrukcja, wymagania i granice obecnego prototypu](VM.md).

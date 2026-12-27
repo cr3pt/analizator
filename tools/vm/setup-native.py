@@ -28,7 +28,11 @@ def docker_local(endpoint: str, kind: str, home: Path, uid: int | None) -> bool:
         return endpoint in ("npipe:////./pipe/dockerDesktopLinuxEngine", "npipe:////./pipe/docker_engine")
     local = {"unix:///var/run/docker.sock"}
     if kind == "apple":
-        local.update((f"unix://{home}/.docker/run/docker.sock", f"unix://{home}/.colima/default/docker.sock"))
+        local.update((
+            f"unix://{home}/.orbstack/run/docker.sock",
+            f"unix://{home}/.docker/run/docker.sock",
+            f"unix://{home}/.colima/default/docker.sock",
+        ))
     elif uid is not None:
         local.add(f"unix:///run/user/{uid}/docker.sock")
     return endpoint in local
@@ -43,14 +47,26 @@ def local_docker(kind: str) -> tuple[list[str], str]:
         raise ValueError("VM setup requires a local Docker builder, without a remote override")
     docker = shutil.which("docker")
     if not docker:
+        if kind == "apple":
+            raise ValueError("brak polecenia docker; na macOS polecamy OrbStack z narzędziami Docker i Buildx")
         raise ValueError("install and start a local Docker engine with Buildx")
     context = capture(docker, "context", "show")
     endpoint = capture(docker, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}", context)
     uid = os.getuid() if os.name == "posix" else None
-    if not docker_local(endpoint, kind, Path.home(), uid):
-        raise ValueError("select a supported local Linux Docker engine")
+    home = Path.home()
+    if not docker_local(endpoint, kind, home, uid):
+        hint = " Na macOS polecamy OrbStack; obsługujemy też Docker Desktop i domyślną Colimę." if kind == "apple" else ""
+        raise ValueError(f"Nieobsługiwany kontekst Docker {context[:80]!r}. Wybierz lokalny silnik.{hint}")
     command = [docker, "--context", context]
-    if capture(*command, "info", "--format", "{{.OSType}}") != "linux":
+    orb = kind == "apple" and (context == "orbstack" or endpoint == f"unix://{home}/.orbstack/run/docker.sock")
+    try:
+        os_type = capture(*command, "info", "--format", "{{.OSType}}")
+    except (OSError, subprocess.SubprocessError) as exc:
+        if orb:
+            raise ValueError("OrbStack nie odpowiada. Uruchom aplikację OrbStack lub wpisz 'orb start', "
+                             "sprawdź 'docker --context orbstack info' i ponów budowę VM.") from exc
+        raise ValueError(f"Silnik Docker w kontekście {context[:80]!r} nie odpowiada. Uruchom go i ponów budowę VM.") from exc
+    if os_type != "linux":
         raise ValueError("the local Docker engine must build Linux containers")
     status = capture(*command, "buildx", "inspect", context)
     if not any(line.strip() == "Driver: docker" or

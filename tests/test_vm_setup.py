@@ -126,3 +126,37 @@ def test_pipe_exchange_variant():
     )
     with subprocess.Popen([host.sys.executable, "-c", child], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         assert json.loads(host._pipe_exchange(proc, payload, 5)) == {}
+
+
+def test_accepts_local_orbstack_and_explains_stopped_engine(monkeypatch, tmp_path):
+    setup = runpy.run_path(str(VM / "setup-native.py"))
+    socket = f"unix://{tmp_path}/.orbstack/run/docker.sock"
+    assert setup["docker_local"](socket, "apple", tmp_path, 501)
+    assert not setup["docker_local"]("ssh://orbstack.example", "apple", tmp_path, 501)
+    assert not setup["docker_local"]("unix:///different/.orbstack/run/docker.sock", "apple", tmp_path, 501)
+    assert not setup["docker_local"](socket, "kvm", tmp_path, 501)
+    monkeypatch.delenv("DOCKER_HOST", raising=False)
+    monkeypatch.delenv("BUILDX_BUILDER", raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr("shutil.which", lambda _: "/usr/local/bin/docker")
+
+    def capture(*args):
+        if "show" in args:
+            return "orbstack"
+        if "inspect" in args:
+            return socket if "context" in args else "Driver: docker"
+        return "linux"
+
+    detect = setup["local_docker"]
+    monkeypatch.setitem(detect.__globals__, "capture", capture)
+    command, context = detect("apple")
+    assert context == "orbstack" and command[-2:] == ["--context", "orbstack"]
+
+    def stopped(*args):
+        if "info" in args:
+            raise subprocess.CalledProcessError(1, args)
+        return capture(*args)
+
+    monkeypatch.setitem(detect.__globals__, "capture", stopped)
+    with pytest.raises(ValueError, match="orb start"):
+        detect("apple")
