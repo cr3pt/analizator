@@ -224,3 +224,30 @@ def test_workspace_identifies_open_image_partition_and_selection(monkeypatch):
         assert win.source.accessibleName() == tr("No volume open")
     finally:
         win.close()
+
+
+def test_file_search_toolbar_controls_share_height(qtbot):
+    from PySide6.QtWidgets import QPushButton
+
+    win = FilesView()
+    qtbot.addWidget(win)
+    win.resize(1100, 650)
+    win.show()
+    row = win.search_bar.layout()
+    controls = [row.itemAt(i).widget() for i in range(row.count())]
+    assert len(controls) == 5
+    assert isinstance(win.filters_button, QPushButton) and win.filters_button.isCheckable()
+
+    def aligned():
+        assert len({(control.y(), control.height()) for control in controls}) == 1
+
+    qtbot.waitUntil(aligned)
+    initial_height = win.filters_button.height()
+    font = win.search_bar.font()
+    font.setPointSize(max(10, font.pointSize()) + 8)
+    win.search_bar.setFont(font)
+    qtbot.waitUntil(lambda: win.filters_button.height() > initial_height)
+    qtbot.waitUntil(aligned)
+    win.filters_button.click()
+    assert win.filter_panel.isVisible()
+    qtbot.waitUntil(aligned)
