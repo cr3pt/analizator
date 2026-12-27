@@ -12,6 +12,7 @@ ArtifactSink = Callable[[Artifact], None]
 ProgressSink = Callable[[dict[str, Any]], None]
 Group = Callable[[ArtifactSink, ProgressSink], list[str]]
 QUEUE_LIMIT = 4
+QUEUE_WARNING_POLLS = 10
 
 
 def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], ProgressSink],
@@ -29,15 +30,24 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
 
     def produce(index: int, task: Group, channel: Queue[tuple[str, Any]]) -> None:
         def emit(kind: str, data: Any) -> None:
-            while not control.cancelled():
-                try:
-                    channel.put((kind, data), timeout=0.1)
-                    return
-                except Full:
-                    continue
-            raise RuntimeError("detector group cancelled")
+            waits = 0
+            try:
+                while not control.cancelled():
+                    try:
+                        channel.put((kind, data), timeout=0.1)
+                        return
+                    except Full:
+                        waits += 1
+                        if observe is not None and waits == QUEUE_WARNING_POLLS:
+                            observe(index, {"phase": "queue", "waiting": True})
+                raise RuntimeError("detector group cancelled")
+            finally:
+                if observe is not None and waits >= QUEUE_WARNING_POLLS:
+                    observe(index, {"phase": "queue", "waiting": False})
 
         def update(p: dict[str, Any]) -> None:
+            if p.get("phase") == "queue":
+                return  # Only the supervisor can report pressure on its output queues.
             if observe is not None:
                 observe(index, p)  # UI only; authoritative completions still drain in checkpoint order.
             if p.get("phase") in ("plan", "count", "step"):
@@ -78,6 +88,10 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
                     try:
                         kind, payload = channel.get(timeout=0.05)
                     except Empty:
+                        # A failure in a later lane must not wait behind ordered results.
+                        for sibling in futures:
+                            if sibling.done() and sibling.exception() is not None:
+                                sibling.result()
                         if future.done():
                             future.result()
                             if channel.empty():

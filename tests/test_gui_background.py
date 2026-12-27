@@ -281,3 +281,47 @@ def test_checklist_marks_only_completed_steps_and_survives_window_close(qapp, no
         assert dialog.checklist.item(1).foreground().style() == Qt.BrushStyle.NoBrush
     finally:
         win.close()
+
+
+def test_scan_health_reports_stall_but_does_not_stop_and_recovers(qapp):
+    from analizator.gui.background import ScanStatus
+    from analizator.gui.scan_progress import ScanProgressWindow
+
+    job = BackgroundJob(None, Slow("Scan test.dd", ("scan",)))
+    window, status = ScanProgressWindow(None), ScanStatus()
+    now = [0.0]
+    job.health.clock = lambda: now[0]
+    job.health.last_work = 0.0
+    window.track(job)
+    status.watch(job)
+    window.open_window()
+    try:
+        job.progress.emit("2 artifacts (signatures · 7 entries 10% ETA ~20 s) | IPC 9 MB/s")
+        now[0] = 130
+        job.health.cpu = 0.0
+        job.progress.emit("2 artifacts (signatures · 7 entries 11% ETA ~5 s) | IPC 0 MB/s")
+        job.checklist.emit({"lane": 1, "waiting": True})
+        window._refresh()
+        assert "No scan progress" in status.text.text()
+        assert "Possible stall" in window.health_status.text()
+        assert "in order: 1" in window.health_status.text()
+        assert window.metrics.text() == "" and window.bar.maximum() == 0
+        assert job.running
+
+        job.health.cpu = 1.0
+        window._refresh()
+        assert "Processes use CPU" in window.health_status.text()
+
+        job.checklist.emit({"work": True})
+        job.checklist.emit({"lane": 1, "waiting": False})
+        job.progress.emit("3 artifacts (signatures · 8 entries 12% ETA ~20 s) | IPC 3 MB/s")
+        window._refresh()
+        assert "No scan progress" not in status.text.text()
+        assert window.metrics.text() == "IPC 3 MB/s"
+        assert window.bar.maximum() == 100
+        assert "in order" not in window.health_status.text()
+    finally:
+        window.end(job, "done")
+        assert window.health_status.isHidden()
+        window.close()
+        status.close()

@@ -159,3 +159,30 @@ def test_later_group_does_not_wait_just_to_show_progress():
 
     run([first, second], lambda _: None, lambda: updates.append, lambda _: None)
     assert updates == [{"phase": "step", "files": 499}]
+
+
+def test_later_worker_failure_interrupts_earlier_wait():
+    from threading import Barrier, Event
+
+    from analizator.worker.open_progress import current_progress
+
+    ready, saw_cancel = Barrier(2, timeout=2), Event()
+
+    def first(_sink, _progress):
+        ready.wait()
+        control = current_progress()
+        assert control is not None
+        for _ in range(100):
+            if control.cancelled():
+                saw_cancel.set()
+                return []
+            saw_cancel.wait(0.01)
+        raise TimeoutError("earlier worker never received cancellation")
+
+    def later(_sink, _progress):
+        ready.wait()
+        raise ValueError("later worker failed")
+
+    with pytest.raises(ValueError, match="later worker failed"):
+        run([first, later], lambda _: None, lambda: lambda _: None, lambda _: None)
+    assert saw_cancel.is_set()

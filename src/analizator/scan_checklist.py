@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import time
 from collections.abc import Iterable
 from threading import Lock
 from typing import Any
@@ -14,6 +15,7 @@ _STATES = frozenset({"pending", "active", "processed", "done", "skipped"})
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,47}")
 _PREFIX = re.compile(r"steps-[0-9a-f]{32}:")
 MAX_STAGES = 128
+PROGRESS_INTERVAL = 5.0
 MAX_MESSAGE = 8192
 
 
@@ -30,6 +32,11 @@ def decode(text: str) -> dict[str, Any] | None:
     def valid_pair(name: Any, state: Any) -> bool:
         return type(name) is str and bool(_NAME.fullmatch(name)) and type(state) is str and state in _STATES
 
+    if event == {"work": True} and type(event["work"]) is bool:
+        return event
+    if (set(event) == {"lane", "waiting"} and type(event["lane"]) is int
+            and 0 <= event["lane"] < MAX_STAGES and type(event["waiting"]) is bool):
+        return event
     if set(event) == {"rows"}:
         rows = event["rows"]
         if (type(rows) is list and 0 < len(rows) <= MAX_STAGES
@@ -48,6 +55,8 @@ class Checklist:
         self._states: dict[str, str] = {}
         self._lanes: dict[int, tuple[str, ...]] = {}
         self._lock = Lock()
+        self._counters: dict[int, tuple[int, int, int]] = {}
+        self._last_work = float("-inf")
 
     @property
     def enabled(self) -> bool:
@@ -64,6 +73,8 @@ class Checklist:
             self._states = {name: "done" if name in finished else "skipped" if name in absent else "pending"
                             for name in names}
             self._lanes.clear()
+            self._counters.clear()
+            self._last_work = float("-inf")
             self._emit({"rows": list(self._states.items())})
 
     def _mark(self, name: str, state: str) -> None:
@@ -82,9 +93,23 @@ class Checklist:
         if not self.enabled:
             return
         with self._lock:
+            if update.get("phase") == "queue":
+                if worker_only:
+                    self._emit({"lane": lane, "waiting": update["waiting"]})
+                return
             event = check(update)
+            if event is not None and event["phase"] in ("step", "count"):
+                sample = event.get("step", -1), event["files"], event.get("bytes", 0)
+                old = self._counters.get(lane)
+                if old != sample:
+                    now = time.monotonic()
+                    if (sample[1] or sample[2]) and now - self._last_work >= PROGRESS_INTERVAL:
+                        self._emit({"work": True})
+                        self._last_work = now
+                    self._counters[lane] = sample
             if event is not None and event["phase"] == "plan":
                 self._lanes[lane] = tuple(event["steps"])
+                self._counters.pop(lane, None)
             elif event is not None and event["phase"] == "step":
                 steps, step = self._lanes.get(lane, ()), event["step"]
                 if 0 <= step < len(steps):
