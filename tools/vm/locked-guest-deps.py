@@ -7,7 +7,8 @@ from pathlib import Path
 REQUIRED = {"psutil", "pyzipper", "pycryptodomex", "yara-x"}
 
 
-def requirements(lock):
+def requirements(lock, arch="arm64"):
+    machine = {"arm64": "aarch64", "amd64": "x86_64"}[arch]
     selected = {}
     for item in lock["package"]:
         name = item["name"]
@@ -19,7 +20,7 @@ def requirements(lock):
         for wheel in item.get("wheels", []):
             filename = wheel["url"].rsplit("/", 1)[-1]
             if not (filename.endswith("-none-any.whl") or (
-                "manylinux" in filename and "aarch64" in filename
+                "manylinux" in filename and machine in filename
                 and ("-abi3-" in filename or "-cp315-cp315-" in filename)
             )):
                 continue
@@ -38,4 +39,4 @@ def requirements(lock):
 
 if __name__ == "__main__":
     with Path(sys.argv[1]).open("rb") as lockfile:
-        sys.stdout.write(requirements(tomllib.load(lockfile)))
+        sys.stdout.write(requirements(tomllib.load(lockfile), sys.argv[2] if len(sys.argv) > 2 else "arm64"))

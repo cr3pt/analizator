@@ -81,11 +81,12 @@ def test_host_pipe_handshake_and_response(good):
         f"o.write({r!r}); o.flush()\n"
     )
     with subprocess.Popen([sys.executable, "-c", child], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        exchange = host._pipe_exchange if sys.platform == "win32" else host.exchange
         if good:
-            assert p.decode_report(host.exchange(child, sample, 5), sample) == report(sample)
+            assert p.decode_report(exchange(child, sample, 5), sample) == report(sample)
         else:
             with pytest.raises(ValueError, match="reply frame"):
-                host.exchange(child, sample, 5)
+                exchange(child, sample, 5)
 
 
 def test_current_target_only_for_deduplicated_queue():

@@ -1,6 +1,6 @@
 """One disposable VM per sample. No non-VM fallback or VM-initiated channel."""
 import os
-import platform
+import queue
 import re
 import selectors
 import stat
@@ -9,16 +9,17 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from threading import Thread
 
+from analizator.vm import backend
 from analizator.vm import protocol as p
 
 TIMEOUT = 260
 
 
 def runtime() -> Path:
-    if sys.platform != "darwin" or platform.machine() != "arm64" or os.geteuid() == 0:
-        raise ValueError("VM analysis currently requires an unprivileged Apple-silicon macOS host")
-    base = Path.home() / "Library/Application Support/analizator/vm-runtime"
+    kind, _ = backend.current()
+    base = backend.base_dir(kind)
     # Activating a generation swaps only a small, non-symlink reference.
     _trusted(base, stat.S_ISDIR)
     pointer = base / "current"
@@ -34,14 +35,25 @@ def _trusted(path: Path, kind) -> None:
     try:
         s = path.lstat()
     except FileNotFoundError as exc:
-        raise ValueError("VM runtime is not installed; run tools/vm/setup-macos.sh") from exc
-    if not kind(s.st_mode) or s.st_mode & 0o022 or s.st_uid not in (0, os.getuid()):
+        raise ValueError("VM runtime is not installed; run the VM setup from the project checkout") from exc
+    if (backend.is_link(s) or not kind(s.st_mode)
+            or (os.name == "posix" and (s.st_mode & 0o022 or s.st_uid not in (0, os.getuid())))):
         raise ValueError("untrusted VM runtime directory or file")
 
 
 def validate_root(root: Path) -> Path:
     _trusted(root, stat.S_ISDIR)
-    for name in ("analizator-vm-runner", "vmlinuz", "initrd.img", "root.raw"):
+    kind, arch = backend.current()
+    names = ("vmlinuz", "initrd.img", "root.raw")
+    if kind == "apple":
+        names += ("analizator-vm-runner",)
+    else:
+        _trusted(root / "platform", stat.S_ISREG)
+        if (root / "platform").stat().st_size > 32 or (root / "platform").read_text(
+            encoding="ascii"
+        ).strip() != f"{kind}/{arch}":
+            raise ValueError("VM runtime does not match the host architecture")
+    for name in names:
         path = root / name
         _trusted(path, stat.S_ISREG)
         if path.stat().st_size <= 0:
@@ -98,15 +110,89 @@ def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT) ->
                         selector.unregister(wfd)
 
 
-def analyse(sample: bytes, root: Path) -> dict:
+def _pipe_exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT) -> bytes:
+    """Bounded protocol for Windows anonymous pipes (not selectable with selectors)."""
+    assert proc.stdin is not None and proc.stdout is not None
+    outcome = queue.Queue(maxsize=1)
+
+    def transfer():
+        try:
+            if p.read_exact(proc.stdout, 4) != b"AVM1":
+                raise ValueError("invalid VM startup response")
+            proc.stdin.write(p.header(b"SAMP", len(sample)))
+            for offset in range(0, len(sample), 1 << 20):
+                proc.stdin.write(sample[offset:offset + (1 << 20)])
+            proc.stdin.flush()
+            outcome.put(p.read_frame(proc.stdout, b"RSLT", p.MAX_REPLY))
+        except (OSError, ValueError) as exc:
+            outcome.put(exc)
+
+    Thread(target=transfer, daemon=True).start()
+    try:
+        result = outcome.get(timeout=timeout)
+    except queue.Empty as exc:
+        raise TimeoutError("VM did not finish in time") from exc
+    if isinstance(result, Exception):
+        raise result
+    return result
+
+
+def _win_job(proc: subprocess.Popen):
+    import ctypes
+    from ctypes import wintypes
+
+    from analizator.worker.win import winapi as k
+
+    assign = k.kernel32.AssignProcessToJobObject
+    assign.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    assign.restype = wintypes.BOOL
+    job = k.kernel32.CreateJobObjectW(None, None)
+    k.check(job, "CreateJobObjectW")
+    info = k.JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+    info.BasicLimitInformation.LimitFlags = k.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    try:
+        k.check(k.kernel32.SetInformationJobObject(job, k.JobObjectExtendedLimitInformation,
+                                                   ctypes.byref(info), ctypes.sizeof(info)), "VM job limits")
+        k.check(assign(job, int(proc._handle)), "Assign VM to process-lifetime job")
+    except BaseException:
+        k.kernel32.CloseHandle(job)
+        raise
+    return lambda: k.kernel32.CloseHandle(job)
+
+
+def analyse(sample: bytes, root: Path, *, diagnostics: bool = False) -> dict:
     if not 0 < len(sample) <= p.MAX_SAMPLE:
         raise ValueError("sample exceeds the VM size limit")
-    proc = subprocess.Popen(
-        [str(root / "analizator-vm-runner"), str(root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}, cwd="/", close_fds=True)
+    kind, arch = backend.current()
+    validate_root(root)
+    env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+    kwargs = {}
+    if kind == "apple":
+        command = [str(root / "analizator-vm-runner"), str(root)]
+    else:
+        qemu = backend.qemu_binary(kind, arch)
+        gate = Path(__file__).with_name("qemu_gate.py")
+        command = [sys.executable, "-I", str(gate), kind, str(os.getpid()),
+                   *backend.qemu_args(kind, arch, qemu, root)]
+        if kind == "whpx":
+            windows = os.environ.get("SYSTEMROOT", r"C:\Windows")
+            env = {"SYSTEMROOT": windows, "PATH": f"{qemu.parent};{Path(windows) / 'System32'}"}
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=None if diagnostics else subprocess.DEVNULL, env=env, cwd=str(root),
+                            close_fds=True, **kwargs)
+    close_job = None
     try:
-        return p.decode_report(exchange(proc, sample), sample)
+        if kind == "whpx":
+            close_job = _win_job(proc)
+            assert proc.stdin is not None
+            proc.stdin.write(b"G")
+            proc.stdin.flush()
+        runner = _pipe_exchange if kind == "whpx" else exchange
+        return p.decode_report(runner(proc, sample), sample)
     finally:
+        if close_job:
+            close_job()
         if proc.poll() is None:
             proc.kill()
         proc.wait(timeout=5)

@@ -1,13 +1,15 @@
 # Official Python 3.15.3 slim-trixie, immutable linux/arm64 manifest.
-FROM docker.io/library/python:3.15.3-slim-trixie@sha256:51cb33aca369fafe021071cb6e9d6f0ca0c5d3aa2eb26bf67cf5a21e6a6d535b AS guest
+ARG BASE_IMAGE=docker.io/library/python:3.15.3-slim-trixie@sha256:51cb33aca369fafe021071cb6e9d6f0ca0c5d3aa2eb26bf67cf5a21e6a6d535b
+FROM ${BASE_IMAGE} AS guest
+ARG GUEST_ARCH=arm64
 ARG DEBIAN_FRONTEND=noninteractive
 ARG SOURCE_COMMIT
 ARG BUILD_NONCE
-RUN test "$(dpkg --print-architecture)" = arm64 && test -n "$SOURCE_COMMIT" && test -n "$BUILD_NONCE" \
+RUN test "$(dpkg --print-architecture)" = "$GUEST_ARCH" && test -n "$SOURCE_COMMIT" && test -n "$BUILD_NONCE" \
     && printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d \
     && chmod 0755 /usr/sbin/policy-rc.d \
     && apt-get update \
-    && apt-get install -y --no-install-recommends linux-image-arm64 initramfs-tools busybox kmod e2fsprogs \
+    && apt-get install -y --no-install-recommends "linux-image-$GUEST_ARCH" initramfs-tools busybox kmod e2fsprogs \
        util-linux libarchive13t64 clamav clamav-freshclam ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 # Force the necessary paravirtual storage and console drivers into the initramfs when modular.
@@ -20,7 +22,7 @@ RUN set -eu; version=$(ls /lib/modules); test "$(printf '%s\n' "$version" | wc -
 COPY uv.lock /build/uv.lock
 COPY src/analizator /opt/analizator-src/analizator
 COPY tools/vm/locked-guest-deps.py tools/vm/prepare-kernel.py tools/vm/guest-init.sh /build/
-RUN python3 /build/locked-guest-deps.py /build/uv.lock >/build/requirements.txt \
+RUN python3 /build/locked-guest-deps.py /build/uv.lock "$GUEST_ARCH" >/build/requirements.txt \
     && python3 -m pip --isolated --disable-pip-version-check install --index-url https://pypi.org/simple \
         --no-cache-dir --no-deps --only-binary=:all: \
         --require-hashes -r /build/requirements.txt \
@@ -50,7 +52,7 @@ RUN set -eu; freshclam --stdout; \
 # mke2fs -d populates an image without loop devices, mounting or privileged Docker.
 RUN set -eu; mkdir -p /out /rootfs; \
     version=$(ls /lib/modules); \
-    python3 /build/prepare-kernel.py "/boot/vmlinuz-$version" /out/vmlinuz; cp "/boot/initrd.img-$version" /out/initrd.img; \
+    python3 /build/prepare-kernel.py "/boot/vmlinuz-$version" /out/vmlinuz "$GUEST_ARCH"; cp "/boot/initrd.img-$version" /out/initrd.img; \
     tar -C / --one-file-system --exclude='./rootfs' --exclude='./out' --exclude='./build' \
         --exclude='./proc' --exclude='./sys' --exclude='./dev' --exclude='./run' --exclude='./tmp' \
         --exclude='./boot' --exclude='./etc/hostname' --exclude='./etc/hosts' --exclude='./etc/resolv.conf' \
@@ -60,8 +62,8 @@ RUN set -eu; mkdir -p /out /rootfs; \
     chmod 1777 /rootfs/tmp; \
     size=$(du -sk /rootfs | cut -f1); truncate -s "$(( (size * 2 + 524288) * 1024 ))" /out/root.raw; \
     mke2fs -q -t ext4 -m 0 -F -d /rootfs /out/root.raw; \
-    cp /opt/analizator-vm-rules/source-commit /out/source-commit; \
+    cp /opt/analizator-vm-rules/source-commit /out/source-commit; printf '%s\n' "$GUEST_ARCH" >/out/guest-arch; \
     cp /opt/analizator-vm-rules/*-packages /out/; \
-    (cd /out && sha256sum vmlinuz initrd.img root.raw source-commit debian-packages python-packages >SHA256SUMS)
+    (cd /out && sha256sum vmlinuz initrd.img root.raw source-commit guest-arch debian-packages python-packages >SHA256SUMS)
 FROM scratch AS appliance
 COPY --from=guest /out/ /

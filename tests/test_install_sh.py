@@ -240,3 +240,21 @@ def test_macos_plan_keeps_optional_engine_before_signatures(tmp_path, options, p
     assert "offer_install" not in log
     if planned:
         assert proc.stdout.index("offer_install") < proc.stdout.index("rules update clamav")
+
+
+@pytest.mark.parametrize(("system", "arch", "expected"), [
+    ("Darwin", "arm64", "VM (Apple Virtualization)"),
+    ("Darwin", "x86_64", None),
+    ("Linux", "x86_64", "VM (QEMU/KVM)"),
+    ("Linux", "arm64", "VM (QEMU/KVM)"),
+])
+def test_vm_installer_platform_default_and_opt_out(tmp_path, system, arch, expected):
+    stubs = {"apt-get": "exit 0", "uv": "exit 0", "sw_vers": "echo 27.2", "xcode-select": "exit 0"}
+    proc, _ = _run(tmp_path, stubs, "--dry-run", "--no-rules", uname=system, arch=arch)
+    assert proc.returncode == 0, proc.stderr
+    if expected:
+        assert expected in proc.stdout and "--if-needed" in proc.stdout
+    else:
+        assert "setup-native.sh" not in proc.stdout
+    proc, _ = _run(tmp_path, stubs, "--dry-run", "--no-rules", "--without-vm", uname=system, arch=arch)
+    assert proc.returncode == 0 and "setup-native.sh" not in proc.stdout

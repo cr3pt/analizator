@@ -1,8 +1,8 @@
-# Analiza w jednorazowej VM (prototyp na Apple silicon)
+# Analiza w jednorazowej VM (prototyp na macOS, Ubuntu i Windows)
 
 **Status:** protokół, odczyt próbki, parser, kolejka i interfejs mają testy
-programowe. Natywna instalacja i pełny start gościa ARM64 wymagają próby na
-Macu. Nie używaj tej wersji jako zweryfikowanej ochrony dla złośliwych próbek
+programowe. Pełny start gościa wymaga oddzielnej próby natywnej na każdym
+z trzech systemów. Nie używaj tej wersji jako zweryfikowanej ochrony dla złośliwych próbek
 przed natywną próbą. Budowa gościa jest osobnym krokiem, włączanym jawnie.
 
 ## Pięć etapów
@@ -14,11 +14,14 @@ przed natywną próbą. Budowa gościa jest osobnym krokiem, włączanym jawnie.
    sprawdzają typ i statyczne cechy PDF, sygnatury YARA i ClamAV. Praca
    bez dostępnej izolacji nie daje wyniku z danego silnika. Brak lub błąd
    silnika to odrębny stan, nie „brak trafień”.
-3. **Maszyna.** Swift i Apple Virtualization.framework, tylko ARM64,
+3. **Maszyna.** Apple Virtualization.framework na macOS ARM64, QEMU/KVM
+   na Ubuntu 64-bit i QEMU/WHPX na Windows Pro, Enterprise lub Education,
    bez urządzenia sieciowego, udostępniania katalogów, schowka lub
    graficznego pulpitu. Zamiast Virtio Socket prototyp używa jednego portu
    Virtio Console z połączeniem przez potoki. Dysk wzorcowy gościa tylko do
-   odczytu, świeża instancja na każdy plik, limit czasu także w pomocniku.
+   odczytu. Każdy plik dostaje świeżą instancję. Po przerwaniu zamykamy
+   hypervisor: na Ubuntu proces jest związany z rodzicem, na Windows z
+   Job Object zamykanym po zakończeniu nadzorcy, na macOS przez launcher Swift.
 4. **Pliki.** Menu kontekstowe „Analizuj plik w VM…”. Odczyt wskazanego pliku
    w dotychczasowym workerze obrazu (odczyt bez eksportu). Uruchomienie VM
    nie zamienia się w analizę próbki na hoście. Analiza statyczna archiwum
@@ -42,22 +45,33 @@ przed natywną próbą. Budowa gościa jest osobnym krokiem, włączanym jawnie.
 
 ## Instalacja od zera
 
-Na Macu z Apple silicon potrzebujesz uruchomionego **lokalnego Docker Desktop
-lub domyślnej Colimy**, Buildx, Git, Apple Command Line Tools i co najmniej 12 GiB wolnego miejsca. Docker służy
-**tylko do zbudowania obrazu**, nie dostaje zrzutu dysku ani próbek. Skrypt
-odrzuca zdalny builder. Nie instaluje Dockera i nie prosi o sudo.
+Krok VM jest **domyślny** na obsługiwanych systemach. Jeżeli nie ma
+wymaganych narzędzi albo test nie przejdzie, zwykła instalacja programu
+zgłasza ostrzeżenie i nie aktywuje VM. Opcja analizy w VM nie ma
+zastępstwa na hoście. Odświeżenie tego samego zatwierdzonego obrazu
+sprawdza jego manifest i nie uruchamia kolejnej budowy bez potrzeby.
 
-Z czystego, zaufanego checkoutu:
-```sh
-./install.sh --with-vm --no-rules
+| System hosta | Wymagania odseparowanej VM | Instalator |
+|---|---|---|
+| macOS na Apple silicon | Apple Command Line Tools; lokalny Docker Desktop lub domyślna Colima | `./install.sh --no-rules` |
+| Ubuntu 64-bit (x86-64/ARM64) | Natywny QEMU z właściwym `qemu-system-*`; konto z dostępem do `/dev/kvm`; lokalny Linux Docker | `./install.sh --no-rules` |
+| Windows 64-bit Pro, Enterprise, Education | Włączona **Windows Hypervisor Platform**; natywny QEMU w Program Files; Docker Desktop z kontenerami Linux. Na ARM64 wymagany Windows 11 24H2 z aktualizacjami obsługującymi WHPX i binarny QEMU ARM64. | `.\install.ps1 -NoRules` |
+
+Wszędzie potrzebny jest Git, Buildx i min. 12 GiB wolnego miejsca.
+Docker służy wyłącznie do **budowy**, nie dostaje analizowanych próbek.
+Instalator nie instaluje Dockera i nie zmienia funkcji systemu (WHPX,
+uprawnień KVM). Windows Home i Mac Intel nie mają tego kroku. Wymuś
+udaną instalację VM: `--with-vm` lub `-WithVm`. Pomiń ją:
+`--without-vm` lub `-WithoutVm`. `--no-rules` / `-NoRules` pomija
+tylko bazy hosta; VM przygotowuje własne.
+
+Jeśli Analizator jest już zainstalowany, na macOS/Ubuntu użyj
+`./tools/vm/setup-native.sh`; na Windows:
+```powershell
+uv run --no-project --python 3.15.3 python -I tools/vm/setup-native.py
 ```
 
-Jeśli Analizator i uv są już zainstalowane, wystarczy:
-```sh
-./tools/vm/setup-macos.sh
-```
-
-Skrypt sam bierze tylko pliki z zatwierdzonego HEAD, buduje Debian ARM64
+Skrypt sam bierze tylko pliki z zatwierdzonego HEAD, buduje Debian w architekturze hosta
 z przypiętego oficjalnego obrazu Pythona 3.15, instaluje jądro i podpisane
 pakiety Debiana, a wybrane koła Pythona sprawdza według hashy z `uv.lock`.
 Kompiluje przypięty YARA Forge Core i pobiera sygnatury przez oficjalny
@@ -65,7 +79,8 @@ FreshClam. Generuje system plików ext4 bez montowania na hoście oraz manifest
 SHA-256 i listy wersji. Pakiety Debiana i sygnatury ClamAV są aktualizowane
 na etapie budowy, więc dwie budowy w różne dni nie muszą dać identycznych bajtów.
 
-Następnie skrypt buduje i podpisuje pomocnika Swift, uruchamia jednorazową VM
+Na Macu skrypt buduje i podpisuje pomocnika Swift; na Ubuntu i Windows
+używa systemowego QEMU. Następnie uruchamia jednorazową VM
 z nieszkodliwym PDF-em i wymaga prawdziwego wyniku od wszystkich trzech silników.
 Dopiero po tym atomowo przełącza aktywną generację. Błąd zachowuje poprzednią
 wersję, jeśli była. Kolejne uruchomienie skryptu odświeża gościa; nie ma pobierania
@@ -83,4 +98,5 @@ brak plików gościa, niezgodne dane lub brak odpowiedzi mają dać błąd bez
 awaryjnego uruchomienia analizy poza VM. Następnie sprawdź raport PDF z
 URI, odmowę po zmianie oczekiwanej sumy oraz to, czy wybranie Anuluj
 kończy pomocnika. Testuj też brak sieci i zapis w gościu tylko do RAM.
-Ubuntu/Windows nie mają jeszcze własnych sterowników uruchamiania VM.
+Na Ubuntu i Windows nie ma przełączenia do emulacji programowej (TCG),
+jeżeli sprzętowy akcelerator nie działa.

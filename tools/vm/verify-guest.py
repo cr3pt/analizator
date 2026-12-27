@@ -4,7 +4,7 @@ import re
 import sys
 from pathlib import Path
 
-FILES = {"vmlinuz", "initrd.img", "root.raw", "source-commit",
+FILES = {"vmlinuz", "initrd.img", "root.raw", "source-commit", "guest-arch",
          "debian-packages", "python-packages"}
 # Plain, known document: the test verifies the real parser and both engines
 # start under guest isolation, without executing a sample or touching evidence.
@@ -42,8 +42,10 @@ def main():
     root = Path(raw).resolve(strict=True)
     verify_files(root, commit)
     if mode == "smoke":
-        from analizator.vm import host
+        from analizator.vm import backend, host
 
+        if (root / "guest-arch").read_text(encoding="ascii").strip() != backend.current()[1]:
+            raise ValueError("guest build architecture does not match the host")
         report = host.analyse(PDF, host.validate_root(root))
         engines = report["engines"]
         if (report["format"] != "pdf"

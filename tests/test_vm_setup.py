@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from analizator.vm import host
+from analizator.vm import backend, host
 
 VM = Path(__file__).resolve().parents[1] / "tools/vm"
 
@@ -58,7 +58,7 @@ def test_verify_rejects_mismatched_hash_unsafe_name_and_source(tmp_path):
 
 def test_runtime_selects_only_trusted_complete_generation(tmp_path, monkeypatch):
     monkeypatch.setattr(host.sys, "platform", "darwin")
-    monkeypatch.setattr(host.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(backend.platform, "machine", lambda: "arm64")
     monkeypatch.setattr(host.os, "geteuid", lambda: 12345)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     root = tmp_path / "Library/Application Support/analizator/vm-runtime"
@@ -82,3 +82,47 @@ def test_refuses_setup_on_incompatible_host():
     result = subprocess.run(["sh", str(VM / "setup-macos.sh")], capture_output=True, timeout=5)
     assert result.returncode == 1
     assert b"Apple-silicon macOS" in result.stderr
+
+
+def test_platforms_and_locked_down_qemu_arguments(tmp_path):
+    import json
+
+    assert backend.select("darwin", "arm64") == ("apple", "arm64")
+    assert backend.select("darwin", "x86_64") is None
+    assert backend.select("win32", "AMD64") == ("whpx", "amd64")
+    assert backend.select("linux", "aarch64") == ("kvm", "arm64")
+    assert backend.windows_edition_allowed("Professional")
+    assert backend.windows_edition_allowed("Education")
+    assert backend.windows_edition_allowed("Enterprise")
+    assert not backend.windows_edition_allowed("Core")
+    for kind in ("whpx", "kvm"):
+        argv = backend.qemu_args(kind, "amd64", tmp_path / "qemu", tmp_path)
+        assert argv[argv.index("-accel") + 1] == kind
+        assert argv[argv.index("-nic") + 1] == argv[argv.index("-monitor") + 1] == "none"
+        disk = json.loads(argv[argv.index("-blockdev") + 1])
+        assert disk["read-only"] and disk["file"]["read-only"]
+        assert not any(token in argv for token in ("-virtfs", "-netdev", "tcg"))
+
+
+def test_native_builder_refuses_remote_engine(tmp_path):
+    docker_local = runpy.run_path(str(VM / "setup-native.py"))["docker_local"]
+    assert docker_local("npipe:////./pipe/dockerDesktopLinuxEngine", "whpx", tmp_path, None)
+    assert docker_local("unix:///run/user/1000/docker.sock", "kvm", tmp_path, 1000)
+    assert not docker_local("unix:///run/user/1001/docker.sock", "kvm", tmp_path, 1000)
+    assert not docker_local("ssh://host.example", "whpx", tmp_path, None)
+
+
+def test_pipe_exchange_variant():
+    import json
+
+    payload = b"safe"
+    child = (
+        "import sys, struct\n"
+        "o=sys.stdout.buffer; i=sys.stdin.buffer\n"
+        "o.write(b'AVM1'); o.flush()\n"
+        "tag, size = struct.unpack('>4sI', i.read(8))\n"
+        "assert tag == b'SAMP' and i.read(size) == b'safe'\n"
+        "o.write(struct.pack('>4sI', b'RSLT', 2) + b'{}'); o.flush()\n"
+    )
+    with subprocess.Popen([host.sys.executable, "-c", child], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        assert json.loads(host._pipe_exchange(proc, payload, 5)) == {}
