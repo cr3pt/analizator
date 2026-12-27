@@ -47,6 +47,7 @@ class BackgroundJob(QObject):
         self.started = time.monotonic()
         self._buf = b""
         self._cancelled = False
+        self.keep_previews = True
         self._checklist_prefix = ""
         self._live_prefix = ""
         self.proc = QProcess(self)
@@ -106,6 +107,7 @@ class BackgroundJob(QObject):
             self.output.append(line)
 
     def _finished(self, code: int, status: QProcess.ExitStatus) -> None:
+        self._read()
         if self._buf:
             self._line(self._buf.decode("utf-8", errors="replace"))
             self._buf = b""
@@ -184,6 +186,8 @@ def is_scan(job: Job) -> bool:
 class ScanStatus(QWidget):
     """Status bar part: what runs, its last progress line, elapsed time, time left and Cancel."""
 
+    cancel_requested = Signal()
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.job: BackgroundJob | None = None
@@ -202,7 +206,7 @@ class ScanStatus(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         for w in (self.text, self.bar, self.progress_btn, self.cancel, self.show_btn, self.errors_btn):
             lay.addWidget(w)
-        self.cancel.clicked.connect(lambda: self.job and self.job.cancel())
+        self.cancel.clicked.connect(self.cancel_requested.emit)
         self._progress = ""
         self._left: str | None = None
         self.timer = QTimer(self)

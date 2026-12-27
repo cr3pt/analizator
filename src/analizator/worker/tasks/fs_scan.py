@@ -1,7 +1,7 @@
 # FILE: src/analizator/worker/tasks/fs_scan.py
 """Detector dispatch of the fs task's `scan` op (split from fs.py): artifact detectors, YARA, ClamAV."""
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from analizator.contracts.types import Artifact, FileEntry
@@ -71,7 +71,8 @@ def scan_steps(dets: list[str], phase: str | None = None) -> list[str]:
 def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                    rules: bytes | None = None, tracker: Any = None, *,
                    priority_data: bytes | None = None,
-                   selected: Iterator[FileEntry] | None = None) -> Iterator[Artifact]:
+                   selected: Iterator[FileEntry] | None = None,
+                   feed_entries: Callable[[Callable[[], None]], Iterator[FileEntry]] | None = None) -> Iterator[Artifact]:
     """Report each detector walk; only full scans pre-count for their ETA."""
     import importlib
 
@@ -90,10 +91,25 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         keys = unpack(priority_data)
     steps = scan_steps(dets, phase)
     index = ScanIndex(fs, p.get("index_bytes", MAX_INDEX) if len(steps) > 1 or tracker else 0)
-    count_first = phase is None and selected is None and not p.get("scan_no_precount")
+    count_first = phase is None and selected is None and feed_entries is None and not p.get("scan_no_precount")
     t.plan(index, steps, count_first=count_first)
 
-    def content_entries() -> Iterator[FileEntry]:
+    def content_entries(coverage: Any = None) -> Iterator[FileEntry]:
+        if feed_entries is not None:
+            reported, reported_fs = 0, 0
+
+            def acknowledge() -> None:
+                nonlocal reported, reported_fs
+                fs_errors = getattr(fs, "errors", [])
+                warnings = list(dict.fromkeys([*errors[reported:], *fs_errors[reported_fs:]]))
+                reported, reported_fs = len(errors), len(fs_errors)
+                if tracker is not None:
+                    metadata = {"yara_coverage": coverage.summary()} if coverage is not None else {}
+                    tracker.emit({"phase": "file_batch", **metadata,
+                                  "warnings": [str(e)[:512] for e in warnings[:100]],
+                                  "overflow": len(warnings) > 100 or any(len(str(e)) > 512 for e in warnings)})
+
+            return t.walk(feed_entries(acknowledge))
         entries = selected if selected is not None else index.walk()
         return t.walk(select(entries, keys, phase) if phase is not None else entries)
 
@@ -101,6 +117,24 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         assert tracker is not None
         tracker.emit({"phase": "signature_cursor", "cursor": [count, digest],
                       "warnings": [str(e)[:512] for e in errors[:100]]})
+
+    def resumable(entries: Iterator[FileEntry], name: str, coverage: Any = None) -> Iterator[FileEntry]:
+        if tracker is None or selected is not None or feed_entries is not None:
+            return entries
+        step = stage(name, phase)
+        resume = p.get("file_resume")
+        mark = resume["cursor"] if resume and resume["name"] == step else None
+
+        def save_file(count: int, digest: str) -> None:
+            warnings = dict.fromkeys([*errors, *getattr(fs, "errors", [])])
+            if len(warnings) > 100 or any(len(str(e)) > 512 for e in warnings):
+                # Do not silently drop warnings when replay can still reproduce them.
+                return
+            metadata = {"yara_coverage": coverage.summary()} if coverage is not None else {}
+            tracker.emit({"phase": "file_cursor", "name": step, "cursor": [count, digest],
+                          "warnings": list(warnings), **metadata})
+
+        return signature_entries((entry for entry in entries if entry.kind == "file"), mark, save_file)
 
     def complete(name: str, **metadata: Any) -> None:
         # A detector can emit results after exhausting its walk. Only its return is a boundary.
@@ -118,8 +152,10 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                 entries = content_entries() if name in FILE_ENGINES else t.walk(index.walk())
                 if mod is None:
                     mod = importlib.import_module(module)
-                if name == "signatures" and tracker is not None and count_first:
-                    entries = signature_entries(entries, p.get("cursor"), save)
+                if name == "signatures" and p.get("cursor") is not None:
+                    entries = signature_entries(entries, p["cursor"], save)
+                elif name in FILE_ENGINES:
+                    entries = resumable(entries, name)
                 yield from getattr(mod, fn)(fs, entries, errors)
             complete(name)
     if "shellhistory" in dets or "cron" in dets:
@@ -139,13 +175,14 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         tmp = os.environ.get(TMP_ENV)
         if not tmp:
             raise RuntimeError("ClamAV requires an isolated worker with a RAM workspace")
-        yield from scan_clamav(fs, content_entries(), p["clamav"], errors, tmp)
+        yield from scan_clamav(fs, resumable(content_entries(), "clamav"), p["clamav"], errors, tmp)
         complete("clamav")
     if "yara" in dets:
         from analizator.detect.yara_scan import Coverage, scan_yara
 
         coverage = Coverage()
-        yield from scan_yara(fs, content_entries(), rules if rules is not None else _worker_rules(), errors,
+        yield from scan_yara(fs, resumable(content_entries(coverage), "yara", coverage),
+                             rules if rules is not None else _worker_rules(), errors,
                              coverage=coverage)
         complete("yara", yara_coverage=coverage.summary())
 

@@ -1,6 +1,7 @@
 """One filesystem walk and bounded, ordered digest work across isolated processes."""
 import json
 import os
+import time
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
@@ -113,19 +114,31 @@ def run_ordered(
     workers: int,
     max_size: int | None,
     walk: Callable[[Callable[[FileEntry], None]], list[str]],
-    digest: Callable[[Callable[[], bytes], Callable[[Artifact], None]], list[str]],
+    digest: Callable[[Callable[[], bytes], Callable[[Artifact], None]], list[str]] | None = None,
     sink: Callable[[Artifact], None],
     progress: Callable[[dict[str, Any]], None] | None = None,
     module: str = "detect.hashlist",
     step: str = "hashes",
     preview: Callable[[Artifact], Artifact | None] | None = None,
+    hash_checkpoint: bool = False,
+    hash_cursor: list[Any] | None = None,
+    engine: Callable[[Callable[[], bytes], Callable[[Artifact], None], Callable[[dict[str, Any]], None]], list[str]] | None = None,
+    engine_cursor: list[Any] | None = None,
 ) -> list[str]:
     """Only the calling thread emits results. Nothing is counted before reading."""
     if workers < 2:
         raise ValueError("a parallel digest plan requires at least two workers")
+    from analizator.worker.tasks import scan_index
+
+    if hash_checkpoint and (max_size is None or progress is None):
+        raise ValueError("hash checkpoints require digest progress")
+    if (engine is None) == (digest is None) or (engine is not None and (max_size is not None or progress is None)):
+        raise ValueError("invalid digest or detector worker")
+    resumable = hash_checkpoint or engine is not None
+    cursor = engine_cursor if engine is not None else hash_cursor
     control = OpenProgress(parent=current_progress())
-    ready: Queue[tuple[int, list[FileEntry]]] = Queue(maxsize=workers)
-    results: Queue[tuple[int, int, list[Artifact]]] = Queue()
+    ready: Queue[tuple[int, list[FileEntry], list[Any] | None]] = Queue(maxsize=workers)
+    results: Queue[tuple[int, int, list[Artifact], list[Any] | None, dict[str, Any] | None]] = Queue()
     slots = Semaphore(2 * workers)
     warnings: list[str] = []
     notices = 0
@@ -137,10 +150,12 @@ def run_ordered(
     def produce() -> tuple[list[str], int]:
         batch: list[FileEntry] = []
         size = wire = seq = 0
+        position = scan_index.FileCursor(cursor) if resumable else None
+        batch_mark = None
         skipped: list[str] = []
 
         def send() -> None:
-            nonlocal size, wire, seq
+            nonlocal size, wire, batch_mark, seq
             if not batch:
                 return
             while not control.cancelled():
@@ -150,7 +165,7 @@ def run_ordered(
                 raise RuntimeError("digest walk cancelled")
             while not control.cancelled():
                 try:
-                    ready.put((seq, batch.copy()), timeout=0.1)
+                    ready.put((seq, batch.copy(), batch_mark), timeout=0.1)
                     break
                 except Full:
                     continue
@@ -161,7 +176,7 @@ def run_ordered(
             size = wire = 0
 
         def take(e: FileEntry) -> None:
-            nonlocal size, wire
+            nonlocal size, wire, batch_mark
             if control.cancelled():
                 raise RuntimeError("digest walk cancelled")
             if e.kind != "file" or (max_size is not None and (not e.allocated or not e.size)):
@@ -172,16 +187,22 @@ def run_ordered(
                 elif len(skipped) == MAX_WARNINGS:
                     skipped.append("further oversized files skipped")
                 return
+            if position is not None and not position.advance(e):
+                return
             estimated = 12 * len(e.path) + 512
             if batch and (size + e.size > BATCH_DATA or wire + estimated > MAX_BATCH_BYTES):
                 send()
             batch.append(e)
+            if position is not None:
+                batch_mark = position.mark()
             size += e.size
             wire += estimated
             if len(batch) >= BATCH_ENTRIES:
                 send()
 
         errors = walk(take)
+        if position is not None:
+            position.finish()
         send()
         return [*errors, *skipped], seq
 
@@ -191,6 +212,8 @@ def run_ordered(
         got: list[Artifact] = []
         index = 0
         missing = 0
+        mark: list[Any] | None = None
+        completed: dict[str, Any] | None = None
         result_bytes = 0
         paths: set[str] = set()
 
@@ -200,17 +223,21 @@ def run_ordered(
                 return
             if max_size is not None:
                 missing += len(entries) - len(got)
-            results.put((seq, len(entries), got.copy()))
+            if engine is not None and completed is None:
+                raise ValueError("worker requested more input before acknowledging its batch")
+            safe = max_size is None or len(entries) == len(got)
+            results.put((seq, len(entries), got.copy(), mark if safe else None, completed))
             got.clear()
 
         def request() -> bytes:
-            nonlocal seq, entries, index, result_bytes, paths
+            nonlocal seq, entries, index, result_bytes, paths, mark, completed
             finish()
             seq, entries, index, result_bytes = -1, [], 0, 0
             paths = set()
+            completed = None
             while not control.cancelled():
                 try:
-                    seq, entries = ready.get(timeout=0.05)
+                    seq, entries, mark = ready.get(timeout=0.05)
                     paths = {e.path for e in entries}
                     return pack(entries, max_size)
                 except Empty:
@@ -221,7 +248,7 @@ def run_ordered(
 
         def accept(a: Artifact) -> None:
             nonlocal index, result_bytes
-            if seq < 0 or a.module != module or a.source_path not in paths:
+            if seq < 0 or completed is not None or a.module != module or a.source_path not in paths:
                 raise ValueError("result outside its assigned scan batch")
             if max_size is None:
                 from analizator.fsbackend import ScanResourceFailure
@@ -244,7 +271,25 @@ def run_ordered(
                     return
             raise ValueError("digest outside its assigned batch")
 
-        errors = digest(request, accept)
+        def acknowledge(meta: dict[str, Any]) -> None:
+            nonlocal completed
+            if seq < 0 or completed is not None:
+                raise ValueError("unexpected detector batch acknowledgement")
+            if "yara_coverage" in meta:
+                from analizator.detect.yara_scan import validate_coverage
+
+                value = validate_coverage(meta["yara_coverage"])
+                tally = ("files_scanned", "files_skipped_empty", "files_skipped_unallocated",
+                         "files_skipped_size", "files_read_error", "files_engine_error")
+                if sum(int(value[name]) for name in tally) != len(entries):
+                    raise ValueError("parallel YARA coverage does not match the batch")
+            completed = meta
+
+        if engine is not None:
+            errors = engine(request, accept, acknowledge)
+        else:
+            assert digest is not None
+            errors = digest(request, accept)
         if seq >= 0:
             raise ValueError("digest worker stopped before acknowledging its final batch")
         if missing:
@@ -257,12 +302,17 @@ def run_ordered(
         producer = pool.submit(tracked, produce)
         active = {pool.submit(tracked, lambda: consume(producer)) for _ in range(workers - 1)}
         expected: int | None = None
-        ordered: dict[int, tuple[int, list[Artifact]]] = {}
-        next_seq = seen = size = 0
+        ordered: dict[int, tuple[int, list[Artifact], list[Any] | None, dict[str, Any] | None]] = {}
+        batch_warnings: dict[str, None] = {}
+        coverage: dict[str, Any] | None = None
+        save_after = time.monotonic() + scan_index.SAVE_INTERVAL
+        can_save = resumable
+        next_seq = size = 0
+        seen = cursor[0] if cursor else 0
         try:
             if progress is not None:
                 progress({"phase": "plan", "steps": [step], "files": 0, "bytes": 0, "seconds": 0})
-                progress({"phase": "step", "step": 0, "files": 0, "bytes": 0})
+                progress({"phase": "step", "step": 0, "files": seen, "bytes": 0})
             while active or expected is None or next_seq < expected:
                 if control.cancelled():
                     raise RuntimeError("digest pool cancelled")
@@ -277,16 +327,16 @@ def run_ordered(
                     notices += len(errors)
                     warnings.extend(errors[:max(0, MAX_WARNINGS - len(warnings))])
                 try:
-                    seq, count, got = results.get(timeout=0.05)
+                    seq, count, got, mark, meta = results.get(timeout=0.05)
                 except Empty:
                     if not active and expected is not None and next_seq < expected:
                         raise ValueError("parallel digest workers did not complete all batches") from None
                     continue
                 if seq < next_seq or seq in ordered or (expected is not None and seq >= expected):
                     raise ValueError("unexpected parallel digest batch")
-                ordered[seq] = (count, got)
+                ordered[seq] = (count, got, mark, meta)
                 while next_seq in ordered:
-                    count, got = ordered.pop(next_seq)
+                    count, got, mark, meta = ordered.pop(next_seq)
                     for a in got:
                         if max_size is not None:
                             size += int(a.data["size"])
@@ -297,6 +347,26 @@ def run_ordered(
                     if progress is not None:
                         progress({"phase": "step", "step": 0, "files": seen, "bytes": size,
                                   "served": control.snapshot()[1]})
+                        can_save = can_save and mark is not None
+                        if can_save and meta is not None:
+                            batch_warnings.update(dict.fromkeys(meta["warnings"]))
+                            can_save = not meta["overflow"] and len(batch_warnings) <= 100
+                            if "yara_coverage" in meta:
+                                from analizator.detect.yara_scan import Coverage
+
+                                value = meta["yara_coverage"]
+                                if coverage is None:
+                                    coverage = Coverage().summary()
+                                for field in Coverage.__dataclass_fields__:
+                                    coverage[field] = int(coverage[field]) + int(value[field])
+                        if can_save and time.monotonic() >= save_after:
+                            if engine is None:
+                                progress({"phase": "hash_cursor", "cursor": mark})
+                            else:
+                                progress({"phase": "file_cursor", "name": step, "cursor": mark,
+                                          "warnings": list(batch_warnings),
+                                          **({"yara_coverage": dict(coverage)} if coverage is not None else {})})
+                            save_after = time.monotonic() + scan_index.SAVE_INTERVAL
             if next_seq != expected or ordered:
                 raise ValueError("parallel digest coverage could not be confirmed")
         finally:

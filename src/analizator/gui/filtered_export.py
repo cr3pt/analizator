@@ -64,7 +64,7 @@ def save_table(
         "sources": sources,
         "filters": {
             "text_contains_case_insensitive": table.filter.text().strip().lower() or None,
-            "text_search_columns": [key for key, _ in table.model.columns],
+            "text_search_columns": list(table.text_search_columns()),
             **({"quick_findings": table.finding_scope.metadata()} if table.finding_scope.metadata() else {}),
             "columns_allowed_values": {key: sorted(values) for key, values in sorted(table.model.filters.allowed.items())},
             "date": None if date is None else {

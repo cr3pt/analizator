@@ -1,6 +1,6 @@
 """Private handoff of file entries from one isolated walker to isolated digest workers."""
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 
 from analizator.contracts.types import FileEntry
 from analizator.ipc.messages import MAX_FILE, MAX_READ, EntryMsg, ProtocolError, decode, encode
@@ -52,7 +52,9 @@ def unpack(data: bytes, max_size: int | None) -> list[FileEntry]:
 
 
 
-def feed(ch: Channel, max_size: int | None) -> Iterator[FileEntry]:
+def feed(ch: Channel, max_size: int | None, done: Callable[[], None] | None = None) -> Iterator[FileEntry]:
     """The supervisor supplies bounded batches on a virtual file, never a host path."""
     while data := ch.read(0, MAX_BATCH_BYTES, CONTROL_FILE):
         yield from unpack(data, max_size)
+        if done is not None:
+            done()

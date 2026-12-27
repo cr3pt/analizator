@@ -274,6 +274,78 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(reads, ["/0.jpg", "/1.jpg", "/2.jpg", "/2.jpg", "/3.jpg"])
             self.assertEqual(len(self.results()), 4)
 
+    def test_yara_resume_keeps_exact_coverage(self):
+        import pytest
+
+        pytest.importorskip("yara_x")
+        rules = self.root / "fixture.yar"
+        rules.write_text('rule resume_test { strings: $text = "fixture" condition: $text }', encoding="utf-8")
+        self.args.yara = str(rules)
+        reads = []
+        payload = b"fixture"
+        items = [FileEntry(f"/{i}.txt", i, "file", len(payload)) for i in range(4)]
+
+        def read(path, offset, length):
+            reads.append(path)
+            if len(reads) == 3:
+                raise KeyboardInterrupt
+            return payload[offset:offset + length]
+
+        fs = InProcessFs(SimpleNamespace(fs_type="mock", walk=lambda: iter(items), read=read))
+        part = Partition(0, 0, 16384, "none", "")
+        with (patch.object(commands_fs, "opened", return_value=nullcontext((None, fs, part))),
+              patch.object(commands_fs, "SCAN_DETECTORS", []),
+              patch("analizator.worker.tasks.scan_index.SAVE_INTERVAL", 0)):
+            with self.assertRaises(KeyboardInterrupt):
+                commands_fs.cmd_scan(self.args)
+            self.assertEqual(len(self.results()), 2)
+            with redirect_stdout(StringIO()) as out:
+                commands_fs.cmd_scan(self.args)
+        summary = json.loads(out.getvalue())
+        self.assertEqual(summary["artifacts"], {"yara": 4})
+        self.assertEqual(summary["yara_coverage"]["files_scanned"], 4)
+        self.assertEqual(summary["yara_coverage"]["rule_matches"], 4)
+        self.assertEqual(reads, ["/0.txt", "/1.txt", "/2.txt", "/2.txt", "/3.txt"])
+        self.assertEqual(len(self.results()), 4)
+
+    def test_hash_scan_resume_skips_committed_reads(self):
+        import hashlib
+        from contextlib import closing
+
+        from analizator.detect.hashlist import HashDB
+        from analizator.known import Scope, read_known
+
+        self.args.hashdb = str(self.root / "hashes.db")
+        entries = [FileEntry(f"/{i}.txt", i, "file", 12) for i in range(5)]
+        bodies = {e.path: e.path.encode().ljust(12, b" ") for e in entries}
+        values = {e.path: hashlib.sha256(bodies[e.path]).hexdigest() for e in entries}
+        with closing(HashDB(self.args.hashdb)) as db:
+            db.import_lines("good", "good", [values["/0.txt"], values["/4.txt"]])
+            db.import_lines("bad", "bad", [values["/1.txt"], values["/3.txt"]])
+        reads = []
+
+        def read(path, offset, length):
+            reads.append(path)
+            if len(reads) == 3:
+                raise KeyboardInterrupt
+            return bodies[path][offset:offset + length]
+
+        fs = InProcessFs(SimpleNamespace(fs_type="mock", walk=lambda _path="/": iter(entries), read=read))
+        part = Partition(0, 0, 16384, "none", "")
+        with (patch.object(commands_fs, "opened", return_value=nullcontext((None, fs, part))),
+              patch.object(commands_fs, "SCAN_DETECTORS", []),
+              patch("analizator.worker.tasks.scan_index.SAVE_INTERVAL", 0)):
+            with self.assertRaises(KeyboardInterrupt):
+                commands_fs.cmd_scan(self.args)
+            self.assertEqual([k for k, _ in self.results()], ["ioc_hash_match"])
+            with redirect_stdout(StringIO()) as out:
+                commands_fs.cmd_scan(self.args)
+            self.assertEqual(json.loads(out.getvalue())["artifacts"], {"hashes": 2})
+            self.assertEqual(json.loads(out.getvalue())["known_files"], 2)
+        self.assertEqual(reads, ["/0.txt", "/1.txt", "/2.txt", "/2.txt", "/3.txt", "/4.txt"])
+        self.assertEqual([k for k, _ in self.results()], ["ioc_hash_match"] * 2)
+        self.assertEqual(read_known(self.args.case, Scope.of(str(self.image), 0)), {"/0.txt", "/4.txt"})
+
     def test_worker_resource_retry(self):
         from analizator.fsbackend import WorkerFs
         from analizator.imageio import RawImage

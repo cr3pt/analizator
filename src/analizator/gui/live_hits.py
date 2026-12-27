@@ -2,15 +2,18 @@
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QModelIndex, QSortFilterProxyModel, Qt, QTimer
+from PySide6.QtCore import QModelIndex, QPoint, QSortFilterProxyModel, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
     QHeaderView,
+    QLineEdit,
+    QMenu,
     QPushButton,
     QTableView,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from analizator.cli_output import printable
@@ -22,6 +25,50 @@ from analizator.gui.i18n import tr
 from analizator.gui.tables import FilterTable, RowsModel
 from analizator.scan_live import COLUMNS
 
+_HEADER_FILTERS = {COLUMNS.index("path"): "path", COLUMNS.index("summary"): "details"}
+
+
+def _header_filter_menu(header: QHeaderView, column: int, filters: FindingFilters) -> None:
+    scope = _HEADER_FILTERS.get(column)
+    if scope is None:
+        return
+    menu = QMenu(header)
+    menu.setObjectName("liveFindingTextFilter")
+    menu.aboutToHide.connect(menu.deleteLater)
+    action = QWidgetAction(menu)
+    panel = QWidget(menu)
+    box = QVBoxLayout(panel)
+    edit = QLineEdit(panel)
+    description = tr("Any fragment of the path" if scope == "path" else "Any fragment of the finding details")
+    edit.setAccessibleName(description)
+    edit.setPlaceholderText(description)
+    edit.setMinimumWidth(280)
+    if filters.search_in.currentData() == scope:
+        edit.setText(filters.host.filter.text())
+    box.addWidget(edit)
+    buttons = QHBoxLayout()
+    buttons.addStretch(1)
+    clear = QPushButton(tr("Clear"), panel)
+    clear.setEnabled(bool(edit.text()))
+    edit.textChanged.connect(lambda text: clear.setEnabled(bool(text)))
+    apply = QPushButton(tr("Apply"), panel)
+    buttons.addWidget(clear)
+    buttons.addWidget(apply)
+    box.addLayout(buttons)
+
+    def commit(value: str) -> None:
+        filters.set_text_filter(scope, value)
+        menu.close()
+
+    edit.returnPressed.connect(lambda: commit(edit.text()))
+    apply.clicked.connect(lambda: commit(edit.text()))
+    clear.clicked.connect(lambda: commit(""))
+    action.setDefaultWidget(panel)
+    menu.addAction(action)
+    menu.popup(header.viewport().mapToGlobal(QPoint(header.sectionViewportPosition(column), header.height())))
+    edit.setFocus()
+    edit.selectAll()
+
 
 class LiveFilter(QSortFilterProxyModel):
     def __init__(self, source: RowsModel, only_alerts: bool, parent: QWidget) -> None:
@@ -30,13 +77,25 @@ class LiveFilter(QSortFilterProxyModel):
         self.only_alerts = only_alerts
         self.scope = FindingScope()
         self.text = ""
+        self.search_columns = self.scope.text_columns((*COLUMNS, "module", "detail", "review"))
         self.setSourceModel(source)
 
     def filterAcceptsRow(self, source_row: int, parent: QModelIndex) -> bool:  # noqa: N802
         row = self.source.rows[source_row]
         return ((not self.only_alerts or alert_eligible(row)) and self.scope.accepts(row)
-                and (not self.text or matches(row, self.text,
-                                              (*COLUMNS, "module", "detail", "review"))))
+                and (not self.text or matches(row, self.text, self.search_columns)))
+
+    def headerData(self, section: int, orientation: Qt.Orientation,  # noqa: N802
+                   role: int = Qt.ItemDataRole.DisplayRole) -> Any:
+        key = _HEADER_FILTERS.get(section) if orientation == Qt.Orientation.Horizontal else None
+        original = super().headerData(section, orientation, role)
+        if key is not None:
+            if role == Qt.ItemDataRole.DisplayRole:
+                active = self.scope.search_in == key and bool(self.text)
+                return f"{original} {'✓' if active else '▾'}"
+            if role == Qt.ItemDataRole.ToolTipRole:
+                return tr("Click to filter this column by a text fragment")
+        return original
 
     def update_scope(self, scope: FindingScope, text: str) -> None:
         text = text.strip().lower()
@@ -44,7 +103,10 @@ class LiveFilter(QSortFilterProxyModel):
             return
         self.beginFilterChange()
         self.scope, self.text = scope, text
+        self.search_columns = scope.text_columns((*COLUMNS, "module", "detail", "review"))
         self.endFilterChange(QSortFilterProxyModel.Direction.Rows)
+        self.headerDataChanged.emit(Qt.Orientation.Horizontal, min(_HEADER_FILTERS), max(_HEADER_FILTERS))
+
 
 class LiveHitView:
     def __init__(self, artifacts: FilterTable, alerts: FilterTable, open_hit: Callable[[dict[str, Any]], None]) -> None:
@@ -129,7 +191,11 @@ class LiveHitView:
         box.addWidget(view)
         host.box.insertWidget(0, panel, 1)
         host.box.setStretchFactor(host.view, 1)
-        self.filters.append(FindingFilters(host, only_alerts, model.update_scope))
+        bar = FindingFilters(host, only_alerts, model.update_scope)
+        self.filters.append(bar)
+        header = view.horizontalHeader()
+        header.setSectionsClickable(True)
+        header.sectionClicked.connect(lambda column: _header_filter_menu(header, column, bar))
         panel.hide()
         return panel
 

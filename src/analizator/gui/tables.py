@@ -196,14 +196,17 @@ class FilterTable(QWidget):
         self.apply()
         self.rows_set.emit()
 
+    def text_search_columns(self) -> tuple[str, ...]:
+        return self.finding_scope.text_columns(key for key, _ in self.model.columns)
+
     def base_rows(self) -> list[dict[str, Any]]:
         """Rows passing the text and extra filters, before the column filters."""
-        keys = [k for k, _ in self.model.columns]
         text = self.filter.text()
         shown = self.all_rows
         if self.finding_scope.metadata():
             shown = [r for r in shown if self.finding_scope.accepts(r)]
         if text.strip():
+            keys = self.text_search_columns()
             shown = [r for r in shown if matches(r, text, keys)]
         if self.predicate is not None:
             shown = [r for r in shown if self.predicate(r)]

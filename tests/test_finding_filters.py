@@ -3,7 +3,8 @@ import json
 import pytest
 
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
-from PySide6.QtWidgets import QTableView
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QPushButton, QTableView
 
 from analizator.gui.app import MainWindow
 from analizator.gui.filtered_export import save_table
@@ -110,3 +111,112 @@ def test_alert_filters_keep_severity_boundary_and_open_exact_filtered_hit(qtbot,
     assert proxy.rowCount() == 0 and bar.kind.currentData() == "lnk"
     assert [r["id"] for r in win.ct.alerts.model.rows] == [2]
     live.stop()
+
+
+@pytest.mark.parametrize("only_alerts", (False, True))
+def test_text_scope_finds_literal_middle_of_path_and_details(qtbot, tmp_path, only_alerts):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    first = row(1, "high", "lnk", "/drive/My[Folder].data/file.txt")
+    second = {**row(2, "high", "lnk", "/drive/other.txt"), "detail": '{"target":"my[folder].data"}'}
+    if only_alerts:
+        win.ct.alerts.refresh([first, second])
+        table = win.ct.alerts
+    else:
+        table = win.artifacts
+        table.set_rows([first, second])
+
+    live = win.live_hits
+    live.start()
+    live.receive(hit("lnk", "/drive/My[Folder].data/file.txt", "high", "1"))
+    live.receive([*hit("lnk", "/drive/other.txt", "high", "2")[:6], second["detail"]])
+    live.flush()
+    scope = live.filters[int(only_alerts)].search_in
+    proxy = live.panels[int(only_alerts)].findChild(QTableView).model()
+    table.filter.setText("[FOLDER].D")
+    qtbot.waitUntil(lambda: proxy.text == "[folder].d")
+    # Default spans all columns, even hidden saved details and the live detail payload.
+    assert sorted(r["id"] for r in table.model.rows) == [1, 2]
+    assert proxy.rowCount() == 2
+
+    select(scope, "path")
+    assert [r["id"] for r in table.model.rows] == [1]
+    assert proxy.rowCount() == 1
+    assert proxy.mapToSource(proxy.index(0, 0)).row() == 0
+
+    select(scope, "details")
+    assert [r["id"] for r in table.model.rows] == [2]
+    assert proxy.rowCount() == 1
+    assert proxy.mapToSource(proxy.index(0, 0)).row() == 1
+
+    if not only_alerts:
+        out = tmp_path / "out.noindex"
+        out.mkdir()
+        target = out / "details.json"
+        save_table(target, table, view="artifacts", display_tz=None, date=None)
+        export = json.loads(target.read_text())
+        assert export["filters"]["text_search_columns"] == ["summary", "detail"]
+        assert export["row_count"] == 1
+        assert "detail" not in export["rows"][0]
+
+    live.filters[int(only_alerts)].reset()
+    assert scope.currentData() == ""
+    assert table.filter.text() == ""
+    assert proxy.rowCount() == len(table.model.rows) == 2
+
+
+def test_click_live_headers_to_filter_path_or_details(qtbot):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.resize(1500, 900)
+    win.central.setCurrentWidget(win.tabs)
+    win.tabs.setCurrentWidget(win.artifacts)
+    win.show()
+    table = win.artifacts
+    table.set_rows([
+        row(1, "high", "lnk", "/one/Partial.BAK/another"),
+        {**row(2, "high", "lnk", "/two"), "detail": '{"argument":"SomePartial.BAKtext"}'},
+    ])
+    live = win.live_hits
+    live.start()
+    live.receive(hit("lnk", "/one/Partial.BAK/another", "high", "1"))
+    live.receive([*hit("lnk", "/two", "high", "2")[:6], '{"argument":"SomePartial.BAKtext"}'])
+    live.flush()
+    view = live.panels[0].findChild(QTableView)
+    header = view.horizontalHeader()
+    proxy = view.model()
+    qtbot.waitUntil(header.isVisible)
+
+    def click_header(column):
+        pos = QPoint(header.sectionViewportPosition(column) + 10, header.height() // 2)
+        qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+        popup = QApplication.activePopupWidget()
+        assert isinstance(popup, QMenu)
+        assert popup.objectName() == "liveFindingTextFilter"
+        edit = popup.findChild(QLineEdit)
+        assert edit is not None
+        return popup, edit
+
+    popup, edit = click_header(2)
+    qtbot.keyClicks(edit, "TIAL.b")
+    qtbot.keyClick(edit, Qt.Key.Key_Return)
+    assert proxy.rowCount() == 1
+    assert proxy.mapToSource(proxy.index(0, 0)).row() == 0
+    assert proxy.headerData(2, Qt.Orientation.Horizontal).endswith("✓")
+    assert [r["id"] for r in table.model.rows] == [1]
+
+    popup, edit = click_header(3)
+    qtbot.keyClicks(edit, "TIAL.b")
+    qtbot.keyClick(edit, Qt.Key.Key_Return)
+    assert proxy.rowCount() == 1
+    assert proxy.mapToSource(proxy.index(0, 0)).row() == 1
+    assert proxy.headerData(3, Qt.Orientation.Horizontal).endswith("✓")
+    assert proxy.headerData(2, Qt.Orientation.Horizontal).endswith("▾")
+    assert [r["id"] for r in table.model.rows] == [2]
+
+    popup, edit = click_header(3)
+    assert edit.text() == "TIAL.b"
+    clear, _ = popup.findChildren(QPushButton)
+    qtbot.mouseClick(clear, Qt.MouseButton.LeftButton)
+    assert proxy.rowCount() == len(table.model.rows) == 2
+    assert proxy.headerData(3, Qt.Orientation.Horizontal).endswith("▾")

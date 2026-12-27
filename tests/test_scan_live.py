@@ -56,14 +56,17 @@ def test_parallel_preview_precedes_ordered_results():
     assert saved == [first, second]
 
 
-@pytest.mark.parametrize(("cancel", "preliminary"), [(False, False), (True, False), (False, True)])
+@pytest.mark.parametrize(("cancel", "preliminary"), [
+    (None, False), ("Stop and keep previews", False), ("Stop and discard previews", False), (None, True),
+])
 def test_gui_displays_cli_hit_while_checkpoint_still_pending(qtbot, monkeypatch, tmp_path, cancel, preliminary):
     from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QMessageBox, QTableView
+    from PySide6.QtWidgets import QDialog, QMessageBox, QTableView
 
-    from analizator import commands_fs
+    from analizator import commands_fs, interrupted_scan
     from analizator.gui import jobs, runner
     from analizator.gui.app import MainWindow
+    from analizator.gui.i18n import tr
     from analizator.gui.live_review_dialog import LiveReviewDialog
     from analizator.live_review import FOR_EXPORT, IMPORTANT, list_reviews
 
@@ -157,7 +160,19 @@ raise SystemExit(main(sys.argv[2:]))
         assert not win.case.annotations(), "the draft is not attached until its artifact exists"
 
         if cancel:
-            bg.cancel()
+            def select(text):
+                def dialog(box):
+                    button = next(b for b in box.buttons() if b.text() == tr(text))
+                    assert box.defaultButton().text() == tr("Stop and keep previews")
+                    QTimer.singleShot(0, button.click)
+                    return QDialog.exec(box)
+                monkeypatch.setattr(QMessageBox, "exec", dialog)
+
+            select("Continue scanning")
+            win.scan_status.cancel.click()
+            assert bg.running
+            select(cancel)
+            win.scan_status.cancel.click()
         else:
             gate.touch()
         qtbot.waitUntil(lambda: not bg.running, timeout=8000)
@@ -166,6 +181,18 @@ raise SystemExit(main(sys.argv[2:]))
         assert len(win.artifacts.all_rows) == (0 if cancel else 2)
         assert len(win.ct.alerts.all_rows) == (0 if cancel else 1)
         assert not any("spoof" in line for line in bg.output)
+        saved_runs = interrupted_scan.history(case)
+        if cancel == "Stop and keep previews":
+            assert len(saved_runs) == 1
+            rows = interrupted_scan.page(case, saved_runs[0][0], alerts=True)
+            assert len(rows) == 1 and rows[0]["path"] == r"/one\u000aspoof"
+            assert win.open_case(str(case), load_evidence=False)
+            win.show_interrupted(True)
+            popup = next(w for w in win.findChildren(QDialog) if w.windowTitle() == tr("Interrupted scans…"))
+            assert popup.findChild(QTableView).model().rowCount() == 1
+            popup.close()
+        else:
+            assert not saved_runs
         if cancel:
             assert len(list_reviews(case)) == 1 and not win.case.annotations()
         else:
