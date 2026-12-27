@@ -227,8 +227,11 @@ def describe_progress(text: str, preliminary: bool = False) -> tuple[str, int | 
             main = re.sub(r"\((hashes|signatures|macho|binids|clamav|yara)(?:_(unrecognized|recognized))?"
                           r" · (\d+) entries\)", readable, main)
     main = re.sub(r"counting files: (\d+)", lambda m: tr("Counting entries: {n}").format(n=m[1]), main)
-    main = re.sub(r"^(YARA|CLAMAV): scanning with (\d+) workers$",
-                  lambda m: tr("{engine}: scanning with {n} workers").format(engine=m[1], n=m[2]), main)
+    main = re.sub(r"^(YARA|CLAMAV|SIGNATURES): scanning with (\d+) workers$",
+                  lambda m: tr("{engine}: scanning with {n} workers").format(
+                      engine=tr("File signatures") if m[1] == "SIGNATURES" else m[1], n=m[2]), main)
+    if main == "scanning signatures in parallel with other detectors":
+        main = tr("Parallel: file signatures and other detectors")
     main = re.sub(r"^scanning independent detectors with (\d+) workers$",
                   lambda m: tr("Independent detectors: {n} workers").format(n=m[1]), main)
     mixed = re.fullmatch(r"scanning (structural detectors and )?(ClamAV(?: and YARA)?|YARA) together", main)
