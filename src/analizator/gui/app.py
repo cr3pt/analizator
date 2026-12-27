@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import shlex
+import sqlite3
 import sys
 from collections.abc import Callable
 from contextlib import suppress
@@ -20,8 +21,11 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
+    QDialogButtonBox,
     QDockWidget,
     QHBoxLayout,
+    QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
@@ -31,6 +35,7 @@ from PySide6.QtWidgets import (
     QStyle,
     QTabWidget,
     QToolButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -41,6 +46,7 @@ from analizator.commands import Case, _os_user
 from analizator.commands_fs import printable
 from analizator.gui import (
     actions,
+    archive_pdf,
     case_credentials,
     i18n,
     jobs,
@@ -48,7 +54,9 @@ from analizator.gui import (
     runner,
     theme,
     view_state,
+    vm_scan,
 )
+from analizator.gui.auto_rules import AutoRules
 from analizator.gui.background import BackgroundJob, ScanStatus, on_finish
 from analizator.gui.case_fields import ask_new_case
 from analizator.gui.case_key_dialog import open_case_keys
@@ -79,17 +87,24 @@ from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.filter_popup import evidence_tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.index_view import IndexView
+from analizator.gui.interrupted_scan import browse as browse_interrupted
+from analizator.gui.live_hits import LiveHitView
+from analizator.gui.live_review_dialog import LiveReviewDialog
 from analizator.gui.mail_tab import MailTab
 from analizator.gui.memory_model import dump_paths
 from analizator.gui.memory_tab import MemoryTab
 from analizator.gui.model import Session, partition_label
 from analizator.gui.open_task import OpenCancelled, run_open
 from analizator.gui.partition_dialog import PartitionDialog
+from analizator.gui.program_updates import ProgramUpdates
 from analizator.gui.scan_dialog import ScanDialog
+from analizator.gui.scan_options import ScanOptions, settings_key
 from analizator.gui.scan_progress import ScanProgressWindow
 from analizator.gui.tables import FilterTable
 from analizator.imageio import sniff
+from analizator.interrupted_scan import remember as remember_interrupted
 from analizator.isolated import media_digests
+from analizator.live_review import Review, list_reviews, save_review
 
 ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module"), ("kind", "Kind"),
                     ("evtx_record_status", "EVTX record status"), ("path", "Path"), ("time", "Time"),
@@ -103,7 +118,8 @@ LABEL_ROLE = EVIDENCE_ROLE + 3
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, image: str | None = None, case: str | None = None, tz: str | None = None) -> None:
+    def __init__(self, image: str | None = None, case: str | None = None, tz: str | None = None, *,
+                 saved_results: bool = False) -> None:
         super().__init__()
         self.setWindowTitle("analizator")
         self.tz = tz
@@ -124,12 +140,20 @@ class MainWindow(QMainWindow):
         self.files.export_requested.connect(self.export_files)
         self.files.hashlist_requested.connect(self.hash_list)
         self.files.search_requested.connect(self.search_contents)
+        self.files.archive_pdf_requested.connect(self.inspect_image_archive)
+        self.files.vm_scan_requested.connect(self.inspect_image_vm)
         self.artifacts = FilterTable(ARTIFACT_COLUMNS)
         self.artifacts.compact(("id", "module", "evtx_record_status", "attack", "tags", "timestamp_utc",
                                 "source_time", "source_time_utc", "source_zone_status"))
         export = QPushButton(tr("Export JSON"))
         export.clicked.connect(self.export_artifact)
         self.artifacts.toolbar.addWidget(export)
+        marked = QPushButton(tr("Export marked…"))
+        marked.clicked.connect(self.export_marked)
+        self.artifacts.toolbar.addWidget(marked)
+        drafts = QPushButton(tr("Review drafts…"))
+        drafts.clicked.connect(self.review_drafts)
+        self.artifacts.toolbar.addWidget(drafts)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(20000)
@@ -138,6 +162,17 @@ class MainWindow(QMainWindow):
         for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.diagnostic_log, "Log")):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
+        self.vm_history = vm_scan.HistoryTab()
+        self.tabs.addTab(self.vm_history, "VM")
+        vm_queue = QPushButton("Kolejka VM · ClamAV…")
+        vm_queue.clicked.connect(self.inspect_clamav_queue)
+        self.ct.alerts.toolbar.addWidget(vm_queue)
+        for table, alerts in ((self.artifacts, False), (self.ct.alerts, True)):
+            interrupted = QPushButton(tr("Interrupted scans…"))
+            interrupted.clicked.connect(lambda _checked=False, alerts=alerts: self.show_interrupted(alerts))
+            table.toolbar.addWidget(interrupted)
+        self.live_hits = LiveHitView(self.artifacts, self.ct.alerts, self.review_hit)
+        self.review_windows: dict[tuple[Path, str], LiveReviewDialog] = {}
         self.documents = Documents(self)
         self.mail = MailTab(self)  # tab shown only when mail stores are found (T-055c)
         self.memory = MemoryTab(self)  # tab shown only when the case has memory dumps (T-059d)
@@ -155,12 +190,20 @@ class MainWindow(QMainWindow):
         self.scan_case: Path | None = None
         self.scan_status = ScanStatus()
         self.scan_progress = ScanProgressWindow(self)
+        self.scan_status.cancel_requested.connect(self.cancel_background)
         self.scan_status.progress_btn.clicked.connect(self.show_scan_progress)
         self.scan_status.show_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.artifacts))
         self.statusBar().addPermanentWidget(self.scan_status)
         self.statusBar().addPermanentWidget(label(tr("STATUS_READONLY"), "muted", wrap=False))
+        self._job_depth = 0
+        self.auto_rules = AutoRules(self, self.update_idle, self._log, self._refresh_rules_summary)
+        self.rules_status = label(tr("Refreshing installed rules…"), "muted", wrap=False)
+        self.statusBar().addPermanentWidget(self.rules_status)
+        self.rules_status.hide()
+        self.auto_rules.running_changed.connect(self.rules_status.setVisible)
+        self.program_updates = ProgramUpdates(self, self.update_idle)
         if case:
-            self.open_case(case)
+            self.open_case(case, load_evidence=not saved_results)
         if image:
             self.load_image(image)
 
@@ -547,6 +590,11 @@ class MainWindow(QMainWindow):
         except ERRORS as exc:
             self.artifacts.set_rows([])
             self._error(str(exc))
+        self.ct.alerts.refresh(self.artifacts.all_rows)
+        self.vm_history.refresh(self.case.dir if self.case else None, self.tz)
+        index = self.tabs.indexOf(self.ct.alerts)
+        count = len(self.ct.alerts.all_rows)
+        self.tabs.setTabText(index, f"ALERTS ({count})" if count else "ALERTS")
         self.mail.refresh()
         self.memory.refresh()
         self.documents.refresh_detections()
@@ -558,12 +606,12 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentWidget(self.files)
         return True
 
-    def open_row(self, table: FilterTable, row: dict, key: str) -> None:
+    def open_row(self, table: FilterTable, row: dict, key: str, *, preview: bool = True) -> None:
         """Double click: the Path cell previews the file in a new window (a directory: selects it in Files);
         any other cell (or a missing file) shows its full text."""
         module, kind = row.get("module"), row.get("kind")
         path = str(row.get("path", ""))
-        safe_preview = ((module, kind) != ("windows.evtx", "evtx_event")
+        safe_preview = (preview and (module, kind) != ("windows.evtx", "evtx_event")
                         and module not in ("detect.external", "detect.evtx_rules"))
         if safe_preview and key == "path" and (self.files.open_window(path) or self.show_file(path)):
             return
@@ -878,7 +926,11 @@ class MainWindow(QMainWindow):
     # -- jobs ---------------------------------------------------------------------------------
     def run(self, job: jobs.Job) -> int:
         self._log("$ analizator " + shlex.join(job.args))
-        code, output = runner.run_job(self, job)
+        self._job_depth += 1
+        try:
+            code, output = runner.run_job(self, job)
+        finally:
+            self._job_depth -= 1
         for line in output:
             if not line.startswith("progress: "):
                 self._log(line)
@@ -903,6 +955,8 @@ class MainWindow(QMainWindow):
         dlg = ScanDialog(self, f"{target.image} partition {target.partition} volume {target.volume}")
         if rescan:
             dlg.setWindowTitle(tr("Rescan"))
+        elif options := ScanOptions.load(settings_key(self.case.dir, target)):
+            dlg.restore_options(options)
         if not dlg.exec():
             return
         if rescan and not ask_yes(self, tr("Rescan"), tr("RESCAN_CONFIRM").format(path=target.image)):
@@ -934,8 +988,13 @@ class MainWindow(QMainWindow):
             self._error(str(exc))
             return 1
         scan_case = self.case.dir
+        key = settings_key(scan_case, target)
+        options = ScanOptions(tuple(disabled), hashdb, yara, clamav, preliminary)
+        options.remember(key)
 
         def complete(code: int) -> None:
+            if code == 0:
+                options.forget(key)
             vol = getattr(self.files.session, "catalog", None)
             if (not code and vol and vol.directory == scan_case and self.target() == target
                     and not vol.ready() and not self.documents.task):
@@ -980,6 +1039,54 @@ class MainWindow(QMainWindow):
         out = pick_save(self, tr("Export JSON"), "JSON (*.json)", f"artifact-{row['id']}.json")
         if out:
             self.run(jobs.artifact_job(str(self.case.dir), row["id"], out, self.examiner))
+
+    def _vm_target(self) -> jobs.Target | None:
+        target = self.target()
+        if (self.session is None or self.session.fs is None or self.files.session is not self.session
+                or target is None or (target.partition is not None
+                                      and self.session.partition_index != target.partition)):
+            self._error("Otwórz właściwy obraz i partycję przed analizą w VM.")
+            return None
+        return target
+
+    def inspect_image_vm(self, path: str) -> None:
+        if self.case is None:
+            self._error("Otwórz sprawę, żeby zapisać historię analizy w VM.")
+            return
+        if target := self._vm_target():
+            self._job_depth += 1
+            try:
+                vm_scan.inspect(self, self.case.dir, target, path)
+            finally:
+                self._job_depth -= 1
+                self.vm_history.refresh(self.case.dir if self.case else None, self.tz)
+
+    def inspect_clamav_queue(self) -> None:
+        if self.case is None:
+            self._error("Otwórz sprawę, żeby odczytać kolejkę ClamAV.")
+            return
+        if target := self._vm_target():
+            self._job_depth += 1
+            try:
+                vm_scan.queue(self, self.case.dir, target, self.artifacts.all_rows)
+            finally:
+                self._job_depth -= 1
+                self.vm_history.refresh(self.case.dir if self.case else None, self.tz)
+
+    def inspect_image_archive(self, path: str) -> None:
+        target = self.target()
+        if (self.session is None or self.session.fs is None or self.files.session is not self.session
+                or target is None):
+            self._error(tr("Open an image and select an archive in its file tree."))
+            return
+        if target.partition is not None and self.session.partition_index != target.partition:
+            self._error(tr("The open partition does not match the selected archive."))
+            return
+        self._job_depth += 1
+        try:
+            archive_pdf.inspect_image(self, target, path)
+        finally:
+            self._job_depth -= 1
 
     def search_contents(self, text: str) -> None:
         target = self.target()
@@ -1040,21 +1147,206 @@ class MainWindow(QMainWindow):
 
         return convert_image(self, out, whole)
 
+    def _apply_live_review(self) -> None:
+        if self.case is None or self.scanning:
+            return
+        try:
+            if list_reviews(self.case.dir):
+                self.run(jobs.live_review_job(str(self.case.dir), self.examiner))
+        except (*ERRORS, sqlite3.Error) as exc:
+            self._error(str(exc))
+
+    def export_marked(self) -> None:
+        if not self.case:
+            return
+        if self.scanning:
+            self._error(tr("Wait for the scan to finish before exporting marked artifacts."))
+            return
+        self._apply_live_review()
+        out = pick_save(self, tr("Export marked artifacts"), "JSON (*.json)",
+                        str(self.case.dir / "marked-artifacts.json"))
+        if out:
+            self.run(jobs.marked_export_job(str(self.case.dir), self.examiner, out))
+
+    def review_hit(self, row: dict, *, allow_file: bool = True) -> None:
+        case = self.case
+        if case is None:
+            return
+        try:
+            before = case.db_path.stat()
+            key = row["review_key"]
+            draft = next(iter(list_reviews(case.dir, key)), None)
+            if draft is None:
+                draft = Review(key, row["path"], row["kind"], "", False, False, self.examiner)
+        except (*ERRORS, sqlite3.Error) as exc:
+            self._error(str(exc))
+            return
+        target = self.scan_job.job.scan_target if self.scan_job is not None else None
+        path = row["path"]
+
+        def show_file() -> bool:
+            return (self.case is case and self.target() == target
+                    and (self.files.open_window(path) or self.show_file(path)))
+
+        safe_path = (allow_file and self.scanning and target is not None and self.scan_case == case.dir
+                     and self.target() == target and path.startswith("/") and not path.endswith("…")
+                     and "\\u" not in path and row.get("module") not in
+                     {"windows.evtx", "detect.evtx_rules", "detect.external"})
+        binding = (case.dir, draft.key)
+        if previous := self.review_windows.get(binding):
+            previous.raise_()
+            previous.activateWindow()
+            return
+        dialog = LiveReviewDialog(row, draft, self, show_file=show_file if safe_path else None)
+        self.review_windows[binding] = dialog
+
+        def finish(accepted: int) -> None:
+            self.review_windows.pop(binding, None)
+            dialog.deleteLater()
+            if accepted != QDialog.DialogCode.Accepted:
+                return
+            result = dialog.result_draft()
+            try:
+                now = case.db_path.stat()
+                if self.case is not case or (before.st_dev, before.st_ino) != (now.st_dev, now.st_ino):
+                    raise ValueError(tr("The case changed. The note was not saved."))
+                save_review(case.dir, result)
+            except (*ERRORS, sqlite3.Error) as exc:
+                self._error(str(exc))
+                return
+            flags = tuple(name for name, enabled in (("note", bool(result.note.strip())),
+                                                     ("important", result.important), ("export", result.export))
+                          if enabled)
+            self.live_hits.marked(row, flags)
+            if not self.scanning:
+                self._apply_live_review()
+                self.ct.refresh()
+
+        dialog.finished.connect(finish)
+        dialog.show()
+
+    def review_drafts(self) -> None:
+        if not self.case:
+            return
+        if not self.scanning:
+            self._apply_live_review()
+            self.ct.refresh()
+        try:
+            drafts = list_reviews(self.case.dir)
+        except (*ERRORS, sqlite3.Error) as exc:
+            self._error(str(exc))
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("Review drafts…"))
+        dialog.resize(720, 340)
+        box = QVBoxLayout(dialog)
+        box.addWidget(label(tr("Drafts without a saved result are kept here, even after cancellation.")))
+        listing = QListWidget(dialog)
+        for draft in drafts:
+            listing.addItem(printable(f"{draft.kind} · {draft.path}"))
+        box.addWidget(listing)
+        listing.itemDoubleClicked.connect(lambda item: self.review_hit(
+            {"review_key": drafts[listing.row(item)].key, "path": drafts[listing.row(item)].path,
+             "kind": drafts[listing.row(item)].kind, "detail": "{}"}, allow_file=False))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dialog.reject)
+        box.addWidget(buttons)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.show()
+
     def show_scan_progress(self) -> None:
         self.scan_progress.open_window()
+
+    def show_interrupted(self, alerts: bool = False) -> None:
+        if self.case is not None:
+            browse_interrupted(self.case.dir, self, alerts=alerts)
+
+    def _choose_scan_previews(self, *, closing: bool = False, retry: bool = False) -> bool | None:
+        """True keeps previews, False explicitly discards them, None leaves everything alone."""
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("Close Analizator" if closing else "Stop scan"))
+        box.setText(tr("The scan stopped, but its previews could not be saved." if retry else
+                       "Stop scanning and close Analizator?" if closing else "Stop scanning?"))
+        box.setInformativeText(tr("You can keep or discard the unsaved artifact and alert previews from this "
+                                  "scan. Saved results, notes and progress checkpoints are kept either way."))
+        labels = (("Retry saving and close", "Discard previews and close") if retry else
+                  ("Stop, keep previews and close", "Stop, discard previews and close") if closing else
+                  ("Stop and keep previews", "Stop and discard previews"))
+        keep = box.addButton(tr(labels[0]), QMessageBox.ButtonRole.AcceptRole)
+        discard = box.addButton(tr(labels[1]), QMessageBox.ButtonRole.DestructiveRole)
+        continued = box.addButton(tr("Don't close" if closing else "Continue scanning"),
+                                  QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.setEscapeButton(continued)
+        box.exec()
+        choice = box.clickedButton()
+        return True if choice is keep else False if choice is discard else None
+
+    def cancel_background(self) -> None:
+        bg = self.scan_job
+        if bg is None or not bg.running:
+            return
+        if bg.job.args[:1] == ("scan",):
+            keep = self._choose_scan_previews()
+            if keep is None or self.scan_job is not bg or not bg.running:
+                return
+            bg.keep_previews = keep
+        bg.cancel()
+
+    def _retain_scan_previews(self, bg: BackgroundJob) -> int:
+        assert self.scan_case is not None
+        self.live_hits.flush()
+        target = bg.job.scan_target
+        title = bg.job.title
+        if target is not None:
+            target_parts = [target.image]
+            if target.partition is not None:
+                target_parts.append(f"{tr('Partition')} {target.partition}")
+            if target.volume:
+                target_parts.append(f"{tr('Volume')} {target.volume}")
+            if target.snapshot is not None:
+                target_parts.append(f"{tr('Snapshot')} {target.snapshot}")
+            if target.shadow is not None:
+                target_parts.append(f"VSS {target.shadow}")
+            title = " · ".join(target_parts)
+        try:
+            kept = remember_interrupted(self.scan_case, title, self.live_hits.model.rows)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            bg.preview_save_error = f"{tr('Could not retain previews:')} {printable(str(exc))}"
+            return 0
+        bg.preview_save_error = ""
+        return kept
 
     def run_background(self, job: jobs.Job, then: Callable[[int], object] | None = None, *,
                        intercept: Callable[[BackgroundJob, int], bool] | None = None) -> int:
         """One case-writing job at a time in the background (scan, memory scan, correlate)."""
         assert self.case is not None
+        if self.auto_rules.running:
+            self._error(tr("Wait for the rule update to finish."))
+            return 1
         if self.scanning:
             self._error(tr("A scan is already running. Wait for it or cancel it first."))
+            return 1
+        if self.scan_job is not None and self.scan_job.preview_save_error:
+            self._error(tr("Resolve the unsaved previews in the close dialog before starting another job."))
             return 1
         self._log("$ analizator " + shlex.join(job.args) + "  &")
         bg = self.scan_job = BackgroundJob(self, job)
         self.scan_case = self.case.dir
         self.scan_status.watch(bg)
         self.scan_progress.track(bg)
+        if job.args[:1] == ("scan",):
+            self.live_hits.start()
+
+            def show_hit(event: str | list[str]) -> None:
+                if self.scan_job is bg and self.case is not None and self.case.dir == self.scan_case:
+                    self.live_hits.receive(event)
+                    if event == "rollback":
+                        self.refresh_artifacts()
+                    elif self.scan_status.show_btn.isHidden():
+                        self.scan_status.show_btn.show()
+
+            bg.live_hit.connect(show_hit)
         if job.args[:1] == ("scan",) and "--preliminary" in job.args:
             def show_preliminary(text: str) -> None:
                 if (text == "preliminary: recognized files" and self.scan_job is bg
@@ -1070,6 +1362,13 @@ class MainWindow(QMainWindow):
 
     def _scan_done(self, bg: BackgroundJob, code: int, then: Callable[[int], object] | None,
                    intercept: Callable[[BackgroundJob, int], bool] | None = None) -> None:
+        kept = 0
+        if self.scan_job is bg and bg.job.args[:1] == ("scan",):
+            if code == runner.CANCELLED and bg.keep_previews and self.scan_case is not None:
+                kept = self._retain_scan_previews(bg)
+            if not bg.preview_save_error:
+                self.live_hits.stop()
+        retain_error = bg.preview_save_error
         self._log(f"[{bg.job.title}]")
         import_text = ""
         displayed = []
@@ -1089,6 +1388,8 @@ class MainWindow(QMainWindow):
             return
         same_case = self.case is not None and self.case.dir == self.scan_case
         if same_case:
+            if bg.job.args[:1] == ("scan",):
+                self._apply_live_review()
             self.ct.refresh()
             known_view.refresh(self)  # a scan with a hash database records known files
         self._update_actions()
@@ -1116,7 +1417,10 @@ class MainWindow(QMainWindow):
                 self.scan_status.text.setToolTip(import_text)
         elif code == runner.CANCELLED:
             self.scan_progress.end(bg, "cancelled")
-            self.scan_status.ended(f"{title}: {tr('cancelled')}", False)
+            note = f" · {tr('Previews kept: {}').format(kept)}" if kept else ""
+            self.scan_status.ended(f"{title}: {tr('cancelled')}{note}", same_case and disk_scan, retain_error)
+            if retain_error:
+                self._error(retain_error)
         else:
             tail = "\n".join(displayed[-15:])
             details = ""
@@ -1132,14 +1436,29 @@ class MainWindow(QMainWindow):
         if then is not None:
             then(code)
 
+    def update_idle(self) -> bool:
+        return (not self.scanning and not self._job_depth and not self.documents.task
+                and not self.auto_rules.running and QApplication.activeModalWidget() is None)
+
+    def update_installed_rules(self) -> None:
+        if not self.auto_rules.check_now():
+            self._error(tr("Wait for active work before updating."))
+
+    def _refresh_rules_summary(self) -> None:
+        from analizator.rules.installed import attack_catalogue
+
+        attack_catalogue.cache_clear()
+        self.ct.dashboard.refresh(self.artifacts.all_rows)
+
     def rules_dialog(self) -> None:
         """YARA/Sigma/ATT&CK/NSRL content (T-042f); needs no case and reads no evidence."""
         from analizator.gui.rules_dialog import RulesDialog
-        from analizator.rules.installed import attack_catalogue
 
+        if self.auto_rules.running or self.scanning:
+            self._error(tr("Wait for active work before updating."))
+            return
         RulesDialog(self, run=self.run).exec()
-        attack_catalogue.cache_clear()
-        self.ct.dashboard.refresh(self.artifacts.all_rows)
+        self._refresh_rules_summary()
 
     def assistant_dialog(self) -> None:
         """Local LLM over the open case (T-045e); reads only the case database, never evidence."""
@@ -1157,13 +1476,50 @@ class MainWindow(QMainWindow):
         LlmSettingsDialog(self).exec()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
-        if self.scanning:
-            ask = QMessageBox.question(self, "analizator", tr("A scan is still running. Stop it and quit?"))
-            if ask != QMessageBox.StandardButton.Yes:
+        if self.auto_rules.running:
+            self._error(tr("Wait for the rule update to finish."))
+            event.ignore()
+            return
+        if self.program_updates.queued is not None and not self.update_idle():
+            self._error(tr("Finish active work before closing with a queued update."))
+            event.ignore()
+            return
+        bg = self.scan_job
+        if bg is not None and bg.running:
+            disk_scan = bg.job.args[:1] == ("scan",)
+            if disk_scan:
+                keep = self._choose_scan_previews(closing=True)
+                if keep is None:
+                    event.ignore()
+                    return
+                bg.keep_previews = keep
+            else:
+                ask = QMessageBox.question(self, "analizator", tr("A scan is still running. Stop it and quit?"))
+                if ask != QMessageBox.StandardButton.Yes:
+                    event.ignore()
+                    return
+            if self.scan_job is bg:
+                bg.cancel()
+            if self.scanning or bg.preview_save_error:
                 event.ignore()
                 return
-            assert self.scan_job is not None
-            self.scan_job.cancel()
+        elif bg is not None and bg.preview_save_error:
+            keep = self._choose_scan_previews(closing=True, retry=True)
+            if keep is None:
+                event.ignore()
+                return
+            if keep:
+                self._retain_scan_previews(bg)
+                if bg.preview_save_error:
+                    self._error(bg.preview_save_error)
+                    event.ignore()
+                    return
+            bg.preview_save_error = ""
+            self.live_hits.stop()
+        if not self.program_updates.before_close():
+            event.ignore()
+            return
+        self.auto_rules.stop()
         view_state.save(self)
         self.documents.stop()
         self.files.close_windows()
@@ -1174,7 +1530,7 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
-def run(image: str | None, case: str | None, tz: str | None) -> int:
+def run(image: str | None, case: str | None, tz: str | None, *, saved_results: bool = False) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     assert isinstance(app, QApplication)
     app.setApplicationName("analizator")
@@ -1182,7 +1538,7 @@ def run(image: str | None, case: str | None, tz: str | None) -> int:
     prefs = actions.settings()
     i18n.init(prefs.value("ui/lang", None))  # type: ignore[arg-type]
     theme.apply(app, str(prefs.value("ui/theme", "system")))
-    win = MainWindow(image, case, tz)
+    win = MainWindow(image, case, tz, saved_results=True) if saved_results else MainWindow(image, case, tz)
     win.resize(1280, 800)
     win.show()
     if not image and not case:

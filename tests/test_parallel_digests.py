@@ -91,6 +91,48 @@ def test_bitlocker_key_does_not_force_serial_digest(monkeypatch, tmp_path):
     assert requested == ["recovery", "password", "bek"]
 
 
+def test_parallel_digest_checkpoint_skips_file_content(monkeypatch):
+    from analizator import parallel_digests
+    from analizator.worker.digest_batch import unpack
+    from analizator.worker.tasks import scan_index
+
+    monkeypatch.setattr(scan_index, "SAVE_INTERVAL", 0)
+    monkeypatch.setattr(parallel_digests, "BATCH_ENTRIES", 2)
+    entries = [FileEntry(f"/{i}", i, "file", 3) for i in range(20)]
+    reads = []
+    marks = []
+
+    def walk(take):
+        for entry in entries:
+            take(entry)
+        return []
+
+    def digest(get, take):
+        while batch := get():
+            for e in unpack(batch, 3):
+                reads.append(e.path)
+                take(Artifact("detect.hashlist", "file_digest", e.path, e.mtime_ns,
+                              {"size": 3, "md5": "0" * 32, "sha1": "0" * 40, "sha256": "0" * 64}))
+        return []
+
+    def progress(event):
+        if event["phase"] == "hash_cursor":
+            marks.append(event["cursor"])
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_ordered(workers=3, max_size=3, walk=walk, digest=digest, sink=lambda _: None,
+                    progress=progress, hash_checkpoint=True)
+    assert marks[0][0] == 2
+
+    reads.clear()
+    rows = []
+    run_ordered(workers=4, max_size=3, walk=walk, digest=digest, sink=rows.append,
+                progress=lambda _: None, hash_checkpoint=True, hash_cursor=marks[0])
+    assert sorted(reads) == sorted(e.path for e in entries[2:])
+    assert [row.source_path for row in rows] == [e.path for e in entries[2:]]
+
+
 def test_worker_applies_production_size_gate_before_requesting_a_plan(monkeypatch, tmp_path):
     from analizator import parallel_digests
     from analizator.contracts.types import Partition

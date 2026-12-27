@@ -14,6 +14,7 @@ from typing import Any
 
 from analizator.audit import VerifyResult, verify
 from analizator.commands_fs import _check_tz, printable
+from analizator.live_review import FOR_EXPORT, IMPORTANT
 from analizator.timeline import artifact_clock, clock_basis, clock_columns, evtx_record_status
 from analizator.timeutil import to_iso
 
@@ -65,6 +66,7 @@ class CaseView:
         """Rows for the artifact table, most severe first; "id" is the target for notes and tags."""
         _check_tz(tz)
         tags = self.tags_by_target()
+        noted = {r[0] for r in self._query("SELECT DISTINCT target FROM notes WHERE target_type='artifact'")}
         out = []
         for r in self._query("SELECT * FROM artifacts"):
             data = _loads(r["data"], {})
@@ -76,10 +78,19 @@ class CaseView:
             basis = clock_basis(module, kind, stamp, info)
             evtx = (module, kind) == ("windows.evtx", "evtx_event")
             channel = info.get("channel")
+            target = str(r["id"])
+            tagged = tags.get(("artifact", target), ())
+            flags = tuple(name for name, enabled in (("important", IMPORTANT in tagged),
+                                                      ("export", FOR_EXPORT in tagged), ("note", target in noted))
+                          if enabled)
             out.append({
                 **_clock_columns(stamp, raw), **_basis_columns(*basis),
                 "evtx_record_status": _record_status_label(evtx_record_status(module, kind, info)),
                 "_scan_origin": info.get("scan_origin") if evtx else None,
+                "_vm_candidate": {"origin": info.get("scan_origin"), "path": str(r["source_path"]),
+                                  "sha256": info.get("sha256")}
+                if (module, kind) == ("detect.clamav", "clamav_match")
+                and not str(info.get("signature", "")).startswith("Heuristics.Limits.Exceeded") else None,
                 "_evtx_scan_source": info.get("scan_source") if evtx else None,
                 "_evtx_inode": info.get("source_inode") if evtx else None,
                 "_evtx_channel": channel if evtx and isinstance(channel, str) else "",
@@ -88,7 +99,7 @@ class CaseView:
                 "kind": printable(str(r["kind"])), "path": printable(str(r["source_path"])),
                 "ts_ns": stamp, "time": "" if stamp is None else to_iso(stamp, tz),
                 "attack": ", ".join(printable(str(x)) for x in attack) if isinstance(attack, list) else "",
-                "tags": ", ".join(tags.get(("artifact", str(r["id"])), [])),
+                "tags": ", ".join(tagged), "_review_flags": flags,
                 "summary": artifact_summary(module, kind, info),
                 "detail": printable(json.dumps(data, ensure_ascii=False, sort_keys=True)),
             })
@@ -226,7 +237,7 @@ def artifact_summary(module: str, kind: str, data: dict[str, Any]) -> str:
         values = [tr("Windows event {}").format(data["event_id"]), data.get("channel"), data.get("computer"),
                   _record_status_label(evtx_record_status(module, kind, data))]
     else:
-        values = [data.get(key) for key in ("title", "original_path", "rule", "url", "label", "command", "event", "message")]
+        values = [data.get(key) for key in ("title", "original_path", "rule", "signature", "url", "label", "command", "event", "message")]
     fields = [printable(value[:128]).strip() for value in values if isinstance(value, str) and value.strip()]
     return " · ".join(dict.fromkeys(fields))[:200]
 
@@ -290,6 +301,7 @@ def _record_status_label(status: str | None) -> str:
     if status is None:
         return ""
     return tr({
+        "outside_declared_chunks": "EVTX record outside declared chunks",
         "active": "Active EVTX record", "recovered": "Recovered EVTX record", "unknown": "Unknown EVTX record status",
     }[status])
 

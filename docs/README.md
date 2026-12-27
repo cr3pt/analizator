@@ -1,6 +1,6 @@
 # Dokumentacja Analizatora
 
-[Analizatory i formaty](FORMATY.md) · [Co można otworzyć w podglądzie?](FORMATY.md#podgląd-zawartości) · [Lista detektorów](FORMATY.md#detektory-skanu)
+[Katalog detektorów i formatów](KATALOG.md) · [Co można otworzyć w podglądzie?](FORMATY.md#podgląd-zawartości) · [Lista detektorów](FORMATY.md#detektory-skanu)
 
 ## Pierwsza sprawa
 

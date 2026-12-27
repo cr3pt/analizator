@@ -21,6 +21,7 @@ from analizator.recover import RecoveryWriter, link_export_sources
 from analizator.unlock import audit_details
 
 _CARVED = re.compile(r"^carved/([a-z]+)@(\d+)$")
+_CARVED_TEXT = re.compile(r"carved/text-(utf8|utf16le)@(\d{1,20})-(\d{1,20})")
 _TIMES = ("mtime_ns", "ctime_ns", "btime_ns")
 
 
@@ -32,6 +33,17 @@ def _recovered(rec: dict[str, Any], out_rel: str, part: Partition) -> Artifact:
 
 
 def _carved(rec: dict[str, Any], out_rel: str, part: Partition) -> Artifact:
+    if m_text := _CARVED_TEXT.fullmatch(rec["path"]):
+        start, hit = int(m_text[2]), int(m_text[3])
+        if not (0 <= start <= hit < part.length and start + rec["size"] <= part.length):
+            raise ValueError("invalid text carve coordinates")
+        coords = {"encoding": {"utf8": "UTF-8", "utf16le": "UTF-16LE"}[m_text[1]],
+                  "partition_offset": start, "image_offset": part.offset + start,
+                  "hit_partition_offset": hit, "hit_image_offset": part.offset + hit}
+        rec.update(coords)
+        return Artifact("fs.carve", "carved_text", rec["path"], None,
+                        {"severity": "info", "exported_to": f"{out_rel}/{rec['file']}" if rec["file"] else None,
+                         "size": rec["size"], "sha256": rec["sha256"], "error": rec["error"], **coords})
     m = _CARVED.match(rec["path"])
     if m is None:
         raise ValueError(f"unexpected carve record {rec['path'][:80]!r}")
@@ -79,7 +91,7 @@ def export(a: argparse.Namespace, action: str, details: dict[str, Any], call: Ca
     source_view = None
     try:
         with opened(a) as (_, fs, part):
-            if action == "export":
+            if action == "export" or details.get("mode") == "text":
                 source_view = {"image_path": os.path.abspath(a.image), "partition_index": part.index,
                                "partition_offset": part.offset, "partition_length": part.length,
                                "volume_index": getattr(a, "volume", 0) or 0,
@@ -100,7 +112,7 @@ def export(a: argparse.Namespace, action: str, details: dict[str, Any], call: Ca
                 errors = call(fs, sink)
             finally:
                 writer.close()
-        if source_view is not None:
+        if action == "export":
             link_export_sources(writer.records)
         msha = _manifest(out_dir, a, writer.records, source_view)
         case.audit.append(case.examiner, f"{action}_done", f"{out_rel}/manifest.json", sha256=msha,
@@ -121,6 +133,18 @@ def cmd_recover(a: argparse.Namespace) -> int:
 
 
 def cmd_carve(a: argparse.Namespace) -> int:
+    if getattr(a, "text", None) is not None:
+        from analizator.carve_text import MAX_HITS, validate
+
+        query = validate(a.text)
+        if a.all or getattr(a, "snapshot", None) is not None or getattr(a, "shadow", None) is not None:
+            raise ValueError("--text only searches unallocated space in the current NTFS volume")
+        if not 1 <= a.max_hits <= MAX_HITS:
+            raise ValueError(f"--max-hits must be 1..{MAX_HITS}")
+        return export(a, "carve", {"mode": "text", "scope": "unallocated", "max_hits": a.max_hits},
+                      lambda fs, sink: fs.carve([], "unallocated", sink, text=query, max_hits=a.max_hits),
+                      _carved, lambda d: RecoveryWriter(d, a.max_size, a.max_total,
+                                                        namer=lambda seq, _path: f"{seq:06d}.txt"))
     types = a.types.split(",")
     header_regex(types)  # fail fast, before the audit entry
     scope = "all" if a.all else "unallocated"
@@ -145,9 +169,12 @@ def add_parser(sub: Any, parents: list[argparse.ArgumentParser]) -> None:
                         help="export deleted files (FAT/NTFS/ext/HFS+ via pytsk3) into the case directory")
     rc.add_argument("image")
     rc.add_argument("--path", default="/", help="only under this directory (default /)")
-    cv = sub.add_parser("carve", parents=parents, help="carve JPEG/PNG/GIF/PDF/ZIP from unallocated space")
+    cv = sub.add_parser("carve", parents=parents, help="carve files or find literal text in unallocated space")
     cv.add_argument("image")
-    cv.add_argument("--types", default="jpeg,png,gif,pdf,zip", help="comma-separated (default: all)")
+    choices = cv.add_mutually_exclusive_group()
+    choices.add_argument("--types", default="jpeg,png,gif,pdf,zip", help="comma-separated (default: all)")
+    choices.add_argument("--text", help="literal fragment in unallocated NTFS space (UTF-8 and UTF-16LE)")
+    cv.add_argument("--max-hits", type=int, default=1000, help="text only: maximum hits (1..1000)")
     cv.add_argument("--all", action="store_true", help="carve the whole partition, not only unallocated space")
     for p, func in ((rc, cmd_recover), (cv, cmd_carve)):
         p.add_argument("--max-size", type=int, default=256 << 20, help="per-file limit in bytes (default 256 MiB)")

@@ -2,6 +2,7 @@
 import hashlib
 import os
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -83,18 +84,21 @@ def antivirus(data: bytes) -> str:
     from analizator.commands_fs import _clamav
     from analizator.detect.clamav_scan import read_dirs
     from analizator.rules.clamav import CHECK_LIMITS
+    from analizator.rules.installed import use_lease
     from analizator.worker.supervisor import run_worker
 
-    try:
-        settings = _clamav("system", 32)
-    except ValueError:
-        settings = _clamav("installed", 32)
-    if not settings:
-        raise RuntimeError("No ClamAV database")
-    cfg = settings[0]
-    result = run_worker("analizator.worker.tasks.documents", CHECK_LIMITS, lambda _: b"",
-                        params={"tool": "clamav", "config": cfg}, files={"sample.bin": data},
-                        read_dirs=read_dirs(cfg))
+    with ExitStack() as stack:
+        try:
+            settings = _clamav("system", 32)
+        except ValueError:
+            stack.enter_context(use_lease("installed"))
+            settings = _clamav("installed", 32)
+        if not settings:
+            raise RuntimeError("No ClamAV database")
+        cfg = settings[0]
+        result = run_worker("analizator.worker.tasks.documents", CHECK_LIMITS, lambda _: b"",
+                            params={"tool": "clamav", "config": cfg}, files={"sample.bin": data},
+                            read_dirs=read_dirs(cfg))
     if result.status != "ok" or len(result.artifacts) != 1:
         raise RuntimeError(f"{result.status} " + " ".join(result.errors)[:500])
     signature = result.artifacts[0].data.get("text")

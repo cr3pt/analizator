@@ -1,7 +1,10 @@
 # FILE: src/analizator/rules/installed.py
 """Read side for analysis commands: installed content, checked against the manifest. No network."""
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import cache
+from pathlib import Path
 from typing import Any
 
 from analizator.rules.build import ATTACK, NSRL_DB, YARC
@@ -13,6 +16,23 @@ KEYWORD = "installed"
 
 def is_keyword(value: str | None) -> bool:
     return bool(value) and (value == KEYWORD or str(value).startswith(KEYWORD + ":"))
+
+
+@contextmanager
+def use_lease(*sources: str | None) -> Iterator[None]:
+    """Protect catalogue references and explicit paths into the installed store."""
+    selected = [s for s in sources if s]
+    if not selected:
+        yield
+        return
+    store = Store()
+    base = store.root.resolve()
+    if not any(is_keyword(s) or Path(s).expanduser().resolve().is_relative_to(base) for s in selected):
+        yield
+        return
+    # Windows uses the existing exclusive byte-range lock for readers too.
+    with store.lease(shared=True, timeout=0):
+        yield
 
 
 def _pick(value: str, kind: str, store: Store) -> str:

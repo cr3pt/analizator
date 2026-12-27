@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
@@ -26,7 +27,7 @@ def cmd_records(a: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def apply_rules(case: Any, pack: Any, root: str) -> dict[str, Any]:
+def apply_rules(case: Any, pack: Any, root: str, *, on_hit: Callable[[Artifact], Artifact] | None = None) -> dict[str, Any]:
     from analizator.detect.evtx_rules import SKIP_SCHEMA_VERSION
 
     digest = hashlib.sha256("".join(sorted(pack.fingerprints)).encode()).hexdigest()
@@ -35,7 +36,9 @@ def apply_rules(case: Any, pack: Any, root: str) -> dict[str, Any]:
     # retains the ruleset that first produced its saved record.
     ruleset = {"id": f"evtx-sha256:{digest}", "sha256": digest}
     matches = (replace(hit, data={**hit.data, "ruleset": ruleset}) for hit in pack.match(case.db.iter_evtx()))
-    stats = case.db.store_evtx_rules(matches) if pack.counts else {}
+    stats = {}
+    if pack.counts:
+        stats = case.db.store_evtx_rules(matches, on_hit=on_hit) if on_hit else case.db.store_evtx_rules(matches)
     summary = {"rules": dict(pack.counts), "skipped": len(pack.skipped), "stored": sum(stats.values()),
                "by_severity": dict(stats), "rules_sha256": digest, "ruleset": ruleset,
                "skipped_categories_schema": SKIP_SCHEMA_VERSION, "skipped_categories": pack.skipped_categories()}

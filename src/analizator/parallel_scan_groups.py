@@ -15,7 +15,8 @@ QUEUE_LIMIT = 4
 
 
 def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], ProgressSink],
-        on_result: Callable[[list[str]], None]) -> None:
+        on_result: Callable[[list[str]], None], *, observe: Callable[[int, dict[str, Any]], None] | None = None,
+        preview: Callable[[Artifact], Artifact | None] | None = None, preview_groups: int | None = None) -> None:
     """Finish output in scan order; cancel siblings on error; leave case writes with the caller."""
     if len(groups) < 2:
         raise ValueError("parallel scan requires at least two groups")
@@ -37,6 +38,8 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
             raise RuntimeError("detector group cancelled")
 
         def update(p: dict[str, Any]) -> None:
+            if observe is not None:
+                observe(index, p)  # UI only; authoritative completions still drain in checkpoint order.
             if p.get("phase") in ("plan", "count", "step"):
                 # Slow earlier groups must not stall others just to display progress bars.
                 with progress_lock:
@@ -48,8 +51,13 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
             else:
                 emit("progress", p)
 
+        def artifact(a: Artifact) -> None:
+            if preview is not None and (preview_groups is None or index < preview_groups):
+                a = preview(a) or a
+            emit("artifact", a)
+
         with control.track():
-            warnings = task(lambda a: emit("artifact", a), update)
+            warnings = task(artifact, update)
         emit("finished", warnings)
 
     with ThreadPoolExecutor(max_workers=len(groups), thread_name_prefix="disk-detector") as pool:

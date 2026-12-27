@@ -5,7 +5,7 @@ Zrzuty pokazują polski interfejs z ukrytym panelem bocznym sprawy. Wyniki zale�
 
 ## 1. Otwórz materiał
 
-Po [instalacji](INSTALL.md) uruchom `analizator` bez argumentów. W kreatorze **Otwórz dowód** wybierz nową sprawę, podaj katalog, nazwę i osobę badającą. Do wznowienia pracy wybierz istniejący katalog zawierający `case.db`. Na macOS używaj końcówki `.noindex`.
+Po [instalacji](INSTALL.md) uruchom `analizator` bez argumentów. W kreatorze **Otwórz dowód** wybierz nową sprawę, podaj katalog, nazwę i osobę badającą. Do wznowienia pracy wybierz istniejący katalog zawierający `case.db`. Na macOS używaj końcówki `.noindex`. Dyski zewnętrzne wybierzesz w oknie plików przez skrót **Volumes** na pasku bocznym. Jeśli wolumin nie pojawia się na liście, sprawdź, czy macOS go zamontował, albo wklej pełną ścieżkę bezpośrednio w pole **Obraz**.
 
 Górny pasek prowadzi przez główne kroki: otwórz dowód lub sprawę, dodaj obraz, skanuj,
 zbuduj oś czasu i przygotuj raport. **Rescan**, **Indeks sprawy** oraz pozostałe narzędzia
@@ -119,6 +119,105 @@ oraz pamięci w tej sesji. Możesz je zamknąć i otworzyć ponownie bez
 przerywania pracy; zatrzymanie skanu nadal wymaga osobnego przycisku
 **Anuluj**. Po zakończeniu aplikacji historia tego okna nie jest zapisywana.
 
+Dla skanów dysku okno pokazuje listę zaplanowanych etapów. Ptaszek oznacza ukończony etap;
+przy równoległym skanie ukończona praca może chwilowo czekać na zapis wyników w ustalonej kolejności.
+Lista odróżnia etapy w toku, oczekujące, pominięte i przerwane. Zamknięcie okna nie zatrzymuje skanu.
+Wznowienie korzysta z zachowanych etapów, a nie z liczby plików z ostatniego komunikatu.
+
+### Trafienia na żywo
+
+Podczas pełnego i wstępnego skanu dysku otwórz **Artefakty** albo kliknij
+**Pokaż artefakty** na pasku skanu. U góry pojawia się podgląd kolejnych
+trafień bez czekania na koniec etapu. **ALERTS** pokazuje w podglądzie
+trafienia krytyczne, wysokie i średnie. Przy skanie równoległym kolejność
+podglądu może być inna niż kolejność zapisu.
+
+Po zakończeniu skanu podgląd znika, a zakładki wczytują wyniki z bazy sprawy.
+Po kliknięciu **Anuluj** możesz skan kontynuować, przerwać i zachować
+niezapisane podglądy lub przerwać i je odrzucić. **Przerwane skany…** w
+**Artefaktach** i **ALERTS** pokazują zachowane podglądy z danego skanu,
+również po ponownym otwarciu sprawy. Nie trafiają one do raportów.
+Zapisane artefakty, alerty, notatki i punkty wznowienia pozostają w obu przypadkach.
+Zamykanie programu w trakcie skanowania dysku daje ten sam wybór. Domyślna
+opcja zachowuje podglądy; gdy zapis się nie uda, program zostaje otwarty
+i można ponowić próbę przy zamykaniu.
+
+Dwuklik trafienia lub **Szczegóły i notatka** otwiera podgląd wybranych
+pól artefaktu. Z tego okna można podejrzeć plik, jeśli nadal jest otwarte
+to samo źródło i aplikacja może odczytać tę ścieżkę. Dodaj notatkę, zaznacz
+**Ważne** lub **Do eksportu** i zapisz. Szkic jest zapisywany w katalogu
+sprawy od razu; po skanie jest przypisywany wyłącznie do dokładnie tego
+artefaktu, jeśli znalazł się w bazie. Jeśli przerwiesz skan przed zapisem
+artefaktu, notatkę znajdziesz w **Artefakty → Szkice notatek…**, ale szkic
+nie jest dowodem ani nie zostaje przypisany na podstawie samej ścieżki.
+Przycisk **Eksportuj oznaczone…** zapisuje do nowego JSON-a tylko zapisane
+artefakty z oznaczeniem **Do eksportu**. Eksport zawiera pełne dane tych
+artefaktów; nie zawiera treści notatek.
+
+### Bezpieczna analiza PDF-ów z archiwum
+
+Wybierz **Analiza → Sprawdź PDF-y w archiwum…**. Wskaż ZIP albo
+nieskompresowany TAR, zaznacz wpisy do zbadania i kliknij **Sprawdź wybrane
+pliki PDF**. Lista odczytuje metadane. PDF jest rozpoznawany później po
+nagłówku pamięciowo, niezależnie od rozszerzenia pliku. Zmiana SHA-256
+archiwum między tymi krokami zatrzymuje analizę.
+
+Raport pokazuje SHA-256 archiwum i sprawdzonych PDF-ów, wskaźniki takie jak
+JavaScript, akcje przy otwarciu, załączniki i odsyłacze oraz ograniczenia
+odczytu. Nie renderuje stron, nie otwiera odsyłaczy i nie zapisuje plików
+z archiwum na dysku. Wpisy zaszyfrowane, dowiązania i pliki specjalne są
+pomijane. Archiwa zagnieżdżone nie są rozpakowywane. Brak wskaźników
+nie dowodzi bezpieczeństwa dokumentu.
+
+Limity: archiwum do 1 GiB, lista do 1000 wpisów, do 32 dokumentów na
+przebieg, do 32 MiB na dokument i 128 MiB łącznie z próbami odczytu
+nagłówków. Analiza wymaga działającej piaskownicy, bez trybu zastępczego.
+Polecenie CLI `analizator archive-pdf ARCHIWUM --list` wypisuje inwentarz
+w JSON. Wybierz wpisy przez powtarzane `--member N` i podaj
+`--expect-sha256 HASH` z inwentarza. Bez tych opcji polecenie sprawdza
+dostępne dokumenty w granicach tych samych limitów.
+
+Na otwartym obrazie kliknij prawym przyciskiem archiwum w drzewie **Pliki**
+i wybierz **Sprawdź PDF-y w tym archiwum…**. Nie eksportuje to ani
+archiwum, ani dokumentów. Skaner czyta ZIP lub nieskompresowany TAR (do
+128 MiB) do pamięci procesu w piaskownicy, z bieżącej partycji, woluminu
+i migawki. Ten tryb działa na żądanie, nie przy każdym skanie obrazu.
+
+W oknie wyboru możesz włączyć **YARA** i **ClamAV**. Używają zainstalowanych
+reguł, niczego nie pobierają i nie wysyłają. Raport odróżnia wykonany
+skan silnikiem od błędu i braku silnika lub reguł. Błąd jednego silnika nie
+usuwa analizy struktury ani wyników drugiego. ClamAV może użyć prywatnej
+przestrzeni roboczej w RAM; nie przełącza się na pliki tymczasowe na dysku.
+
+Odpowiednik CLI: `analizator archive-pdf-image obraz.E01 --partition 9
+--path /katalog/archiwum.zip --list`. Następnie zamiast `--list` podaj
+`--member N --expect-sha256 HASH` z inwentarza oraz opcjonalne `--yara`
+i `--clamav`. W obu wywołaniach zachowaj tę samą partycję i widok.
+
+### Filtrowanie artefaktów i alertów
+
+Nad tabelami **Artefakty** i **ALERTS** możesz połączyć wyszukiwanie tekstowe,
+**wagę**, **rodzaj artefaktu** oraz **oznaczenie**: *Ważne*, *Do eksportu*
+lub *Z notatką*. Pasek działa na wynikach zapisanych i na trafieniach na
+żywo w tej zakładce. Każda zakładka ma niezależne filtry. ALERTS nadal
+obejmuje tylko trafienia krytyczne, wysokie i średnie.
+
+Wybierz **Szukaj w ścieżkach** albo **Szukaj w szczegółach**, aby ograniczyć
+wyszukiwanie do tego pola. Wystarczy fragment z dowolnego miejsca, także
+ze środka ścieżki; wielkość liter nie ma znaczenia.
+W tabeli **Trafienia na żywo** można też kliknąć nagłówek **Ścieżka** lub
+**Szczegóły** i wpisać fragment bezpośrednio tam. Nagłówek **Rodzaj**
+otwiera listę rodzajów odnotowanych w bieżących trafieniach tej zakładki.
+✓ oznacza aktywny filtr. Szczegóły oznaczają dane
+trafienia dostępne w tabeli lub w jej podglądzie, a nie zawartość pliku na obrazie.
+
+**Wyczyść filtry** usuwa wyszukiwany tekst, szybkie filtry i filtry kolumn
+w tej zakładce. Zakres czasu ustawiony na osi czasu nadal może ograniczać
+zapisane Artefakty; zmienisz go osobno na osi czasu. **Eksportuj widok…**
+zapisuje tylko widoczne, zapisane artefakty i odnotowuje szybkie filtry
+w metadanych. **Eksportuj oznaczone…** nadal działa niezależnie od widoku:
+obejmuje wszystkie zapisane artefakty z oznaczeniem *Do eksportu*.
+
 ### Skanowanie wstępne z NSRL
 
 W oknie **Skanuj** wybierz bazę skrótów (np. zainstalowaną NSRL) i zaznacz
@@ -216,6 +315,29 @@ na głównym pasku (lub w menu **Widok**). W karcie **Pliki** strzałka nad drze
 środkowy panel do listy nazw i zostawia więcej miejsca po prawej. Druga strona strzałki
 przywraca wcześniejszy podział, wyszukiwanie i kolumny. Wybrany plik i filtry pozostają bez zmian.
 
+## Aktualizacje
+
+W menu **Pomoc → Aktualizacje** są dwa niezależne przełączniki. Domyślnie oba są wyłączone.
+Można też wykonać jednorazowe sprawdzenie z tego samego menu.
+
+- **Reguły i bazy.** Odświeżanie dotyczy tylko zainstalowanych źródeł. Niezmienione archiwa
+  nie są pobierane ponownie, a błędne pobranie nie zastępuje działającej bazy. Zmiana
+  zainstalowanego wydania NSRL może oznaczać duże pobranie i import. Aktualizacja czeka na
+  zakończenie skanu, nie uruchamia ponownie programu, a pasek stanu informuje o jej pracy.
+  W terminalu odpowiednik to `analizator rules update --installed-only`.
+- **Program.** Pobranie zmian z `cr3pt/analizator` nie zmienia roboczych plików. Aktualizator
+  obsługuje instalację `uv tool` z lokalnej kopii oficjalnego repozytorium na gałęzi `main`.
+  Jeśli są lokalne zmiany albo gałąź się rozeszła, nie instaluje niczego i nie resetuje plików.
+  Zamknij inne okna Analizatora przed aktualizacją programu.
+
+**Zainstaluj i uruchom ponownie** zamyka dopiero bezczynne okno, aktualizuje do zaakceptowanego
+commita przez fast-forward i uruchamia program z zapisanymi wynikami ostatniej sprawy.
+**Zainstaluj przy następnym zamknięciu** robi to po normalnym zamknięciu, ale nie otwiera okna
+ponownie. Instalacja programu nie uruchamia instalatora systemowego i nie pobiera reguł ani NSRL.
+Aktualizator używa zatwierdzonego commita z oficjalnej gałęzi, nie podpisanych wydań dystrybucyjnych.
+Dziennik ostatniej próby: `updates/last-update.log` w katalogu danych programu
+(na macOS: `~/Library/Application Support/analizator`).
+
 ## 2. Wybierz detektory
 
 W kreatorze lub po otwarciu wolumenu wybierz **Skanuj**. Dla historii przeglądarek pozostaw zaznaczone `browsers`, dla historii powłoki `shellhistory`, dla mechanizmów autostartu macOS `launchd`. W przykładzie użyto domyślnego zestawu bez dodatkowych baz.
@@ -227,7 +349,10 @@ W oknie skanowania i kreatorze Analizator domyślnie wybiera zainstalowane lokal
 Przy wyniku częściowym przycisk **Pokaż błędy** na pasku stanu otwiera komunikaty z ostatniego skanu.
 Ostrzeżenie o pominięciu strumienia z powodu rozmiaru nie oznacza błędu odczytu obrazu.
 
-Po przerwaniu skanu powtórz go z tym samym materiałem i ustawieniami w tej samej sprawie. **Rescan** rozpoczyna analizę od początku. Szczegóły znajdziesz w [opisie wznawiania](SKAN.md#wznawianie-skanu-dysku-i-pamięci).
+Po przerwaniu otwórz tę samą sprawę i wybierz to samo źródło, partycję i widok.
+Kliknij **Skanuj**. Okno przywróci ostatnie ustawienia niedokończonego skanu
+GUI, w tym tryb i użyte bazy. **Rescan** zaczyna od początku. Szczegóły
+znajdziesz w [opisie wznawiania](SKAN.md#wznawianie-skanu-dysku-i-pamięci).
 
 ### MySQL i MariaDB
 
@@ -240,6 +365,22 @@ W wynikach wybierz moduł `mysql`. Otwórz plik źródłowy, np. `binlog.000001`
 - Po błędzie CRC32 odczyt zatrzymuje się. Sprawdź **Binlog warnings** i [limity odczytu](INTERFACES.md#binlogi-i-dzienniki-mysql).
 - Artefakt konta nie zawiera skrótu hasła. Treść SQL i obraz wiersza mogą zawierać dane poufne. Sprawdź je przed udostępnieniem raportu.
 
+
+### Ślady działania ransomware
+
+Domyślny detektor `ransomware` działa na wybranym woluminie w skanowaniu wstępnym i pełnym
+(nie w Szybkim podglądzie). Szuka notatek z informacją o zaszyfrowaniu danych i żądaniem zapłaty.
+W tym samym katalogu sprawdza, czy pliki zachowały różne pierwotne rozszerzenia i mają wspólną,
+nietypową końcówkę. W zakładce **Artefakty** filtruj moduł `detect.ransomware`: wynik pokazuje
+ścieżkę notatki oraz, gdy znaleziono takie powiązanie, przykładowe nazwy plików. Detektor czyta
+ograniczoną liczbę bajtów kandydatów w piaskownicy; nie otwiera odsyłaczy i nie kopiuje treści notatki do raportu.
+
+To poszlaki, nie potwierdzenie zaszyfrowania ani identyfikacja rodziny. Detektor nie odtwarza historii
+zmiany nazw i nie obejmuje wszystkich wzorców notatek, języków ani ataków bez notatek. Zwykłe szyfrowanie
+woluminu, np. BitLocker, samo nie uruchamia alertu. Zobacz [MITRE ATT&CK T1486](https://attack.mitre.org/techniques/T1486/).
+Wyłączenie: odznacz `ransomware` w opcjach skanu lub użyj `analizator scan --no-ransomware …`.
+
+
 ## 3. Sprawdź podejrzany plik
 
 W **Panelu incydentu** kliknij **Wysoka**. W przykładzie sześć wpisów spełnia filtr. Pierwszy dotyczy `obraz.jpg`. Detektor `extension_mismatch` wskazuje rozbieżność między rozszerzeniem a rozpoznaną zawartością.
@@ -249,6 +390,26 @@ W **Panelu incydentu** kliknij **Wysoka**. W przykładzie sześć wpisów spełn
 Otwórz **Artefakty** i wpisz `obraz.jpg` w filtr. Porównaj ścieżkę, czas, moduł i szczegóły. ID 5 identyfikuje rekord w tej konkretnej sprawie. Gdy obraz jest dostępny, sprawdź też zawartość pliku w podglądzie. Wybierz **Eksportuj JSON**, aby zachować szczegóły wybranego rekordu.
 
 ![Artefakty przed filtrowaniem z kolumnami ID, waga, ścieżka i szczegóły](screenshots/artefakty.png)
+
+### Szukanie fragmentów tekstu w nieprzydzielonej przestrzeni NTFS
+
+Jeżeli znasz nazwę funkcji lub kawałek kodu, ale nie ma go już w drzewie plików,
+użyj dokładnego tekstu (bez wyrażeń regularnych):
+
+```bash
+analizator carve obraz.E01 --partition 9 --case odzysk.noindex --text 'def nazwa_funkcji' --json
+```
+
+Analizator szuka w UTF-8 i UTF-16LE tylko w zakresach, które mapa NTFS pozwala
+uznać za nieprzydzielone. Nie odczytuje strumienia `$BadClus:$Bad` w poszukiwaniu
+tekstu, nie zmienia obrazu i nie łączy trafień przez przerwy w wolnej przestrzeni.
+Próba wymaga bieżącego woluminu NTFS; `--all`, migawki i kopie VSS nie działają w tym trybie.
+
+Pliki `.txt` zawierają oryginalne bajty trafienia i do 256 bajtów czytelnego
+kontekstu z każdej strony. `manifest.json` podaje kodowanie, SHA-256 oraz osobno
+położenie początku fragmentu i samego trafienia względem partycji i logicznego
+obrazu. To fragmenty, nie odtworzone w całości pliki. Parametr `--max-hits` ogranicza
+wyniki (domyślnie 1000); gdy istnieją dalsze trafienia, raport zgłasza wynik częściowy.
 
 ### Eksport plików i strumieni NTFS (ADS)
 
@@ -279,6 +440,15 @@ pól. Brak pliku głównego w eksporcie, katalog lub niejednoznaczność daje `n
 `read_status: complete` z rozmiarem zero oznacza rzeczywiście pustą wartość;
 `unavailable` oznacza brak zapisanego pliku i brak skrótu, a `partial` oznacza,
 że skróty opisują tylko zapisany fragment.
+
+### ALERTS: pojedyncze znaleziska
+
+Zakładka **ALERTS** pokazuje po jednym wierszu na zapisane znalezisko o wadze krytycznej,
+wysokiej lub średniej, zaczynając od najważniejszych. Lista korzysta z wyników sprawy, więc
+działa również bez podłączonego obrazu i nie uruchamia skanu. Kliknij dwukrotnie znalezisko
+albo wybierz **Szczegóły**, aby sprawdzić zapis i jego źródło bez otwierania pliku z bieżącego obrazu.
+**Artefakty** nadal pokazują pełną listę, a **Panel incydentu** podsumowanie.
+Brak alertów nie jest dowodem braku zagrożeń.
 
 ### Czytaj szczegóły wyniku bez składni JSON
 
@@ -338,11 +508,19 @@ W szczegółach wyniku (**Cały wiersz**) osobno widać podstawę daty, rozdziel
 zapisu zdarzenia i rozdzielczość zapisu źródła. W CSV/JSON służą do tego
 `timestamp_basis`, `timestamp_precision_ns` i `source_precision_ns`.
 
-Kolumna **Status rekordu EVTX** w Artefaktach, na Osi czasu i w Powiązaniach rozróżnia zapis
-odczytany z aktywnej części dziennika od zapisu odzyskanego z wolnego miejsca w jego fragmencie.
-Gdy czytnik nie zapisał tej informacji, status jest nieznany. To pochodzenie zapisu, nie
-potwierdzenie autentyczności ani zmiana warunków korelacji. Eksport CSV/JSON przechowuje
-`evtx_record_status` (`active`, `recovered`, `unknown`; brak wartości dla innych typów rekordów).
+Kolumna **Status rekordu EVTX** w Artefaktach, na Osi czasu i w Powiązaniach rozróżnia
+rekord aktywny, odzyskany z wolnego miejsca w bloku oraz rekord spoza liczby bloków
+zadeklarowanej w nagłówku pliku. Odzysk z dodatkowych bloków jest przydatny np. wtedy,
+gdy Windows nie zdążył zaktualizować nagłówka. Nie potwierdza to jednak, że rekordy
+należą do aktywnego dziennika. Podgląd i eksport rozróżniają te przypadki; w CSV/JSON
+pole `evtx_record_status` ma wartość `active`, `recovered`,
+`outside_declared_chunks` albo `unknown`.
+
+Rekordy spoza zadeklarowanego zakresu pozostają dostępne do przeglądania i dopasowania
+pojedynczych reguł. Nie zasilają korelacji logowań ani agregacji reguł EVTX.
+Istniejąca baza sprawy nie jest przepisywana. Żeby ponownie ocenić wyniki starszego
+skanu, wykonaj skan w **nowej sprawie**; ponowny skan w tej samej sprawie zachowuje
+również stare wyniki.
 
 FILETIME ma jednostkę 100 ns; pole **TimeCreated** i zapasowy czas z nagłówka
 rekordu EVTX są rozróżniane w nowo odczytanych zapisach. Nie oznacza to,
@@ -478,3 +656,7 @@ tylko na potrzeby paska postępu. Następna faza czeka na wszystkie grupy,
 a wyniki trafiają do sprawy w dotychczasowej kolejności. Tryb wznowienia
 z zapisanego kursora sygnatur oraz awaryjny odczyt po wyczerpaniu pamięci
 zachowują dotychczasową ścieżkę seryjną.
+
+## Analiza próbek w VM (prototyp)
+
+[Zakres, ograniczenia i procedura testu VM na Apple silicon](VM.md).

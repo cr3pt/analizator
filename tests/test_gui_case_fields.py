@@ -40,6 +40,7 @@ def test_pickers_are_folder_pickers_starting_in_known_folder(qapp, tmp_path, mon
         seen.append((start, opts))
         return str(tmp_path)
 
+    monkeypatch.setattr(dialogs, "_macos_volumes", lambda: None)
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(fake_dir))
     monkeypatch.setitem(dialogs._last, "dir", "")
     assert dialogs.pick_dir(None, "t", str(tmp_path / "not" / "yet")) == str(tmp_path)
@@ -81,3 +82,48 @@ def test_new_case_dialog_validates_and_main_window_uses_it(qapp, tmp_path, monke
     win.new_case = lambda path: made.append(path) and False
     app.MainWindow.new_case_dialog(win)
     assert made == [str(tmp_path / "ok.noindex")]
+
+
+@pytest.mark.parametrize("kind", ["open", "save", "dir", "cancel"])
+def test_macos_picker_adds_mounts_without_native_previews(qapp, tmp_path, monkeypatch, kind):
+    mounts = tmp_path / "Volumes"
+    volume = mounts / "Evidence disk"
+    volume.mkdir(parents=True)
+    evidence = volume / "chall.001"
+    evidence.write_bytes(b"fixture")
+    home = tmp_path / "known"
+    home.mkdir()
+    monkeypatch.setattr(dialogs, "_macos_volumes", lambda: mounts)
+    monkeypatch.setitem(dialogs._last, "dir", str(home))
+    seen = []
+
+    def choose(dlg):
+        seen.append(dlg)
+        sidebar = [url.toLocalFile() for url in dlg.sidebarUrls()]
+        assert sidebar.count(str(mounts)) == 1
+        assert dlg.testOption(QFileDialog.Option.DontUseNativeDialog)
+        assert dlg.directory().absolutePath() == str(home)
+        if kind == "cancel":
+            return QDialog.DialogCode.Rejected
+        dlg.setDirectory(str(volume))
+        if kind == "dir":
+            assert dlg.fileMode() == QFileDialog.FileMode.Directory
+            assert dlg.testOption(QFileDialog.Option.ShowDirsOnly)
+        else:
+            assert dlg.nameFilters() == ["Images (*.001 *.E01)", "All files (*)"]
+            assert dlg.acceptMode() == (
+                QFileDialog.AcceptMode.AcceptSave if kind == "save" else QFileDialog.AcceptMode.AcceptOpen
+            )
+            dlg.selectFile("result.txt" if kind == "save" else evidence.name)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QFileDialog, "exec", choose)
+    filters = "Images (*.001 *.E01);;All files (*)"
+    if kind == "dir":
+        assert dialogs.pick_dir(None, "Folder") == str(volume)
+    elif kind == "save":
+        assert dialogs.pick_save(None, "Save", filters) == str(volume / "result.txt")
+    else:
+        assert dialogs.pick_open(None, "Image", filters) == (str(evidence) if kind == "open" else "")
+    assert len(seen) == 1
+    assert dialogs._last["dir"] == str(home if kind == "cancel" else volume)

@@ -8,6 +8,7 @@ from analizator import (
     __version__,
     commands,
     commands_acquire,
+    commands_archive_pdf,
     commands_bitlocker,
     commands_case,
     commands_convert,
@@ -24,6 +25,7 @@ from analizator import (
     commands_search,
     commands_sigma,
     commands_unpack,
+    commands_vm,
     commands_windows,
     evidence,
     unlock,
@@ -183,6 +185,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="skip dpkg, apt history, yum/dnf and macOS install.log package events")
     sc.add_argument("--no-minidump", action="store_true",
                     help="skip process minidumps (MDMP: WER, procdump, LSASS dumps = T1003.001)")
+    sc.add_argument("--no-ransomware", action="store_true",
+                    help="skip ransomware impact heuristics (ransom notes and matching renamed files)")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x), or 'installed[:SOURCE]' "
                          "(compiled by `rules update`)")
     sc.add_argument("--clamav", metavar="DB", help="scan file contents with ClamAV (host's libclamav, in the "
@@ -221,6 +225,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands_convert.add_parser(sub, [case, fsp])
     commands_expose.add_parser(sub, [case, fsp])
     commands_unpack.add_parser(sub, [case])
+    commands_archive_pdf.add_parser(sub)
+    commands_vm.add_parser(sub)
     commands_memory.add_parser(sub, case, fsp)
 
     commands_case.add_parsers(sub, case)
@@ -228,6 +234,7 @@ def build_parser() -> argparse.ArgumentParser:
     gu = sub.add_parser("gui", help="graphical viewer (needs PySide6; read-only)")
     gu.add_argument("image", nargs="?")
     gu.add_argument("--case", metavar="DIR", help="existing case directory whose artifacts to show")
+    gu.add_argument("--saved-results", action="store_true", help="open case without loading its evidence")
     gu.add_argument("--tz", help="IANA time zone for displayed times (default UTC)")
     gu.set_defaults(func=launch.cmd_gui)
 

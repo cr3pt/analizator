@@ -4,6 +4,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,8 +15,8 @@ PWSH = shutil.which("pwsh") or shutil.which("powershell")
 pytestmark = pytest.mark.skipif(PWSH is None, reason="needs PowerShell")
 
 
-def _run(*args: str, arch: str = "AMD64") -> subprocess.CompletedProcess:
-    env = dict(os.environ, AI_FORCE_WINDOWS="1", AI_ARCH=arch)
+def _run(*args: str, arch: str = "AMD64", edition: str = "") -> subprocess.CompletedProcess:
+    env = dict(os.environ, AI_FORCE_WINDOWS="1", AI_ARCH=arch, AI_EDITION=edition)
     return subprocess.run([str(PWSH), "-NoProfile", "-File", str(SCRIPT), *args], env=env,
                           text=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=120,
                           check=False)
@@ -90,8 +91,13 @@ def test_uv_from_winget_used_without_new_shell(tmp_path):
     assert "> uv python install 3.15" in proc.stdout  # plan shows plain 'uv'
 
 
-def test_rules_step_planned_and_optional():
-    """T-047: default = everything, custom = subtracting."""
+def test_rules_step_planned_and_optional(tmp_path, monkeypatch):
+    """T-047: default = everything, custom = subtracting, with an engine available."""
+    if sys.platform == "win32":
+        (tmp_path / "freshclam.cmd").write_text("@exit /b 0\n")
+    else:
+        _exe(tmp_path / "freshclam", "#!/bin/sh\nexit 0\n")
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
     out = _run("-DryRun").stdout
     assert "Reguly i bazy do analizy: YARA Forge extended+core, SigmaHQ all+core, MITRE ATT&CK" in out
     assert "NSRL modern+iOS (~24 GB" in out and "-NoNsrl" in out
@@ -123,3 +129,16 @@ def test_clamav_from_winget_when_missing(tmp_path):
     (fake / "winget").unlink()
     proc = run()
     assert "brak winget: ClamAV pomijam" in proc.stdout and "rules update --without clamav" in proc.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="simulated Windows editions")
+@pytest.mark.parametrize("edition", ["Professional", "Education", "Enterprise", "Core"])
+def test_windows_vm_edition_and_opt_out(edition):
+    proc = _run("-DryRun", "-NoRules", edition=edition)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert ("Windows Hypervisor Platform" in proc.stdout) == (edition != "Core")
+    opt_out = _run("-DryRun", "-NoRules", "-WithoutVm", edition=edition)
+    assert opt_out.returncode == 0 and "Windows Hypervisor Platform" not in opt_out.stdout
+    if edition == "Core":
+        forced = _run("-DryRun", "-WithVm", edition=edition)
+        assert forced.returncode == 1 and "Windows Pro" in forced.stdout

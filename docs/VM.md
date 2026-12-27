@@ -1,0 +1,107 @@
+# Analiza w jednorazowej VM (prototyp na macOS, Ubuntu i Windows)
+
+**Status:** protokół, odczyt próbki, parser, kolejka i interfejs mają testy
+programowe. Pełny start gościa wymaga oddzielnej próby natywnej na każdym
+z trzech systemów. Nie używaj tej wersji jako zweryfikowanej ochrony dla złośliwych próbek
+przed natywną próbą. Budowa gościa jest osobnym krokiem, włączanym jawnie.
+
+## Pięć etapów
+
+1. **Granica danych.** Jedna próbka do 128 MiB, magic + długość, zwrotnie jeden
+   raport do 64 KiB. Raport ma ścisły schemat i SHA-256 zgodny z próbką.
+   Do VM nie trafiają ścieżka dowodu na hoście, cały obraz ani klucz BitLockera.
+2. **Gość.** Nie uruchamia plików. Niezależne procesy Landlock + seccomp
+   sprawdzają typ i statyczne cechy PDF, sygnatury YARA i ClamAV. Praca
+   bez dostępnej izolacji nie daje wyniku z danego silnika. Brak lub błąd
+   silnika to odrębny stan, nie „brak trafień”.
+3. **Maszyna.** Apple Virtualization.framework na macOS ARM64, QEMU/KVM
+   na Ubuntu 64-bit i QEMU/WHPX na Windows Pro, Enterprise lub Education,
+   bez urządzenia sieciowego, udostępniania katalogów, schowka lub
+   graficznego pulpitu. Zamiast Virtio Socket prototyp używa jednego portu
+   Virtio Console z połączeniem przez potoki. Dysk wzorcowy gościa tylko do
+   odczytu. Każdy plik dostaje świeżą instancję. Po przerwaniu zamykamy
+   hypervisor: na Ubuntu proces jest związany z rodzicem, na Windows z
+   Job Object zamykanym po zakończeniu nadzorcy, na macOS przez launcher Swift.
+4. **Pliki.** Menu kontekstowe „Analizuj plik w VM…”. Odczyt wskazanego pliku
+   w dotychczasowym workerze obrazu (odczyt bez eksportu). Uruchomienie VM
+   nie zamienia się w analizę próbki na hoście. Analiza statyczna archiwum
+   rozpoznaje m.in. ZIP, TAR, RAR, 7z i formaty strumieniowe, jeśli parser
+   gościa je obsługuje. Zagnieżdżenie do 2, maks. 64 wpisy, 32 MiB na wpis,
+   128 MiB rozpakowanych danych. ClamAV ma odrębne limity własnego parsera.
+   Zaszyfrowane, niedostępne i przekraczające limity części mogą być pominięte.
+5. **ALERTS.** „Kolejka VM · ClamAV…” zbiera zapisane, nowe trafienia dla
+   aktualnego obrazu i woluminu, również innych typów niż PDF. Wyniki typu
+   przekroczenie limitu ClamAV nie są podejrzanymi plikami. Kolejka nie
+   rusza sama; zaznaczone pozycje można uruchomić razem. Każda próbka
+   jest weryfikowana SHA-256 z momentu trafienia. Starsze wpisy bez tej
+   metryki wymagają ponownego skanu. Osobna zakładka **VM** pokazuje
+   ostatnie 2000 prób w otwartej sprawie, również bez podłączonego obrazu.
+   Prywatny plik `vm-history.db` przechowuje metadane, wyniki i stany, bez
+   treści dokumentu, kluczy i danych z innych spraw. Dwuklik pokazuje raport
+   z zakresem dowodu oraz stanem poszczególnych silników. Przerwanie nie
+   zamienia się w „brak trafień”; przy nagłej utracie procesu niepotwierdzona
+   próba pozostaje bez wyniku. Brak gotowej VM ani niespójny plik nie tworzy
+   wpisu sugerującego przesłanie próbki.
+
+## Instalacja od zera
+
+Krok VM jest **domyślny** na obsługiwanych systemach. Jeżeli nie ma
+wymaganych narzędzi albo test nie przejdzie, zwykła instalacja programu
+zgłasza ostrzeżenie i nie aktywuje VM. Opcja analizy w VM nie ma
+zastępstwa na hoście. Odświeżenie tego samego zatwierdzonego obrazu
+sprawdza jego manifest i nie uruchamia kolejnej budowy bez potrzeby.
+
+| System hosta | Wymagania odseparowanej VM | Instalator |
+|---|---|---|
+| macOS na Apple silicon | Apple Command Line Tools; lokalny [OrbStack](https://docs.orbstack.dev/quick-start) (zalecany), Docker Desktop lub domyślna Colima | `./install.sh --no-rules` |
+| Ubuntu 64-bit (x86-64/ARM64) | Natywny QEMU z właściwym `qemu-system-*`; konto z dostępem do `/dev/kvm`; lokalny Linux Docker | `./install.sh --no-rules` |
+| Windows 64-bit Pro, Enterprise, Education | Włączona **Windows Hypervisor Platform**; natywny QEMU w Program Files; Docker Desktop z kontenerami Linux. Na ARM64 wymagany Windows 11 24H2 z aktualizacjami obsługującymi WHPX i binarny QEMU ARM64. | `.\install.ps1 -NoRules` |
+
+Jeśli OrbStack zwraca brak gniazda lub połączenia, otwórz aplikację OrbStack
+(lub wykonaj `orb start`), a potem sprawdź `docker --context orbstack info`.
+Nie trzeba zmieniać kontekstu globalnie: do jednego uruchomienia instalacji
+można podać `DOCKER_CONTEXT=orbstack ./tools/vm/setup-native.sh`.
+
+Wszędzie potrzebny jest Git, Buildx i min. 12 GiB wolnego miejsca.
+Docker służy wyłącznie do **budowy**, nie dostaje analizowanych próbek.
+Instalator nie instaluje Dockera i nie zmienia funkcji systemu (WHPX,
+uprawnień KVM). Windows Home i Mac Intel nie mają tego kroku. Wymuś
+udaną instalację VM: `--with-vm` lub `-WithVm`. Pomiń ją:
+`--without-vm` lub `-WithoutVm`. `--no-rules` / `-NoRules` pomija
+tylko bazy hosta; VM przygotowuje własne.
+
+Jeśli Analizator jest już zainstalowany, na macOS/Ubuntu użyj
+`./tools/vm/setup-native.sh`; na Windows:
+```powershell
+uv run --no-project --python 3.15.3 python -I tools/vm/setup-native.py
+```
+
+Skrypt sam bierze tylko pliki z zatwierdzonego HEAD, buduje Debian w architekturze hosta
+z przypiętego oficjalnego obrazu Pythona 3.15, instaluje jądro i podpisane
+pakiety Debiana, a wybrane koła Pythona sprawdza według hashy z `uv.lock`.
+Kompiluje przypięty YARA Forge Core i pobiera sygnatury przez oficjalny
+FreshClam. Generuje system plików ext4 bez montowania na hoście oraz manifest
+SHA-256 i listy wersji. Pakiety Debiana i sygnatury ClamAV są aktualizowane
+na etapie budowy, więc dwie budowy w różne dni nie muszą dać identycznych bajtów.
+
+Na Macu skrypt buduje i podpisuje pomocnika Swift; na Ubuntu i Windows
+używa systemowego QEMU. Następnie uruchamia jednorazową VM
+z nieszkodliwym PDF-em i wymaga prawdziwego wyniku od wszystkich trzech silników.
+Dopiero po tym atomowo przełącza aktywną generację. Błąd zachowuje poprzednią
+wersję, jeśli była. Kolejne uruchomienie skryptu odświeża gościa; nie ma pobierania
+baz przy zwykłym skanie. Poprzednie generacje pozostają na dysku, aby nie
+przerywać analiz uruchomionych przed aktualizacją.
+
+Pierwsza próba tylko na znanym nieszkodliwym pliku z obrazu testowego:
+```sh
+analizator vm-scan-image obraz.raw --path /test.zip
+```
+
+Dla obrazu z tablicą partycji dodaj `--partition NUMER`. Z CLI można też
+wybrać istniejącą sprawę: `--case /sciezka/sprawa.noindex`. Brak helpera,
+brak plików gościa, niezgodne dane lub brak odpowiedzi mają dać błąd bez
+awaryjnego uruchomienia analizy poza VM. Następnie sprawdź raport PDF z
+URI, odmowę po zmianie oczekiwanej sumy oraz to, czy wybranie Anuluj
+kończy pomocnika. Testuj też brak sieci i zapis w gościu tylko do RAM.
+Na Ubuntu i Windows nie ma przełączenia do emulacji programowej (TCG),
+jeżeli sprzętowy akcelerator nie działa.

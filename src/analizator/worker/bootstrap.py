@@ -37,7 +37,7 @@ def _clamav_db(module: str, params: dict[str, object] | None, reads: list[str]) 
         return None
     if module == "analizator.worker.tasks.clamav_check":
         cfg: object = params
-    elif module == "analizator.worker.tasks.fs" and params.get("op") == "scan":
+    elif module == "analizator.worker.tasks.fs" and params.get("op") in ("scan", "archive_pdf"):
         cfg = params.get("clamav")
     elif module == "analizator.worker.tasks.documents" and params.get("tool") == "clamav":
         cfg = params.get("config")

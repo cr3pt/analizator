@@ -85,7 +85,7 @@ def test_pdf_keeps_author_sources_and_end_of_long_limit(tmp_path):
 def test_migration_keeps_older_note_untyped(tmp_path, monkeypatch):
     path = str(tmp_path / "old.db")
     with monkeypatch.context() as patch:
-        patch.setattr("analizator.casedb.MIGRATIONS", MIGRATIONS[:-1])
+        patch.setattr("analizator.casedb.MIGRATIONS", MIGRATIONS[:3])
         with closing(CaseDB(path)) as old:
             old._db.execute("INSERT INTO notes VALUES (1, 'artifact', '1', 'A hypothesis', 'Collector', 100)")
             old._db.commit()

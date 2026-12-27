@@ -90,7 +90,7 @@ def _fixture(tmp_path):
     return image, contents
 
 
-def _loopback(module, limits, on_read, *, params, sandbox, on_artifact, on_entry=None, **kwargs):
+def _loopback(module, limits, on_read, *, params, sandbox, on_artifact=None, on_entry=None, **kwargs):
     """Run the actual filesystem task with a test-only local channel, not OS isolation."""
     from analizator.ipc.messages import (
         WORKER_TO_PARENT,
@@ -101,18 +101,26 @@ def _loopback(module, limits, on_read, *, params, sandbox, on_artifact, on_entry
         encode,
     )
     from analizator.worker.supervisor import WorkerResult
+    from analizator.worker.tasks import image
 
-    assert sandbox and module == "analizator.worker.tasks.fs"
-    errors = []
+    assert sandbox and module in ("analizator.worker.tasks.fs", "analizator.worker.tasks.image")
+    runner = image if module.endswith(".image") else task
+    errors, artifacts = [], []
 
     class LocalChannel:
         def read(self, offset, length, file=0):
             return on_read(ReadRequest(1, offset, length, file))
 
+        def stat(self, index):
+            return on_read.stat(index)
+
         def artifact(self, artifact):
             message = decode(encode(ArtifactMsg(artifact)), WORKER_TO_PARENT)
             assert isinstance(message, ArtifactMsg)
-            on_artifact(message.artifact)
+            if on_artifact is None:
+                artifacts.append(message.artifact)
+            else:
+                on_artifact(message.artifact)
 
         def entry(self, entry):
             message = decode(encode(EntryMsg(entry)), WORKER_TO_PARENT)
@@ -122,8 +130,8 @@ def _loopback(module, limits, on_read, *, params, sandbox, on_artifact, on_entry
         def error(self, detail):
             errors.append(detail)
 
-    task.run(LocalChannel(), task.validate(params))
-    return WorkerResult("ok", errors=tuple(errors))
+    runner.run(LocalChannel(), runner.validate(params))
+    return WorkerResult("ok", artifacts=tuple(artifacts), errors=tuple(errors))
 
 
 @pytest.mark.integration

@@ -2,7 +2,7 @@
 """Windows Event Logs (.evtx), detector `evtx` (T-056a): every record as an artifact.
 
 Parsed in the worker by the own BinXML parser (evtx_file, evtx_binxml), read in 64 KiB chunks
-from the evidence. Records recovered from chunk slack carry `recovered: true`. Notable event ids
+from the evidence. Records recovered from chunk slack or undeclared chunks carry `recovered: true`. Notable event ids
 get ATT&CK techniques and a severity; everything else is `info` for the timeline and Sigma
 (detect/sigma_match.py maps channels and Sysmon/4688/4104 to Sigma log sources).
 """

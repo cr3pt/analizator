@@ -56,6 +56,104 @@ def test_scan_feed_not_available_for_global_detectors_or_worker_side_priority():
             validate({**params, **extra})
 
 
+@pytest.mark.parametrize("detector", ["yara", "clamav"])
+def test_parallel_detector_resume_validates_ordered_batches(tmp_path, monkeypatch, capsys, detector):
+    """Real CLI and file-feed scheduling with synthetic reads and, for ClamAV, a mock library."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from analizator.contracts.types import Partition
+    from analizator.detect.yara_scan import RULES_FILE
+    from analizator.scan_resume import Checkpoint
+    from analizator.worker.bootstrap import TMP_ENV
+    from analizator.worker.digest_batch import feed
+    from analizator.worker.tasks import scan_index
+    from analizator.worker.tasks.fs_progress import Tracker
+    from analizator.worker.tasks.fs_scan import scan_artifacts
+
+    if detector == "yara":
+        pytest.importorskip("yara_x")
+    image = tmp_path / "source.raw"
+    image.write_bytes(MARKER)
+    case = tmp_path / "case.noindex"
+    rules = tmp_path / "fixture.yar"
+    rules.write_text('rule fixture { strings: $text = "place,user,password" condition: $text }', encoding="utf-8")
+    if detector == "clamav":
+        from analizator.detect import clamav_lib
+
+        db = tmp_path / "signatures"
+        db.mkdir()
+        spec = str(db)
+        monkeypatch.setenv(TMP_ENV, str(tmp_path))
+        monkeypatch.setattr(commands_fs, "_clamav", lambda *_: (
+            {"lib": str(tmp_path / "test.dylib"), "db": spec}, {"dir": spec}))
+        monkeypatch.setattr(clamav_lib, "Engine", lambda *args: SimpleNamespace(
+            version="mock", signatures=1, scan=lambda data, name: "Test" if data == MARKER else None,
+            close=lambda: None))
+    else:
+        spec = str(rules)
+    entries = [FileEntry(f"/{i}.txt", i, "file", len(MARKER)) for i in range(12)]
+    reads = []
+    part = Partition(0, 0, len(MARKER), "none", "")
+    fs = WorkerFs(None, part)
+
+    def read(path, offset, length):
+        reads.append(path)
+        return MARKER[offset:offset + length]
+
+    def worker(lane, params, *, on_entry=None, on_artifact=None, on_progress=None, files=None, wrap=None, **_):
+        lane.fs_type = "mock"
+        if params["op"] == "walk":
+            for entry in entries:
+                on_entry(entry)
+            return []
+        assert params["scan_feed"]
+        ch = SimpleNamespace(read=lambda *_: wrap(None).get())
+        target = SimpleNamespace(read=read)
+        errors = []
+        for art in scan_artifacts(target, params, errors, files.get(RULES_FILE), Tracker(on_progress),
+                                  feed_entries=lambda done: feed(ch, None, done)):
+            on_artifact(art)
+        return errors
+
+    monkeypatch.setattr(WorkerFs, "_run", worker)
+    monkeypatch.setattr(WorkerFs, "detector_plan", lambda _, _det: parallel_digests.Plan(3, 1 << 30))
+    monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((None, fs, part)))
+    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [])
+    monkeypatch.setattr(parallel_digests, "BATCH_ENTRIES", 2)
+    monkeypatch.setattr(scan_index, "SAVE_INTERVAL", 0)
+    original = Checkpoint.publish
+
+    def stop_after_commit(job, state=None, **kwargs):
+        original(job, state, **kwargs)
+        if state and "file_cursor" in state:
+            assert state["file_cursor"]["cursor"][0] == 2
+            raise KeyboardInterrupt
+
+    args = ["scan", str(image), "--case", str(case), f"--{detector}", spec, "--progress", "--json"]
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(Checkpoint, "publish", stop_after_commit)
+        with pytest.raises(KeyboardInterrupt):
+            main(args)
+    with closing(CaseDB(str(case / "case.db"), readonly=True)) as db:
+        assert [art["source_path"] for art in db.artifacts()] == [e.path for e in entries[:2]]
+
+    capsys.readouterr()
+    reads.clear()
+    monkeypatch.setattr(WorkerFs, "detector_plan", lambda _, _det: parallel_digests.Plan(4, 1 << 30))
+    assert main(args) == 0
+    captured = capsys.readouterr()
+    assert f"Resuming disk scan at {detector}, file 2" in captured.err
+    result = json.loads(captured.out)
+    assert result["artifacts"] == {detector: len(entries)}
+    if detector == "yara":
+        assert result["yara_coverage"]["files_scanned"] == len(entries)
+        assert result["yara_coverage"]["rule_matches"] == len(entries)
+    assert sorted(reads) == sorted(e.path for e in entries[2:])
+    with closing(CaseDB(str(case / "case.db"), readonly=True)) as db:
+        assert [art["source_path"] for art in db.artifacts()] == [e.path for e in entries]
+
+
 @pytest.mark.integration
 @pytest.mark.skipif(os.environ.get("ANALIZATOR_TEST_PARALLEL_DETECTORS") != "1", reason="needs native worker CI")
 @pytest.mark.parametrize("detector", ["yara", "clamav", "both"])

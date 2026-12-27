@@ -46,24 +46,49 @@ class ScanIndex:
 def signature_entries(entries: Iterator[FileEntry], cursor: list[Any] | None,
                       save: Callable[[int, str], None]) -> Iterator[FileEntry]:
     """The detector requests the next entry only after all previous artifacts were emitted."""
-    skip, expected = cursor or [0, ""]
-    digest = hashlib.sha256()
+    position = FileCursor(cursor)
     start = time.monotonic()
-    count = 0
-    for count, e in enumerate(entries, 1):
-        digest.update(repr((e.path, e.inode, e.kind, e.size, e.allocated, e.mtime_ns)).encode(
-            "utf-8", "surrogatepass"))
-        if count <= skip:
-            if count == skip and digest.hexdigest() != expected:
-                raise ValueError("signature checkpoint differs from filesystem, use Rescan")
+    for e in entries:
+        if not position.advance(e):
             continue
         yield e
         now = time.monotonic()
         if now - start >= SAVE_INTERVAL:
-            save(count, digest.hexdigest())
+            save(position.count, position.digest.hexdigest())
             start = now
-    if count < skip:
-        raise ValueError("signature checkpoint exceeds filesystem, use Rescan")
+    position.finish()
+
+
+def valid_file_resume(value: Any) -> bool:
+    from analizator.scan_priority import FILE_ENGINES, PHASES, stage
+
+    names = {stage(name, phase) for name in FILE_ENGINES for phase in (None, *PHASES)}
+    return (type(value) is dict and value.keys() == {"name", "cursor"}
+            and type(value["name"]) is str and value["name"] in names and valid_cursor(value["cursor"]))
+
+
+class FileCursor:
+    """Check that the already processed prefix still names the same immutable entries."""
+
+    def __init__(self, value: list[Any] | None = None) -> None:
+        self.skip, self.expected = value or [0, ""]
+        self.count = 0
+        self.digest = hashlib.sha256()
+
+    def advance(self, entry: FileEntry) -> bool:
+        self.count += 1
+        self.digest.update(repr((entry.path, entry.inode, entry.kind, entry.size, entry.allocated, entry.mtime_ns))
+                           .encode("utf-8", "surrogatepass"))
+        if self.count == self.skip and self.digest.hexdigest() != self.expected:
+            raise ValueError("file checkpoint differs from filesystem; use Rescan")
+        return self.count > self.skip
+
+    def finish(self) -> None:
+        if self.count < self.skip:
+            raise ValueError("file checkpoint exceeds filesystem; use Rescan")
+
+    def mark(self) -> list[Any]:
+        return [self.count, self.digest.hexdigest()]
 
 
 def valid_cursor(value: Any) -> bool:

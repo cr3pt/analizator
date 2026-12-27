@@ -15,6 +15,7 @@ from typing import Any
 
 import yaml
 
+from analizator.artifacts.evtx_file import OUTSIDE_DECLARED_CHUNKS
 from analizator.contracts.types import Artifact
 from analizator.detect.chainsaw_rules import (
     Read,
@@ -446,6 +447,9 @@ class Pack:
             if not well_formed(d):
                 self.malformed += 1
                 continue
+            # Keep single-record detections available, but not aggregate inputs
+            # from chunks outside the file header's declared range.
+            aggregate = d.get("recovery_basis") != OUTSIDE_DECLARED_CHUNKS
             eid = str(d.get("event_id"))
             candidates = self.indexed.get(eid)
             if not (candidates or self.general or db is not None):
@@ -460,7 +464,7 @@ class Pack:
                     lower["systemtime"] = timestamp(row["timestamp_ns"])
                 if isinstance(d.get("source_values_v1"), str):
                     lower["_sigma_fulltext"] = d["source_values_v1"]
-                if db is not None:
+                if db is not None and aggregate:
                     if "_sigma_fulltext" not in lower:
                         for owner, pipeline in self.pipelines:
                             if pipeline.fulltext and any(
@@ -504,10 +508,11 @@ class Pack:
                         event = lower
                     if not rule.match(event):
                         continue
-                    if entry.digest in self.links:
+                    if aggregate and entry.digest in self.links:
                         _forward(self.links[entry.digest], hits, Evidence((row["id"],)), event)
                     if entry.plan:
-                        hits.setdefault(0, {})[entry.digest, ()] = (entry, event, {0: Evidence((row["id"],))})
+                        if aggregate:
+                            hits.setdefault(0, {})[entry.digest, ()] = (entry, event, {0: Evidence((row["id"],))})
                     elif entry.digest not in self.hidden:
                         hit = _artifact(entry, row, {})
                         if entry.details:
@@ -579,6 +584,8 @@ def _artifact(entry: Entry, row: dict[str, Any], extra: dict[str, Any]) -> Artif
         "artifact_id": row["id"], "event_id": d.get("event_id"), "computer": d.get("computer"),
         "record_id": d.get("record_id"), "recovered": bool(d.get("recovered")),
         "key": key,
+        **({"recovery_basis": OUTSIDE_DECLARED_CHUNKS}
+           if d.get("recovery_basis") == OUTSIDE_DECLARED_CHUNKS else {}),
         **extra}, rule.attack)
 
 

@@ -152,6 +152,22 @@ def _extracts(doc: PdfDoc) -> list[Block]:
     return out
 
 
+def inspect_structure(data: bytes) -> dict[str, object]:
+    """Report indicators only. No page decoder, attachment extraction or active content."""
+    doc = parse(data)
+    counts = {key: sum(_has(obj, key) for obj in doc.objects.values()) for key in KEYWORDS}
+    warnings = list(doc.errors[:12])
+    if not doc.eof_markers:
+        warnings.append("PDF has no EOF marker")
+    if not doc.objects:
+        warnings.append("No PDF objects could be read")
+    if re.search(rb"/Encrypt\s+\d+\s+\d+\s+R", data):
+        warnings.append("PDF is encrypted; coverage is limited")
+    return {"version": doc.version or "?", "objects": len(doc.objects),
+            "indicators": [f"{item['kind']}: {item['detail']}" for item in _findings(doc, counts)],
+            "warnings": warnings}
+
+
 def render(src: Source, opts: Options) -> Iterator[Block]:
     data = read_all(src, opts)
     doc = parse(data)

@@ -12,6 +12,7 @@ from zoneinfo import available_timezones
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QTabWidget
 
 from analizator.gui import jobs
+from analizator.gui.alerts import Alerts
 from analizator.gui.case_panel import EvidenceLocations, label
 from analizator.gui.casedata import evtx_scan_origin, load_timeline, registered_evtx_evidence
 from analizator.gui.dashboard import Dashboard
@@ -47,6 +48,8 @@ class CaseTabs:
         self.timeline = FilterTable(TIMELINE_COLUMNS)
         self.timeline.compact(("origin", "id", "kind", "evtx_record_status", "attack", "timestamp_utc",
                                "source_time", "source_time_utc", "source_zone_status"))
+        self.alerts = Alerts()
+        self.alerts.opener = lambda row, _key: self.win.open_row(self.alerts, row, "detail", preview=False)
         self.dashboard = Dashboard()
         self.dashboard.locate.connect(self.locate_event)
         self.logons = Logons(win)
@@ -91,6 +94,7 @@ class CaseTabs:
         tabs.setObjectName("workspaceTabs")
         tabs.tabBar().setExpanding(False)
         sections = (
+            (self.alerts, "ALERTS", "Review individual findings that need attention"),
             (self.timeline, "Timeline", "Sort evidence and artifacts by recorded time"),
             (self.annotations, "Notes && tags", "Review notes, tags and bookmarks in this case"),
             (self.dashboard, "Incident overview", "See findings by severity, category and source"),
@@ -257,8 +261,8 @@ class CaseTabs:
         if current is self.relations:
             item = self.relations.members.selected()
             return ("artifact", str(item["id"])) if item else None
-        if current is self.dashboard:
-            item = self.dashboard.selected()
+        if current is self.dashboard or current is self.alerts:
+            item = current.selected()
             return ("artifact", str(item["id"])) if item else None
         if current is self.timeline or current is self.win.artifacts:
             row = self.timeline.selected() if current is self.timeline else self.win.artifacts.selected()

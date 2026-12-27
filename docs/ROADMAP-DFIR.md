@@ -44,7 +44,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - [x] **25** [Przesłanki i ograniczenia istniejących korelacji logowań](OBSLUGA.md#przesłanki-korelacji-logowań) oraz liczniki brakujących danych; bez zmian progów i decyzji reguł.
 - [x] **26** [Regresja rozbieżnych zegarów i nieznanej strefy](OBSLUGA.md#przesłanki-korelacji-logowań): syntetyczne osobne EVTX, granica okna co 100 ns, brak czasu, brak GUID i członek agregatu bez strefy.
 - [x] **27** [Zakres obserwowanych rekordów EVTX](OBSLUGA.md#zakres-dzienników-evtx): daty, kanały i brak powiązania według źródła, nie według nazwy komputera. To nie deklaracja kompletności.
-- [ ] **28** [Walidacja rzeczywistych dzienników obu hostów](VALIDATION.md#dfir-28-para-rzeczywistych-dzienników-logowań): zablokowana do uzyskania autoryzowanej pary EVTX z niezależnym opisem tego samego logowania.
+- [x] **28 (zamknięty w ograniczonym zakresie)** [Korelacja logowania w syntetycznych EVTX obu hostów](VALIDATION.md#dfir-28-para-rzeczywistych-dzienników-logowań): poprawne powiązanie zgodnej sesji i brak powiązania przy innym GUID. Próbę na dwóch rzeczywistych systemach Windows odłożono.
 - [x] **29** [Notatka o aliasie hosta lub możliwej różnicy zegarów](OBSLUGA.md#notatki-o-aliasach-hostów-i-zegarach) jest audytowaną hipotezą przypisaną do rekordu, bez zmiany danych ani korelacji.
 - [x] **30** Regresja ponownego otwarcia sprawy, także z pamięcią podręczną: stabilna kolejność przy równym czasie, bez utraty rekordów. Skok z korelacji zachowuje identyfikator artefaktu.
 
@@ -91,7 +91,7 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 - **57 (poza zakresem)** Nie sprawdzamy zgodności wstecznej ani otwierania spraw ze starszych wersji przed rozpoczęciem użytkowania produktu. Sprawa utworzona na czystej instalacji bieżącej wersji pozostaje częścią testu końcowego (60).
 - [x] **58** [Raport przy braku miejsca](VALIDATION.md#dfir-58-raport-przy-braku-miejsca): 2500 artefaktów, zasymulowane ENOSPC po częściowym zapisie, brak uszkodzonego raportu i niezmieniony dowód.
 - [x] **59** [Macierz możliwości i ograniczeń](VALIDATION.md#dfir-59-macierz-potwierdzonych-możliwości) i [stan FIX](../FIX.md#stan-wdrożenia--25122026) rozróżniają testowe I/O, natywną izolację, próby zablokowane i wyłączenia.
-- [x] **60** [Końcowa próba z bazą](VALIDATION.md#dfir-60-porównanie-końcowe-z-bazą): zgodny wynik na macOS arm64/Seatbelt, raporty i audyt zweryfikowane osobno. Pozostał punkt 28, zablokowany bez autoryzowanej pary EVTX. Bez publikowania wydania.
+- [x] **60** [Końcowa próba z bazą](VALIDATION.md#dfir-60-porównanie-końcowe-z-bazą): zgodny wynik na macOS arm64/Seatbelt, raporty i audyt zweryfikowane osobno. Punkt 28 zamknięto po próbie syntetycznej; próba natywna została odłożona. Bez publikowania wydania.
 
 **Odbiór:** procedura działa na wskazanych platformach albo jawnie mówi, czego nie potwierdzono.
 

@@ -1,0 +1,94 @@
+"""Small, authenticated GUI progress channel; no evidence text or audit writes."""
+import json
+import os
+import re
+from collections.abc import Iterable
+from threading import Lock
+from typing import Any
+
+from analizator.cli_output import stderr_line
+from analizator.scan_eta import check
+
+CHANNEL = "ANALIZATOR_SCAN_CHECKLIST"
+_STATES = frozenset({"pending", "active", "processed", "done", "skipped"})
+_NAME = re.compile(r"[a-z][a-z0-9_]{0,47}")
+_PREFIX = re.compile(r"steps-[0-9a-f]{32}:")
+MAX_STAGES = 128
+MAX_MESSAGE = 8192
+
+
+def decode(text: str) -> dict[str, Any] | None:
+    if len(text) > MAX_MESSAGE:
+        return None
+    try:
+        event = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+    if type(event) is not dict:
+        return None
+
+    def valid_pair(name: Any, state: Any) -> bool:
+        return type(name) is str and bool(_NAME.fullmatch(name)) and type(state) is str and state in _STATES
+
+    if set(event) == {"rows"}:
+        rows = event["rows"]
+        if (type(rows) is list and 0 < len(rows) <= MAX_STAGES
+                and all(type(pair) is list and len(pair) == 2 and valid_pair(*pair) for pair in rows)
+                and len({name for name, _ in rows}) == len(rows)):
+            return event
+    if set(event) == {"name", "state"} and valid_pair(event["name"], event["state"]):
+        return event
+    return None
+
+
+class Checklist:
+    def __init__(self) -> None:
+        prefix = os.environ.get(CHANNEL, "")
+        self.prefix = prefix if _PREFIX.fullmatch(prefix) else ""
+        self._states: dict[str, str] = {}
+        self._lanes: dict[int, tuple[str, ...]] = {}
+        self._lock = Lock()
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.prefix)
+
+    def _emit(self, event: dict[str, Any]) -> None:
+        stderr_line(self.prefix + json.dumps(event, separators=(",", ":"), ensure_ascii=True))
+
+    def plan(self, names: Iterable[str], *, done: Iterable[str] = (), skipped: Iterable[str] = ()) -> None:
+        if not self.enabled:
+            return
+        finished, absent = set(done), set(skipped)
+        with self._lock:
+            self._states = {name: "done" if name in finished else "skipped" if name in absent else "pending"
+                            for name in names}
+            self._lanes.clear()
+            self._emit({"rows": list(self._states.items())})
+
+    def _mark(self, name: str, state: str) -> None:
+        old = self._states.get(name)
+        if old is None or old == state or old in ("done", "skipped") or (old == "processed" and state == "active"):
+            return
+        self._states[name] = state
+        self._emit({"name": name, "state": state})
+
+    def mark(self, name: str, state: str) -> None:
+        if self.enabled:
+            with self._lock:
+                self._mark(name, state)
+
+    def observe(self, lane: int, update: dict[str, Any], *, worker_only: bool = True) -> None:
+        if not self.enabled:
+            return
+        with self._lock:
+            event = check(update)
+            if event is not None and event["phase"] == "plan":
+                self._lanes[lane] = tuple(event["steps"])
+            elif event is not None and event["phase"] == "step":
+                steps, step = self._lanes.get(lane, ()), event["step"]
+                if 0 <= step < len(steps):
+                    self._mark(steps[step], "active")
+            elif worker_only and update.get("phase") == "complete" and type(update.get("name")) is str:
+                if update["name"] in self._lanes.get(lane, ()):
+                    self._mark(update["name"], "processed")

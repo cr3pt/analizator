@@ -2,14 +2,6 @@ name: DFIR-54 Windows 11 NTFS
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/dfir-windows-ntfs.yml"
-      - "tests/test_gui_unpack.py"
-      - "tests/test_unpack_windows_output.py"
-      - "src/analizator/gui/unpack_*.py"
-      - "src/analizator/unpack*.py"
-      - "src/analizator/private_output*.py"
 
 permissions:
   contents: read

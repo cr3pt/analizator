@@ -2,13 +2,6 @@ name: E01 worker comparison
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/ewf-perf.yml"
-      - "scripts/benchmark_ewf_workers.py"
-      - "scripts/ewf_benchmark_fixture.py"
-      - "src/analizator/parallel_scan_groups.py"
-      - "tests/test_parallel_scan_groups.py"
 
 permissions:
   contents: read

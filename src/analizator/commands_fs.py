@@ -25,11 +25,19 @@ from analizator.fsbackend import InProcessFs, ScanResourceFailure, WorkerFs
 from analizator.imageio import open_image
 from analizator.isolated import IsolatedImage, open_evidence
 from analizator.isolated import partition_table as scan_partitions
-from analizator.known import Scope, digests_from, hidden_paths, record_hashes  # noqa: F401 - digests_from re-exported
+from analizator.known import (  # noqa: F401 - digests_from re-exported
+    Scope,
+    digests_from,
+    hidden_paths,
+    record_hashes,
+    record_hashes_resumable,
+)
 from analizator.private_output import private_opener
 from analizator.progress_line import ProgressLine
-from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, yara_rules
+from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, use_lease, yara_rules
+from analizator.scan_checklist import Checklist
 from analizator.scan_eta import ScanEta
+from analizator.scan_live import LiveHits
 from analizator.scan_metrics import ScanMetrics
 from analizator.scan_priority import FILE_ENGINES, KEY_BYTES, PHASES, KnownOrder, stage
 from analizator.scan_resume import checkpoint, fingerprint
@@ -68,7 +76,7 @@ SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launch
                   ("browser.webstorage", "webstorage"), ("mail.store", "mail"), ("macos.apfs", "apfsmeta"), ("windows.evtx", "evtx"),
                   ("windows.activity", "winactivity"),
                   ("linux.syslog", "syslog"), ("linux.logins", "logins"), ("linux.packages", "packages"),
-                  ("windows.minidump", "minidump"), ("mysql", "mysql"))
+                  ("windows.minidump", "minidump"), ("mysql", "mysql"), ("detect.ransomware", "ransomware"))
 _BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "detect.clamav": "clamav", "macos.auth": "authlog",
               "linux.origin": "quarantine",
               "macos.syslog": "syslog", "macos.packages": "packages"}
@@ -299,6 +307,7 @@ def _audit_disk_done(case: Any, image: str, final: dict[str, Any], *, replay: bo
 
 def cmd_scan(a: argparse.Namespace) -> int:
     with contextlib.ExitStack() as stack:
+        stack.enter_context(use_lease(*(getattr(a, name, None) for name in ("hashdb", "yara", "clamav", "evtx_rules"))))
         return _cmd_scan(a, stack)
 
 
@@ -348,15 +357,19 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
     severity: Counter[str] = Counter()
     line = ProgressLine(getattr(a, "progress", False))
     finalizing = False
+    live = LiveHits()
+    checklist = Checklist()
+    checklist.plan(["open_source"])
+    checklist.mark("open_source", "active")
     try:
         if a.hashdb:
             try:
-                hdb = HashDB(a.hashdb, readonly=True) if preliminary else HashDB(a.hashdb)
+                hdb = HashDB(a.hashdb, readonly=True)
             except sqlite3.Error:
                 raise ValueError("Invalid or unreadable hash database") from None
         with opened(a) as (img, fs, part):
             from analizator.worker.tasks.fs_scan import scan_steps
-            from analizator.worker.tasks.scan_index import valid_cursor
+            from analizator.worker.tasks.scan_index import valid_cursor, valid_file_resume
 
             dets = [n for _, n in SCAN_DETECTORS if not getattr(a, f"no_{n}", False)] + (["yara"] if rules else []) \
                 + (["clamav"] if clam else [])
@@ -390,6 +403,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             rescan = getattr(a, "rescan", False)
             job = stack.enter_context(checkpoint(case, "disk", inputs, rescan=rescan))
             if pending := job.pending_finalization():
+                checklist.plan(["open_source", "finalize"], done=["open_source"])
+                checklist.mark("finalize", "active")
                 finalizing = True
                 if pending["rules_pending"]:
                     pending["warnings"].append("EVTX rules were interrupted; run evtx-rules to verify the result")
@@ -401,6 +416,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 job.clear_finalization()
                 finalizing = False
                 if not rescan:
+                    checklist.mark("finalize", "done")
                     return _print_disk_summary(a, pending["result"], pending["warnings"])
             run_id = str(uuid4())
             counts.update(job.state.get("counts", {}))
@@ -412,12 +428,29 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 (None, dets),)
             groups = list(dict.fromkeys(name for phase, detectors in phases for name in scan_steps(detectors, phase)))
             preliminary_info = job.state.get("preliminary")
+            hash_state = {k: job.state[k] for k in ("hash_cursor", "hash_known", "hash_done") if k in job.state}
             if groups[:len(completed)] != completed:
                 raise ValueError("invalid disk checkpoint")
+            plan = ["open_source", *(["hashes"] if preliminary else []), *groups,
+                    *(["clamav"] if skipped else []), *(["hashes"] if hdb is not None and not preliminary else []),
+                    *(["evtx_rules"] if pack is not None else []), "finalize"]
+
+            def checklist_plan(*, hashes_done: bool = False) -> None:
+                checklist.plan(plan, done=["open_source", *completed, *(["hashes"] if hashes_done else [])],
+                               skipped=["clamav"] if skipped else [])
+
+            checklist_plan()
+            observer: dict[str, Any] = {"observe": checklist.observe} if checklist.enabled else {}
+            preview = live.hit if live.prefix else None
+            if preview is not None:
+                observer["preview"] = preview
+
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, "offset": part.offset, "resumed": list(completed),
                                        "run_id": run_id,
                                        "rescan": rescan, "signature_cursor": job.state.get("cursor"),
+                                       "hash_cursor": job.state.get("hash_cursor"),
+                                       "file_cursor": job.state.get("file_cursor"),
                                        "volume": getattr(a, "volume", 0),
                                        "snapshot": getattr(a, "snapshot", None),
                                        "shadow": getattr(a, "shadow", None),
@@ -434,19 +467,33 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
             def saved_state(warnings: list[str], **extra: Any) -> dict[str, Any]:
                 state = {"done": completed, "counts": counts, "severity": severity, "warnings": warnings,
-                         "yara_coverage": yara_coverage, **extra}
+                         "yara_coverage": yara_coverage, **hash_state, **extra}
                 if preliminary_info is not None:
                     state["preliminary"] = preliminary_info
                 return state
 
             cursor = job.state.get("cursor")
             last_saved = cursor[0] if cursor and valid_cursor(cursor) else 0
+            def read_file_resume() -> tuple[dict[str, Any] | None, dict[str, Any] | None, int]:
+                saved = job.state.get("file_cursor")
+                if saved is None:
+                    return None, None, 0
+                if type(saved) is not dict:
+                    raise ValueError("invalid file detector checkpoint")
+                mark = {k: saved.get(k) for k in ("name", "cursor")}
+                if (not valid_file_resume(mark) or cursor is not None
+                        or groups[len(completed):len(completed) + 1] != [mark["name"]]):
+                    raise ValueError("invalid file detector checkpoint")
+                coverage = validate_coverage(saved.get("yara_coverage")) if mark["name"].startswith("yara") else None
+                return mark, coverage, mark["cursor"][0]
+
+            file_resume, resume_coverage, last_file_saved = read_file_resume()
             eta, metrics = ScanEta(estimate=not preliminary), ScanMetrics()
             tick = _progress(line, counts, eta, metrics)
 
             def report(base: int) -> Callable[[dict[str, Any]], None]:
                 def on(d: dict[str, Any]) -> None:
-                    nonlocal last_saved, yara_coverage
+                    nonlocal last_saved, yara_coverage, last_file_saved, file_resume, resume_coverage
                     if d.get("phase") == "signature_cursor":
                         mark, warnings = d.get("cursor"), d.get("warnings")
                         if (base != 0 or completed or groups[:1] != ["signatures"]
@@ -457,6 +504,23 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         last_saved = mark[0]
                         job.publish(saved_state(errors + warnings, cursor=mark))
                         return
+                    if d.get("phase") == "file_cursor":
+                        mark = {k: d.get(k) for k in ("name", "cursor")}
+                        warnings = d.get("warnings")
+                        if (not valid_file_resume(mark) or not last_file_saved < mark["cursor"][0]
+                                or groups[len(completed):len(completed) + 1] != [mark["name"]]
+                                or type(warnings) is not list or len(warnings) > 100
+                                or any(type(w) is not str or len(w) > 512 for w in warnings)):
+                            raise ValueError("invalid file detector checkpoint")
+                        if mark["name"].startswith("yara"):
+                            incoming = validate_coverage(d.get("yara_coverage"))
+                            mark["yara_coverage"] = (_sum_yara_coverage(resume_coverage, incoming)
+                                                     if resume_coverage is not None else incoming)
+                        elif "yara_coverage" in d:
+                            raise ValueError("unexpected file detector coverage")
+                        last_file_saved = mark["cursor"][0]
+                        job.publish(saved_state(list(dict.fromkeys(errors + warnings)), file_cursor=mark))
+                        return
                     if d.get("phase") == "complete":
                         warnings = d.get("warnings")
                         if (len(completed) >= len(groups) or d.get("name") != groups[len(completed)]
@@ -466,6 +530,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         if "yara_coverage" in d:
                             name = d["name"]
                             incoming = validate_coverage(d["yara_coverage"])
+                            if resume_coverage is not None:
+                                incoming = _sum_yara_coverage(resume_coverage, incoming)
                             if name == "yara_recognized" and yara_coverage is not None:
                                 incoming = _sum_yara_coverage(yara_coverage, incoming)
                             elif name not in ("yara", "yara_unrecognized") or yara_coverage is not None:
@@ -474,24 +540,38 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         elif d["name"] in ("yara", "yara_unrecognized", "yara_recognized") and preliminary:
                             raise ValueError("missing YARA coverage")
                         completed.append(groups[len(completed)])
+                        file_resume, resume_coverage, last_file_saved = None, None, 0
                         if len(completed) < len(groups):
                             job.publish(saved_state(errors + warnings))
+                            checklist.mark(d["name"], "done")
+                        else:
+                            checklist.mark(d["name"], "processed")
                         return
+                    checklist.observe(-1, d, worker_only=False)
                     eta.feed(d, base)
                     if line.lines or line.tty:
                         metrics.sample(d, eta)
                     tick("detectors", force=d.get("phase") == "step" and d.get("files") == 0)  # new step
                 return on
 
-            def store(name: str) -> Callable[[Artifact], None]:
+            def store(name: str, *, preview_here: bool = True) -> Callable[[Artifact], None]:
                 def sink(art: Artifact) -> None:
-                    if art.module == "windows.evtx" and art.kind == "evtx_event":
+                    if (art.module, art.kind) in (("windows.evtx", "evtx_event"), ("detect.clamav", "clamav_match")):
                         art = replace(art, data={**art.data, "scan_source": source_id, "scan_origin": scan_origin})
+                    if preview_here and preview is not None:
+                        art = preview(art)
                     job.stage(art)
                     counts[name] += 1
                     severity[str(art.data.get("severity", "-"))] += 1
                     tick(name)
                 return sink
+
+            def save_hash(mark: list[Any] | None, total: int) -> None:
+                hash_state.clear()
+                hash_state.update(hash_known=total, hash_done=mark is None)
+                if mark is not None:
+                    hash_state["hash_cursor"] = mark
+                job.publish(saved_state(errors, **({"cursor": cursor} if cursor is not None else {})))
 
             packed = b""
             if preliminary and hdb is not None:
@@ -500,8 +580,15 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 hash_errors: list[str] = []
                 sink = store("hashes") if preliminary_info is None else lambda _art: None
                 line.show("preliminary: hash database", force=True)
-                known = record_hashes(case.db, scope, fs, hdb, sink, hash_errors, report(0),
-                                      on_known=order.add, count_first=False)
+                checklist.mark("hashes", "active")
+                if preliminary_info is not None and not hash_state:
+                    # An older checkpoint stored classification but not its reusable file membership.
+                    known = record_hashes(case.db, scope, fs, hdb, sink, hash_errors, report(0),
+                                          on_known=order.add, count_first=False)
+                    errors.extend(hash_errors)
+                else:
+                    known = record_hashes_resumable(job, scope, fs, hdb, sink, errors, report(0), save_hash,
+                                                    on_known=order.add)
                 digest_workers = getattr(fs, "digest_workers", 1)
                 if digest_workers > 1:
                     line.show(f"preliminary: hashes completed with {digest_workers} workers", force=True)
@@ -510,13 +597,13 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                   "deferred": len(packed) // KEY_BYTES, "limit_exceeded": order.overflow}
                 if preliminary_info is not None and preliminary_info != classification:
                     raise ValueError("preliminary file classification changed; use Rescan")
-                errors.extend(hash_errors)
                 if preliminary_info is None:
                     preliminary_info = classification
                     if order.overflow:
                         print("warning: preliminary priority list limit exceeded; all files retain normal coverage",
                               file=sys.stderr)
                     job.publish(saved_state(errors, **({"cursor": cursor} if cursor is not None else {})))
+                checklist.mark("hashes", "done")
 
             def run_detectors(phase: str | None, dets: list[str], *, streaming: bool = False) -> None:
                 nonlocal eta, metrics, tick
@@ -526,10 +613,15 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 def accept(art: Artifact) -> None:
                     store(_BY_MODULE.get(art.module, art.module))(art)
 
+                def accept_parallel(art: Artifact) -> None:
+                    store(_BY_MODULE.get(art.module, art.module), preview_here=False)(art)
+
                 def serial(items: list[str], mark: list[Any] | None = None) -> None:
                     options: dict[str, Any] = {"streaming": True} if streaming else {}
                     if priority is not None:
                         options["priority"] = priority
+                    if file_resume and file_resume["name"] in scan_steps(items, phase):
+                        options["file_resume"] = file_resume
                     errors.extend(fs.scan(items, accept, rules[0] if rules and "yara" in items else None,
                                           clam[0] if clam and "clamav" in items else None,
                                           on_progress=report(0), cursor=mark, **options))
@@ -558,8 +650,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         mixed_groups = divide(prefix, mixed["groups"].workers)
                         names = " and ".join(name.upper() if name == "yara" else "ClamAV" for name in tail)
                         line.show(f"scanning structural detectors and {names} together", force=True)
-                        fs.scan_mixed(mixed_groups, mixed, accept, begin_group, errors.extend,
-                                      yara_rules, clam_config, priority)
+                        options = {"file_resume": file_resume} if file_resume is not None else {}
+                        fs.scan_mixed(mixed_groups, mixed, accept_parallel, begin_group, errors.extend,
+                                      yara_rules, clam_config, priority, **options, **observer)
                         return
                     mixed = choose_mixed(0, tail)
                 configs = {name: choose_plan(name) for name in tail} if choose_plan and not streaming else {}
@@ -573,12 +666,16 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 if group_config is not None and parallel_prefix:
                     line.show(f"scanning independent detectors with {len(lanes)} workers", force=True)
 
-                    fs.scan_groups(lanes, group_config, accept, begin_group, errors.extend, priority)
+                    options = {"file_resume": file_resume} if file_resume is not None else {}
+                    fs.scan_groups(lanes, group_config, accept_parallel, begin_group, errors.extend, priority,
+                                   **options, **observer)
                 elif prefix:
                     serial(prefix, cursor)
                 if mixed:
                     line.show("scanning ClamAV and YARA together", force=True)
-                    fs.scan_mixed([], mixed, accept, begin_group, errors.extend, yara_rules, clam_config, priority)
+                    options = {"file_resume": file_resume} if file_resume is not None else {}
+                    fs.scan_mixed([], mixed, accept_parallel, begin_group, errors.extend, yara_rules, clam_config, priority,
+                                  **options, **observer)
                     return
                 for name in tail:
                     config = configs.get(name)
@@ -590,10 +687,11 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         serial([name])
                         continue
                     line.show(f"{name.upper()}: scanning with {config.workers} workers", force=True)
-                    errors.extend(fs.scan_parallel(name, config, accept,
+                    options = {"file_cursor": file_resume["cursor"]} if file_resume and file_resume["name"] == stage(name, phase) else {}
+                    errors.extend(fs.scan_parallel(name, config, accept_parallel,
                                                    rules[0] if rules and name == "yara" else None,
                                                    clam[0] if clam and name == "clamav" else None,
-                                                   report(0), priority))
+                                                   report(0), priority, preview=preview, **options))
 
             for phase, requested in phases:
                 dets = remaining(requested, phase)
@@ -607,6 +705,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     for detector in FILE_ENGINES:
                         if detector in dets:
                             extra = {"yara_coverage": Coverage().summary()} if detector == "yara" else {}
+                            checklist.mark(stage(detector, phase), "skipped")
                             report(0)({"phase": "complete", "name": stage(detector, phase), "warnings": [], **extra})
                     continue
                 eta = ScanEta(["hashes"] if hdb is not None and not preliminary else [], estimate=not preliminary)
@@ -621,13 +720,18 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     # Same evidence handles, rules, input key, case lock and sandbox.
                     diagnostics.event("retry", index_budget=0)
                     job.discard_pending()
+                    live.rollback()
                     completed = list(job.state.get("done", []))
+                    checklist_plan(hashes_done=preliminary)
                     yara_coverage = job.state.get("yara_coverage")
+                    hash_state = {k: job.state[k] for k in ("hash_cursor", "hash_known", "hash_done")
+                                  if k in job.state}
                     counts = Counter(job.state.get("counts", {}))
                     severity = Counter(job.state.get("severity", {}))
                     errors = list(job.state.get("warnings", []))
                     cursor = job.state.get("cursor")
                     last_saved = cursor[0] if cursor else 0
+                    file_resume, resume_coverage, last_file_saved = read_file_resume()
                     dets = remaining(requested, phase)
                     eta = ScanEta(["hashes"] if hdb is not None and dets and not preliminary else [], estimate=not preliminary)
                     eta.skipped = last_saved
@@ -644,12 +748,15 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             if hdb is not None and not preliminary:
                 if completed:
                     job.publish(saved_state(errors))
+                    checklist.mark(completed[-1], "done")
                 eta, metrics = ScanEta(estimate=False), ScanMetrics()
                 tick = _progress(line, counts, eta, metrics)
                 tick("hashes", force=True)
+                checklist.mark("hashes", "active")
                 scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), scope_view(a))
-                known = record_hashes(case.db, scope, fs, hdb, store("hashes"), errors,
-                                      report(0), count_first=False)
+                known = record_hashes_resumable(job, scope, fs, hdb, store("hashes"), errors,
+                                                report(0), save_hash)
+                checklist.mark("hashes", "processed")
             if preliminary:
                 if completed != groups:
                     raise ValueError("preliminary scan did not confirm every detector phase")
@@ -666,11 +773,18 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             final = {"run_id": run_id, "rules_pending": pack is not None, "warnings": errors,
                      "result": _disk_summary(fs_type, counts, severity, errors, coverage)}
             job.publish(finalization=final)
+            if completed:
+                checklist.mark(completed[-1], "done")
+            if hdb is not None and not preliminary:
+                checklist.mark("hashes", "done")
             finalizing = True
         if pack is not None:
             from analizator.commands_windows import apply_rules
 
-            applied = apply_rules(case, pack, a.evtx_rules)
+            checklist.mark("evtx_rules", "active")
+            applied = (apply_rules(case, pack, a.evtx_rules, on_hit=live.hit) if live.prefix
+                       else apply_rules(case, pack, a.evtx_rules))
+            checklist.mark("evtx_rules", "done")
             counts["evtx_rules"] += applied["stored"]
             coverage["evtx_ruleset"] = applied["ruleset"]
             coverage["evtx_rule_skips"] = {"schema": applied["skipped_categories_schema"],
@@ -688,8 +802,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             final["result"] = _disk_summary(fs_type, counts, severity, errors, coverage)
             final["rules_pending"] = False
             job.save_finalization(final)
+        checklist.mark("finalize", "active")
         _audit_disk_done(case, a.image, final, replay=False)
         job.clear_finalization()
+        checklist.mark("finalize", "done")
     except Exception as exc:
         if not finalizing:
             case.audit.append(case.examiner, "scan_failed", a.image, details={"error": str(exc)[:300]})

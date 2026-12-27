@@ -40,6 +40,16 @@ class ZircolitePlans(TestCase):
             self.assertEqual(hit.data["count"], 2)
             self.assertEqual(hit.data["group"], {"IpAddress": "client"})
 
+    def test_grouped_evidence_excludes_undeclared_chunks(self):
+        pack = Pack()
+        pack.add(plan(), "plan")
+        self.assertFalse(pack.skipped)
+        unconfirmed = row(2)
+        unconfirmed["data"].update(recovered=True, recovery_basis="outside_declared_chunks")
+        self.assertFalse(list(pack.match([row(1), unconfirmed])))
+        hit, = pack.match([row(1), unconfirmed, row(3)])
+        self.assertEqual(hit.data["artifact_ids"], [1, 3])
+
     def test_plan_rejects_foreign_access(self):
         for sql in ("SELECT * FROM origins", "SELECT * FROM sqlite_schema", "SELECT * FROM artifacts",
                     "SELECT load_extension('test')", "SELECT 1; SELECT 2", "ATTACH ':memory:' AS other",

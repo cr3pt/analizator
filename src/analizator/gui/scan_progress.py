@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHeaderView,
+    QListWidget,
     QPlainTextEdit,
     QProgressBar,
     QTableWidget,
@@ -30,6 +31,39 @@ NUMBERS = re.compile(r"\d+(?:[.,]\d+)?")
 ETA_TAIL = re.compile(r"\d{1,2}% ETA [~<][^)]{1,24}")
 
 
+_STATE_LABELS = {
+    "pending": ("○", "Waiting"),
+    "active": ("▶", "Running"),
+    "processed": ("◐", "Scan finished, results pending"),
+    "done": ("✓", "Completed"),
+    "skipped": ("–", "Skipped"),
+    "interrupted": ("!", "Interrupted"),
+    "not_run": ("○", "Not run"),
+}
+_STAGE_LABELS = {
+    "open_source": "Open evidence",
+    "hashes": "Hashes and reference database",
+    "evtx_rules": "EVTX rules",
+    "finalize": "Save scan result",
+    "signatures": "File signatures",
+    "clamav": "ClamAV",
+    "yara": "YARA",
+    "ransomware": "Ransomware",
+    "evtx": "EVTX",
+    "mft": "MFT",
+    "usnjrnl": "USN Journal",
+    "logfile": "NTFS transaction log",
+}
+
+
+def _stage_label(name: str) -> str:
+    for suffix, phase_label in (("_unrecognized", "Unrecognized files"), ("_recognized", "Recognized files in background")):
+        if name.endswith(suffix):
+            return f"{_stage_label(name.removesuffix(suffix))} · {tr(phase_label)}"
+    return tr(_STAGE_LABELS[name]) if name in _STAGE_LABELS else name.replace("_", " ")
+
+
+
 def _stage(text: str) -> str:
     """Coalesce changing file counts, percentages and ETAs into one stage."""
     core = text.partition(" | ")[0]
@@ -46,6 +80,7 @@ class Scan:
     summary: str = ""
     current: str = ""
     stage_key: str = ""
+    checklist: dict[str, str] = field(default_factory=dict)
     stages: deque[tuple[int, str]] = field(default_factory=lambda: deque(maxlen=MAX_STAGES))
 
     def seconds(self) -> int:
@@ -67,14 +102,30 @@ class Scan:
             self.stages.append((self.seconds(), readable))
 
 
+    def observe_checklist(self, event: dict) -> None:
+        if self.ended is not None:
+            return
+        if "rows" in event:
+            self.checklist = dict(event["rows"])
+        elif event["name"] in self.checklist:
+            self.checklist[event["name"]] = event["state"]
+
+    def checklist_rows(self) -> tuple[tuple[str, str], ...]:
+        if self.ended is None:
+            return tuple(self.checklist.items())
+        return tuple((name, "interrupted" if state in ("active", "processed") else
+                      "not_run" if state == "pending" else state) for name, state in self.checklist.items())
+
+
 class ScanProgressWindow(QDialog):
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Scan progress"))
-        self.resize(760, 480)
+        self.resize(820, 620)
         self._history: deque[Scan] = deque(maxlen=MAX_SCANS)
         self._running: dict[int, Scan] = {}
         self._rendered: tuple[Scan, tuple[tuple[int, str], ...]] | None = None
+        self._checklist_rendered: tuple[tuple[str, str], ...] = ()
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels([tr("Scan"), tr("Status"), tr("Elapsed")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -89,6 +140,13 @@ class ScanProgressWindow(QDialog):
         self.metrics = label("", "muted")
         self.bar = QProgressBar()
         self.bar.hide()
+        self.checklist_title = label("", "heading")
+        self.checklist_title.hide()
+        self.checklist = QListWidget()
+        self.checklist.setAccessibleName(tr("Scan checklist"))
+        self.checklist.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.checklist.setAlternatingRowColors(True)
+        self.checklist.hide()
         self.steps = QPlainTextEdit()
         self.steps.setReadOnly(True)
         self.steps.setAccessibleName(tr("Scan stages"))
@@ -100,7 +158,9 @@ class ScanProgressWindow(QDialog):
         layout.addWidget(self.table, 1)
         for widget in (self.summary, self.bar, self.metrics):
             layout.addWidget(widget)
-        layout.addWidget(self.steps, 2)
+        layout.addWidget(self.checklist_title)
+        layout.addWidget(self.checklist, 3)
+        layout.addWidget(self.steps, 1)
         layout.addWidget(buttons)
         self._timer = QTimer(self)
         self._timer.setInterval(500)
@@ -113,6 +173,7 @@ class ScanProgressWindow(QDialog):
         self._history.appendleft(scan)
         self._running[id(job)] = scan
         job.progress.connect(scan.observe)
+        job.checklist.connect(scan.observe_checklist)
         if self.isVisible():
             self._sync(select_new=True)
 
@@ -122,6 +183,7 @@ class ScanProgressWindow(QDialog):
             return
         scan.ended, scan.status, scan.summary = time.monotonic(), status, summary[:MAX_LINE]
         job.progress.disconnect(scan.observe)
+        job.checklist.disconnect(scan.observe_checklist)
         if self.isVisible():
             self._refresh()
 
@@ -185,6 +247,7 @@ class ScanProgressWindow(QDialog):
         self.summary.setText(headline)
         self.bar.setVisible(active)
         self.metrics.setText(metrics if active else "")
+        self._show_checklist(scan.checklist_rows())
         snapshot = tuple(scan.stages)
         changed_scan = self._rendered is None or self._rendered[0] is not scan
         if changed_scan or (self._rendered is not None and self._rendered[1] != snapshot):
@@ -193,3 +256,22 @@ class ScanProgressWindow(QDialog):
             self.steps.setPlainText("\n".join(f"{elapsed(secs)}  {line}" for secs, line in snapshot))
             scroll.setValue(scroll.maximum() if follow else position)
             self._rendered = scan, snapshot
+
+    def _show_checklist(self, rows: tuple[tuple[str, str], ...]) -> None:
+        self.checklist.setVisible(bool(rows))
+        self.checklist_title.setVisible(bool(rows))
+        if self._checklist_rendered == rows:
+            return
+        self._checklist_rendered = rows
+        self.checklist_title.setText(tr("Completed stages: {} / {}").format(
+            sum(state == "done" for _, state in rows), len(rows)))
+        scroll = self.checklist.verticalScrollBar()
+        position = scroll.value()
+        if self.checklist.count() != len(rows):
+            self.checklist.clear()
+            for _ in rows:
+                self.checklist.addItem("")
+        for i, (name, state) in enumerate(rows):
+            mark, status = _STATE_LABELS[state]
+            self.checklist.item(i).setText(f"{mark}  {_stage_label(name)} · {tr(status)}")
+        scroll.setValue(position)

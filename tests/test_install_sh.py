@@ -167,7 +167,7 @@ def test_clamav_package_planned_when_missing(tmp_path):
     mac = {"sw_vers": "echo 27.2", "xcode-select": "exit 0", "brew": "exit 0", "uv": "exit 0"}
     (tmp_path / "mac").mkdir()
     out = _run(tmp_path / "mac", mac, "--dry-run", uname="Darwin", arch="arm64")[0].stdout
-    assert "prywatny pakiet macOS" in out and "brew install clamav" not in out
+    assert "podpisany pakiet Cisco dla macOS" in out and "brew install clamav" not in out
 
 
 @pytest.mark.parametrize("present", [False, True])
@@ -188,3 +188,73 @@ def test_ubuntu_clamav_install_and_upgrade(tmp_path, present):
             (option, "sigma-core") if option == "--rules" else (option,))
         result, _ = _run(tmp_path, stubs, "--dry-run", "--no-gui", *flags, os_release=ubuntu)
         assert result.returncode == 0 and "ClamAV (apt)" not in result.stdout
+
+
+@pytest.mark.parametrize(("opts", "show"), [
+    (("--rules", "clamav"), True),
+    (("--no-clamav",), False),
+    (("--no-rules",), False),
+    (("--rules", "sigma-core"), False),
+])
+def test_macos_install_shows_clamav_hint_after_verification(tmp_path, opts, show):
+    stubs = {"sw_vers": "echo 27.2", "xcode-select": "exit 0", "brew": "exit 0", "cc": "exit 0",
+             "uv": 'case "$*" in *"print_install_hint"*) echo "CLAMAV_HINT" ;; esac'}
+    proc, log = _run(tmp_path, stubs, "--dev", "--no-gui", "--yes", *opts, uname="Darwin", arch="arm64")
+    assert proc.returncode == 0, proc.stderr
+    assert ("print_install_hint" in log) == show
+    if show:
+        assert proc.stdout.index("== Dalej") < proc.stdout.index("CLAMAV_HINT")
+        assert "analizator rules update clamav" in log
+
+
+def test_macos_tool_install_prints_clamav_instruction_after_failed_update(tmp_path):
+    tool = tmp_path / "tools"
+    py_dir = tool / "analizator" / "bin"
+    py_dir.mkdir(parents=True)
+    bin_dir = tmp_path / "tool-bin"
+    bin_dir.mkdir()
+    _stub(bin_dir, "analizator", 'case "$*" in "rules update"*) exit 1 ;; esac')
+    _stub(py_dir, "python", 'case "$*" in *"print_install_hint"*) echo "CLAMAV_HINT" ;; esac')
+    stubs = {"sw_vers": "echo 27.2", "xcode-select": "exit 0", "brew": "exit 0", "cc": "exit 0",
+             "uv": f'case "$*" in "tool dir --bin") echo "{bin_dir}" ;; "tool dir") echo "{tool}" ;; esac'}
+    proc, log = _run(tmp_path, stubs, "--yes", "--no-gui", uname="Darwin", arch="arm64")
+    assert proc.returncode == 0, proc.stderr
+    assert "czesc regul nie zostala pobrana" in proc.stderr
+    assert proc.stdout.index("== Dalej") < proc.stdout.index("CLAMAV_HINT")
+    assert "analizator rules update" in log
+
+
+@pytest.mark.parametrize(("options", "planned"), [
+    (("--rules", "clamav"), True),
+    (("--no-rules",), False),
+    (("--no-system",), False),
+    (("--no-clamav",), False),
+    (("--yes",), False),
+    (("--rules", "sigma-core"), False),
+])
+def test_macos_plan_keeps_optional_engine_before_signatures(tmp_path, options, planned):
+    stubs = {"sw_vers": "echo 27.2", "xcode-select": "exit 0", "brew": "exit 0", "uv": "exit 0", "cc": "exit 0"}
+    proc, log = _run(tmp_path, stubs, "--dry-run", *options, uname="Darwin", arch="arm64")
+    assert proc.returncode == 0, proc.stderr
+    assert ("offer_install" in proc.stdout) == planned
+    assert "offer_install" not in log
+    if planned:
+        assert proc.stdout.index("offer_install") < proc.stdout.index("rules update clamav")
+
+
+@pytest.mark.parametrize(("system", "arch", "expected"), [
+    ("Darwin", "arm64", "VM (Apple Virtualization)"),
+    ("Darwin", "x86_64", None),
+    ("Linux", "x86_64", "VM (QEMU/KVM)"),
+    ("Linux", "arm64", "VM (QEMU/KVM)"),
+])
+def test_vm_installer_platform_default_and_opt_out(tmp_path, system, arch, expected):
+    stubs = {"apt-get": "exit 0", "uv": "exit 0", "sw_vers": "echo 27.2", "xcode-select": "exit 0"}
+    proc, _ = _run(tmp_path, stubs, "--dry-run", "--no-rules", uname=system, arch=arch)
+    assert proc.returncode == 0, proc.stderr
+    if expected:
+        assert expected in proc.stdout and "--if-needed" in proc.stdout
+    else:
+        assert "setup-native.sh" not in proc.stdout
+    proc, _ = _run(tmp_path, stubs, "--dry-run", "--no-rules", "--without-vm", uname=system, arch=arch)
+    assert proc.returncode == 0 and "setup-native.sh" not in proc.stdout

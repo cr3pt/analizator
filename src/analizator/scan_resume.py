@@ -41,8 +41,16 @@ def checkpoint(case: Any, kind: str, inputs: Any, *, rescan: bool = False) -> It
             job.state = {}
         if job.state:
             at = job.state["done"]
-            if kind == "disk" and job.state.get("cursor"):
-                at = f"signatures, entry {job.state['cursor'][0]}"
+            if kind == "disk":
+                from analizator.worker.tasks.scan_index import valid_cursor, valid_file_resume
+
+                mark, file, legacy = (job.state.get(name) for name in ("hash_cursor", "file_cursor", "cursor"))
+                if valid_cursor(mark):
+                    at = f"hashes, file {mark[0]}"
+                elif type(file) is dict and valid_file_resume({key: file.get(key) for key in ("name", "cursor")}):
+                    at = f"{file['name']}, file {file['cursor'][0]}"
+                elif valid_cursor(legacy):
+                    at = f"signatures, entry {legacy[0]}"
             print(f"Resuming {kind} scan at {at}", file=sys.stderr)
         yield job
 
@@ -59,6 +67,8 @@ class Checkpoint:
         self.state = json.loads(row[0]) if row else {}
         db.execute("CREATE TABLE IF NOT EXISTS scan_tally (job TEXT, kind TEXT, value TEXT, "
                    "n INTEGER, phys TEXT, PRIMARY KEY(job, kind, value))")
+        db.execute("CREATE TABLE IF NOT EXISTS scan_known_pending (job TEXT, path TEXT, sha256 TEXT, lists TEXT, "
+                   "PRIMARY KEY(job, path)) WITHOUT ROWID")
         self.changes: dict[tuple[str, str], tuple[int, str]] = {}
 
     def discard_pending(self) -> None:
@@ -71,9 +81,10 @@ class Checkpoint:
 
     def stage(self, art: Artifact) -> None:
         art = art.normalized_time()
-        self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?)",
+        self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?,?)",
                         (art.module, art.kind, art.source_path, art.timestamp_ns,
-                         json.dumps(art.data, sort_keys=True), json.dumps(list(art.attack))))
+                         json.dumps(art.data, sort_keys=True), json.dumps(list(art.attack)),
+                         getattr(art, "review_key", None)))
 
     def memory_input(self) -> bytes:
         rows = self.db.execute("SELECT kind,value,n,phys FROM scan_tally WHERE job=? ORDER BY rowid", (self.key,))
@@ -133,6 +144,7 @@ class Checkpoint:
             if state is None:
                 self.db.execute("DELETE FROM case_meta WHERE key=?", (self.key,))
                 self.db.execute("DELETE FROM scan_tally WHERE job=?", (self.key,))
+                self.db.execute("DELETE FROM scan_known_pending WHERE job=?", (self.key,))
             else:
                 self.db.execute("INSERT OR REPLACE INTO case_meta VALUES (?,?)", (self.key, json.dumps(state)))
                 if self.changes:

@@ -18,6 +18,7 @@ from analizator.imageio.raw import RawImage
 from analizator.memory.parallel import plan_scan, scan_parallel
 from analizator.memory.run import run_memory
 from analizator.progress_line import ProgressLine
+from analizator.rules.installed import use_lease
 from analizator.scan_eta import LinearEta
 from analizator.scan_resume import checkpoint, fingerprint
 from analizator.worker.gate import require_worker_sandbox
@@ -87,6 +88,11 @@ def _dump_artifact(path: str, info: dict[str, Any]) -> Artifact:
 
 
 def cmd_memory_scan(a: argparse.Namespace) -> int:
+    with use_lease(getattr(a, "yara", None)):
+        return _cmd_memory_scan(a)
+
+
+def _cmd_memory_scan(a: argparse.Namespace) -> int:
     if not a.case:
         raise ValueError("--case is required for memory scan")
     specs = patterns(a) if (a.text or a.regex) else []

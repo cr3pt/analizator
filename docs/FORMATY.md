@@ -4,7 +4,7 @@
 
 **Sprawdzasz konkretny plik?** Wyszukaj jego rozszerzenie na tej stronie. W tabeli podglądu sprawdzisz, co zobaczysz po dwukliku w karcie **Pliki**. W tabeli detektorów znajdziesz dane, które program może zebrać automatycznie z całego woluminu.
 
-Przykładowo plik `History` przeglądarki Chrome można otworzyć jako SQLite i obejrzeć tabele. Detektor `browsers` sam wyszukuje historię w obsługiwanych profilach i zapisuje zdarzenia w sprawie. Z kolei przy pliku LNK program rozpoznaje nagłówek, ale nie odczytuje celu skrótu.
+Przykładowo plik `History` przeglądarki Chrome można otworzyć jako SQLite i obejrzeć tabele. Detektor `browsers` sam wyszukuje historię w obsługiwanych profilach i zapisuje zdarzenia w sprawie. Z kolei skaner sygnatur rozpoznaje nagłówek LNK, a detektor `winactivity` odczytuje zapisane metadane skrótu, w tym ścieżkę celu, jeśli jest dostępna. Program nie uruchamia skrótu.
 
 ## Otwieranie dowodów
 
@@ -82,13 +82,16 @@ Detektor `signatures` porównuje pierwsze 64 bajty z rozszerzeniem. Niezgodnoś�
 
 **Ciekawe pliki** dobiera też pozycje według nazw i podwójnych rozszerzeń. Do kategorii tekstowej trafiają też MARKDOWN, MDOWN i RST. Lista obejmuje również XLSB, XLA, XLAM, PPA, PPAM, PUB, VSD, VSDX, ONE, MDB, ACCDB, ACCDE, MDF, LDF, DBF, SDB, SQLite2, DBX, MHT i MHTML. Dla tych rozszerzeń brak osobnych czytników formatu. Zależnie od zawartości można obejrzeć kontener, tekst lub bajty.
 
+Pełny wykaz rozszerzeń sygnatur i kategorii nazw znajdziesz w [katalogu](KATALOG.md).
+
 ## Detektory skanu
 
-W oknie skanowania zaznacz potrzebne detektory. Tabela obejmuje 39 pozycji standardowego skanu dysku. W CLI opcja `--no-<nazwa>` wyłącza wybraną pozycję, np. `--no-mysql`. Wyniki zależą od obecności odpowiednich ścieżek, tabel i rekordów w badanym woluminie.
+W oknie skanowania zaznacz potrzebne detektory. Tabela obejmuje detektory standardowego skanu dysku. W CLI opcja `--no-<nazwa>` wyłącza wybraną pozycję, np. `--no-mysql`. Wyniki zależą od obecności odpowiednich ścieżek, tabel i rekordów w badanym woluminie.
 
 | Obszar | Nazwy detektorów | Czego szukają |
 |---|---|---|
 | Typy plików | `signatures` | Niezgodności nagłówków i rozszerzeń. |
+| Ślady ransomware | `ransomware` | Łączy wskazówki, takie jak nazwa i treść notatki z żądaniem okupu oraz nietypowe rozszerzenia pobliskich plików. Wynik nie dowodzi zaszyfrowania ani nie identyfikuje sprawcy. |
 | Przeglądarki | `browsers`, `webstorage` | Historia i pobrania Safari, Chromium i Firefoksa. W profilach Chromium i aplikacjach Electron także Local Storage, Session Storage i IndexedDB w LevelDB. |
 | Poczta | `mail` | Magazyny PST, OST, PAB, OLM, mbox i foldery EML, EMLX, MSG. Treść wiadomości program odczytuje na żądanie. |
 | MySQL i MariaDB | `mysql` | Pliki danych, konfiguracja, logi tekstowe i zdarzenia binlogów. [Przykład analizy](OBSLUGA.md#mysql-i-mariadb). |
@@ -111,7 +114,7 @@ W oknie skanowania zaznacz potrzebne detektory. Tabela obejmuje 39 pozycji stand
 | Wykrywanie zagrożeń | YARA-X (`yara`) przeszukuje treść według reguł. ClamAV (`clamav`) wymaga biblioteki i bazy. Listy skrótów (`hashes`, opcja `--hashdb`) służą do porównań z IOC i NSRL. Sigma sprawdza obsługiwane reguły na artefaktach. ATT&CK opisuje powiązane techniki. [Instalacja reguł](INSTALL.md). |
 | Analiza statyczna dokumentów | Dla plików do 32 MiB dostępne są wskaźniki i analiza akcji PDF. Zależnie od instalacji można użyć pdfid.py, pdf-parser.py, pdfdetach, oleid, olevba, mraptor, oledump.py i rtfobj. [Wymagania narzędzi](WYNIKI.md#ciekawe-pliki-i-złośliwe-pliki). |
 | RAM i korelacja z dyskiem | Wyszukiwanie tekstu, wyrażeń regularnych i YARA, banery jądra, adresy URL, e-mail i IP, polecenia, nagłówki PE, ELF, Mach-O i REGF. Osobny detektor `binids` wiąże identyfikatory programów z RAM i dysku. Opcjonalna integracja z Volatility 3. |
-| Wyszukiwanie i odzyskiwanie | Wyszukiwanie w nazwach i treści, indeks offline, eksport plików i skrótów. `recover` odzyskuje dostępne usunięte wpisy. `carve` wyszukuje JPEG, PNG, GIF, PDF i ZIP według sygnatur. |
+| Wyszukiwanie i odzyskiwanie | Wyszukiwanie w nazwach i treści, indeks offline, eksport plików i skrótów. `recover` odzyskuje dostępne usunięte wpisy. `carve` wyszukuje JPEG, PNG, GIF, PDF i ZIP według sygnatur. Na NTFS można też szukać [znanego fragmentu tekstu lub kodu](SKAN.md#carving-przestrzeni-nieprzydzielonej) w nieprzydzielonych zakresach. |
 | Przygotowanie materiału | Akwizycja dysku i plików, zrzut RAM na Linuksie, konwersja do RAW lub E01, udostępnienie obrazu tylko do odczytu przez `expose` z obsługą FUSE. |
 | Praca w sprawie | [Oś czasu, panel incydentu i korelacje](WYNIKI.md), notatki, tagi, zakładki, opcjonalny lokalny asystent LLM, audyt oraz raporty HTML i PDF. [Wznawianie skanu](SKAN.md#wznawianie-skanu-dysku-i-pamięci) i [odtwarzanie wyników](WYNIKI.md#powrót-do-analizy) to oddzielne operacje. |
 

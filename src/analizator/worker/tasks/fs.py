@@ -27,14 +27,14 @@ __all__ = ["SIMPLE", "scan_artifacts"]
 
 OPS = frozenset({"windows_records", "probe", "index", "history", "browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
                  "snapshots", "bitlocker", "export", "dump", "serve",
-                 "shadows"})
+                 "shadows", "archive_pdf"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
                        "notes", "keychain", "spotlight", "authlog", "journal", "shellhistory", "cron", "trash", "yara",
                        "clamav", "mft", "usnjrnl", "logfile", "recyclebin", "pagefile", "ntfsindex", "webstorage",
                        "mail", "apfsmeta", "winactivity", "evtx", "syslog", "logins",
-                       "packages", "mysql", "binids", "minidump"})
+                       "packages", "mysql", "binids", "minidump", "ransomware"})
 MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024
@@ -42,7 +42,7 @@ _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
          "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed",
-         "scan_no_precount"}
+         "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume", "archive_pdf"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -80,8 +80,24 @@ def validate(params: Any) -> dict[str, Any]:
             raise TaskParamsError(f"{option} requires digests without a count or directory filter")
     if p.get("digest_batch") and p.get("digest_feed"):
         raise TaskParamsError("multiple digest input sources")
+    if "hash_checkpoint" in p or "hash_cursor" in p:
+        from analizator.worker.tasks.scan_index import valid_cursor
+
+        if (p["op"] != "digests" or p.get("hash_checkpoint") is not True or not p["progress"]
+                or p.get("digest_feed") or p.get("digest_batch") or p.get("count_first", True)
+                or ("hash_cursor" in p and not valid_cursor(p["hash_cursor"]))):
+            raise TaskParamsError("invalid digest checkpoint")
     if "scan_no_precount" in p and (p["scan_no_precount"] is not True or p["op"] != "scan" or "cursor" in p):
         raise TaskParamsError("scan_no_precount requires a scan without a signature cursor")
+    if "file_resume" in p:
+        from analizator.worker.tasks.fs_scan import scan_steps
+        from analizator.worker.tasks.scan_index import valid_file_resume
+
+        mark = p["file_resume"]
+        if (p["op"] != "scan" or not p["progress"] or p.get("scan_feed") or "cursor" in p
+                or type(p["detectors"]) is not list or not valid_file_resume(mark)
+                or mark["name"] not in scan_steps(p["detectors"], p.get("priority_phase"))[:1]):
+            raise TaskParamsError("invalid file detector checkpoint")
     if "scan_feed" in p:
         from analizator.scan_priority import FILE_ENGINES
 
@@ -118,12 +134,27 @@ def validate(params: Any) -> dict[str, Any]:
         if type(p["types"]) is not list or p["scope"] not in ("unallocated", "all"):
             raise TaskParamsError("carve: types must be a list and scope unallocated|all")
         try:
-            header_regex(p["types"])
+            if "query" in params:
+                from analizator.carve_text import MAX_HITS as TEXT_LIMIT
+                from analizator.carve_text import validate as validate_text
+
+                validate_text(p["query"])
+                if (p["types"] or p["scope"] != "unallocated" or p["snapshot"] is not None
+                        or p["shadow"] is not None or not 1 <= p["max_hits"] <= TEXT_LIMIT):
+                    raise ValueError("carve text requires unallocated space on a live volume and a valid hit limit")
+            else:
+                header_regex(p["types"])
         except (ValueError, TypeError) as exc:
             raise TaskParamsError(str(exc)) from exc
     if p["op"] == "windows_records" and (type(p["query"]) is not str or len(p["query"]) > 1024
                                           or p["plugin"] not in ("literal", "regex")):
         raise TaskParamsError("invalid record search")
+    if p["op"] == "archive_pdf" or "archive_pdf" in p:
+        from analizator.worker.tasks.archive_pdf_image import validate as validate_archive_pdf
+
+        if p["op"] != "archive_pdf":
+            raise TaskParamsError("archive PDF options require the archive_pdf operation")
+        validate_archive_pdf(p.get("archive_pdf"), p["path"], p["clamav"])
     if p["op"] == "preview":
         from analizator.preview.run import check_params
 
@@ -151,7 +182,8 @@ def validate(params: Any) -> dict[str, Any]:
     if type(dets) is not list or any(d not in DETECTORS for d in dets) or len(set(dets)) != len(dets):
         raise TaskParamsError(f"detectors must be a subset of {sorted(DETECTORS)}")
     try:
-        p["clamav"] = validate_clamav(p["clamav"], "clamav" in dets)
+        archive_clamav = p["op"] == "archive_pdf" and p["archive_pdf"]["engine"] == "clamav"
+        p["clamav"] = validate_clamav(p["clamav"], "clamav" in dets or archive_clamav)
     except ValueError as exc:
         raise TaskParamsError(str(exc)) from exc
     return p
@@ -254,9 +286,33 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
         entries = feed(ch, p["max_size"])
     else:
         entries = fs.walk(p["path"])
+    if p.get("hash_checkpoint"):
+        from analizator.worker.tasks.scan_index import signature_entries
+
+        skipped: list[str] = []
+
+        def candidates(source: Iterator[FileEntry]) -> Iterator[FileEntry]:
+            for e in source:
+                if e.kind != "file" or not e.allocated or not e.size:
+                    continue
+                if e.size <= p["max_size"]:
+                    yield e
+                elif len(skipped) < 1000:
+                    skipped.append(f"{e.path}: skipped, size {e.size} exceeds {p['max_size']}")
+                elif len(skipped) == 1000:
+                    skipped.append("further oversized files skipped")
+
+        def save(count: int, digest: str) -> None:
+            if not errors and not getattr(fs, "errors", []):
+                t.emit({"phase": "hash_cursor", "cursor": [count, digest]})
+
+        entries = signature_entries(candidates(entries), p.get("hash_cursor"), save)
+    else:
+        skipped = []
     for e, d in digest_files(fs, t.walk(entries), errors, p["max_size"]):
         yield Artifact("detect.hashlist", "file_digest", e.path, e.mtime_ns,
                        {"size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256})
+    errors.extend(skipped)
 
 
 def _tracker(ch: Channel) -> Any:
@@ -447,6 +503,10 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
 
         for record in browse(fs, p["path"], p["query"], p["plugin"] == "regex", p["max_hits"], errors):
             ch.artifact(record)
+    elif p["op"] == "archive_pdf":
+        from analizator.worker.tasks.archive_pdf_image import run as inspect_archive_pdf
+
+        inspect_archive_pdf(fs, p["path"], p["archive_pdf"], p["clamav"], ch.artifact)
     elif p["op"] == "preview":
         from analizator.preview.run import run_preview
 
@@ -475,7 +535,8 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         if p.get("scan_feed"):
             from analizator.worker.digest_batch import feed
 
-            arts = scan_artifacts(fs, p, errors, tracker=tracker, selected=feed(ch, None))
+            arts = scan_artifacts(fs, p, errors, tracker=tracker,
+                                  feed_entries=lambda done: feed(ch, None, done))
         elif p["op"] == "scan":
             arts = scan_artifacts(fs, p, errors, tracker=tracker)
         else:

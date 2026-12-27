@@ -198,6 +198,7 @@ def test_windows_flow_accepts_only_the_chosen_folder(qapp, tmp_path, monkeypatch
         return str(chosen)
 
     monkeypatch.setattr(dialogs, "_last", {"dir": ""})
+    monkeypatch.setattr(dialogs, "_macos_volumes", lambda: None)
     monkeypatch.setattr(dialogs.QFileDialog, "getExistingDirectory", select_folder)
     monkeypatch.setattr(unpack_flow.QMessageBox, "warning", lambda *args: None)
 
@@ -218,6 +219,7 @@ def test_windows_flow_accepts_only_the_chosen_folder(qapp, tmp_path, monkeypatch
 def test_windows_cancelled_folder_does_not_run_job(qapp, tmp_path, monkeypatch):
     parent = QWidget()
     monkeypatch.setattr(unpack_flow, "platform", "win32")
+    monkeypatch.setattr(dialogs, "_macos_volumes", lambda: None)
     monkeypatch.setattr(dialogs.QFileDialog, "getExistingDirectory", lambda *args: "")
 
     def run(_):
@@ -239,6 +241,7 @@ def test_windows_gui_opens_only_the_current_unpack_result(qapp, tmp_path, monkey
     destinations = iter((rejected, chosen, chosen))
     retries = []
     calls = []
+    monkeypatch.setattr(dialogs, "_macos_volumes", lambda: None)
     monkeypatch.setattr(dialogs.QFileDialog, "getExistingDirectory", lambda *args: str(next(destinations)))
     monkeypatch.setattr(unpack_flow, "ask_yes", lambda *args: retries.append(args[-1]) or True)
 

@@ -11,7 +11,7 @@ from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import QApplication, QStyle, QToolBar
 
-from analizator.gui import known_view, theme
+from analizator.gui import archive_pdf, known_view, theme
 from analizator.gui.dialogs import message
 from analizator.gui.i18n import LANGUAGES, language, tr
 
@@ -55,6 +55,8 @@ def _specs(win: MainWindow) -> dict[str, list]:
                       ("match_ad1", "Compare saved AD1 hashes...", SP.SP_FileDialogDetailedView,
                        None, win.match_ad1),
                       ("convert", "Convert image...", SP.SP_DriveCDIcon, None, win.convert_image), SEP,
+                      ("archive_pdf", "Inspect PDFs in an archive...", SP.SP_FileDialogDetailedView,
+                       None, lambda: archive_pdf.inspect(win)),
                       ("memory", "Memory dump...", SP.SP_DriveFDIcon, "Ctrl+M", win.memory.add_dump),
                       ("rescan_memory", "Rescan memory dump...", SP.SP_BrowserReload, None, win.memory.rescan),
                       ("correlate", "Correlate memory with disk", SP.SP_ArrowRight, None, win.memory.correlate), SEP,
@@ -97,6 +99,23 @@ def build(win: MainWindow) -> dict[str, QAction]:
             menu.addAction(actions[name])
     _view_menu(win)
     help_menu = bar.addMenu(tr("&Help"))
+    updates = help_menu.addMenu(tr("Updates"))
+    check = updates.addAction(tr("Check for program updates"))
+    check.triggered.connect(lambda: win.program_updates.check())
+    log = updates.addAction(tr("View last program update log"))
+    log.triggered.connect(lambda: win.program_updates.show_log())
+    rules = updates.addAction(tr("Refresh installed rules"))
+    rules.triggered.connect(win.update_installed_rules)
+    for title, key, enable in (
+        ("Automatically check for program updates", "updates/program_enabled",
+         lambda enabled: win.program_updates.set_enabled(enabled)),
+        ("Automatically refresh installed rules", "updates/rules_enabled",
+         lambda enabled: win.auto_rules.set_enabled(enabled)),
+    ):
+        action = updates.addAction(tr(title))
+        action.setCheckable(True)
+        action.setChecked(settings().value(key, False, type=bool))
+        action.toggled.connect(enable)
     about = help_menu.addAction(tr("About analizator"))
     about.triggered.connect(lambda: message(win, tr("ABOUT") + "\n\n(c) Cr3pT [MM] 2026", warning=False))
     _toolbar(win, actions)

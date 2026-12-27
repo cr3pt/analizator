@@ -6,8 +6,10 @@ child process works. Progress and a Cancel button sit in the status bar (ScanSta
 goes to the Log tab when the job ends.
 """
 import re
+import secrets
 import time
 from collections.abc import Callable
+from dataclasses import replace
 
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -21,16 +23,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analizator import scan_live
 from analizator.gui import runner
 from analizator.gui.case_panel import label
 from analizator.gui.diagnostic_log import consume
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import Job
 from analizator.gui.process import start_job
+from analizator.scan_checklist import CHANNEL, decode
 
 
 class BackgroundJob(QObject):
     progress = Signal(str)
+    checklist = Signal(object)
+    live_hit = Signal(object)
     finished = Signal(int)
 
     def __init__(self, parent: QObject | None, job: Job) -> None:
@@ -41,6 +47,10 @@ class BackgroundJob(QObject):
         self.started = time.monotonic()
         self._buf = b""
         self._cancelled = False
+        self.keep_previews = True
+        self.preview_save_error = ""
+        self._checklist_prefix = ""
+        self._live_prefix = ""
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read)
@@ -58,7 +68,13 @@ class BackgroundJob(QObject):
             self.output = dlg.output
             self._done(dlg.code if dlg.code is not None else 1)
             return
-        start_job(self.proc, self.job)
+        launch = self.job
+        if launch.args[:1] == ("scan",):
+            self._checklist_prefix = "steps-" + secrets.token_hex(16) + ":"
+            self._live_prefix = "hits-" + secrets.token_hex(16) + ":"
+            launch = replace(launch, env={**launch.env, CHANNEL: self._checklist_prefix,
+                                          scan_live.CHANNEL: self._live_prefix})
+        start_job(self.proc, launch)
 
     def cancel(self) -> None:
         if self.code is None:
@@ -73,6 +89,16 @@ class BackgroundJob(QObject):
             self._line(raw.decode("utf-8", errors="replace"))
 
     def _line(self, text: str) -> None:
+        if self._checklist_prefix and text.startswith(self._checklist_prefix):
+            event = decode(text[len(self._checklist_prefix):])
+            if event is not None:
+                self.checklist.emit(event)
+            return
+        if self._live_prefix and text.startswith(self._live_prefix):
+            hit = scan_live.decode(text[len(self._live_prefix):].rstrip("\r"))
+            if hit is not None:
+                self.live_hit.emit(hit)
+            return
         if consume(self.proc, text.rstrip("\r")):
             return
         line = runner.clean(text)
@@ -82,6 +108,7 @@ class BackgroundJob(QObject):
             self.output.append(line)
 
     def _finished(self, code: int, status: QProcess.ExitStatus) -> None:
+        self._read()
         if self._buf:
             self._line(self._buf.decode("utf-8", errors="replace"))
             self._buf = b""
@@ -160,6 +187,8 @@ def is_scan(job: Job) -> bool:
 class ScanStatus(QWidget):
     """Status bar part: what runs, its last progress line, elapsed time, time left and Cancel."""
 
+    cancel_requested = Signal()
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.job: BackgroundJob | None = None
@@ -178,7 +207,7 @@ class ScanStatus(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         for w in (self.text, self.bar, self.progress_btn, self.cancel, self.show_btn, self.errors_btn):
             lay.addWidget(w)
-        self.cancel.clicked.connect(lambda: self.job and self.job.cancel())
+        self.cancel.clicked.connect(self.cancel_requested.emit)
         self._progress = ""
         self._left: str | None = None
         self.timer = QTimer(self)

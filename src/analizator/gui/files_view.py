@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QToolButton,
     QTreeWidget,
@@ -43,6 +44,7 @@ PATH_ROLE = Qt.ItemDataRole.UserRole
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1
 TIMES_ROLE = Qt.ItemDataRole.UserRole + 2
 FULL_TEXT_ROLE = Qt.ItemDataRole.UserRole + 3
+ARCHIVE_SOURCE_ROLE = Qt.ItemDataRole.UserRole + 4
 EXTRA_COLUMNS = (2, 4, 5, 6)
 TREE_HEADERS = ("Name", "Size", "Created", "Modified", "Accessed", "Changed", "Flags")
 FOUND_COLUMNS = [("path", "Path"), ("size", "Size"), ("created", "Created"), ("modified", "Modified"),
@@ -55,6 +57,8 @@ class FilesView(QSplitter):
     export_requested = Signal()  # context menu (T-064)
     hashlist_requested = Signal()
     search_requested = Signal(str)
+    vm_scan_requested = Signal(str)
+    archive_pdf_requested = Signal(str)  # raw filesystem path, never a display label
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -119,10 +123,14 @@ class FilesView(QSplitter):
         self.search_bar = QWidget()
         bar = QHBoxLayout(self.search_bar)
         bar.setContentsMargins(0, 0, 0, 0)
-        self.filters_button = QToolButton()
+        self.filters_button = QPushButton()
         self.filters_button.setCheckable(True)
         self.filters_button.toggled.connect(self._controls_visibility)
         for widget in (self.query, self.mode, go, self.filters_button, export):
+            # Grow shorter controls to the natural height of the tallest control in this row.
+            policy = widget.sizePolicy()
+            policy.setVerticalPolicy(QSizePolicy.Policy.Minimum)
+            widget.setSizePolicy(policy)
             bar.addWidget(widget)
         box.addWidget(self.search_bar)
         self.filter_panel = QWidget()
@@ -295,7 +303,24 @@ class FilesView(QSplitter):
             menu.addAction(tr("Copy cell"), lambda: QApplication.clipboard().setText(self._tree_cell(item, column)))
         menu.addAction(tr("Export..."), self.export_requested.emit)
         menu.addAction(tr("Hash list..."), self.hashlist_requested.emit)
-        menu.exec(self.tree.viewport().mapToGlobal(pos))
+        if item.data(0, ARCHIVE_SOURCE_ROLE):
+            path, session, fs = item.data(0, PATH_ROLE), self.session, self.session.fs
+
+            def inspect_archive() -> None:
+                if isinstance(path, str) and session is self.session and fs is session.fs:
+                    self.archive_pdf_requested.emit(path)
+
+            menu.addAction(tr("Inspect PDFs in this archive…"), inspect_archive)
+
+            def inspect_vm() -> None:
+                if isinstance(path, str) and session is self.session and fs is session.fs:
+                    self.vm_scan_requested.emit(path)
+
+            menu.addAction("Analizuj plik w VM…", inspect_vm)
+        try:
+            menu.exec(self.tree.viewport().mapToGlobal(pos))
+        finally:
+            menu.deleteLater()
 
     def search(self) -> None:
         text = self.query.text()
@@ -451,6 +476,7 @@ class FilesView(QSplitter):
             item.setToolTip(0, evidence_tooltip(row.path))
             item.setData(0, PATH_ROLE, row.path)
             item.setData(0, KIND_ROLE, row.kind)
+            item.setData(0, ARCHIVE_SOURCE_ROLE, row.kind == "file" and "deleted" not in row.flags.split(", "))
             item.setData(0, TIMES_ROLE, row.ns())
             kind = getattr(self.session, "folder_kinds", {}).get(row.path)
             colors = {"Empty": ("#687580", "#a9b5c3"), "Folders": ("#2259ac", "#84baff"),
