@@ -25,6 +25,7 @@ from analizator.gui.background import BackgroundJob, describe_progress, elapsed,
 from analizator.gui.case_panel import label
 from analizator.gui.current_files import CurrentFiles
 from analizator.gui.i18n import tr
+from analizator.gui.scan_health import REPORT_LATE, ScanHealth
 
 MAX_SCANS = 20
 MAX_STAGES = 80
@@ -94,6 +95,7 @@ class Scan:
     title: str
     started: float
     preliminary: bool
+    health: ScanHealth
     ended: float | None = None
     status: str = "Running"
     summary: str = ""
@@ -126,7 +128,7 @@ class Scan:
             return
         if "rows" in event:
             self.checklist = dict(event["rows"])
-        elif event["name"] in self.checklist:
+        elif event.get("name") in self.checklist:
             self.checklist[event["name"]] = event["state"]
 
     def checklist_rows(self) -> tuple[tuple[str, str], ...]:
@@ -159,6 +161,8 @@ class ScanProgressWindow(QDialog):
         self.table.itemSelectionChanged.connect(self._details)
         self.summary = label(tr("No scans in this session."), "heading")
         self.metrics = label("", "muted")
+        self.health_status = label("", "heading")
+        self.health_status.hide()
         self.bar = QProgressBar()
         self.bar.hide()
         self.checklist_title = label("", "heading")
@@ -181,7 +185,7 @@ class ScanProgressWindow(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(label(tr("Closing this window does not stop the scan. History is kept for this session."), "muted"))
         layout.addWidget(self.table, 1)
-        for widget in (self.summary, self.bar, self.metrics):
+        for widget in (self.summary, self.bar, self.metrics, self.health_status):
             layout.addWidget(widget)
         layout.addWidget(self.checklist_title)
         layout.addWidget(self.checklist, 3)
@@ -203,7 +207,7 @@ class ScanProgressWindow(QDialog):
     def track(self, job: BackgroundJob) -> None:
         if not is_scan(job.job):
             return
-        scan = Scan(job.job.title[:MAX_LINE], job.started, "--preliminary" in job.job.args)
+        scan = Scan(job.job.title[:MAX_LINE], job.started, "--preliminary" in job.job.args, job.health)
         self._history.appendleft(scan)
         self._running[id(job)] = scan
         job.progress.connect(scan.observe)
@@ -300,6 +304,10 @@ class ScanProgressWindow(QDialog):
         scan = self._history[row]
         text, pct, left, metrics = describe_progress(scan.current, scan.preliminary)
         active = scan.ended is None
+        health = scan.health
+        # Avoid displaying a stale ETA/speed as news while a scanner is quiet.
+        if health.age >= REPORT_LATE:
+            pct, left, metrics = None, None, ""
         if active:
             self.bar.setRange(0, 0 if pct is None else 100)
             if pct is not None:
@@ -312,6 +320,23 @@ class ScanProgressWindow(QDialog):
         self.summary.setText(headline)
         self.bar.setVisible(active)
         self.metrics.setText(metrics if active else "")
+        self.health_status.setVisible(active)
+        if active:
+            parts = [tr("Last scan progress: {time} ago").format(time=elapsed(health.age))]
+            if health.children is not None:
+                parts.append(tr("Child processes: {n}").format(n=health.children))
+            if health.waiting:
+                parts.append(tr("Groups waiting to save results in order: {n}").format(n=len(health.waiting)))
+            reason = {
+                "busy": "Processes use CPU, but no new scan progress was reported.",
+                "idle": "Possible stall or I/O wait. The scan was not stopped.",
+                "unknown": "No new scan progress. Process activity could not be measured.",
+            }.get(health.state())
+            if reason:
+                parts.append(tr(reason))
+            self.health_status.setText(" · ".join(parts))
+        else:
+            self.health_status.clear()
         self._show_checklist(scan.checklist_rows(), failed=scan.status == "failed")
         snapshot = tuple(scan.stages)
         changed_scan = self._rendered is None or self._rendered[0] is not scan

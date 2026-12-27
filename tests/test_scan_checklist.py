@@ -112,3 +112,45 @@ def test_scan_cli_publishes_actual_checklist_for_a_synthetic_case(tmp_path, monk
     assert {"name": "ransomware", "state": "active"} in events
     assert {"name": "ransomware", "state": "done"} in events
     assert events[-1] == {"name": "finalize", "state": "done"}
+
+
+def test_health_counts_only_new_work_and_reports_full_later_queue(monkeypatch, capsys):
+    import analizator.scan_checklist as protocol
+
+    monkeypatch.setenv(CHANNEL, PREFIX)
+    monkeypatch.setattr("analizator.parallel_scan_groups.QUEUE_WARNING_POLLS", 1)
+    now = [0.0]
+    monkeypatch.setattr(protocol.time, "monotonic", lambda: now[0])
+    health = Checklist()
+    progress = {"phase": "step", "step": 0, "files": 4, "bytes": 42}
+    health.observe(1, progress)
+    health.observe(1, {**progress, "files": 5})  # throttled
+    now[0] = 10
+    health.observe(1, {**progress, "files": 5})  # repeated message is not progress
+    health.observe(1, {**progress, "files": 6})
+    assert _events(capsys.readouterr().err) == [{"work": True}, {"work": True}]
+
+    from analizator.contracts.types import Artifact
+    from analizator.parallel_scan_groups import QUEUE_LIMIT
+
+    blocked = Event()
+
+    def first(_sink, _progress):
+        assert blocked.wait(2)
+        return []
+
+    def later(sink, progress):
+        progress({"phase": "queue", "waiting": False})  # spoofed worker message, ignored
+        for _ in range(QUEUE_LIMIT + 1):
+            sink(Artifact("detect.test", "match", "/sample"))
+        return []
+
+    def observe(lane, event):
+        health.observe(lane, event)
+        if event == {"phase": "queue", "waiting": True}:
+            blocked.set()
+
+    run([first, later], lambda _: None, lambda: lambda _: None, lambda _: None, observe=observe)
+    assert _events(capsys.readouterr().err) == [{"lane": 1, "waiting": True}, {"lane": 1, "waiting": False}]
+    assert decode('{"work":1}') is None
+    assert decode('{"lane":999,"waiting":true}') is None

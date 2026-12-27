@@ -32,6 +32,7 @@ from analizator.gui.diagnostic_log import consume
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import Job
 from analizator.gui.process import start_job
+from analizator.gui.scan_health import STALL_AFTER, ScanHealth
 from analizator.scan_checklist import CHANNEL, decode
 
 
@@ -48,6 +49,10 @@ class BackgroundJob(QObject):
         self.code: int | None = None
         self.output: list[str] = []
         self.started = time.monotonic()
+        self.health = ScanHealth()
+        self.progress.connect(self._health_progress)
+        self.checklist.connect(self.health.observe)
+        self.live_hit.connect(self._health_hit)
         self._buf = b""
         self._cancelled = False
         self.keep_previews = True
@@ -60,9 +65,28 @@ class BackgroundJob(QObject):
         self._activity_generation = 0
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self._health_timer = QTimer(self)
+        self._health_timer.setInterval(5000)
+        self._health_timer.timeout.connect(self._health_sample)
+        self.proc.started.connect(self._health_started)
         self.proc.readyReadStandardOutput.connect(self._read)
         self.proc.finished.connect(self._finished)
         self.proc.errorOccurred.connect(self._error)
+
+    def _health_started(self) -> None:
+        if is_scan(self.job):
+            self._health_sample()
+            self._health_timer.start()
+
+    def _health_sample(self) -> None:
+        self.health.sample(int(self.proc.processId()))
+
+    def _health_progress(self, text: str) -> None:
+        # Speed and ETA change without additional work; they cannot reset the warning.
+        self.health.observe_text(split_eta(text.partition(" | ")[0])[0].strip())
+
+    def _health_hit(self, _hit: dict) -> None:
+        self.health.last_work = self.health.clock()
 
     @property
     def running(self) -> bool:
@@ -154,6 +178,7 @@ class BackgroundJob(QObject):
     def _done(self, code: int) -> None:
         if self.code is None:
             self.code = code
+            self._health_timer.stop()
             if self._activity_gate is not None:
                 self._activity_gate[0] = 0
                 self._activity_gate.close()
@@ -315,6 +340,9 @@ class ScanStatus(QWidget):
         secs = int(time.monotonic() - self.job.started)
         tail = f": {self._progress}" if self._progress else ""
         left = f" \u00b7 {tr('left')} {self._left}" if self._left else ""
+        if is_scan(self.job.job) and self.job.health.age >= STALL_AFTER:
+            tail = f": {tr('No scan progress for {time}').format(time=elapsed(self.job.health.age))}"
+            left = ""
         self.text.setText(f"{self.job.job.title} ({elapsed(secs)}){tail}{left}")
 
 

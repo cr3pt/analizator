@@ -138,6 +138,14 @@ czerwone. Oczekujące, pominięte i ręcznie przerwane etapy zachowują zwykły
 kolor. Każdy stan ma też symbol i opis. Zamknięcie okna nie zatrzymuje skanu.
 Wznowienie korzysta z zachowanych etapów, a nie z liczby plików z ostatniego komunikatu.
 
+Nadzór skanu pokazuje, ile czasu minęło od ostatniego postępu, ile procesów
+potomnych widzi system i ile grup czeka na miejsce w kolejce zapisu wyników.
+Po 30 sekundach bez postępu okno ukrywa nieaktualną prędkość i szacowany czas.
+Po 2 minutach pasek stanu ostrzega o braku postępu, a okno rozróżnia aktywne
+użycie CPU, możliwe oczekiwanie na odczyt lub zastój oraz brak pomiaru.
+To wskazówka diagnostyczna, nie dowód zawieszenia. Program sam nie przerywa
+ani nie wznawia skanu i nie zmienia kolejności zapisu jego wyników.
+
 Przycisk **Skanowane teraz pliki** otwiera osobne okno, które pokazuje próbki
 bieżącej pracy w podziale na silnik i proces roboczy. Obejmuje haszowanie,
 sygnatury plików, Mach-O, identyfikatory binarne, ClamAV oraz YARA. Pozostałe
