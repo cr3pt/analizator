@@ -57,6 +57,8 @@ def test_parallel_preliminary_bitlocker(kind, noindex_dir, monkeypatch, capsys):
     # The fixture has 47 files. Force several bounded batches and rendezvous
     # the first two real recipients before either starts hashing, so a report
     # from one busy worker and two idle ones cannot satisfy this regression.
+    # The synthetic encrypted volume is smaller than the production size gate.
+    monkeypatch.setattr(parallel_digests, "MIN_VOLUME", 1)
     monkeypatch.setattr(parallel_digests, "BATCH_ENTRIES", 12)
     gate, lock = Barrier(2, timeout=15), Lock()
     consumers = set()

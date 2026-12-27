@@ -131,3 +131,30 @@ def test_parallel_digest_checkpoint_skips_file_content(monkeypatch):
                 progress=lambda _: None, hash_checkpoint=True, hash_cursor=marks[0])
     assert sorted(reads) == sorted(e.path for e in entries[2:])
     assert [row.source_path for row in rows] == [e.path for e in entries[2:]]
+
+
+def test_worker_applies_production_size_gate_before_requesting_a_plan(monkeypatch, tmp_path):
+    from analizator import parallel_digests
+    from analizator.contracts.types import Partition
+    from analizator.fsbackend import WorkerFs
+    from analizator.imageio.raw import RawImage
+
+    image = tmp_path / "source.raw"
+    image.write_bytes(b"synthetic test input")
+    requested = []
+    config = parallel_digests.Plan(4, GIB)
+
+    def plan(size, *_args, **_kwargs):
+        requested.append(size)
+        return config
+
+    assert MIN_VOLUME == GIB
+    monkeypatch.setattr(parallel_digests, "plan", plan)
+    with RawImage(str(image)) as raw:
+        short = WorkerFs(raw, Partition(0, 0, MIN_VOLUME - 1, "none", ""))
+        exact = WorkerFs(raw, Partition(0, 0, MIN_VOLUME, "none", ""))
+        assert short.group_plan() is None
+        assert short.detector_plan("yara") is None
+        assert short.mixed_plan(2, ["yara", "clamav"]) == {}
+        assert exact.group_plan() is config
+    assert requested == [MIN_VOLUME]

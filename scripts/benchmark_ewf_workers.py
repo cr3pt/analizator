@@ -326,8 +326,9 @@ def verify_cli(raw, e01, workload, directory):
         for parallel in (False, True):
             output, trace = io.StringIO(), io.StringIO()
             # CI has 3 virtual cores; force the same experimental four-worker
-            # plan as the benchmark without adding a user-facing override.
-            with (patch("analizator.parallel_digests.plan", return_value=Plan(4, limit) if parallel else None),
+            # plan and admit the small synthetic volume for this comparison only.
+            with (patch("analizator.parallel_digests.MIN_VOLUME", 1),
+                  patch("analizator.parallel_digests.plan", return_value=Plan(4, limit) if parallel else None),
                   patch.object(commands_fs, "SCAN_DETECTORS", [("detect.signature", "signatures")]),
                   patch.object(known, "MAX_SIZE", MAX_FILE), redirect_stdout(output), redirect_stderr(trace)):
                 case = directory / f"{path.suffix[1:]}-{int(parallel)}.noindex"
