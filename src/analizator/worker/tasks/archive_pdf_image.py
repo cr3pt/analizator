@@ -13,7 +13,7 @@ MAX_IMAGE_ARCHIVE = 128 << 20
 
 def validate(options: Any, path: str, clamav: Any) -> None:
     if (type(options) is not dict or set(options) != {"list_only", "selected", "expected", "engine"}
-            or options["engine"] not in (None, "yara", "clamav") or path == "/" or len(path) > 4096
+            or options["engine"] not in (None, "yara", "clamav", "hash") or path == "/" or len(path) > 4096
             or "\0" in path or any(part in (".", "..") for part in path.split("/"))):
         raise ValueError("invalid archive-in-image inspection options")
     spec.validate_selection(options["list_only"], options["selected"])
@@ -22,6 +22,8 @@ def validate(options: Any, path: str, clamav: Any) -> None:
         raise ValueError("invalid expected archive SHA-256")
     if (options["selected"] or options["engine"] is not None) and not expected:
         raise ValueError("selected members or scanners require the SHA-256 from the archive inventory")
+    if options["engine"] == "hash" and len(options["selected"]) != 1:
+        raise ValueError("archive hashing requires precisely one entry")
     if options["list_only"] and options["engine"] is not None:
         raise ValueError("archive inventory cannot run scanners")
     if (options["engine"] == "clamav") != (clamav is not None):
@@ -57,7 +59,9 @@ def run(fs: Any, path: str, options: dict[str, Any], clamav: dict[str, Any] | No
     send(Artifact(spec.MODULE, "source", "", None, {"archive_sha256": digest, "format": fmt, "size": entry.size}))
     with io.BytesIO(data) as stream:
         del data
-        if mode := options["engine"]:
+        if options["engine"] == "hash":
+            spec.inspect(stream, fmt, False, options["selected"], send, hash_only=True)
+        elif mode := options["engine"]:
             from analizator.worker.tasks.archive_pdf_engine import archive_pdf_engine
 
             with archive_pdf_engine(mode, clamav) as scanner:

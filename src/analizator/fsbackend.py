@@ -188,6 +188,11 @@ class InProcessFs:
             sizes = {}
         return e, sizes
 
+    def file_sha256(self, path: str, identity: tuple[int, int]) -> str:
+        from analizator.worker.tasks.file_sha256 import calculate
+
+        return calculate(self._fs, path, list(identity))
+
     def read(self, path: str, offset: int, size: int) -> bytes:
         return bytes(self._fs.read(path, max(0, offset), max(0, min(size, MAX_READ_OP))))
 
@@ -855,6 +860,25 @@ class WorkerFs:
         if len(got) != 1:
             raise WorkerFailed("stat: worker returned no entry")
         return got[0], sizes
+
+    def file_sha256(self, path: str, identity: tuple[int, int]) -> str:
+        from analizator.worker.tasks.file_sha256 import KIND, validate
+
+        validate(path, list(identity))
+        result: list[str] = []
+
+        def accept(a: Artifact) -> None:
+            value = a.data.get("sha256")
+            if (result or a.source_path != path or type(value) is not str
+                    or len(value) != 64 or value.strip("0123456789abcdef")):
+                raise WorkerFailed("file hash: malformed reply")
+            result.append(value)
+
+        errors = self._run({"op": KIND, "path": path, "file_identity": list(identity)},
+                           on_artifact=accept, meta_kind=KIND, limits=replace(self._limits, max_artifacts=16))
+        if errors or len(result) != 1:
+            raise WorkerFailed("file hash: no verified result")
+        return result[0]
 
     def read(self, path: str, offset: int, size: int) -> bytes:
         length = max(0, min(size, MAX_READ_OP))

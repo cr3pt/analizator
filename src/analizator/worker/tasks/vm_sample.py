@@ -8,6 +8,7 @@ from typing import Any, BinaryIO
 
 from analizator import __version__
 from analizator.contracts.types import Artifact
+from analizator.detect.disguised_name import extensions
 from analizator.imageio.archive import archive_format
 from analizator.unpack.members import FORMATS, iter_members
 from analizator.unpack.pdf_inspect import _entries
@@ -123,6 +124,9 @@ def analyse(data, engine, scanner=None, *, documents=False):
                             partial = True
                             break
                         entries += 1
+                        if engine == "static" and (match := extensions(member_name)):
+                            pretend, actual = match
+                            add(f"#{entries} {str(member_name)[-72:]}: document-like name .{pretend} ends in .{actual} (not executed)")
                         if (state != "ready" or open_member is None
                                 or (size is not None and not 0 <= size <= MAX_MEMBER)
                                 or expanded + (size or 0) > MAX_EXPANDED):

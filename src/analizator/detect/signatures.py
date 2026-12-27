@@ -149,9 +149,19 @@ def scan_signatures(
     fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None, *,
     activity: Activity | None = None
 ) -> Iterator[Artifact]:
+    from analizator.detect.disguised_name import extensions
+
     read_header = getattr(fs, "read_header", None)
     for e in entries:
-        if e.kind != "file" or e.size == 0 or not e.allocated or not (ext := _extension(e.path)):
+        if e.kind != "file" or not e.allocated:
+            continue
+        if pair := extensions(e.path):
+            pretend, actual = pair
+            yield Artifact("detect.signature", "disguised_executable_name", e.path, e.mtime_ns,
+                           {"severity": "high", "looks_like": pretend, "extension": actual,
+                            "reason": "The name looks like a document, but ends in an executable or script extension"},
+                           (ATTACK_MASQ,))
+        if e.size == 0 or not (ext := _extension(e.path)):
             continue
         try:
             with span(activity, "signatures", e.path):

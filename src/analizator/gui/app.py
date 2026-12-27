@@ -145,6 +145,7 @@ class MainWindow(QMainWindow):
         self.files.failed.connect(self._error)
         self.files.export_requested.connect(self.export_files)
         self.files.hashlist_requested.connect(self.hash_list)
+        self.files.file_sha256_requested.connect(self.copy_file_sha256)
         self.files.search_requested.connect(self.search_contents)
         self.files.archive_pdf_requested.connect(self.inspect_image_archive)
         self.files.vm_scan_requested.connect(self.inspect_image_vm)
@@ -1251,6 +1252,26 @@ class MainWindow(QMainWindow):
             self.refresh_artifacts()
             self.ct.dashboard.refresh(self.artifacts.all_rows)
             self.tabs.setCurrentWidget(self.artifacts)
+
+    def copy_file_sha256(self, path: str, identity: tuple[int, int]) -> None:
+        session = self.session
+        if session is None or session is not self.files.session or session.fs is None:
+            self._error(tr("Open the volume with the selected file."))
+            return
+        backend = session.fs
+        self._job_depth += 1
+        try:
+            digest = run_open(self, tr("Calculating file SHA-256…"), partial(backend.file_sha256, path, identity), self._log)
+        except OpenCancelled:
+            return
+        except ERRORS:
+            self._error(tr("Could not calculate SHA-256 for the selected file."))
+            return
+        finally:
+            self._job_depth -= 1
+        if session is self.session and session is self.files.session and backend is session.fs:
+            QApplication.clipboard().setText(digest)
+            self.statusBar().showMessage(tr("SHA-256 copied."), 5000)
 
     def hash_list(self, out: str | None = None) -> int:
         from analizator.gui.export_flow import hash_list

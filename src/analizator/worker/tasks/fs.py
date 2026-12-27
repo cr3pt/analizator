@@ -28,7 +28,7 @@ __all__ = ["SIMPLE", "scan_artifacts"]
 
 OPS = frozenset({"windows_records", "probe", "index", "history", "browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
                  "snapshots", "bitlocker", "export", "dump", "serve",
-                 "shadows", "archive_pdf"})
+                 "shadows", "archive_pdf", "file_sha256"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
                        "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
@@ -43,7 +43,7 @@ _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
          "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed",
-         "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume", "archive_pdf"}
+         "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume", "archive_pdf", "file_identity"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -150,6 +150,12 @@ def validate(params: Any) -> dict[str, Any]:
     if p["op"] == "windows_records" and (type(p["query"]) is not str or len(p["query"]) > 1024
                                           or p["plugin"] not in ("literal", "regex")):
         raise TaskParamsError("invalid record search")
+    if p["op"] == "file_sha256" or "file_identity" in p:
+        from analizator.worker.tasks.file_sha256 import validate as validate_file_hash
+
+        if p["op"] != "file_sha256":
+            raise TaskParamsError("file hash identity requires the file_sha256 operation")
+        validate_file_hash(p["path"], p.get("file_identity"))
     if p["op"] == "archive_pdf" or "archive_pdf" in p:
         from analizator.worker.tasks.archive_pdf_image import validate as validate_archive_pdf
 
@@ -518,6 +524,11 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
 
         for record in browse(fs, p["path"], p["query"], p["plugin"] == "regex", p["max_hits"], errors):
             ch.artifact(record)
+    elif p["op"] == "file_sha256":
+        from analizator.worker.tasks.file_sha256 import KIND, calculate
+
+        value = calculate(fs, p["path"], p["file_identity"])
+        ch.artifact(Artifact(META_MODULE, KIND, p["path"], None, {"sha256": value}))
     elif p["op"] == "archive_pdf":
         from analizator.worker.tasks.archive_pdf_image import run as inspect_archive_pdf
 

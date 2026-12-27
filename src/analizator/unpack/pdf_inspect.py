@@ -7,6 +7,7 @@ from contextlib import closing
 from typing import IO, Any
 
 from analizator.contracts.types import Artifact
+from analizator.detect.disguised_name import extensions
 from analizator.unpack.members import Member, _zip_member, _zip_open, iter_members
 
 FORMATS = ("zip", "tar")
@@ -18,7 +19,7 @@ MAX_TOTAL = 128 << 20
 HEAD = 1024
 MODULE = "worker.archive_pdf"
 STATES = frozenset({"ready", "encrypted", "skipped", "too_large", "not_selected",
-                    "not_pdf", "analysed", "read_error", "limit"})
+                    "not_pdf", "analysed", "hashed", "read_error", "limit"})
 SHA256 = re.compile(r"[0-9a-f]{64}", re.ASCII)
 
 
@@ -53,12 +54,16 @@ def _entries(fh: IO[bytes], fmt: str) -> Iterator[tuple[str, int | None, str, Ca
 
 def inspect(fh: IO[bytes], fmt: str, list_only: bool, selected: list[int],
             send: Callable[[Artifact], None], *,
-            scanner: Callable[[bytes, str], tuple[list[str], list[str]]] | None = None) -> None:
+            scanner: Callable[[bytes, str], tuple[list[str], list[str]]] | None = None,
+            hash_only: bool = False) -> None:
     """List metadata or inspect selected entries without filesystem extraction or rendering."""
     import zipfile
     import zlib
 
     from analizator.preview.pdf import inspect_structure
+
+    if hash_only and (list_only or len(selected) != 1 or scanner is not None):
+        raise ValueError("archive hashing requires precisely one entry")
 
     total = inspected = 0
     truncated = False
@@ -72,6 +77,8 @@ def inspect(fh: IO[bytes], fmt: str, list_only: bool, selected: list[int],
                 seen.add(idx)
             data: dict[str, Any] = {"index": idx, "name": name[:512],
                                     "name_truncated": len(name) > 512, "size": size, "status": state}
+            if match := extensions(name):
+                data["disguised_name"] = list(match)
             if state == "ready":
                 if size is None or size < 0:
                     data["status"] = "skipped"
@@ -79,6 +86,25 @@ def inspect(fh: IO[bytes], fmt: str, list_only: bool, selected: list[int],
                     data["status"] = "too_large"
                 elif not list_only and wanted and idx not in wanted:
                     data["status"] = "not_selected"
+                elif hash_only:
+                    assert open_member is not None
+                    try:
+                        member = open_member()
+                        if member.stream is None:
+                            data["status"] = "skipped"
+                        else:
+                            with closing(member.stream) as stream:
+                                digest = hashlib.sha256()
+                                remaining = size
+                                while remaining and (chunk := stream.read(min(remaining, 1 << 20))):
+                                    digest.update(chunk)
+                                    remaining -= len(chunk)
+                                if remaining or stream.read(1):
+                                    data["status"] = "read_error"
+                                else:
+                                    data.update(status="hashed", sha256=digest.hexdigest())
+                    except (OSError, EOFError, ValueError, RuntimeError, zipfile.BadZipFile, zlib.error):
+                        data["status"] = "read_error"
                 elif not list_only:
                     probe = min(HEAD, size)
                     if total + probe > MAX_TOTAL or inspected >= MAX_DOCUMENTS:

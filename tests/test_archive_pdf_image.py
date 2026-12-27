@@ -163,3 +163,21 @@ def test_refuse_nonregular_archive_and_do_not_allow_unsafe_mode(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         main(["archive-pdf-image", "x", "--path", PATH, "--list", "--unsafe-no-sandbox"])
     assert exc.value.code == 2
+
+
+def test_cli_image_hash_binds_member_to_archive_without_pdf_parser(tmp_path, capsys, monkeypatch):
+    payload = _zip()
+    image, source, work, _, calls = _fixture(monkeypatch, tmp_path, payload)
+    try:
+        args = ["archive-pdf-image", str(source), "--path", PATH, "--partition", "3", "--volume", "2"]
+        sha = hashlib.sha256(payload).hexdigest()
+        assert main([*args, "--hash-member", "2", "--expect-sha256", sha]) == 0
+        result, = json.loads(capsys.readouterr().out)["results"]
+        assert result["sha256"] == hashlib.sha256(b"not a PDF").hexdigest()
+        assert result["status"] == "hashed" and result["name"] == "not-a-pdf.pdf"
+        assert len(calls) == 1 and calls[0][0]["archive_pdf"]["engine"] == "hash"
+        assert not list(work.iterdir())
+        assert main([*args, "--hash-member", "2", "--expect-sha256", "0" * 64]) == 1
+        assert "SHA-256 changed" in capsys.readouterr().err
+    finally:
+        image.close()
