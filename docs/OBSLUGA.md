@@ -154,6 +154,29 @@ Przycisk **Eksportuj oznaczone…** zapisuje do nowego JSON-a tylko zapisane
 artefakty z oznaczeniem **Do eksportu**. Eksport zawiera pełne dane tych
 artefaktów; nie zawiera treści notatek.
 
+### Bezpieczna analiza PDF-ów z archiwum
+
+Wybierz **Analiza → Sprawdź PDF-y w archiwum…**. Wskaż ZIP albo
+nieskompresowany TAR, zaznacz wpisy do zbadania i kliknij **Sprawdź wybrane
+pliki PDF**. Lista odczytuje metadane. PDF jest rozpoznawany później po
+nagłówku pamięciowo, niezależnie od rozszerzenia pliku. Zmiana SHA-256
+archiwum między tymi krokami zatrzymuje analizę.
+
+Raport pokazuje SHA-256 archiwum i sprawdzonych PDF-ów, wskaźniki takie jak
+JavaScript, akcje przy otwarciu, załączniki i odsyłacze oraz ograniczenia
+odczytu. Nie renderuje stron, nie otwiera odsyłaczy i nie zapisuje plików
+z archiwum na dysku. Wpisy zaszyfrowane, dowiązania i pliki specjalne są
+pomijane. Archiwa zagnieżdżone nie są rozpakowywane. Brak wskaźników
+nie dowodzi bezpieczeństwa dokumentu.
+
+Limity: archiwum do 1 GiB, lista do 1000 wpisów, do 32 dokumentów na
+przebieg, do 32 MiB na dokument i 128 MiB łącznie z próbami odczytu
+nagłówków. Analiza wymaga działającej piaskownicy, bez trybu zastępczego.
+Polecenie CLI `analizator archive-pdf ARCHIWUM --list` wypisuje inwentarz
+w JSON. Wybierz wpisy przez powtarzane `--member N` i podaj
+`--expect-sha256 HASH` z inwentarza. Bez tych opcji polecenie sprawdza
+dostępne dokumenty w granicach tych samych limitów.
+
 ### Filtrowanie artefaktów i alertów
 
 Nad tabelami **Artefakty** i **ALERTS** możesz połączyć wyszukiwanie tekstowe,

@@ -8,6 +8,7 @@ from analizator import (
     __version__,
     commands,
     commands_acquire,
+    commands_archive_pdf,
     commands_bitlocker,
     commands_case,
     commands_convert,
@@ -223,6 +224,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_convert.add_parser(sub, [case, fsp])
     commands_expose.add_parser(sub, [case, fsp])
     commands_unpack.add_parser(sub, [case])
+    commands_archive_pdf.add_parser(sub)
     commands_memory.add_parser(sub, case, fsp)
 
     commands_case.add_parsers(sub, case)

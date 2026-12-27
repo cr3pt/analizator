@@ -11,7 +11,7 @@ from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import QApplication, QStyle, QToolBar
 
-from analizator.gui import known_view, theme
+from analizator.gui import archive_pdf, known_view, theme
 from analizator.gui.dialogs import message
 from analizator.gui.i18n import LANGUAGES, language, tr
 
@@ -55,6 +55,8 @@ def _specs(win: MainWindow) -> dict[str, list]:
                       ("match_ad1", "Compare saved AD1 hashes...", SP.SP_FileDialogDetailedView,
                        None, win.match_ad1),
                       ("convert", "Convert image...", SP.SP_DriveCDIcon, None, win.convert_image), SEP,
+                      ("archive_pdf", "Inspect PDFs in an archive...", SP.SP_FileDialogDetailedView,
+                       None, lambda: archive_pdf.inspect(win)),
                       ("memory", "Memory dump...", SP.SP_DriveFDIcon, "Ctrl+M", win.memory.add_dump),
                       ("rescan_memory", "Rescan memory dump...", SP.SP_BrowserReload, None, win.memory.rescan),
                       ("correlate", "Correlate memory with disk", SP.SP_ArrowRight, None, win.memory.correlate), SEP,
