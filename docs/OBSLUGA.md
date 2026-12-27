@@ -688,11 +688,17 @@ woluminu, nadal widzi go w całości. Grupy nie wykonują osobnego zliczania
 tylko na potrzeby paska postępu. Następna faza czeka na wszystkie grupy,
 a wyniki trafiają do sprawy w dotychczasowej kolejności. Tryb wznowienia
 z zapisanego kursora sygnatur oraz awaryjny odczyt po wyczerpaniu pamięci
-zachowują dotychczasową ścieżkę seryjną. Jeśli wspólny budżet nie wystarcza
-na uruchomienie wszystkich pul, pula sygnatur może zakończyć pracę przed
-przekazaniem procesów pozostałym detektorom. Liczba procesów nie oznacza,
-że każdy bada osobny plik w każdej chwili: wyniki i punkty wznowienia
-zachowują kolejność, a grupy mogą czekać na zapis.
+zachowują dotychczasową ścieżkę seryjną.
+
+Sygnatury plików mają na starcie pierwszeństwo. Pula otrzymuje co najmniej
+80% miejsc z limitu **liczba rdzeni minus jeden**, zaokrąglone w górę i
+liczone łącznie z procesem odczytującym drzewo plików (np. 14 z 17 przy
+18 rdzeniach). Wolne miejsca mogą równolegle obsłużyć pierwsze niezależne
+detektory strukturalne. Jeśli pamięci nie wystarcza na wspólną grupę,
+najpierw pracuje największa pula sygnatur, jaka mieści się w budżecie,
+albo jeden proces. Następna fala, w tym YARA i ClamAV, dostaje zwolnione
+miejsca po zakończeniu pierwszej. Podział nie oznacza rezerwacji 80% RAM-u
+dla samych sygnatur i nie zmienia kolejności zapisu wyników.
 
 Na systemach z odczytem pozycyjnym (`pread`) niezależne żądania do zwykłego
 pliku RAW i kontenerów ze stałym zestawem deskryptorów nie czekają na jedną

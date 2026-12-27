@@ -512,8 +512,11 @@ class WorkerFs:
             # Each worker holds the engine and a private volatile workspace.
             config = plan(self._part.length, CLAMAV_MEMORY, minimum_lane=CLAMAV_MEMORY,
                           scratch_per_lane=1 << 30)
-        elif detector == "groups":
-            config = plan(self._part.length, self._limits.memory_bytes, scratch_per_lane=64 << 20, min_workers=2)
+        elif detector in ("groups", "signatures"):
+            from analizator.parallel_digests import STRUCTURAL_RESERVE
+
+            config = plan(self._part.length, self._limits.memory_bytes, min_workers=2,
+                          scratch_per_lane=STRUCTURAL_RESERVE if detector == "groups" else 0)
         else:
             config = plan(self._part.length, self._limits.memory_bytes)
         return config

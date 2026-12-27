@@ -21,6 +21,7 @@ BATCH_ENTRIES = 48
 BATCH_DATA = 8 << 20
 HOST_RESERVE = 32 << 20
 LANE_RESERVE = 16 << 20
+STRUCTURAL_RESERVE = 64 << 20
 MAX_WARNINGS = 1000
 MAX_BATCH_RESULTS = 4 << 20
 
@@ -61,17 +62,30 @@ def together(size: int, cpus: int, available: int, worker_limit: int, clam_limit
         return {}
     budget = max(0, available) * 4 // 5 - HOST_RESERVE
     cores = max(1, cpus - 1)
-    reservations = {"signatures": (MIN_LANE_MEMORY, worker_limit, LANE_RESERVE, cores),
-                    "clamav": (clam_limit, clam_limit, LANE_RESERVE + (1 << 30), cores),
+    if "signatures" in engines:
+        # Keep the header pass ahead of other file engines. Its reader is
+        # included in these slots, not added on top of them.
+        if engines != ("signatures",) or structural < 1:
+            return {}
+        lane_min = MIN_LANE_MEMORY + LANE_RESERVE
+        signatures = (4 * cores + 4) // 5  # ceil(80% of CPUs available to the scan)
+        groups = min(structural, cores - signatures,
+                     max(0, budget - signatures * lane_min) // (lane_min + STRUCTURAL_RESERVE))
+        if signatures < 2 or not groups:
+            return {}  # dedicated signature pool uses as many affordable slots as possible
+        spare = (budget - (signatures + groups) * lane_min - groups * STRUCTURAL_RESERVE) // (signatures + groups)
+        cap = min(worker_limit, MIN_LANE_MEMORY + spare)
+        return {"signatures": Plan(signatures, cap), "groups": Plan(groups, cap)}
+
+    reservations = {"clamav": (clam_limit, clam_limit, LANE_RESERVE + (1 << 30), cores),
                     "yara": (MIN_LANE_MEMORY, worker_limit, LANE_RESERVE, cores)}
     reservations = {name: params for name, params in reservations.items() if name in engines}
     if structural:
-        reservations["groups"] = (MIN_LANE_MEMORY, worker_limit, LANE_RESERVE + (64 << 20), structural)
+        reservations["groups"] = (MIN_LANE_MEMORY, worker_limit, LANE_RESERVE + STRUCTURAL_RESERVE, structural)
     if len(reservations) < 2:
         return {}
-    counts = {name: 1 if name == "groups" and structural == 1 and "signatures" in engines else 2
-              for name in reservations}
-    if any(maximum < counts[name] for name, (_, _, _, maximum) in reservations.items()):
+    counts = dict.fromkeys(reservations, 2)
+    if any(maximum < 2 for _, _, _, maximum in reservations.values()):
         return {}
     used = sum(counts[name] * (minimum + extra) for name, (minimum, _, extra, _) in reservations.items())
     if used > budget or sum(counts.values()) > cores:

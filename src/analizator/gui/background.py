@@ -230,8 +230,8 @@ def describe_progress(text: str, preliminary: bool = False) -> tuple[str, int | 
     main = re.sub(r"^(YARA|CLAMAV|SIGNATURES): scanning with (\d+) workers$",
                   lambda m: tr("{engine}: scanning with {n} workers").format(
                       engine=tr("File signatures") if m[1] == "SIGNATURES" else m[1], n=m[2]), main)
-    if main == "scanning signatures in parallel with other detectors":
-        main = tr("Parallel: file signatures and other detectors")
+    main = re.sub(r"^SIGNATURES: priority scan with (\d+) workers$",
+                  lambda m: tr("File signatures: priority ({n} worker slots)").format(n=m[1]), main)
     main = re.sub(r"^scanning independent detectors with (\d+) workers$",
                   lambda m: tr("Independent detectors: {n} workers").format(n=m[1]), main)
     mixed = re.fullmatch(r"scanning (structural detectors and )?(ClamAV(?: and YARA)?|YARA) together", main)

@@ -212,10 +212,9 @@ def test_preliminary_file_detectors_serial_equal_parallel(detector, noindex_dir,
         # The CI runner has fewer cores than the production threshold.
         config = parallel_digests.Plan(3, size) if parallel else None
         monkeypatch.setattr(WorkerFs, "detector_plan", lambda _, _det, selected=config: selected)
-        common = dict.fromkeys(("signatures", "groups", "clamav", "yara"), parallel_digests.Plan(2, 768 << 20))
-        common["groups"] = parallel_digests.Plan(1, 768 << 20)
+        common = {"signatures": parallel_digests.Plan(2, 768 << 20), "groups": parallel_digests.Plan(1, 768 << 20)}
         monkeypatch.setattr(WorkerFs, "mixed_plan", lambda _, n, engines, selected=common if parallel else {}:
-                            selected if n == 1 and tuple(engines) == ("signatures", "clamav", "yara") else {})
+                            selected if n == 1 and tuple(engines) == ("signatures",) else {})
         case = noindex_dir / f"{detector}-{int(parallel)}.noindex"
         rc = main([*args, "--case", str(case)])
         output = capsys.readouterr()
@@ -231,7 +230,7 @@ def test_preliminary_file_detectors_serial_equal_parallel(detector, noindex_dir,
             for name in active:
                 matches = [a["source_path"] for a in case_db.artifacts() if a["module"] == f"detect.{name}"]
                 assert matches == ["/$MFT", "/passwords.txt"]
-        message = ("scanning signatures in parallel with other detectors" if detector == "both"
+        message = ("SIGNATURES: priority scan with 2 workers" if detector == "both"
                    else f"{detector.upper()}: scanning with 3 workers")
         assert (message in output.err) == parallel
         if baseline is not None:
@@ -280,7 +279,82 @@ def test_mixed_signatures_and_structural_lane_overlap_and_publish_in_order(monke
     assert seen == ["/a", "/b"] and visited == ["signatures", "mft"]
     assert sorted(previews) == ["/a", "/b"]
 
-    config = parallel_digests.together(15 << 30, 18, 30 << 30, 6 << 30, 6 << 30,
-                                       1, ("signatures", "yara"))
-    assert config["groups"].workers == 1 and config["signatures"].workers > 1
-    assert sum(value.workers for value in config.values()) == 17
+
+def test_cli_runs_signatures_before_releasing_slots_to_tail(tmp_path, monkeypatch, capsys):
+    from contextlib import nullcontext
+
+    from analizator.contracts.types import Partition
+
+    image = tmp_path / "fake.dd"
+    image.write_bytes(b"fixture")
+    part = Partition(0, 0, 15 << 30, "none", "")
+    fs = WorkerFs(None, part)
+    seen = []
+
+    def scan_first(_fs, groups, config, sink, begin, on_result, yara, clam, priority, **options):
+        assert groups == [["mft"]]
+        assert not yara and not clam and priority is None and not options
+        assert {k: v.workers for k, v in config.items()} == {"signatures": 14, "groups": 1}
+        for name in ("signatures", "mft"):
+            begin()({"phase": "complete", "name": name, "warnings": []})
+            seen.append(name)
+
+    def scan_remaining(_fs, detectors, sink, *_, on_progress=None, **options):
+        assert detectors == ["logfile"]
+        assert seen == ["signatures", "mft"]
+        on_progress({"phase": "complete", "name": "logfile", "warnings": []})
+        seen.append("logfile")
+        return []
+
+    def scan_yara(_fs, detector, config, sink, rules, clam, progress, priority, **_):
+        from analizator.detect.yara_scan import Coverage
+
+        assert detector == "yara" and config.workers == 17 and rules and not clam
+        assert seen == ["signatures", "mft", "logfile"]
+        progress({"phase": "complete", "name": "yara", "warnings": [], "yara_coverage": Coverage().summary()})
+        seen.append("yara")
+        return []
+
+    def mixed_plan(_, n, engines):
+        # Expose just one available structural lane in the first wave.
+        return ({"signatures": parallel_digests.Plan(14, 1 << 30), "groups": parallel_digests.Plan(1, 1 << 30)}
+                if n == 2 and engines == ["signatures"] else {})
+
+    monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((None, fs, part)))
+    monkeypatch.setattr(commands_fs, "_yara", lambda _: (b"rules", "a" * 64, 1, "test"))
+    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [
+        ("detect.signature", "signatures"), ("windows.mft", "mft"), ("windows.logfile", "logfile"),
+    ])
+    monkeypatch.setattr(WorkerFs, "scan", scan_remaining)
+    monkeypatch.setattr(WorkerFs, "scan_mixed", scan_first)
+    monkeypatch.setattr(WorkerFs, "scan_parallel", scan_yara)
+    monkeypatch.setattr(WorkerFs, "mixed_plan", mixed_plan)
+    monkeypatch.setattr(WorkerFs, "detector_plan", lambda *_: parallel_digests.Plan(17, 1 << 30))
+    monkeypatch.setattr(WorkerFs, "group_plan", lambda _: None)
+    assert main(["scan", str(image), "--case", str(tmp_path / "case.noindex"), "--yara", "test", "--progress"]) == 0
+    assert seen == ["signatures", "mft", "logfile", "yara"]
+    err = capsys.readouterr().err
+    assert err.index("SIGNATURES: priority scan with 14 workers") < err.index("YARA: scanning with 17 workers")
+
+
+@pytest.mark.parametrize(("cpus", "signature_slots", "other_slots"), [(6, 4, 1), (12, 9, 2), (18, 14, 3), (33, 26, 6)])
+def test_signature_priority_scales_with_cpu_budget(cpus, signature_slots, other_slots):
+    pd = parallel_digests
+    gib = 1 << 30
+    configs = pd.together(15 * gib, cpus, 64 * gib, 6 * gib, 6 * gib, 40, ("signatures",))
+    assert configs["signatures"].workers == signature_slots
+    assert configs["groups"].workers == other_slots
+    assert sum(plan.workers for plan in configs.values()) == cpus - 1
+    assert sum(plan.workers * (plan.lane_bytes + pd.LANE_RESERVE
+                               + (pd.STRUCTURAL_RESERVE if name == "groups" else 0))
+               for name, plan in configs.items()) + pd.HOST_RESERVE <= 64 * gib * 4 // 5
+
+
+def test_signature_priority_respects_memory_before_starting_other_lanes():
+    pd = parallel_digests
+    gib = 1 << 30
+    partial = pd.together(15 * gib, 18, 15 * gib, 6 * gib, 6 * gib, 40, ("signatures",))
+    assert partial["signatures"].workers == 14 and partial["groups"].workers == 1
+    assert not pd.together(15 * gib, 18, 12 * gib, 6 * gib, 6 * gib, 40, ("signatures",))
+    assert not pd.together(15 * gib, 4, 64 * gib, 6 * gib, 6 * gib, 40, ("signatures",))
+    assert not pd.together(15 * gib, 18, 64 * gib, 6 * gib, 6 * gib, 40, ("signatures", "clamav"))

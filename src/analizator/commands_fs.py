@@ -640,32 +640,29 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     return report(0)
 
                 choose_mixed = getattr(fs, "mixed_plan", None)
-                mixed = {}
-                # Signature headers are file-local too. Schedule them before the
-                # other groups in checkpoint order, but run the groups concurrently.
+                # Reserve the main pool for headers. Start a bounded prefix of
+                # independent jobs alongside it, then plan the rest with the freed slots.
                 signature_config = (choose_plan("signatures") if choose_plan and prefix[:1] == ["signatures"]
                                     and not streaming and not cursor else None)
                 if signature_config is not None:
-                    rest = prefix[1:]
-                    units = len(divide(rest, len(rest))) if rest else 0
-                    names = ["signatures", *tail]
-                    mixed = choose_mixed(units, names) if choose_mixed and (units or tail) else {}
-                    if mixed and "signatures" in mixed:
-                        mixed_groups = divide(rest, mixed["groups"].workers) if rest else []
-                        line.show("scanning signatures in parallel with other detectors", force=True)
+                    prefix = prefix[1:]
+                    units = divide(prefix, len(prefix)) if prefix else []
+                    first = choose_mixed(len(units), ["signatures"]) if choose_mixed and units else {}
+                    if first:
+                        early = units[:first["groups"].workers]
+                        scheduled = {name for unit in early for name in unit}
+                        prefix = [name for name in prefix if name not in scheduled]
+                        n = first["signatures"].workers
+                        line.show(f"SIGNATURES: priority scan with {n} workers", force=True)
                         options = {"file_resume": file_resume} if file_resume is not None else {}
-                        fs.scan_mixed(mixed_groups, mixed, accept_parallel, begin_group, errors.extend,
-                                      rules[0] if rules else None, clam[0] if clam else None, priority,
-                                      **options, **observer)
-                        return
-                    # If the shared budget is too small for a mixed plan, reuse
-                    # those slots for signatures first, then release them.
-                    prefix = rest
-                    progress = begin_group()
-                    line.show(f"SIGNATURES: scanning with {signature_config.workers} workers", force=True)
-                    options = {"file_cursor": file_resume["cursor"]} if file_resume and file_resume["name"] == stage("signatures", phase) else {}
-                    errors.extend(fs.scan_parallel("signatures", signature_config, accept_parallel,
-                                                   None, None, progress, priority, preview=preview, **options))
+                        fs.scan_mixed(early, first, accept_parallel, begin_group, errors.extend,
+                                      None, None, priority, **options, **observer)
+                    else:
+                        progress = begin_group()
+                        line.show(f"SIGNATURES: priority scan with {signature_config.workers} workers", force=True)
+                        options = {"file_cursor": file_resume["cursor"]} if file_resume and file_resume["name"] == stage("signatures", phase) else {}
+                        errors.extend(fs.scan_parallel("signatures", signature_config, accept_parallel,
+                                                       None, None, progress, priority, preview=preview, **options))
                     if not prefix and not tail:
                         return
                 mixed = {}
