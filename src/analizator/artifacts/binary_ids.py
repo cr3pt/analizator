@@ -9,6 +9,7 @@ from collections.abc import Iterable, Iterator
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.memory.carve_headers import PAGE, PARSERS
+from analizator.scan_activity import Activity, span
 
 MODULE = "detect.binids"
 FAT = (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
@@ -59,12 +60,14 @@ def file_ids(fs: FileSystem, e: FileEntry) -> Iterator[dict[str, object]]:
             yield ids
 
 
-def scan_binids(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
+def scan_binids(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str], *,
+                activity: Activity | None = None) -> Iterator[Artifact]:
     for e in entries:
         if e.kind != "file" or not e.allocated or e.size < 64:
             continue
         try:
-            for ids in file_ids(fs, e):
-                yield Artifact(MODULE, "binary_id", e.path, None, {"severity": "info", **ids})
+            with span(activity, "binids", e.path):
+                for ids in file_ids(fs, e):
+                    yield Artifact(MODULE, "binary_id", e.path, None, {"severity": "info", **ids})
         except OSError as exc:
             errors.append(f"{e.path}: {exc}")

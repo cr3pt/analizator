@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.scan_activity import Activity
 from analizator.scan_priority import FILE, FILE_ENGINES, KEY_BYTES, MAX_KEYS, select, stage, unpack
 from analizator.worker.tasks.scan_index import MAX_INDEX, ScanIndex, signature_entries
 
@@ -72,7 +73,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                    rules: bytes | None = None, tracker: Any = None, *,
                    priority_data: bytes | None = None,
                    selected: Iterator[FileEntry] | None = None,
-                   feed_entries: Callable[[Callable[[], None]], Iterator[FileEntry]] | None = None) -> Iterator[Artifact]:
+                   feed_entries: Callable[[Callable[[], None]], Iterator[FileEntry]] | None = None,
+                   activity: Activity | None = None) -> Iterator[Artifact]:
     """Report each detector walk; only full scans pre-count for their ETA."""
     import importlib
 
@@ -156,7 +158,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                     entries = signature_entries(entries, p["cursor"], save)
                 elif name in FILE_ENGINES:
                     entries = resumable(entries, name)
-                yield from getattr(mod, fn)(fs, entries, errors)
+                options = {"activity": activity} if activity is not None and name in ("signatures", "macho", "binids") else {}
+                yield from getattr(mod, fn)(fs, entries, errors, **options)
             complete(name)
     if "shellhistory" in dets or "cron" in dets:
         from analizator.artifacts.unix_shell import scan_shell
@@ -175,7 +178,7 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         tmp = os.environ.get(TMP_ENV)
         if not tmp:
             raise RuntimeError("ClamAV requires an isolated worker with a RAM workspace")
-        yield from scan_clamav(fs, resumable(content_entries(), "clamav"), p["clamav"], errors, tmp)
+        yield from scan_clamav(fs, resumable(content_entries(), "clamav"), p["clamav"], errors, tmp, **({"activity": activity} if activity is not None else {}))
         complete("clamav")
     if "yara" in dets:
         from analizator.detect.yara_scan import Coverage, scan_yara
@@ -183,7 +186,7 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         coverage = Coverage()
         yield from scan_yara(fs, resumable(content_entries(coverage), "yara", coverage),
                              rules if rules is not None else _worker_rules(), errors,
-                             coverage=coverage)
+                             coverage=coverage, **({"activity": activity} if activity is not None else {}))
         complete("yara", yara_coverage=coverage.summary())
 
 

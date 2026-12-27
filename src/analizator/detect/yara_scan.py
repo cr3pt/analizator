@@ -16,6 +16,7 @@ from typing import Any
 
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.scan_activity import Activity, span
 
 MODULE = "detect.yara"
 RULES_FILE = "rules.yarc"
@@ -145,7 +146,8 @@ def _read_file(fs: FileSystem, entry: FileEntry, stats: Coverage) -> bytes:
 
 
 def scan_yara(fs: FileSystem, entries: Iterable[FileEntry], rules: bytes, errors: list[str],
-              max_size: int = MAX_SIZE, *, coverage: Coverage | None = None) -> Iterator[Artifact]:
+              max_size: int = MAX_SIZE, *, coverage: Coverage | None = None,
+              activity: Activity | None = None) -> Iterator[Artifact]:
     yx = load_yara_x()
     scanner = yx.Scanner(yx.Rules.deserialize_from(io.BytesIO(rules)))
     stats = coverage if coverage is not None else Coverage()
@@ -165,18 +167,19 @@ def scan_yara(fs: FileSystem, entries: Iterable[FileEntry], rules: bytes, errors
             stats.files_skipped_size += 1
             errors.append(f"{e.path}: yara skipped, size {e.size} exceeds {max_size}")
             continue
-        try:
-            data = _read_file(fs, e, stats)
-        except OSError as exc:
-            errors.append(f"{e.path}: yara read error (not scanned): {exc}")
-            continue
-        try:
-            results = scanner.scan(data)
-        except yx.ScanError as exc:
-            stats.files_engine_error += 1
-            stats.bytes_read_not_scanned += len(data)
-            errors.append(f"{e.path}: yara scan error (not scanned): {exc}")
-            continue
+        with span(activity, "yara", e.path):
+            try:
+                data = _read_file(fs, e, stats)
+            except OSError as exc:
+                errors.append(f"{e.path}: yara read error (not scanned): {exc}")
+                continue
+            try:
+                results = scanner.scan(data)
+            except yx.ScanError as exc:
+                stats.files_engine_error += 1
+                stats.bytes_read_not_scanned += len(data)
+                errors.append(f"{e.path}: yara scan error (not scanned): {exc}")
+                continue
         stats.files_scanned += 1
         stats.bytes_scanned += len(data)
         for rule in results.matching_rules:

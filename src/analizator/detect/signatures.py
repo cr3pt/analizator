@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.scan_activity import Activity, span
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
@@ -145,19 +146,21 @@ def _check(path: str, header: bytes, ext: str) -> Mismatch | None:
 
 
 def scan_signatures(
-    fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None
+    fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None, *,
+    activity: Activity | None = None
 ) -> Iterator[Artifact]:
     read_header = getattr(fs, "read_header", None)
     for e in entries:
         if e.kind != "file" or e.size == 0 or not e.allocated or not (ext := _extension(e.path)):
             continue
         try:
-            header = read_header(e, HEADER_LEN) if read_header else fs.read(e.path, 0, HEADER_LEN)
+            with span(activity, "signatures", e.path):
+                header = read_header(e, HEADER_LEN) if read_header else fs.read(e.path, 0, HEADER_LEN)
+                m = _check(e.path, header, ext)
         except OSError as exc:
             if errors is not None:
                 errors.append(f"{e.path}: {exc}")
             continue
-        m = _check(e.path, header, ext)
         if m is None:
             continue
         yield Artifact(

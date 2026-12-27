@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.hashing import Digests, hash_chunks
+from analizator.scan_activity import Activity, span
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
@@ -258,7 +259,7 @@ def file_chunks(fs: FileSystem, e: FileEntry) -> Iterator[bytes]:
 
 def digest_files(
     fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None,
-    max_size: int = MAX_SIZE,
+    max_size: int = MAX_SIZE, *, activity: Activity | None = None,
 ) -> Iterator[tuple[FileEntry, Digests]]:
     """MD5/SHA-1/SHA-256 of every allocated, non-empty regular file up to max_size."""
     for e in entries:
@@ -269,7 +270,9 @@ def digest_files(
                 errors.append(f"{e.path}: skipped, size {e.size} exceeds {max_size}")
             continue
         try:
-            yield e, hash_chunks(file_chunks(fs, e))
+            with span(activity, "hashes", e.path):
+                digests = hash_chunks(file_chunks(fs, e))
+            yield e, digests
         except OSError as exc:
             if errors is not None:
                 errors.append(f"{e.path}: {exc}")
