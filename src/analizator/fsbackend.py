@@ -516,7 +516,8 @@ class WorkerFs:
     def scan_groups(self, groups: list[list[str]], config: Plan, sink: ArtifactSink,
                     begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
                     priority: tuple[str, bytes] | None, *, read_lock: Any = None,
-                    observe: Callable[[int, dict[str, Any]], None] | None = None) -> None:
+                    observe: Callable[[int, dict[str, Any]], None] | None = None,
+                    preview: ArtifactSink | None = None) -> None:
         from analizator.diagnostics import event
         from analizator.parallel_scan_groups import run
 
@@ -536,13 +537,14 @@ class WorkerFs:
             return execute
 
         event("detector_groups", workers=len(groups), lane_bytes=config.lane_bytes)
-        run([task(lane, names) for lane, names in zip(lanes, groups, strict=True)], sink, begin, on_result, observe=observe)
+        run([task(lane, names) for lane, names in zip(lanes, groups, strict=True)], sink, begin, on_result, observe=observe, preview=preview)
         self.fs_type, self.bitlocker = lanes[-1].fs_type, lanes[-1].bitlocker
 
     def scan_mixed(self, groups: list[list[str]], configs: dict[str, Plan], sink: ArtifactSink,
                    begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
                    yara_rules: bytes | None, clamav: dict[str, Any] | None, priority: tuple[str, bytes] | None, *,
-                   observe: Callable[[int, dict[str, Any]], None] | None = None) -> None:
+                   observe: Callable[[int, dict[str, Any]], None] | None = None,
+                    preview: ArtifactSink | None = None) -> None:
         from analizator.parallel_scan_groups import run
 
         read_lock = Lock()
@@ -555,7 +557,7 @@ class WorkerFs:
         def engine(name: str, fs: WorkerFs) -> Callable[[ArtifactSink, ProgressSink], list[str]]:
             def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
                 return fs.scan_parallel(name, configs[name], write, yara_rules if name == "yara" else None,
-                                        clamav if name == "clamav" else None, progress, priority, read_lock=read_lock)
+                                        clamav if name == "clamav" else None, progress, priority, read_lock=read_lock, preview=preview)
             return execute
 
         def structural(names: list[str], fs: WorkerFs) -> Callable[[ArtifactSink, ProgressSink], list[str]]:
@@ -566,13 +568,14 @@ class WorkerFs:
         tasks = [structural(names, lane(configs["groups"])) for names in groups]
         engines = [(name, lane()) for name in ("clamav", "yara") if name in configs]
         tasks.extend(engine(name, fs) for name, fs in engines)
-        run(tasks, sink, begin, on_result, observe=observe)
+        run(tasks, sink, begin, on_result, observe=observe, preview=preview, preview_groups=len(groups))
         fs = engines[-1][1]
         self.fs_type, self.bitlocker = fs.fs_type, fs.bitlocker
 
     def scan_parallel(self, detector: str, config: Plan, sink: ArtifactSink,
                       yara_rules: bytes | None, clamav: dict[str, Any] | None,
-                      on_progress: ProgressSink, priority: tuple[str, bytes] | None, *, read_lock: Any = None) -> list[str]:
+                      on_progress: ProgressSink, priority: tuple[str, bytes] | None, *, read_lock: Any = None,
+                      preview: ArtifactSink | None = None) -> list[str]:
         from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs
         from analizator.detect.yara_scan import RULES_FILE, Coverage, validate_coverage
         from analizator.diagnostics import event
@@ -640,7 +643,7 @@ class WorkerFs:
 
         event("detector_workers", detector=detector, workers=config.workers, lane_bytes=config.lane_bytes)
         warnings = run_ordered(workers=config.workers, max_size=None, walk=walk, digest=scan, sink=sink,
-                               progress=on_progress, module=f"detect.{detector}", step=step)
+                               progress=on_progress, module=f"detect.{detector}", step=step, preview=preview)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         details: dict[str, Any] = {}
         if detector == "yara":

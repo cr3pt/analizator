@@ -10,6 +10,8 @@ import time
 from collections.abc import Callable
 from typing import TextIO
 
+from analizator.cli_output import stderr_line
+
 EVERY = 0.5  # seconds between lines
 WIDTH = 120
 
@@ -36,7 +38,7 @@ class ProgressLine:
             return
         self._last = now
         if self.lines:
-            print(f"progress: {text}", file=self.stream, flush=True)
+            stderr_line(f"progress: {text}", self.stream)
         else:
             self.stream.write(f"\r{text[:WIDTH]}\x1b[K")
             self.stream.flush()

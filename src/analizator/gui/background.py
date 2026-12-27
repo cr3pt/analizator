@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analizator import scan_live
 from analizator.gui import runner
 from analizator.gui.case_panel import label
 from analizator.gui.diagnostic_log import consume
@@ -35,6 +36,7 @@ from analizator.scan_checklist import CHANNEL, decode
 class BackgroundJob(QObject):
     progress = Signal(str)
     checklist = Signal(object)
+    live_hit = Signal(object)
     finished = Signal(int)
 
     def __init__(self, parent: QObject | None, job: Job) -> None:
@@ -46,6 +48,7 @@ class BackgroundJob(QObject):
         self._buf = b""
         self._cancelled = False
         self._checklist_prefix = ""
+        self._live_prefix = ""
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read)
@@ -66,7 +69,9 @@ class BackgroundJob(QObject):
         launch = self.job
         if launch.args[:1] == ("scan",):
             self._checklist_prefix = "steps-" + secrets.token_hex(16) + ":"
-            launch = replace(launch, env={**launch.env, CHANNEL: self._checklist_prefix})
+            self._live_prefix = "hits-" + secrets.token_hex(16) + ":"
+            launch = replace(launch, env={**launch.env, CHANNEL: self._checklist_prefix,
+                                          scan_live.CHANNEL: self._live_prefix})
         start_job(self.proc, launch)
 
     def cancel(self) -> None:
@@ -86,6 +91,11 @@ class BackgroundJob(QObject):
             event = decode(text[len(self._checklist_prefix):])
             if event is not None:
                 self.checklist.emit(event)
+            return
+        if self._live_prefix and text.startswith(self._live_prefix):
+            hit = scan_live.decode(text[len(self._live_prefix):].rstrip("\r"))
+            if hit is not None:
+                self.live_hit.emit(hit)
             return
         if consume(self.proc, text.rstrip("\r")):
             return

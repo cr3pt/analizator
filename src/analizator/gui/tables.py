@@ -58,6 +58,13 @@ class RowsModel(QAbstractTableModel):
         self.rows = rows
         self.endResetModel()
 
+    def append_rows(self, rows: list[dict[str, Any]]) -> None:
+        if rows:
+            start = len(self.rows)
+            self.beginInsertRows(_ROOT, start, start + len(rows) - 1)
+            self.rows.extend(rows)
+            self.endInsertRows()
+
     def rowCount(self, parent: Index = _ROOT) -> int:  # noqa: N802 - Qt naming
         return 0 if parent.isValid() else len(self.rows)
 
