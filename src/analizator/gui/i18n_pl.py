@@ -712,6 +712,7 @@ PL: dict[str, str] = {
     "Any review mark": "Wszystkie oznaczenia",
     "With a note": "Z notatką",
     "Finding text search scope": "Zakres wyszukiwania w wynikach",
+    "Click to filter by artifact type": "Kliknij, aby filtrować według rodzaju artefaktu",
     "Click to filter this column by a text fragment": "Kliknij, aby filtrować tę kolumnę po fragmencie tekstu",
     "Search all fields": "Szukaj wszędzie",
     "Search paths": "Szukaj w ścieżkach",
