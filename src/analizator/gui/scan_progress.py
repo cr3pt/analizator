@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QPlainTextEdit,
     QProgressBar,
+    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from analizator.gui.background import BackgroundJob, describe_progress, elapsed, is_scan
 from analizator.gui.case_panel import label
+from analizator.gui.current_files import CurrentFiles
 from analizator.gui.i18n import tr
 
 MAX_SCANS = 20
@@ -141,6 +143,7 @@ class ScanProgressWindow(QDialog):
         self.resize(820, 620)
         self._history: deque[Scan] = deque(maxlen=MAX_SCANS)
         self._running: dict[int, Scan] = {}
+        self._file_jobs: dict[int, BackgroundJob] = {}
         self._rendered: tuple[Scan, tuple[tuple[int, str], ...]] | None = None
         self._checklist_rendered: tuple[tuple[tuple[str, str], ...], bool] | None = None
         self._status_icons: dict[str, QIcon] = {}
@@ -169,7 +172,11 @@ class ScanProgressWindow(QDialog):
         self.steps.setReadOnly(True)
         self.steps.setAccessibleName(tr("Scan stages"))
         self.steps.setPlaceholderText(tr("Scan stages will appear here."))
+        self.current_files = CurrentFiles(self, self._toggle_files)
+        self.current_files_btn = QPushButton(tr("Files being scanned"))
+        self.current_files_btn.clicked.connect(self.current_files.show)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.addButton(self.current_files_btn, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.close)
         layout = QVBoxLayout(self)
         layout.addWidget(label(tr("Closing this window does not stop the scan. History is kept for this session."), "muted"))
@@ -184,6 +191,15 @@ class ScanProgressWindow(QDialog):
         self._timer.setInterval(500)
         self._timer.timeout.connect(self._refresh)
 
+    def _toggle_files(self, enabled: bool) -> None:
+        for job in self._file_jobs.values():
+            job.show_current_files(enabled)
+
+    def _update_file(self, message: dict) -> None:
+        job = self.sender()
+        if job is not None and (scan := self._running.get(id(job))) is not None:
+            self.current_files.update_file(id(job), tr(scan.title), message)
+
     def track(self, job: BackgroundJob) -> None:
         if not is_scan(job.job):
             return
@@ -192,6 +208,11 @@ class ScanProgressWindow(QDialog):
         self._running[id(job)] = scan
         job.progress.connect(scan.observe)
         job.checklist.connect(scan.observe_checklist)
+        if job.job.args[:1] == ("scan",):
+            self._file_jobs[id(job)] = job
+            job.current_file.connect(self._update_file)
+            if self.current_files.isVisible():
+                job.show_current_files(True)
         if self.isVisible():
             self._sync(select_new=True)
 
@@ -202,6 +223,10 @@ class ScanProgressWindow(QDialog):
         scan.ended, scan.status, scan.summary = time.monotonic(), status, summary[:MAX_LINE]
         job.progress.disconnect(scan.observe)
         job.checklist.disconnect(scan.observe_checklist)
+        if self._file_jobs.pop(id(job), None) is not None:
+            job.current_file.disconnect(self._update_file)
+            self.current_files.forget(id(job))
+            self.current_files.refresh()
         if self.isVisible():
             self._refresh()
 
@@ -217,6 +242,7 @@ class ScanProgressWindow(QDialog):
 
     def hideEvent(self, event: QHideEvent) -> None:
         self._timer.stop()
+        self.current_files.close()
         super().hideEvent(event)
 
     def changeEvent(self, event: QEvent) -> None:

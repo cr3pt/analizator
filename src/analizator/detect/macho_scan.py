@@ -17,6 +17,7 @@ from analizator.detect.codesign import (
 )
 from analizator.detect.macho import MH_ALLOW_STACK_EXECUTION, MachOError, Slice, kind, parse
 from analizator.detect.persistence_launchd import suspicious_location
+from analizator.scan_activity import Activity, span
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
@@ -136,16 +137,18 @@ def analyze_file(fs: FileSystem, e: FileEntry) -> Artifact | None:
                     _attack(risky) if severity != "info" else ())
 
 
-def scan_macho(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None) -> Iterator[Artifact]:
+def scan_macho(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None, *,
+               activity: Activity | None = None) -> Iterator[Artifact]:
     for e in entries:
         if e.kind != "file" or not e.allocated or e.size < 28:
             continue
         try:
-            if kind(fs.read(e.path, 0, 8)) is None:
-                continue
-            if e.size > MAX_MACHO:
-                raise OSError(f"Mach-O larger than {MAX_MACHO} bytes, skipped")
-            art = analyze_file(fs, e)
+            with span(activity, "macho", e.path):
+                if kind(fs.read(e.path, 0, 8)) is None:
+                    continue
+                if e.size > MAX_MACHO:
+                    raise OSError(f"Mach-O larger than {MAX_MACHO} bytes, skipped")
+                art = analyze_file(fs, e)
         except OSError as exc:
             if errors is not None:
                 errors.append(f"{e.path}: {exc}")

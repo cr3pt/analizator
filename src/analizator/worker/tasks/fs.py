@@ -12,10 +12,11 @@ The parent exposes ONE partition window as evidence (offsets start at 0). Operat
 Params are validated strictly; anything unexpected is a hard error (exit 2).
 """
 import base64
+import os
 from collections.abc import Iterator
 from typing import Any, BinaryIO
 
-from analizator import __version__
+from analizator import __version__, scan_activity
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.worker.client import Channel, RemoteImage
 from analizator.worker.tasks.fs_bitlocker import valid_key_id
@@ -264,7 +265,7 @@ def export_entries(fs: Any, path: str, recursive: bool, include_ads: bool = Fals
 
 
 def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any = None, *,
-                     ch: Channel | None = None) -> Iterator[Artifact]:
+                     ch: Channel | None = None, activity: scan_activity.Activity | None = None) -> Iterator[Artifact]:
     from analizator.detect.hashlist import digest_files
     from analizator.worker.tasks.fs_progress import NoTracker
 
@@ -309,7 +310,8 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
         entries = signature_entries(candidates(entries), p.get("hash_cursor"), save)
     else:
         skipped = []
-    for e, d in digest_files(fs, t.walk(entries), errors, p["max_size"]):
+    options = {"activity": activity} if activity is not None else {}
+    for e, d in digest_files(fs, t.walk(entries), errors, p["max_size"], **options):
         yield Artifact("detect.hashlist", "file_digest", e.path, e.mtime_ns,
                        {"size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256})
     errors.extend(skipped)
@@ -319,6 +321,19 @@ def _tracker(ch: Channel) -> Any:
     from analizator.worker.tasks.fs_progress import Tracker
 
     return Tracker(lambda d: ch.artifact(Artifact(META_MODULE, "scan_progress", "/", None, d)))
+
+
+def _activity(ch: Channel) -> scan_activity.Activity | None:
+    gate = os.environ.get(scan_activity.WORKER_ENV)
+    if gate:
+        try:
+            mapping = scan_activity.open_gate(gate)
+        except (OSError, ValueError):
+            pass
+        else:
+            return scan_activity.Activity(
+                mapping, lambda d: ch.artifact(Artifact(META_MODULE, scan_activity.KIND, "/", None, d)))
+    return None
 
 
 def open_fs(image: Any, size: int, volume: int, secret: str | None = None, kind: str | None = None,
@@ -532,17 +547,24 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
             ch.artifact(a)
     else:
         tracker = _tracker(ch) if p["progress"] else None
+        activity = _activity(ch)
+        options = {"activity": activity} if activity is not None else {}
         if p.get("scan_feed"):
             from analizator.worker.digest_batch import feed
 
             arts = scan_artifacts(fs, p, errors, tracker=tracker,
-                                  feed_entries=lambda done: feed(ch, None, done))
+                                  feed_entries=lambda done: feed(ch, None, done), **options)
         elif p["op"] == "scan":
-            arts = scan_artifacts(fs, p, errors, tracker=tracker)
+            arts = scan_artifacts(fs, p, errors, tracker=tracker, **options)
         else:
-            arts = digest_artifacts(fs, p, errors, tracker, ch=ch)
-        for a in arts:
-            ch.artifact(a)
+            arts = digest_artifacts(fs, p, errors, tracker, ch=ch, **options)
+        try:
+            for a in arts:
+                ch.artifact(a)
+        finally:
+            if activity is not None:
+                arts.close()
+                activity.gate.close()
     for msg in dict.fromkeys([*errors, *getattr(fs, "errors", [])]):
         ch.error(msg)
 

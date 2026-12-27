@@ -11,6 +11,7 @@ from typing import Any
 
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.scan_activity import Activity, span
 
 MODULE = "detect.clamav"
 MAX_SIZE = 100 * 1024 * 1024  # clamscan's default --max-filesize
@@ -53,7 +54,7 @@ def severity(signature: str) -> str:
 
 
 def scan_clamav(fs: FileSystem, entries: Iterable[FileEntry], cfg: dict[str, Any], errors: list[str],
-                tmpdir: str) -> Iterator[Artifact]:
+                tmpdir: str, *, activity: Activity | None = None) -> Iterator[Artifact]:
     from analizator.detect.clamav_lib import Engine
     from analizator.detect.hashlist import file_chunks
 
@@ -69,8 +70,9 @@ def scan_clamav(fs: FileSystem, entries: Iterable[FileEntry], cfg: dict[str, Any
                 errors.append(f"{e.path}: clamav skipped, size {e.size} exceeds {cfg['max_size']}")
                 continue
             try:
-                data = b"".join(file_chunks(fs, e))
-                name = engine.scan(data, e.path.rsplit("/", 1)[-1])
+                with span(activity, "clamav", e.path):
+                    data = b"".join(file_chunks(fs, e))
+                    name = engine.scan(data, e.path.rsplit("/", 1)[-1])
             except (OSError, ValueError) as exc:
                 errors.append(f"{e.path}: clamav: {exc}")
                 continue

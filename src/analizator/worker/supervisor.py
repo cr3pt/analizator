@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from analizator import scan_activity
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.ipc.frames import FrameError, read_frame, write_frame
 from analizator.ipc.messages import (
@@ -106,10 +107,13 @@ class _Guard:
 
 
 def _watch_memory(guard: _Guard, limits: Limits, stop: threading.Event,
-                  progress: OpenProgress | None = None) -> None:
+                  progress: OpenProgress | None = None,
+                  activity: scan_activity.Controller | None = None) -> None:
     while not stop.wait(limits.rss_poll_seconds):
         if guard.proc.poll() is not None:
             return
+        if activity is not None:
+            activity.sync()
         # Also stop workers doing CPU work or blocked between IPC messages.
         if progress is not None and progress.cancelled():
             guard.kill("cancelled")
@@ -142,10 +146,12 @@ def _answer_stat(req: Stat, on_read: ReadHandler) -> StatResult | ErrorMsg:
         return ErrorMsg(req.id, f"stat failed: {type(exc).__name__}")
 
 
-def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _Sinks):
+def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _Sinks,
+          activity: scan_activity.Controller | None = None):
     progress = current_progress()
     arts: list[Artifact] = []
-    n_arts = 0
+    n_arts = n_current = 0
+    current_limit = min(scan_activity.MAX_EVENTS, max(32, int(limits.wall_seconds * 12)))
     errors: list[str] = []
     hello: Hello | None = None
     done, detail = False, ""
@@ -170,6 +176,12 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _
                 case Stat():
                     write_frame(proc.stdin, encode(_answer_stat(msg, sinks.on_read)))  # type: ignore[arg-type]
                 case ArtifactMsg(artifact):
+                    if (artifact.module, artifact.kind) == ("worker.fs", scan_activity.KIND):
+                        n_current += 1
+                        if activity is None or n_current > current_limit:
+                            raise ProtocolError("unexpected or excessive current file telemetry")
+                        activity.emit(proc.pid, artifact.data)
+                        continue
                     if n_arts >= limits.max_artifacts:
                         guard.kill("artifacts")
                         break
@@ -307,16 +319,31 @@ def _run(
     if progress is not None and progress.cancelled():
         return WorkerResult("cancelled")
     start = time.monotonic()
-    proc: Any = starter(cmd, env, tmpdir, limits)
+    activity = None
+    if (module == "analizator.worker.tasks.fs" and (params or {}).get("op") in ("scan", "digests")
+            and scan_activity.GATE_ENV in os.environ):
+        gate = os.path.join(tmpdir, scan_activity.CONTROL)
+        try:
+            activity = scan_activity.Controller(gate)
+        except (OSError, ValueError, KeyError):
+            pass  # optional examiner view must never prevent scanning
+        else:
+            env[scan_activity.WORKER_ENV] = gate
+    try:
+        proc: Any = starter(cmd, env, tmpdir, limits)
+    except BaseException:
+        if activity is not None:
+            activity.close(0)
+        raise
     guard, stop = _Guard(proc), threading.Event()
     tail = _StderrTail(proc.stderr, limits.max_stderr)
     timer = threading.Timer(limits.wall_seconds, guard.kill, ("timeout",))
-    watcher = threading.Thread(target=_watch_memory, args=(guard, limits, stop, progress), daemon=True)
+    watcher = threading.Thread(target=_watch_memory, args=(guard, limits, stop, progress, activity), daemon=True)
     for t in (tail, watcher):
         t.start()
     timer.start()
     try:
-        arts, errors, hello, done, detail = _pump(proc, guard, limits, sinks)
+        arts, errors, hello, done, detail = _pump(proc, guard, limits, sinks, activity)
         try:
             proc.stdin.close()  # type: ignore[union-attr]
         except OSError:
@@ -332,6 +359,9 @@ def _run(
         stop.set()
         guard.kill(guard.reason or "cleanup")  # reap stragglers in the group
         proc.wait()
+        if activity is not None:
+            watcher.join()
+            activity.close(proc.pid)
         tail.join(timeout=2)
         for f in (proc.stdout, proc.stdin, proc.stderr):
             if f:

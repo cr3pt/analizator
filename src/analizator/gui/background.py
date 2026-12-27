@@ -10,6 +10,8 @@ import secrets
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -23,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from analizator import scan_live
+from analizator import scan_activity, scan_live
 from analizator.gui import runner
 from analizator.gui.case_panel import label
 from analizator.gui.diagnostic_log import consume
@@ -37,6 +39,7 @@ class BackgroundJob(QObject):
     progress = Signal(str)
     checklist = Signal(object)
     live_hit = Signal(object)
+    current_file = Signal(object)
     finished = Signal(int)
 
     def __init__(self, parent: QObject | None, job: Job) -> None:
@@ -51,6 +54,10 @@ class BackgroundJob(QObject):
         self.preview_save_error = ""
         self._checklist_prefix = ""
         self._live_prefix = ""
+        self._activity_prefix = ""
+        self._activity_dir = None
+        self._activity_gate = None
+        self._activity_generation = 0
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read)
@@ -73,8 +80,24 @@ class BackgroundJob(QObject):
             self._checklist_prefix = "steps-" + secrets.token_hex(16) + ":"
             self._live_prefix = "hits-" + secrets.token_hex(16) + ":"
             launch = replace(launch, env={**launch.env, CHANNEL: self._checklist_prefix,
-                                          scan_live.CHANNEL: self._live_prefix})
+                                          scan_live.CHANNEL: self._live_prefix, **self._activity_env()})
         start_job(self.proc, launch)
+
+    def _activity_env(self) -> dict[str, str]:
+        try:
+            self._activity_dir = TemporaryDirectory(prefix="analizator-scan-view-")
+            path = str(Path(self._activity_dir.name) / "control")
+            self._activity_gate = scan_activity.make_gate(path)
+        except (OSError, ValueError):
+            return {}
+        self._activity_prefix = "files-" + secrets.token_hex(16) + ":"
+        self._activity_gate[0] = self._activity_generation
+        return {scan_activity.CHANNEL: self._activity_prefix, scan_activity.GATE_ENV: path}
+
+    def show_current_files(self, enabled: bool) -> None:
+        self._activity_generation = self._activity_generation % 255 + 1 if enabled else self._activity_generation
+        if self._activity_gate is not None:
+            self._activity_gate[0] = self._activity_generation if enabled else 0
 
     def cancel(self) -> None:
         if self.code is None:
@@ -89,6 +112,12 @@ class BackgroundJob(QObject):
             self._line(raw.decode("utf-8", errors="replace"))
 
     def _line(self, text: str) -> None:
+        if self._activity_prefix and text.startswith(self._activity_prefix):
+            if self._activity_gate is not None and (generation := self._activity_gate[0]):
+                item = scan_activity.decode(text[len(self._activity_prefix):])
+                if item is not None and item["event"]["generation"] == generation:
+                    self.current_file.emit(item)
+            return
         if self._checklist_prefix and text.startswith(self._checklist_prefix):
             event = decode(text[len(self._checklist_prefix):])
             if event is not None:
@@ -125,6 +154,16 @@ class BackgroundJob(QObject):
     def _done(self, code: int) -> None:
         if self.code is None:
             self.code = code
+            if self._activity_gate is not None:
+                self._activity_gate[0] = 0
+                self._activity_gate.close()
+                self._activity_gate = None
+            if self._activity_dir is not None:
+                try:
+                    self._activity_dir.cleanup()
+                except OSError:
+                    pass  # a terminating Windows worker can still release its read handle
+                self._activity_dir = None
             self.finished.emit(code)
 
 
