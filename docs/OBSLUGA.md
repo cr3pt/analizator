@@ -672,8 +672,8 @@ Klucz nie trafia do kolejki z plikami, raportu ani do argumentów procesu.
 VeraCrypt, zaszyfrowany DMG, migawki i odczyt żywego urządzenia pozostają
 seryjne. Po fazie skrótów pasek pokazuje liczbę workerów, jeśli użyto puli.
 
-YARA i ClamAV mogą równolegle skanować różne pliki z dużego woluminu. Dotyczy
-to skanu wstępnego i pełnego. Każdy silnik korzysta z osobnych procesów
+Sygnatury plików, YARA i ClamAV mogą równolegle badać różne pliki z dużego
+woluminu. Dotyczy to skanu wstępnego i pełnego. Każdy silnik korzysta z osobnych procesów
 w piaskownicy, bez dzielenia pliku na fragmenty do dopasowania reguł.
 W skanie wstępnym skanery nadal kończą kolejkę plików nierozpoznanych przed
 przejściem do plików rozpoznanych. Nie wznawiają ukończonego etapu po
@@ -688,7 +688,18 @@ woluminu, nadal widzi go w całości. Grupy nie wykonują osobnego zliczania
 tylko na potrzeby paska postępu. Następna faza czeka na wszystkie grupy,
 a wyniki trafiają do sprawy w dotychczasowej kolejności. Tryb wznowienia
 z zapisanego kursora sygnatur oraz awaryjny odczyt po wyczerpaniu pamięci
-zachowują dotychczasową ścieżkę seryjną.
+zachowują dotychczasową ścieżkę seryjną. Jeśli wspólny budżet nie wystarcza
+na uruchomienie wszystkich pul, pula sygnatur może zakończyć pracę przed
+przekazaniem procesów pozostałym detektorom. Liczba procesów nie oznacza,
+że każdy bada osobny plik w każdej chwili: wyniki i punkty wznowienia
+zachowują kolejność, a grupy mogą czekać na zapis.
+
+Na systemach z odczytem pozycyjnym (`pread`) niezależne żądania do zwykłego
+pliku RAW i kontenerów ze stałym zestawem deskryptorów nie czekają na jedną
+wspólną blokadę. System korzysta z własnej pamięci podręcznej; Analizator
+nie kopiuje całego obrazu do RAM-u przed skanem. Niestosujące `pread`
+źródła i katalogowe sparsebundle nadal chroni blokada. Piaskownica
+workerów, zakres dozwolonych bajtów i dostęp tylko do odczytu są bez zmian.
 
 ## Analiza próbek w VM (prototyp)
 

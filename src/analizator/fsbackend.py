@@ -532,7 +532,7 @@ class WorkerFs:
             return {}
 
     def detector_plan(self, detector: str) -> Plan | None:
-        return self._parallel_plan(detector) if detector in ("yara", "clamav") else None
+        return self._parallel_plan(detector) if detector in ("signatures", "yara", "clamav") else None
 
     def group_plan(self) -> Plan | None:
         return self._parallel_plan("groups")
@@ -601,11 +601,15 @@ class WorkerFs:
                 return fs.scan(names, write, on_progress=progress, priority=priority, read_lock=read_lock, **options)
             return execute
 
-        tasks = [structural(names, lane(configs["groups"])) for names in groups]
-        engines = [(name, lane()) for name in ("clamav", "yara") if name in configs]
-        tasks.extend(engine(name, fs) for name, fs in engines)
-        run(tasks, sink, begin, on_result, observe=observe, preview=preview, preview_groups=len(groups))
-        fs = engines[-1][1]
+        front = [(name, lane()) for name in ("signatures",) if name in configs]
+        tail = [(name, lane()) for name in ("clamav", "yara") if name in configs]
+        group_lanes = [lane(configs["groups"]) for _ in groups]
+        tasks = [engine(name, fs) for name, fs in front]
+        tasks += [structural(names, fs) for names, fs in zip(groups, group_lanes, strict=True)]
+        tasks += [engine(name, fs) for name, fs in tail]
+        run(tasks, sink, begin, on_result, observe=observe, preview=preview,
+            preview_groups=len(front) + len(groups), preview_from=len(front))
+        fs = tail[-1][1] if tail else group_lanes[-1] if group_lanes else front[-1][1]
         self.fs_type, self.bitlocker = fs.fs_type, fs.bitlocker
 
     def scan_parallel(self, detector: str, config: Plan, sink: ArtifactSink,
@@ -619,14 +623,14 @@ class WorkerFs:
         from analizator.parallel_digests import FeedHandler, run_ordered
         from analizator.scan_priority import key, stage, unpack
 
-        if detector not in ("yara", "clamav") or (detector == "clamav") != (clamav is not None):
+        if detector not in ("signatures", "yara", "clamav") or (detector == "clamav") != (clamav is not None):
             raise ValueError("invalid parallel detector")
         phase, packed = priority or (None, b"")
         keys = unpack(packed)
         step = stage(detector, phase)
         limits = replace(self._limits, memory_bytes=config.lane_bytes,
                          max_file_bytes=TEMP_BYTES if clamav else 0)
-        files = {RULES_FILE: yara_rules} if yara_rules is not None else {}
+        files = {RULES_FILE: yara_rules} if yara_rules is not None and detector == "yara" else {}
         dirs = read_dirs(clamav) if clamav is not None else ()
         read_lock = read_lock if read_lock is not None else Lock()
         totals_lock = Lock()
@@ -701,7 +705,8 @@ class WorkerFs:
 
         event("detector_workers", detector=detector, workers=config.workers, lane_bytes=config.lane_bytes)
         warnings = run_ordered(workers=config.workers, max_size=None, walk=walk, engine=scan, sink=sink,
-                               progress=on_progress, module=f"detect.{detector}", step=step, preview=preview,
+                               progress=on_progress, module="detect.signature" if detector == "signatures" else f"detect.{detector}",
+                               step=step, preview=preview,
                                engine_cursor=file_cursor)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         details: dict[str, Any] = {}

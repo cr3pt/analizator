@@ -56,7 +56,7 @@ def test_scan_feed_not_available_for_global_detectors_or_worker_side_priority():
             validate({**params, **extra})
 
 
-@pytest.mark.parametrize("detector", ["yara", "clamav"])
+@pytest.mark.parametrize("detector", ["yara", "clamav", "signatures"])
 def test_parallel_detector_resume_validates_ordered_batches(tmp_path, monkeypatch, capsys, detector):
     """Real CLI and file-feed scheduling with synthetic reads and, for ClamAV, a mock library."""
     from contextlib import nullcontext
@@ -74,7 +74,8 @@ def test_parallel_detector_resume_validates_ordered_batches(tmp_path, monkeypatc
     if detector == "yara":
         pytest.importorskip("yara_x")
     image = tmp_path / "source.raw"
-    image.write_bytes(MARKER)
+    content = b"%PDF-1.6" if detector == "signatures" else MARKER
+    image.write_bytes(content)
     case = tmp_path / "case.noindex"
     rules = tmp_path / "fixture.yar"
     rules.write_text('rule fixture { strings: $text = "place,user,password" condition: $text }', encoding="utf-8")
@@ -92,14 +93,14 @@ def test_parallel_detector_resume_validates_ordered_batches(tmp_path, monkeypatc
             close=lambda: None))
     else:
         spec = str(rules)
-    entries = [FileEntry(f"/{i}.txt", i, "file", len(MARKER)) for i in range(12)]
+    entries = [FileEntry(f"/{i}.txt", i, "file", len(content)) for i in range(12)]
     reads = []
-    part = Partition(0, 0, len(MARKER), "none", "")
+    part = Partition(0, 0, len(content), "none", "")
     fs = WorkerFs(None, part)
 
     def read(path, offset, length):
         reads.append(path)
-        return MARKER[offset:offset + length]
+        return content[offset:offset + length]
 
     def worker(lane, params, *, on_entry=None, on_artifact=None, on_progress=None, files=None, wrap=None, **_):
         lane.fs_type = "mock"
@@ -119,7 +120,8 @@ def test_parallel_detector_resume_validates_ordered_batches(tmp_path, monkeypatc
     monkeypatch.setattr(WorkerFs, "_run", worker)
     monkeypatch.setattr(WorkerFs, "detector_plan", lambda _, _det: parallel_digests.Plan(3, 1 << 30))
     monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((None, fs, part)))
-    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [])
+    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS",
+                        [("detect.signature", "signatures")] if detector == "signatures" else [])
     monkeypatch.setattr(parallel_digests, "BATCH_ENTRIES", 2)
     monkeypatch.setattr(scan_index, "SAVE_INTERVAL", 0)
     original = Checkpoint.publish
@@ -130,7 +132,9 @@ def test_parallel_detector_resume_validates_ordered_batches(tmp_path, monkeypatc
             assert state["file_cursor"]["cursor"][0] == 2
             raise KeyboardInterrupt
 
-    args = ["scan", str(image), "--case", str(case), f"--{detector}", spec, "--progress", "--json"]
+    args = ["scan", str(image), "--case", str(case), "--progress", "--json"]
+    if detector != "signatures":
+        args += [f"--{detector}", spec]
     with monkeypatch.context() as interrupted:
         interrupted.setattr(Checkpoint, "publish", stop_after_commit)
         with pytest.raises(KeyboardInterrupt):
@@ -151,7 +155,15 @@ def test_parallel_detector_resume_validates_ordered_batches(tmp_path, monkeypatc
         assert result["yara_coverage"]["rule_matches"] == len(entries)
     assert sorted(reads) == sorted(e.path for e in entries[2:])
     with closing(CaseDB(str(case / "case.db"), readonly=True)) as db:
-        assert [art["source_path"] for art in db.artifacts()] == [e.path for e in entries]
+        rows = list(db.artifacts())
+        assert [art["source_path"] for art in rows] == [e.path for e in entries]
+        if detector == "signatures":
+            from analizator.detect.signatures import scan_signatures
+
+            expected = list(scan_signatures(SimpleNamespace(read=read), iter(entries)))
+            assert [(a["module"], a["kind"], a["source_path"], a["data"]) for a in rows] == [
+                (a.module, a.kind, a.source_path, a.data) for a in expected
+            ]
 
 
 @pytest.mark.integration
@@ -200,9 +212,10 @@ def test_preliminary_file_detectors_serial_equal_parallel(detector, noindex_dir,
         # The CI runner has fewer cores than the production threshold.
         config = parallel_digests.Plan(3, size) if parallel else None
         monkeypatch.setattr(WorkerFs, "detector_plan", lambda _, _det, selected=config: selected)
-        common = dict.fromkeys(("groups", "clamav", "yara"), parallel_digests.Plan(2, 768 << 20))
+        common = dict.fromkeys(("signatures", "groups", "clamav", "yara"), parallel_digests.Plan(2, 768 << 20))
+        common["groups"] = parallel_digests.Plan(1, 768 << 20)
         monkeypatch.setattr(WorkerFs, "mixed_plan", lambda _, n, engines, selected=common if parallel else {}:
-                            selected if n == 2 and len(engines) == 2 else {})
+                            selected if n == 1 and tuple(engines) == ("signatures", "clamav", "yara") else {})
         case = noindex_dir / f"{detector}-{int(parallel)}.noindex"
         rc = main([*args, "--case", str(case)])
         output = capsys.readouterr()
@@ -218,10 +231,56 @@ def test_preliminary_file_detectors_serial_equal_parallel(detector, noindex_dir,
             for name in active:
                 matches = [a["source_path"] for a in case_db.artifacts() if a["module"] == f"detect.{name}"]
                 assert matches == ["/$MFT", "/passwords.txt"]
-        message = ("scanning structural detectors, ClamAV and YARA together" if detector == "both"
+        message = ("scanning signatures in parallel with other detectors" if detector == "both"
                    else f"{detector.upper()}: scanning with 3 workers")
         assert (message in output.err) == parallel
         if baseline is not None:
             assert summary == baseline
         baseline = summary
     assert hashlib.sha256(image.read_bytes()).digest() == source_sha
+
+
+def test_mixed_signatures_and_structural_lane_overlap_and_publish_in_order(monkeypatch):
+    from threading import Barrier, Lock
+
+    from analizator.contracts.types import Partition
+
+    fs = WorkerFs(None, Partition(0, 0, 15 << 30, "none", ""))
+    rendezvous = Barrier(2, timeout=3)
+    seen, visited, previews = [], [], []
+
+    def scan_signatures(_fs, engine, conf, sink, yara, clam, progress, priority, *, preview, **kwargs):
+        assert (engine, conf.workers, yara, clam) == ("signatures", 4, None, None)
+        assert isinstance(kwargs["read_lock"], Lock)
+        rendezvous.wait()
+        art = Artifact("detect.signature", "extension_mismatch", "/a")
+        sink(preview(art))
+        progress({"phase": "complete", "name": "signatures", "warnings": []})
+        return []
+
+    def structural(_fs, names, sink, *, on_progress, read_lock, **_):
+        assert names == ["mft"]
+        assert isinstance(read_lock, Lock)
+        rendezvous.wait()
+        sink(Artifact("windows.mft", "record", "/b"))
+        on_progress({"phase": "complete", "name": "mft", "warnings": []})
+        return []
+
+    def preview(art):
+        previews.append(art.source_path)
+        return art
+
+    monkeypatch.setattr(WorkerFs, "scan_parallel", scan_signatures)
+    monkeypatch.setattr(WorkerFs, "scan", structural)
+    fs.scan_mixed([["mft"]], {"signatures": parallel_digests.Plan(4, 1 << 30),
+                            "groups": parallel_digests.Plan(1, 1 << 30)},
+                  lambda art: seen.append(art.source_path),
+                  lambda: lambda msg: visited.append(msg["name"]), lambda _: None,
+                  None, None, None, preview=preview)
+    assert seen == ["/a", "/b"] and visited == ["signatures", "mft"]
+    assert sorted(previews) == ["/a", "/b"]
+
+    config = parallel_digests.together(15 << 30, 18, 30 << 30, 6 << 30, 6 << 30,
+                                       1, ("signatures", "yara"))
+    assert config["groups"].workers == 1 and config["signatures"].workers > 1
+    assert sum(value.workers for value in config.values()) == 17

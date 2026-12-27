@@ -26,10 +26,12 @@ class EvidenceReadError(ValueError):
 class EvidenceReadHandler:
     """Bounded read-only window of `size` bytes served by `read(offset, length) -> bytes`."""
 
-    def __init__(self, size: int, read: Callable[[int, int], bytes], max_read: int = MAX_READ) -> None:
+    def __init__(self, size: int, read: Callable[[int, int], bytes], max_read: int = MAX_READ, *,
+                 parallel_reads: bool = False) -> None:
         if size < 0 or not 0 < max_read <= MAX_READ:
             raise ValueError("invalid window size or max_read")
         self._size, self._read, self._max_read = size, read, max_read
+        self.parallel_reads = parallel_reads
         self.requests = 0
         self.bytes_served = 0
 
@@ -60,12 +62,15 @@ class EvidenceReadHandler:
 def image_handler(source: ImageSource, *, offset: int = 0, length: int | None = None,
                   max_read: int = MAX_READ) -> EvidenceReadHandler:
     """Window [offset, offset+length) of an image (e.g. one partition); worker offsets start at 0."""
+    from analizator.imageio.raw import RawImage
+
     total = source.info().size
     if length is None:
         length = total - offset
     if offset < 0 or length < 0 or offset + length > total:
         raise ValueError("window outside the image")
-    return EvidenceReadHandler(length, lambda o, n: source.read_at(offset + o, n), max_read)
+    return EvidenceReadHandler(length, lambda o, n: source.read_at(offset + o, n), max_read,
+                               parallel_reads=type(source) is RawImage and source.parallel_reads)
 
 
 def file_handler(fs: FileSystem, path: str, *, max_read: int = MAX_READ) -> EvidenceReadHandler:
@@ -120,6 +125,14 @@ class FileSetHandler:
             self._segments = [FileBlob(n) for n in names]
         self.requests = 0
         self.bytes_served = 0
+
+    @property
+    def parallel_reads(self) -> bool:
+        # Fixed descriptors use position-independent pread. A FileDir can evict and
+        # close descriptors, and must stay behind the shared lock.
+        import os
+
+        return self._dir is None and hasattr(os, "pread")
 
     def _blob(self, index: int) -> Any:
         if self._dir is not None:

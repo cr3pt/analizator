@@ -228,3 +228,50 @@ def test_worker_cannot_write_to_disk(tmp_path):
     res = go(tmp_path, "w_dump", body, image_handler(FakeImage(DATA)))
     assert res.status == "ok" and res.errors == (DENIED,)
     assert not target.exists() or target.stat().st_size == 0
+
+
+@pytest.mark.skipif(not hasattr(os, "pread"), reason="position-independent reads")
+@pytest.mark.parametrize("container", [False, True])
+def test_parallel_feeds_share_safe_descriptors_without_serializing(tmp_path, monkeypatch, container):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Lock
+
+    from analizator.imageio.raw import RawImage
+    from analizator.parallel_digests import FeedHandler
+    from analizator.worker.evidence import FileSetHandler
+
+    source = tmp_path / "source.raw"
+    source.write_bytes(DATA)
+    rendezvous = Barrier(2, timeout=3)
+    pread = os.pread
+
+    def synchronized(fd, size, offset):
+        rendezvous.wait()
+        return pread(fd, size, offset)
+
+    image = FileSetHandler("vhd", str(source)) if container else RawImage(str(source))
+    lock = Lock()
+    try:
+        # Use the actual RawImage partition window or fixed container descriptors.
+        feeds = [FeedHandler(image if container else image_handler(image, offset=128, length=512), lock)
+                 for _ in range(2)]
+        monkeypatch.setattr(os, "pread", synchronized)
+        with ThreadPoolExecutor(2) as pool:
+            a = pool.submit(feeds[0], req(7, 5))
+            b = pool.submit(feeds[1], req(44, 13))
+            base = 0 if container else 128
+            assert a.result() == DATA[base + 7:base + 12]
+            assert b.result() == DATA[base + 44:base + 57]
+        assert [(f.requests, f.bytes_served) for f in feeds] == [(1, 5), (1, 13)]
+    finally:
+        image.close()
+
+
+def test_unknown_source_keeps_shared_read_lock():
+    from threading import Lock
+
+    from analizator.parallel_digests import FeedHandler
+
+    lock = Lock()
+    source = FeedHandler(EvidenceReadHandler(1, lambda _off, _size: b"x" if lock.locked() else b""), lock)
+    assert source(req(0, 1)) == b"x"

@@ -17,7 +17,8 @@ QUEUE_WARNING_POLLS = 10
 
 def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], ProgressSink],
         on_result: Callable[[list[str]], None], *, observe: Callable[[int, dict[str, Any]], None] | None = None,
-        preview: Callable[[Artifact], Artifact | None] | None = None, preview_groups: int | None = None) -> None:
+        preview: Callable[[Artifact], Artifact | None] | None = None, preview_groups: int | None = None,
+        preview_from: int = 0) -> None:
     """Finish output in scan order; cancel siblings on error; leave case writes with the caller."""
     if len(groups) < 2:
         raise ValueError("parallel scan requires at least two groups")
@@ -62,7 +63,7 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
                 emit("progress", p)
 
         def artifact(a: Artifact) -> None:
-            if preview is not None and (preview_groups is None or index < preview_groups):
+            if preview is not None and index >= preview_from and (preview_groups is None or index < preview_groups):
                 a = preview(a) or a
             emit("artifact", a)
 

@@ -61,17 +61,19 @@ def together(size: int, cpus: int, available: int, worker_limit: int, clam_limit
         return {}
     budget = max(0, available) * 4 // 5 - HOST_RESERVE
     cores = max(1, cpus - 1)
-    reservations = {"clamav": (clam_limit, clam_limit, LANE_RESERVE + (1 << 30), cores),
+    reservations = {"signatures": (MIN_LANE_MEMORY, worker_limit, LANE_RESERVE, cores),
+                    "clamav": (clam_limit, clam_limit, LANE_RESERVE + (1 << 30), cores),
                     "yara": (MIN_LANE_MEMORY, worker_limit, LANE_RESERVE, cores)}
     reservations = {name: params for name, params in reservations.items() if name in engines}
     if structural:
         reservations["groups"] = (MIN_LANE_MEMORY, worker_limit, LANE_RESERVE + (64 << 20), structural)
     if len(reservations) < 2:
         return {}
-    counts = dict.fromkeys(reservations, 2)
-    if any(maximum < 2 for _, _, _, maximum in reservations.values()):
+    counts = {name: 1 if name == "groups" and structural == 1 and "signatures" in engines else 2
+              for name in reservations}
+    if any(maximum < counts[name] for name, (_, _, _, maximum) in reservations.items()):
         return {}
-    used = sum(2 * (minimum + extra) for minimum, _, extra, _ in reservations.values())
+    used = sum(counts[name] * (minimum + extra) for name, (minimum, _, extra, _) in reservations.items())
     if used > budget or sum(counts.values()) > cores:
         return {}
     while sum(counts.values()) < cores:
@@ -94,7 +96,11 @@ class FeedHandler:
     """The feed exposes only queued metadata through a reserved IPC file index."""
 
     def __init__(self, source: Any, lock: Any, get: Callable[[], bytes] | None = None) -> None:
-        self.source, self.lock, self.get = source, lock, get
+        from contextlib import nullcontext
+
+        self.source, self.get = source, get
+        self.lock = nullcontext() if getattr(source, "parallel_reads", False) is True else lock
+        self.requests = self.bytes_served = 0
 
     def stat(self, file: int) -> int | None:
         with self.lock:
@@ -102,8 +108,11 @@ class FeedHandler:
 
     def __call__(self, req: Any) -> bytes:
         if req.file != CONTROL_FILE:
+            self.requests += 1
             with self.lock:
-                return bytes(self.source(req))
+                data = bytes(self.source(req))
+            self.bytes_served += len(data)
+            return data
         if self.get is None or req.offset != 0 or req.length != MAX_BATCH_BYTES:
             raise ValueError("invalid digest feed request")
         return self.get()

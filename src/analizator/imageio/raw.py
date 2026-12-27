@@ -1,5 +1,6 @@
 """Read-only RAW/dd image access (SPEC 4.1). No write method exists; fd is O_RDONLY."""
 import os
+import stat
 import threading
 from collections.abc import Iterator
 from types import TracebackType
@@ -18,6 +19,7 @@ class RawImage:
         self._lock = threading.Lock()
         try:
             self._size = os.lseek(self._fd, 0, os.SEEK_END)
+            self.parallel_reads = hasattr(os, "pread") and stat.S_ISREG(os.fstat(self._fd).st_mode)
         except OSError:
             self.close()
             raise
