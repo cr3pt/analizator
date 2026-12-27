@@ -453,6 +453,7 @@ PL: dict[str, str] = {
     "Inspecting selected PDF entries…": "Sprawdzanie wybranych plików PDF…",
     "Selected: {count} / {limit}": "Wybrano: {count} / {limit}",
     "No archive entries are available for inspection.": "Nie ma plików dostępnych do analizy.",
+    "Shortcut has the same name as a folder": "Skrót ma tę samą nazwę co katalog",
     "Suspicious name: looks like .{document}, ends in .{actual}":
         "Podejrzana nazwa: wygląda na .{document}, kończy się na .{actual}",
     "{n} entries with suspicious names. Names alone do not prove malware.":

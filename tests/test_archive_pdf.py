@@ -205,3 +205,28 @@ def test_archive_list_warns_on_disguised_name_and_hashes_only_requested_non_pdf(
     assert result["status"] == "hashed" and result["index"] == 2 and "indicators" not in result
     assert path.read_bytes() == before and list(tmp_path.iterdir()) == [path]
     assert main(["archive-pdf", str(path), "--hash-member", "2"]) == 1
+
+
+@pytest.mark.parametrize("fmt", ["zip", "tar"])
+def test_inventory_flags_shortcut_with_explicit_or_implied_sibling_folder(fmt, tmp_path, monkeypatch):
+    path = tmp_path / f"archive.{fmt}"
+    files = ("a/Photos.LNK", "a/photos/2020/fixture", "a/Empty.lnk", "elsewhere/Photos.lnk", "Elsewhere.lnk")
+    if fmt == "zip":
+        with zipfile.ZipFile(path, "w") as archive:
+            for name in files:
+                archive.writestr(name, b"inert")
+            archive.writestr("a/EMPTY/", b"")
+    else:
+        with tarfile.open(path, "w") as archive:
+            for name in files:
+                info = tarfile.TarInfo(name)
+                info.size = 5
+                archive.addfile(info, io.BytesIO(b"inert"))
+            info = tarfile.TarInfo("a/EMPTY")
+            info.type = tarfile.DIRTYPE
+            archive.addfile(info)
+    _loopback(monkeypatch, path)
+    result = command.inspect_archive(str(path), list_only=True)
+    found = {row["name"] for row in result["members"] if row.get("shortcut_named_like_folder")}
+    assert found == {"a/Photos.LNK", "a/Empty.lnk", "Elsewhere.lnk"}
+    assert len(result["members"]) == len(files)  # directory metadata does not change member IDs

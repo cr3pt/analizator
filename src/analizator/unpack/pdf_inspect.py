@@ -1,5 +1,6 @@
 """Static PDF-in-archive inspection. Member bytes stay inside the sandboxed worker."""
 import hashlib
+import json
 import re
 import stat
 from collections.abc import Callable, Iterator
@@ -13,6 +14,7 @@ from analizator.unpack.members import Member, _zip_member, _zip_open, iter_membe
 FORMATS = ("zip", "tar")
 MAX_ARCHIVE = 1 << 30
 MAX_ENTRIES = 1000
+MAX_DIRECTORY_JSON = 448
 MAX_DOCUMENTS = 32
 MAX_PDF = 32 << 20
 MAX_TOTAL = 128 << 20
@@ -30,11 +32,13 @@ def validate_selection(list_only: Any, selected: Any) -> None:
         raise ValueError("invalid archive PDF member selection")
 
 
-def _entries(fh: IO[bytes], fmt: str) -> Iterator[tuple[str, int | None, str, Callable[[], Member] | None]]:
+def _entries(fh: IO[bytes], fmt: str, directory: Callable[[str], None] | None = None) -> Iterator[tuple[str, int | None, str, Callable[[], Member] | None]]:
     if fmt == "zip":
         with _zip_open(fh, None) as archive:
             for info in archive.infolist():
                 if info.is_dir():
+                    if directory is not None:
+                        directory(info.filename)
                     continue
                 mode = stat.S_IFMT(info.external_attr >> 16)
                 if mode not in (0, stat.S_IFREG):
@@ -44,7 +48,7 @@ def _entries(fh: IO[bytes], fmt: str) -> Iterator[tuple[str, int | None, str, Ca
                 else:
                     yield info.filename, info.file_size, "ready", lambda info=info: _zip_member(archive, info)
     else:
-        for member in iter_members(fh, fmt):
+        for member in iter_members(fh, fmt, directory=directory):
             if member.stream is None:
                 yield member.name or "", member.size, "skipped", None
             else:
@@ -68,7 +72,19 @@ def inspect(fh: IO[bytes], fmt: str, list_only: bool, selected: list[int],
     total = inspected = 0
     truncated = False
     wanted, seen = set(selected), set()
-    with closing(_entries(fh, fmt)) as entries:
+    directories: list[str] = []
+    directories_limited = False
+
+    def remember_directory(name: str) -> None:
+        nonlocal directories_limited
+        if not list_only:
+            return
+        if len(directories) >= MAX_ENTRIES or len(json.dumps(name, ensure_ascii=True)) > MAX_DIRECTORY_JSON:
+            directories_limited = True
+        else:
+            directories.append(name)
+
+    with closing(_entries(fh, fmt, remember_directory if list_only else None)) as entries:
         for idx, (name, size, state, open_member) in enumerate(entries, 1):
             if idx > MAX_ENTRIES:
                 truncated = True
@@ -148,4 +164,8 @@ def inspect(fh: IO[bytes], fmt: str, list_only: bool, selected: list[int],
             send(Artifact(MODULE, "member", "", None, data))
     if wanted - seen:
         raise ValueError("selected archive member is outside the inventory")
-    send(Artifact(MODULE, "complete", "", None, {"truncated": truncated}))
+    if directories or directories_limited:
+        send(Artifact(MODULE, "complete", "", None, {"truncated": truncated, "directories": directories,
+                                                    "directories_limited": directories_limited}))
+    else:
+        send(Artifact(MODULE, "complete", "", None, {"truncated": truncated}))

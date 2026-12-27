@@ -11,7 +11,7 @@ import io
 import stat
 import tarfile
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import IO, Any
 
@@ -81,12 +81,15 @@ def _is_tar(head: bytes) -> bool:
     return len(head) == TAR_HEAD and head[257:262] == b"ustar"
 
 
-def _tar(fh: IO[bytes]) -> Iterator[Member]:
+def _tar(fh: IO[bytes], directory: Callable[[str], None] | None = None) -> Iterator[Member]:
     with tarfile.open(fileobj=fh, mode="r|") as tf:  # stream mode: one pass, no seeking
         for ti in tf:
             if ti.isreg():
                 yield Member(ti.name, ti.size, int(ti.mtime), tf.extractfile(ti))
-            elif not ti.isdir():
+            elif ti.isdir():
+                if directory is not None:
+                    directory(ti.name)
+            else:
                 kind = "link" if ti.issym() or ti.islnk() else "special file"
                 yield Member(ti.name, skip=f"{kind}: not unpacked")
 
@@ -134,14 +137,15 @@ def _zip(fh: IO[bytes], password: str | None) -> Iterator[Member]:
             yield _zip_member(zf, info)
 
 
-def iter_members(fh: IO[bytes], fmt: str, password: str | None = None) -> Iterator[Member]:
+def iter_members(fh: IO[bytes], fmt: str, password: str | None = None, *,
+                 directory: Callable[[str], None] | None = None) -> Iterator[Member]:
     if fmt not in FORMATS:
         raise ValueError(f"unknown archive format {fmt!r}")
     if fmt == "zip":
         yield from _zip(fh, password)
         return
     if fmt == "tar":
-        yield from _tar(fh)
+        yield from _tar(fh, directory)
         return
     if fmt in ("7z", "rar"):  # 7z with py7zr goes through unpack.sevenzip (push model) instead
         from analizator.unpack import libarchive
@@ -152,6 +156,6 @@ def iter_members(fh: IO[bytes], fmt: str, password: str | None = None) -> Iterat
     head = stream.read(TAR_HEAD)
     rest = io.BufferedReader(_Chained(head, stream), 1 << 20)
     if _is_tar(head):
-        yield from _tar(rest)  # type: ignore[arg-type]
+        yield from _tar(rest, directory)  # type: ignore[arg-type]
     else:
         yield Member(None, stream=rest)  # type: ignore[arg-type]

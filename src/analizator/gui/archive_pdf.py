@@ -140,10 +140,13 @@ def _name_alert(row: dict[str, Any]) -> str:
             and isinstance(flagged, list) and len(flagged) == 2
             and all(type(part) is str and 0 < len(part) <= 5 for part in flagged)):
         matched = extensions(f"f.{flagged[0]}.{flagged[1]}")
+    clone = (tr("Shortcut has the same name as a folder")
+             if row.get("shortcut_named_like_folder") is True else "")
     if matched is None:
-        return ""
-    return tr("Suspicious name: looks like .{document}, ends in .{actual}").format(
+        return clone
+    masquerade = tr("Suspicious name: looks like .{document}, ends in .{actual}").format(
         document=matched[0], actual=matched[1])
+    return f"{masquerade} · {clone}" if clone else masquerade
 
 
 def _lines(value: object) -> list[str]:

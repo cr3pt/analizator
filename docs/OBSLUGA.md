@@ -218,8 +218,9 @@ Program oblicza skrót wybranego pliku bez eksportowania go i kopiuje go do
 schowka. Skan nie zapisuje osobnego skrótu każdego pliku.
 
 Inwentarz oznacza podejrzane nazwy, np. `CV.pdf .cmd`, już przed wyborem
-wpisów do analizy. To sygnał podszywania się pod dokument, nie wynik
-skanowania antywirusowego. W zwykłym skanie nazwy plików o takim wzorcu
+wpisów do analizy. Oznacza też skróty o nazwie sąsiedniego katalogu,
+np. `Zdjęcia.lnk` obok `Zdjęcia/`. W obu przypadkach to sygnał ostrzegawczy,
+nie wynik skanowania antywirusowego. W zwykłym skanie nazwy plików o takim wzorcu
 wykrywa detektor sygnatur; nie rozpakowuje on automatycznie archiwów.
 Prawy przycisk w inwentarzu pozwala **Kopiuj SHA-256** także dla dostępnego
 wpisu, który nie jest PDF-em. Analizator oblicza skrót w piaskownicy na

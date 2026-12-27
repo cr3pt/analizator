@@ -23,14 +23,39 @@ def _worker_detail(worker: WorkerResult) -> str:
     return " | ".join(filter(None, (worker.status, worker.detail, *relevant[:3], *worker.errors[:1])))
 
 
+def _merge_members(ledger: dict[str, dict], rows: object, engine: str) -> dict[str, dict]:
+    """Accept an entire engine ledger or none; identities refer to member ordinals, not paths."""
+    if type(rows) is not list or len(rows) > p.MAX_MEMBERS:
+        raise ValueError("invalid engine inventory")
+    updated = {}
+    for row in rows:
+        if (type(row) is not dict or set(row) != p.MEMBER_FIELDS | {"status"}
+                or not p.member_metadata(row) or row["status"] not in p.MEMBER_STATES
+                or (row["sha256"] is not None) != (row["status"] in p.MEMBER_SCANNED)
+                or row["id"] in updated):
+            raise ValueError("invalid engine archive member")
+        ident = row["id"]
+        parent, sep, _ = ident.rpartition(".")
+        if sep and parent not in updated:
+            raise ValueError("missing parent in engine inventory")
+        old = ledger.get(ident)
+        if old is not None and (old["name"] != row["name"] or any(
+                old[key] is not None and row[key] is not None and old[key] != row[key] for key in ("size", "sha256"))):
+            raise ValueError("engine archive member disagrees with earlier analysis")
+        updates = {key: row[key] if row[key] is not None or old is None else old[key] for key in p.MEMBER_FIELDS}
+        updated[ident] = {**updates, "engines": {**(old["engines"] if old else {}), engine: row["status"]}}
+    return {**ledger, **updated}
+
+
 def scan(sample: bytes, *, documents: bool = False) -> dict:
     from analizator.commands_fs import _clamav, _yara
     from analizator.detect.clamav_scan import read_dirs
     from analizator.detect.yara_scan import RULES_FILE
 
     rows = []
+    ledger: dict[str, dict] = {}
     result = {"sha256": hashlib.sha256(sample).hexdigest(), "size": len(sample),
-              "format": "other", "engines": {}}
+              "format": "other", "engines": {}, "inventory_version": p.INVENTORY_VERSION}
     smoke = sample == p.SMOKE_PDF
 
     def diagnostic(engine: str, message: str) -> None:
@@ -70,8 +95,12 @@ def scan(sample: bytes, *, documents: bool = False) -> dict:
                 read_dirs=read_dirs(cfg) if cfg else (), sandbox=True)
             if worker.status == "ok" and len(rows) == 1 and rows[0].module == TASK and rows[0].kind == engine:
                 row = rows[0].data
-                if engine == "static":
-                    result["format"] = row["format"]
+                p.validate_engine(row.get("result"))
+                fmt = row.get("format")
+                if fmt not in p.FORMATS or (result["format"] != "other" and result["format"] != fmt):
+                    raise ValueError("engine format disagrees with earlier analysis")
+                ledger = _merge_members(ledger, row.get("members", []), engine)
+                result["format"] = fmt
                 result["engines"][engine] = row["result"]
                 if row["result"]["status"] != "complete":
                     diagnostic(engine, "worker returned partial coverage")
@@ -80,6 +109,20 @@ def scan(sample: bytes, *, documents: bool = False) -> dict:
         except (OSError, RuntimeError, ValueError) as exc:
             diagnostic(engine, f"worker startup: {type(exc).__name__}: {exc}")
         result["engines"][engine] = {"status": status, "checked": 0, "findings": []}
+    if ledger or result["format"] not in ("pdf", "pe", "elf", "other"):
+        order = sorted(ledger, key=lambda ident: tuple(int(part) for part in ident.split(".")))
+        if len(order) > p.MAX_MEMBERS:
+            result["members_truncated"] = True
+            for engine in result["engines"].values():
+                if engine["status"] == "complete":
+                    engine["status"] = "partial"
+        result["members"] = [ledger[key] for key in order[:p.MAX_MEMBERS]]
+        for row in result["members"]:
+            for name in p.ENGINES:
+                status = result["engines"][name]["status"]
+                state = row["engines"].setdefault(name, status if status in ("failed", "unavailable") else "not_listed")
+                if status == "complete" and state != "complete":
+                    result["engines"][name]["status"] = "partial"
     return result
 
 
@@ -92,7 +135,7 @@ def main() -> int:
         port.write(b"AVM1")
         tag, sample = p.read_tagged_frame(port, p.SAMPLE_TAGS, p.MAX_SAMPLE)
         reply = json.dumps(scan(sample, documents=tag == b"ADOC"), ensure_ascii=True, separators=(",", ":")).encode("ascii")
-        p.decode_report(reply, sample)
+        p.decode_report(reply, sample, require_inventory=True)
         for part in (p.header(b"RSLT", len(reply)), reply):
             view = memoryview(part)
             while view:
