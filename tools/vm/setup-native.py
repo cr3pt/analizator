@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "src"))
 from analizator.vm import backend, host  # noqa: E402
+from analizator.vm.protocol import SMOKE_PDF  # noqa: E402
 
 BASE = {
     "arm64": "sha256:51cb33aca369fafe021071cb6e9d6f0ca0c5d3aa2eb26bf67cf5a21e6a6d535b",
@@ -93,7 +94,7 @@ def reuse(commit: str, verify, arch: str) -> bool:
 def setup(if_needed: bool) -> None:
     kind, arch = backend.current()
     checks = runpy.run_path(str(HERE / "verify-guest.py"))
-    verify, pdf = checks["verify_files"], checks["PDF"]
+    verify = checks["verify_files"]
     commit = capture("git", "rev-parse", "HEAD")
     if if_needed and reuse(commit, verify, arch):
         print(f"VM up to date ({VM_HARDWARE[kind]}).")
@@ -151,14 +152,9 @@ def setup(if_needed: bool) -> None:
                 subprocess.run([str(source / "tools/vm/build-macos.sh"), str(candidate)],
                                check=True, timeout=180, cwd=source)
                 (candidate / "analizator-vm-runner").chmod(0o500)
-            report = host.analyse(pdf, host.validate_root(candidate), diagnostics=True)
-            engines = report["engines"]
-            if (report["format"] != "pdf"
-                    or any(result["status"] != "complete" or result["checked"] != 1
-                           for result in engines.values())
-                    or not any("URI:" in hit for hit in engines["static"]["findings"])):
-                states = ", ".join(f"{key}={value['status']}" for key, value in engines.items())
-                raise ValueError(f"offline VM smoke test did not confirm all engines: {states}")
+            report = host.analyse(SMOKE_PDF, host.validate_root(candidate), diagnostics=True)
+            if error := checks["smoke_failure"](report):
+                raise ValueError(error)
             pointer = work / "current"
             pointer.write_text(build_id + "\n", encoding="ascii")
             if os.name == "posix":

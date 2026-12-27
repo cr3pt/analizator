@@ -6,10 +6,18 @@ from pathlib import Path
 
 FILES = {"vmlinuz", "initrd.img", "root.raw", "source-commit", "guest-arch",
          "debian-packages", "python-packages"}
-# Plain, known document: the test verifies the real parser and both engines
-# start under guest isolation, without executing a sample or touching evidence.
-PDF = (b"%PDF-1.4\n1 0 obj\n<< /Type /Annot /A << /S /URI /URI "
-       b"(https://example.test/) >> >>\nendobj\n%%EOF\n")
+# This description is only shown after a bounded report over the private VM pipe.
+def smoke_failure(report: dict) -> str | None:
+    engines = report["engines"]
+    if (report["format"] == "pdf"
+            and all(result["status"] == "complete" and result["checked"] == 1 for result in engines.values())
+            and any("URI:" in hit for hit in engines["static"]["findings"])):
+        return None
+    status = ", ".join(f"{key}={value['status']}" for key, value in engines.items())
+    details = report.get("startup_diagnostics", {})
+    lines = [f"offline VM smoke test did not confirm all engines: {status}"]
+    lines.extend(f"  {engine}: {data}" for engine, data in details.items())
+    return "\n".join(lines)
 
 
 def verify_files(root: Path, expected_commit: str):
@@ -43,17 +51,13 @@ def main():
     verify_files(root, commit)
     if mode == "smoke":
         from analizator.vm import backend, host
+        from analizator.vm.protocol import SMOKE_PDF
 
         if (root / "guest-arch").read_text(encoding="ascii").strip() != backend.current()[1]:
             raise ValueError("guest build architecture does not match the host")
-        report = host.analyse(PDF, host.validate_root(root))
-        engines = report["engines"]
-        if (report["format"] != "pdf"
-                or any(result["status"] != "complete" or result["checked"] != 1
-                       for result in engines.values())
-                or not any("URI:" in hit for hit in engines["static"]["findings"])):
-            states = ", ".join(f"{key}={value['status']}" for key, value in engines.items())
-            raise ValueError(f"offline VM smoke test did not confirm all engines: {states}")
+        report = host.analyse(SMOKE_PDF, host.validate_root(root), diagnostics=True)
+        if error := smoke_failure(report):
+            raise ValueError(error)
         print("Offline VM: static PDF, YARA and ClamAV passed.")
     return 0
 

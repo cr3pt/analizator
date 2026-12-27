@@ -9,9 +9,18 @@ from pathlib import Path
 from analizator.vm import protocol as p
 from analizator.worker.evidence import EvidenceReadHandler
 from analizator.worker.limits import Limits
-from analizator.worker.supervisor import run_worker
+from analizator.worker.supervisor import WorkerResult, run_worker
 
 TASK = "analizator.worker.tasks.vm_sample"
+
+
+def _worker_detail(worker: WorkerResult) -> str:
+    lines = worker.stderr_tail.splitlines()
+    # Report the underlying library error before the generic guest adapter exception.
+    relevant = [line.strip() for line in lines if line.lstrip().startswith(
+        ("LibClamAV", "LibClamAV Error", "sandbox error:", "analizator.detect.clamav_lib.ClamAVUnavailable:",
+         "OSError:", "PermissionError:", "MemoryError", "RuntimeError:"))]
+    return " | ".join(filter(None, (worker.status, worker.detail, *relevant[:3], *worker.errors[:1])))
 
 
 def scan(sample: bytes) -> dict:
@@ -22,6 +31,13 @@ def scan(sample: bytes) -> dict:
     rows = []
     result = {"sha256": hashlib.sha256(sample).hexdigest(), "size": len(sample),
               "format": "other", "engines": {}}
+    smoke = sample == p.SMOKE_PDF
+
+    def diagnostic(engine: str, message: str) -> None:
+        if smoke:
+            clean = " ".join("".join(c if c.isprintable() else " " for c in message).split())
+            result.setdefault("startup_diagnostics", {})[engine] = clean[:p.MAX_DIAGNOSTIC] or "no detail"
+
     for engine in p.ENGINES:
         try:
             packaged = os.environ.get("ANALIZATOR_VM_PACKAGED") == "1"
@@ -35,7 +51,8 @@ def scan(sample: bytes) -> dict:
                 else:
                     yara = _yara("installed")
             clam = _clamav("system" if packaged else "installed", 128) if engine == "clamav" else None
-        except (ImportError, OSError, RuntimeError, ValueError):
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            diagnostic(engine, f"engine configuration: {type(exc).__name__}: {exc}")
             yara = clam = None
         if (engine == "yara" and not yara) or (engine == "clamav" and not clam):
             result["engines"][engine] = {"status": "unavailable", "checked": 0, "findings": []}
@@ -56,9 +73,12 @@ def scan(sample: bytes) -> dict:
                 if engine == "static":
                     result["format"] = row["format"]
                 result["engines"][engine] = row["result"]
+                if row["result"]["status"] != "complete":
+                    diagnostic(engine, "worker returned partial coverage")
                 continue
-        except (OSError, RuntimeError, ValueError):
-            pass
+            diagnostic(engine, _worker_detail(worker))
+        except (OSError, RuntimeError, ValueError) as exc:
+            diagnostic(engine, f"worker startup: {type(exc).__name__}: {exc}")
         result["engines"][engine] = {"status": status, "checked": 0, "findings": []}
     return result
 
