@@ -24,6 +24,7 @@ processes) and cannot be lifted.
 from __future__ import annotations
 
 import ctypes
+import errno
 import os
 import struct
 import sys
@@ -154,6 +155,7 @@ PR_SET_SECCOMP = 22
 SECCOMP_MODE_FILTER = 2
 SECCOMP_RET_KILL_PROCESS = 0x80000000
 SECCOMP_RET_ALLOW = 0x7FFF0000
+SECCOMP_RET_ERRNO = 0x00050000
 BPF_LD_W_ABS = 0x20
 BPF_JEQ_K = 0x15
 BPF_JGE_K = 0x35
@@ -212,7 +214,7 @@ ARCHES: dict[str, tuple[int, dict[str, int]]] = {
 
 
 def seccomp_program(machine: str) -> bytes:
-    """Deny-list BPF: wrong arch -> kill; x32 -> kill; listed syscall -> kill; else allow."""
+    """Reject denied syscalls; a private cleanup-mode request is denied with EPERM."""
     if machine not in ARCHES:
         raise LandlockError(f"seccomp filter unsupported on {machine}")
     arch, numbers = ARCHES[machine]
@@ -221,7 +223,17 @@ def seccomp_program(machine: str) -> bytes:
     body.append((BPF_LD_W_ABS, 0, 0, OFF_NR))
     if machine == "x86_64":
         body.append((BPF_JGE_K, -1, 0, X32_SYSCALL_BIT))
-    for nr in sorted(numbers.values()):
+    # ClamAV makes a best-effort chmod(0700) before removing its already
+    # private temporary directories. Deny the call without executing it or
+    # killing the scan; all other mode changes still terminate the worker.
+    cleanup_nr, mode_arg = (numbers["chmod"], 1) if machine == "x86_64" else (numbers["fchmodat"], 2)
+    body.extend([
+        (BPF_JEQ_K, 0, 3, cleanup_nr),
+        (BPF_LD_W_ABS, 0, 0, 16 + 8 * mode_arg),
+        (BPF_JEQ_K, 0, -1, 0o700),
+        (BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO | errno.EPERM),
+    ])
+    for nr in sorted(set(numbers.values()) - {cleanup_nr}):
         body.append((BPF_JEQ_K, -1, 0, nr))
     body.append((BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW))
     kill = len(body)
