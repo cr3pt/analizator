@@ -181,3 +181,16 @@ def test_vm_history_tab_loads_result_without_image(tmp_path, qtbot):
     assert tab.all_rows[0]["state"] == "Brak potwierdzonego wyniku"
     tab.refresh(None, None)
     assert not tab.all_rows
+
+
+def test_diagnostics_only_for_built_in_smoke_sample():
+    obj = report(p.SMOKE_PDF)
+    obj["startup_diagnostics"] = {"clamav": "crashed | signal 31 | runtime error"}
+    assert p.decode_report(json.dumps(obj).encode(), p.SMOKE_PDF) == obj
+    other = b"some other evidence"
+    obj = {**report(other), "startup_diagnostics": obj["startup_diagnostics"]}
+    with pytest.raises(ValueError, match="unexpected VM startup diagnostics"):
+        p.decode_report(json.dumps(obj).encode(), other)
+    obj = {**report(p.SMOKE_PDF), "startup_diagnostics": {"clamav": "bad\nline"}}
+    with pytest.raises(ValueError, match="unexpected VM startup diagnostics"):
+        p.decode_report(json.dumps(obj).encode(), p.SMOKE_PDF)

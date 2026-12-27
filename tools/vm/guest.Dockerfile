@@ -3,9 +3,7 @@ ARG BASE_IMAGE=docker.io/library/python:3.15.3-slim-trixie@sha256:51cb33aca369fa
 FROM ${BASE_IMAGE} AS guest
 ARG GUEST_ARCH=arm64
 ARG DEBIAN_FRONTEND=noninteractive
-ARG SOURCE_COMMIT
-ARG BUILD_NONCE
-RUN test "$(dpkg --print-architecture)" = "$GUEST_ARCH" && test -n "$SOURCE_COMMIT" && test -n "$BUILD_NONCE" \
+RUN test "$(dpkg --print-architecture)" = "$GUEST_ARCH" \
     && printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d \
     && chmod 0755 /usr/sbin/policy-rc.d \
     && apt-get update \
@@ -42,7 +40,9 @@ RUN set -eu; curl -fL --retry 2 --max-time 120 \
     setpriv --reuid=17203 --regid=17203 --clear-groups --no-new-privs python3 -I -c \
       'from zipfile import ZipFile; from pathlib import Path; from analizator.detect.yara_scan import compile_rules; p=Path("/build/yara/core.yar"); z=ZipFile("/build/yara.zip"); i=z.getinfo("packages/core/yara-rules-core.yar"); assert i.file_size<10_000_000; p.write_bytes(z.read(i)); p.with_suffix(".yarac").write_bytes(compile_rules(str(p))[0])'; \
     install -m 0444 /build/yara/core.yarac /opt/analizator-vm-rules/core.yarac
-RUN set -eu; freshclam --stdout; \
+ARG SOURCE_COMMIT
+ARG BUILD_NONCE
+RUN set -eu; test -n "$SOURCE_COMMIT"; test -n "$BUILD_NONCE"; freshclam --stdout; \
     for db in main daily bytecode; do \
         test -s "/var/lib/clamav/$db.cvd" || test -s "/var/lib/clamav/$db.cld"; \
     done; \

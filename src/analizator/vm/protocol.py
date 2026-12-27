@@ -12,6 +12,12 @@ ENGINES = ("static", "yara", "clamav")
 STATES = ("complete", "partial", "failed", "unavailable")
 FORMATS = ("zip", "tar", "7z", "rar", "gzip", "bzip2", "xz", "zstd", "lz4", "pdf", "pe", "elf", "other")
 
+# Only this constant is allowed to return detailed engine startup diagnostics.
+# Normal evidence reports never include subprocess exceptions or stderr.
+SMOKE_PDF = (b"%PDF-1.4\n1 0 obj\n<< /Type /Annot /A << /S /URI /URI "
+             b"(https://example.test/) >> >>\nendobj\n%%EOF\n")
+MAX_DIAGNOSTIC = 420
+
 
 def read_exact(stream: BinaryIO, size: int) -> bytes:
     data = bytearray()
@@ -54,7 +60,15 @@ def decode_report(raw: bytes, sample: bytes) -> dict:
         report = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
     except (UnicodeError, RecursionError, ValueError) as exc:
         raise ValueError("invalid VM report JSON") from exc
-    if (type(report) is not dict or set(report) != {"sha256", "size", "format", "engines"}
+    if type(report) is not dict:
+        raise ValueError("VM report is not an object")
+    if "startup_diagnostics" in report:
+        detail = report["startup_diagnostics"]
+        if (sample != SMOKE_PDF or type(detail) is not dict or not detail or not set(detail) <= set(ENGINES)
+                or not all(type(line) is str and 0 < len(line) <= MAX_DIAGNOSTIC and line.isprintable()
+                           for line in detail.values())):
+            raise ValueError("unexpected VM startup diagnostics")
+    if (set(report) - {"startup_diagnostics"} != {"sha256", "size", "format", "engines"}
             or report["sha256"] != hashlib.sha256(sample).hexdigest()
             or type(report["size"]) is not int or report["size"] != len(sample)
             or report["format"] not in FORMATS or type(report["engines"]) is not dict

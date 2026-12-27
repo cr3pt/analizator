@@ -160,3 +160,16 @@ def test_accepts_local_orbstack_and_explains_stopped_engine(monkeypatch, tmp_pat
     monkeypatch.setitem(detect.__globals__, "capture", stopped)
     with pytest.raises(ValueError, match="orb start"):
         detect("apple")
+
+
+def test_setup_shows_sandboxed_startup_failure_detail():
+    smoke_failure = runpy.run_path(str(VM / "verify-guest.py"))["smoke_failure"]
+    result = {"format": "pdf",
+              "engines": {"static": {"status": "complete", "checked": 1, "findings": ["sample: URI: link"]},
+                          "yara": {"status": "complete", "checked": 1},
+                          "clamav": {"status": "failed", "checked": 0}},
+              "startup_diagnostics": {"clamav": "sandbox | underlying error"}}
+    message = smoke_failure(result)
+    assert "clamav=failed" in message and "clamav: sandbox | underlying error" in message
+    result["engines"]["clamav"] = {"status": "complete", "checked": 1}
+    assert smoke_failure(result) is None
