@@ -211,7 +211,7 @@ def test_click_live_headers_to_filter_path_or_details(qtbot):
     assert proxy.rowCount() == 1
     assert proxy.mapToSource(proxy.index(0, 0)).row() == 1
     assert proxy.headerData(3, Qt.Orientation.Horizontal).endswith("✓")
-    assert proxy.headerData(2, Qt.Orientation.Horizontal).endswith("▾")
+    assert proxy.headerData(2, Qt.Orientation.Horizontal).endswith("▼")
     assert [r["id"] for r in table.model.rows] == [2]
 
     popup, edit = click_header(3)
@@ -219,4 +219,63 @@ def test_click_live_headers_to_filter_path_or_details(qtbot):
     clear, _ = popup.findChildren(QPushButton)
     qtbot.mouseClick(clear, Qt.MouseButton.LeftButton)
     assert proxy.rowCount() == len(table.model.rows) == 2
-    assert proxy.headerData(3, Qt.Orientation.Horizontal).endswith("▾")
+    assert proxy.headerData(3, Qt.Orientation.Horizontal).endswith("▼")
+
+
+@pytest.mark.parametrize("only_alerts", (False, True))
+def test_click_live_kind_header_filters_exact_types_without_resetting_text(qtbot, only_alerts):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.resize(1500, 900)
+    table = win.ct.alerts if only_alerts else win.artifacts
+    win.central.setCurrentWidget(win.tabs)
+    win.tabs.setCurrentWidget(table)
+    win.show()
+    table.set_rows([
+        row(1, "high", "lnk", "/desk/link"),
+        row(2, "high", "lnk_info", "/desk/info"),
+        row(3, "high", "saved_only", "/desk/other"),
+    ])
+    live = win.live_hits
+    live.start()
+    live.receive(hit("lnk", "/desk/live", "high", "1"))
+    live.receive(hit("lnk", "/other/live", "high", "2"))
+    live.receive(hit("lnk_info", "/desk/live-info", "high", "3"))
+    live.receive(hit("info_artifact", "/desk/info-artifact", "info", "4"))
+    live.flush()
+    view = live.panels[int(only_alerts)].findChild(QTableView)
+    header = view.horizontalHeader()
+    proxy = view.model()
+    bar = live.filters[int(only_alerts)]
+    bar.set_text_filter("path", "/desk/")
+    qtbot.waitUntil(header.isVisible)
+    assert proxy.headerData(1, Qt.Orientation.Horizontal).endswith("▼")
+
+    def options():
+        pos = QPoint(header.sectionViewportPosition(1) + 10, header.height() // 2)
+        qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+        popup = QApplication.activePopupWidget()
+        assert isinstance(popup, QMenu) and popup.objectName() == "liveFindingKindFilter"
+        return popup, {action.data(): action for action in popup.actions()}
+
+    popup, actions = options()
+    expected = {"", "lnk", "lnk_info"} if only_alerts else {"", "lnk", "lnk_info", "info_artifact"}
+    assert actions.keys() == expected
+    assert actions["lnk_info"].text() == "lnk_info"
+    qtbot.mouseClick(popup, Qt.MouseButton.LeftButton, pos=popup.actionGeometry(actions["lnk"]).center())
+    assert proxy.rowCount() == 1
+    assert [r["id"] for r in table.model.rows] == [1]
+    assert bar.kind.currentData() == "lnk" and table.filter.text() == "/desk/"
+    assert proxy.headerData(1, Qt.Orientation.Horizontal).endswith("✓")
+    assert proxy.headerData(2, Qt.Orientation.Horizontal).endswith("✓")
+
+    live.receive(hit("new_artifact", "/desk/new", "high", "5"))
+    live.flush()
+    popup, actions = options()
+    assert actions.keys() == expected | {"new_artifact"}
+    assert actions["lnk"].isChecked()
+    qtbot.mouseClick(popup, Qt.MouseButton.LeftButton, pos=popup.actionGeometry(actions[""]).center())
+    assert not bar.kind.currentData()
+    assert proxy.headerData(1, Qt.Orientation.Horizontal).endswith("▼")
+    assert proxy.rowCount() == (3 if only_alerts else 4)
+    assert table.filter.text() == "/desk/"

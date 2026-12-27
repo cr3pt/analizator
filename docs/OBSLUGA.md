@@ -163,7 +163,9 @@ Wybierz **Szukaj w ścieżkach** albo **Szukaj w szczegółach**, aby ograniczy�
 wyszukiwanie do tego pola. Wystarczy fragment z dowolnego miejsca, także
 ze środka ścieżki; wielkość liter nie ma znaczenia.
 W tabeli **Trafienia na żywo** można też kliknąć nagłówek **Ścieżka** lub
-**Szczegóły** i wpisać fragment bezpośrednio tam. ✓ oznacza aktywny filtr. Szczegóły oznaczają dane
+**Szczegóły** i wpisać fragment bezpośrednio tam. Nagłówek **Rodzaj**
+otwiera listę rodzajów odnotowanych w bieżących trafieniach tej zakładki.
+✓ oznacza aktywny filtr. Szczegóły oznaczają dane
 trafienia dostępne w tabeli lub w jej podglądzie, a nie zawartość pliku na obrazie.
 
 **Wyczyść filtry** usuwa wyszukiwany tekst, szybkie filtry i filtry kolumn

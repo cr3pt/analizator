@@ -25,7 +25,7 @@ from analizator.gui.i18n import tr
 from analizator.gui.tables import FilterTable, RowsModel
 from analizator.scan_live import COLUMNS
 
-_HEADER_FILTERS = {COLUMNS.index("path"): "path", COLUMNS.index("summary"): "details"}
+_HEADER_FILTERS = {COLUMNS.index("kind"): "kind", COLUMNS.index("path"): "path", COLUMNS.index("summary"): "details"}
 
 
 def _header_filter_menu(header: QHeaderView, column: int, filters: FindingFilters) -> None:
@@ -33,8 +33,22 @@ def _header_filter_menu(header: QHeaderView, column: int, filters: FindingFilter
     if scope is None:
         return
     menu = QMenu(header)
-    menu.setObjectName("liveFindingTextFilter")
     menu.aboutToHide.connect(menu.deleteLater)
+    position = header.viewport().mapToGlobal(QPoint(header.sectionViewportPosition(column), header.height()))
+    if scope == "kind":
+        menu.setObjectName("liveFindingKindFilter")
+        active = filters.kind.currentData() or ""
+        options = [("", tr("Any artifact type"))]
+        options.extend((kind, kind.replace("&", "&&")) for kind in sorted(filters.live_kinds, key=str.casefold))
+        for value, name in options:
+            choice = menu.addAction(name)
+            choice.setData(value)
+            choice.setCheckable(True)
+            choice.setChecked(value == active)
+            choice.triggered.connect(lambda _checked=False, value=value: filters.set_kind_filter(value))
+        menu.popup(position)
+        return
+    menu.setObjectName("liveFindingTextFilter")
     action = QWidgetAction(menu)
     panel = QWidget(menu)
     box = QVBoxLayout(panel)
@@ -65,7 +79,7 @@ def _header_filter_menu(header: QHeaderView, column: int, filters: FindingFilter
     clear.clicked.connect(lambda: commit(""))
     action.setDefaultWidget(panel)
     menu.addAction(action)
-    menu.popup(header.viewport().mapToGlobal(QPoint(header.sectionViewportPosition(column), header.height())))
+    menu.popup(position)
     edit.setFocus()
     edit.selectAll()
 
@@ -91,10 +105,11 @@ class LiveFilter(QSortFilterProxyModel):
         original = super().headerData(section, orientation, role)
         if key is not None:
             if role == Qt.ItemDataRole.DisplayRole:
-                active = self.scope.search_in == key and bool(self.text)
-                return f"{original} {'✓' if active else '▾'}"
+                active = bool(self.scope.kind) if key == "kind" else self.scope.search_in == key and bool(self.text)
+                return f"{original} {'✓' if active else '▼'}"
             if role == Qt.ItemDataRole.ToolTipRole:
-                return tr("Click to filter this column by a text fragment")
+                return tr("Click to filter by artifact type" if key == "kind" else
+                          "Click to filter this column by a text fragment")
         return original
 
     def update_scope(self, scope: FindingScope, text: str) -> None:

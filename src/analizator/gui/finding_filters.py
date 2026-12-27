@@ -121,6 +121,12 @@ class FindingFilters(QWidget):
             self.host.filter.setText(text)
         self._apply()
 
+    def set_kind_filter(self, value: str) -> None:
+        """Share the exact selection with the saved and live lists in this tab."""
+        index = self.kind.findData(value)
+        if index >= 0:
+            self.kind.setCurrentIndex(index)
+
     def reset(self) -> None:
         for widget in (self.host.filter, self.search_in, self.severity, self.kind, self.mark):
             with QSignalBlocker(widget):
