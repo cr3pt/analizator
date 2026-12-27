@@ -1203,27 +1203,61 @@ class MainWindow(QMainWindow):
         if self.case is not None:
             browse_interrupted(self.case.dir, self, alerts=alerts)
 
+    def _choose_scan_previews(self, *, closing: bool = False, retry: bool = False) -> bool | None:
+        """True keeps previews, False explicitly discards them, None leaves everything alone."""
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("Close Analizator" if closing else "Stop scan"))
+        box.setText(tr("The scan stopped, but its previews could not be saved." if retry else
+                       "Stop scanning and close Analizator?" if closing else "Stop scanning?"))
+        box.setInformativeText(tr("You can keep or discard the unsaved artifact and alert previews from this "
+                                  "scan. Saved results, notes and progress checkpoints are kept either way."))
+        labels = (("Retry saving and close", "Discard previews and close") if retry else
+                  ("Stop, keep previews and close", "Stop, discard previews and close") if closing else
+                  ("Stop and keep previews", "Stop and discard previews"))
+        keep = box.addButton(tr(labels[0]), QMessageBox.ButtonRole.AcceptRole)
+        discard = box.addButton(tr(labels[1]), QMessageBox.ButtonRole.DestructiveRole)
+        continued = box.addButton(tr("Don't close" if closing else "Continue scanning"),
+                                  QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.setEscapeButton(continued)
+        box.exec()
+        choice = box.clickedButton()
+        return True if choice is keep else False if choice is discard else None
+
     def cancel_background(self) -> None:
         bg = self.scan_job
         if bg is None or not bg.running:
             return
         if bg.job.args[:1] == ("scan",):
-            box = QMessageBox(self)
-            box.setWindowTitle(tr("Stop scan"))
-            box.setText(tr("Stop scanning?"))
-            box.setInformativeText(tr("You can keep or discard the unsaved artifact and alert previews from this "
-                                      "scan. Saved results, notes and progress checkpoints are kept either way."))
-            keep = box.addButton(tr("Stop and keep previews"), QMessageBox.ButtonRole.AcceptRole)
-            discard = box.addButton(tr("Stop and discard previews"), QMessageBox.ButtonRole.DestructiveRole)
-            continued = box.addButton(tr("Continue scanning"), QMessageBox.ButtonRole.RejectRole)
-            box.setDefaultButton(keep)
-            box.setEscapeButton(continued)
-            box.exec()
-            choice = box.clickedButton()
-            if choice not in (keep, discard) or self.scan_job is not bg or not bg.running:
+            keep = self._choose_scan_previews()
+            if keep is None or self.scan_job is not bg or not bg.running:
                 return
-            bg.keep_previews = choice is keep
+            bg.keep_previews = keep
         bg.cancel()
+
+    def _retain_scan_previews(self, bg: BackgroundJob) -> int:
+        assert self.scan_case is not None
+        self.live_hits.flush()
+        target = bg.job.scan_target
+        title = bg.job.title
+        if target is not None:
+            target_parts = [target.image]
+            if target.partition is not None:
+                target_parts.append(f"{tr('Partition')} {target.partition}")
+            if target.volume:
+                target_parts.append(f"{tr('Volume')} {target.volume}")
+            if target.snapshot is not None:
+                target_parts.append(f"{tr('Snapshot')} {target.snapshot}")
+            if target.shadow is not None:
+                target_parts.append(f"VSS {target.shadow}")
+            title = " · ".join(target_parts)
+        try:
+            kept = remember_interrupted(self.scan_case, title, self.live_hits.model.rows)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            bg.preview_save_error = f"{tr('Could not retain previews:')} {printable(str(exc))}"
+            return 0
+        bg.preview_save_error = ""
+        return kept
 
     def run_background(self, job: jobs.Job, then: Callable[[int], object] | None = None, *,
                        intercept: Callable[[BackgroundJob, int], bool] | None = None) -> int:
@@ -1234,6 +1268,9 @@ class MainWindow(QMainWindow):
             return 1
         if self.scanning:
             self._error(tr("A scan is already running. Wait for it or cancel it first."))
+            return 1
+        if self.scan_job is not None and self.scan_job.preview_save_error:
+            self._error(tr("Resolve the unsaved previews in the close dialog before starting another job."))
             return 1
         self._log("$ analizator " + shlex.join(job.args) + "  &")
         bg = self.scan_job = BackgroundJob(self, job)
@@ -1268,29 +1305,12 @@ class MainWindow(QMainWindow):
     def _scan_done(self, bg: BackgroundJob, code: int, then: Callable[[int], object] | None,
                    intercept: Callable[[BackgroundJob, int], bool] | None = None) -> None:
         kept = 0
-        retain_error = ""
         if self.scan_job is bg and bg.job.args[:1] == ("scan",):
             if code == runner.CANCELLED and bg.keep_previews and self.scan_case is not None:
-                self.live_hits.flush()
-                try:
-                    target = bg.job.scan_target
-                    title = bg.job.title
-                    if target is not None:
-                        target_parts = [target.image]
-                        if target.partition is not None:
-                            target_parts.append(f"{tr('Partition')} {target.partition}")
-                        if target.volume:
-                            target_parts.append(f"{tr('Volume')} {target.volume}")
-                        if target.snapshot is not None:
-                            target_parts.append(f"{tr('Snapshot')} {target.snapshot}")
-                        if target.shadow is not None:
-                            target_parts.append(f"VSS {target.shadow}")
-                        title = " · ".join(target_parts)
-                    kept = remember_interrupted(self.scan_case, title, self.live_hits.model.rows)
-                except (OSError, ValueError, sqlite3.Error) as exc:
-                    retain_error = f"{tr('Could not retain previews:')} {printable(str(exc))}"
-            if not retain_error:
+                kept = self._retain_scan_previews(bg)
+            if not bg.preview_save_error:
                 self.live_hits.stop()
+        retain_error = bg.preview_save_error
         self._log(f"[{bg.job.title}]")
         import_text = ""
         displayed = []
@@ -1406,13 +1426,38 @@ class MainWindow(QMainWindow):
             self._error(tr("Finish active work before closing with a queued update."))
             event.ignore()
             return
-        if self.scanning:
-            ask = QMessageBox.question(self, "analizator", tr("A scan is still running. Stop it and quit?"))
-            if ask != QMessageBox.StandardButton.Yes:
+        bg = self.scan_job
+        if bg is not None and bg.running:
+            disk_scan = bg.job.args[:1] == ("scan",)
+            if disk_scan:
+                keep = self._choose_scan_previews(closing=True)
+                if keep is None:
+                    event.ignore()
+                    return
+                bg.keep_previews = keep
+            else:
+                ask = QMessageBox.question(self, "analizator", tr("A scan is still running. Stop it and quit?"))
+                if ask != QMessageBox.StandardButton.Yes:
+                    event.ignore()
+                    return
+            if self.scan_job is bg:
+                bg.cancel()
+            if self.scanning or bg.preview_save_error:
                 event.ignore()
                 return
-            assert self.scan_job is not None
-            self.scan_job.cancel()
+        elif bg is not None and bg.preview_save_error:
+            keep = self._choose_scan_previews(closing=True, retry=True)
+            if keep is None:
+                event.ignore()
+                return
+            if keep:
+                self._retain_scan_previews(bg)
+                if bg.preview_save_error:
+                    self._error(bg.preview_save_error)
+                    event.ignore()
+                    return
+            bg.preview_save_error = ""
+            self.live_hits.stop()
         if not self.program_updates.before_close():
             event.ignore()
             return

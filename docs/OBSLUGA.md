@@ -138,6 +138,9 @@ niezapisane podglądy lub przerwać i je odrzucić. **Przerwane skany…** w
 **Artefaktach** i **ALERTS** pokazują zachowane podglądy z danego skanu,
 również po ponownym otwarciu sprawy. Nie trafiają one do raportów.
 Zapisane artefakty, alerty, notatki i punkty wznowienia pozostają w obu przypadkach.
+Zamykanie programu w trakcie skanowania dysku daje ten sam wybór. Domyślna
+opcja zachowuje podglądy; gdy zapis się nie uda, program zostaje otwarty
+i można ponowić próbę przy zamykaniu.
 
 Dwuklik trafienia lub **Szczegóły i notatka** otwiera podgląd wybranych
 pól artefaktu. Z tego okna można podejrzeć plik, jeśli nadal jest otwarte
