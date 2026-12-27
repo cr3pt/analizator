@@ -58,6 +58,11 @@ MIGRATIONS = [
     """,
     # v4: explicit examiner conclusions. NULL is an ordinary note, including every legacy note.
     "ALTER TABLE notes ADD COLUMN limitations TEXT;",
+    # v5: exact handoff from the live GUI preview to a committed artifact.
+    """
+    ALTER TABLE artifacts ADD COLUMN review_key TEXT;
+    CREATE UNIQUE INDEX idx_artifacts_review ON artifacts(review_key) WHERE review_key IS NOT NULL;
+    """,
 ]
 
 
@@ -284,7 +289,7 @@ class CaseDB:
         return [dict(r) for r in self._db.execute(q)]
 
     def artifact(self, artifact_id: int) -> dict[str, Any] | None:
-        r = self._db.execute("SELECT * FROM artifacts WHERE id = ?", (artifact_id,)).fetchone()
+        r = self._db.execute("SELECT id,module,kind,source_path,timestamp_ns,data,attack FROM artifacts WHERE id = ?", (artifact_id,)).fetchone()
         return {**dict(r), "data": json.loads(r["data"]), "attack": json.loads(r["attack"])} if r else None
 
     def add_bookmark(self, evidence_id: int, path: str, comment: str = "") -> int:
@@ -383,7 +388,7 @@ class CaseDB:
         return alerts, sessions
 
     def store_evtx_rules(self, matches: Iterable[Artifact], *,
-                         on_hit: Callable[[Artifact], None] | None = None) -> Counter[str]:
+                         on_hit: Callable[[Artifact], Artifact] | None = None) -> Counter[str]:
         counts: Counter[str] = Counter()
         with self._db:
             self._db.execute("BEGIN IMMEDIATE")
@@ -394,15 +399,15 @@ class CaseDB:
                 if a.data["key"] in seen:
                     continue
                 seen.add(a.data["key"])
+                if on_hit is not None:
+                    a = on_hit(a)
                 self._db.execute(
-                    "INSERT INTO artifacts (module, kind, source_path, timestamp_ns, data, attack)"
-                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO artifacts (module,kind,source_path,timestamp_ns,data,attack,review_key)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (a.module, a.kind, a.source_path, a.timestamp_ns,
-                     json.dumps(a.data, sort_keys=True), json.dumps(list(a.attack))),
+                     json.dumps(a.data, sort_keys=True), json.dumps(list(a.attack)), getattr(a, "review_key", None)),
                 )
                 counts[str(a.data["severity"])] += 1
-                if on_hit is not None:
-                    on_hit(a)
         return counts
 
     def iter_evtx(self) -> Iterator[dict[str, Any]]:
@@ -432,7 +437,7 @@ class CaseDB:
             yield {**dict(r), "data": data}
 
     def artifacts(self, kind: str | None = None) -> list[dict[str, Any]]:
-        q, args = "SELECT * FROM artifacts", tuple[str, ...]()
+        q, args = "SELECT id,module,kind,source_path,timestamp_ns,data,attack FROM artifacts", tuple[str, ...]()
         if kind is not None:
             q, args = q + " WHERE kind = ?", (kind,)
         rows = self._db.execute(q + " ORDER BY timestamp_ns, id", args)

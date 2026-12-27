@@ -118,7 +118,7 @@ def run_ordered(
     progress: Callable[[dict[str, Any]], None] | None = None,
     module: str = "detect.hashlist",
     step: str = "hashes",
-    preview: Callable[[Artifact], None] | None = None,
+    preview: Callable[[Artifact], Artifact | None] | None = None,
 ) -> list[str]:
     """Only the calling thread emits results. Nothing is counted before reading."""
     if workers < 2:
@@ -229,9 +229,9 @@ def run_ordered(
                 result_bytes += len(json.dumps(a.data, ensure_ascii=True)) + len(a.source_path) * 4 + 1024
                 if result_bytes > MAX_BATCH_RESULTS:
                     raise ScanResourceFailure("parallel detector produced too many results in a single batch")
-                got.append(a)
                 if preview is not None:
-                    preview(a)
+                    a = preview(a) or a
+                got.append(a)
                 return
             d = digests_from(a)
             if d is None:

@@ -20,6 +20,7 @@ class Job:
     args: tuple[str, ...]  # CLI arguments after "analizator"
     writes: str | None = None  # file the job creates, if any
     env: dict[str, str] = field(default_factory=dict, repr=False, compare=False)  # secrets: never logged
+    scan_target: Target | None = field(default=None, repr=False, compare=False)
 
     def argv(self) -> list[str]:
         return [sys.executable, "-I", "-m", "analizator", *self.args]
@@ -174,6 +175,14 @@ def artifact_job(case: str, ident: int, out: str, examiner: str | None = None) -
     return Job("Export JSON", ("export-artifact", *_case(case, examiner), str(ident), "--out", out), writes=out)
 
 
+
+def live_review_job(case: str, examiner: str) -> Job:
+    return Job("Save scan review", ("apply-live-review", *_case(case, examiner)))
+
+
+def marked_export_job(case: str, examiner: str, out: str) -> Job:
+    return Job("Export marked artifacts", ("export-marked", *_case(case, examiner), "--out", out), writes=out)
+
 def scan_job(case: str, target: Target, disabled: list[str], examiner: str | None = None,
              hashdb: str | None = None, yara: str | None = None, tz: str | None = None,
              clamav: str | None = None, *, rescan: bool = False, clamav_preflight: str | None = None,
@@ -200,7 +209,7 @@ def scan_job(case: str, target: Target, disabled: list[str], examiner: str | Non
     if rescan:
         args.append("--rescan")
     title = "Rescan" if rescan else "Scan"
-    return Job(f"{title} {Path(target.image).name}", tuple(args), env=target.env())
+    return Job(f"{title} {Path(target.image).name}", tuple(args), env=target.env(), scan_target=target)
 
 
 def memory_scan_job(case: str, dump: str, examiner: str | None = None, yara: str | None = None,

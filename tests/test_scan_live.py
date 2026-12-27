@@ -58,11 +58,14 @@ def test_parallel_preview_precedes_ordered_results():
 
 @pytest.mark.parametrize(("cancel", "preliminary"), [(False, False), (True, False), (False, True)])
 def test_gui_displays_cli_hit_while_checkpoint_still_pending(qtbot, monkeypatch, tmp_path, cancel, preliminary):
+    from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QMessageBox, QTableView
 
     from analizator import commands_fs
     from analizator.gui import jobs, runner
     from analizator.gui.app import MainWindow
+    from analizator.gui.live_review_dialog import LiveReviewDialog
+    from analizator.live_review import FOR_EXPORT, IMPORTANT, list_reviews
 
     monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
     image, gate = tmp_path / "source.dd", tmp_path / "resume"
@@ -133,6 +136,26 @@ raise SystemExit(main(sys.argv[2:]))
         assert alerts.model().rowCount() == 1
         assert not win.live_hits.panels[0].isHidden()
         assert not win.scan_status.show_btn.isHidden()
+        opened = []
+
+        def show_review(self):
+            opened.append(self)
+            assert self.fields is not None
+            self.body.setPlainText("Sprawdzić skrót")
+            self.important.setChecked(True)
+            self.for_export.setChecked(True)
+            QTimer.singleShot(0, self.save.click)
+            return dialog_show(self)
+
+        dialog_show = LiveReviewDialog.show
+        monkeypatch.setattr(LiveReviewDialog, "show", show_review)
+        pane = win.live_hits.panels[0].findChild(QTableView)
+        pane.doubleClicked.emit(win.live_hits.model.index(0, 0))
+        assert opened
+        qtbot.waitUntil(lambda: len(list_reviews(case)) == 1)
+        assert win.live_hits.model.rows[0]["review"]
+        assert not win.case.annotations(), "the draft is not attached until its artifact exists"
+
         if cancel:
             bg.cancel()
         else:
@@ -143,6 +166,16 @@ raise SystemExit(main(sys.argv[2:]))
         assert len(win.artifacts.all_rows) == (0 if cancel else 2)
         assert len(win.ct.alerts.all_rows) == (0 if cancel else 1)
         assert not any("spoof" in line for line in bg.output)
+        if cancel:
+            assert len(list_reviews(case)) == 1 and not win.case.annotations()
+        else:
+            assert not list_reviews(case)
+            saved = next(r for r in win.artifacts.all_rows if "spoof" in r["path"])
+            assert set(saved["tags"].split(", ")) == {IMPORTANT, FOR_EXPORT}
+            by_target = win.case.tags_by_target()
+            assert list(by_target) == [("artifact", str(saved["id"]))]
+            assert any(row["text"] == "Sprawdzić skrót" for row in win.case.annotations())
+
     finally:
         if bg.running:
             bg.cancel()

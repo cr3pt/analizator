@@ -27,7 +27,7 @@ def cmd_records(a: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def apply_rules(case: Any, pack: Any, root: str, *, on_hit: Callable[[Artifact], None] | None = None) -> dict[str, Any]:
+def apply_rules(case: Any, pack: Any, root: str, *, on_hit: Callable[[Artifact], Artifact] | None = None) -> dict[str, Any]:
     from analizator.detect.evtx_rules import SKIP_SCHEMA_VERSION
 
     digest = hashlib.sha256("".join(sorted(pack.fingerprints)).encode()).hexdigest()
