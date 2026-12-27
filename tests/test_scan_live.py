@@ -150,7 +150,7 @@ raise SystemExit(main(sys.argv[2:]))
         dialog_show = LiveReviewDialog.show
         monkeypatch.setattr(LiveReviewDialog, "show", show_review)
         pane = win.live_hits.panels[0].findChild(QTableView)
-        pane.doubleClicked.emit(win.live_hits.model.index(0, 0))
+        pane.doubleClicked.emit(pane.model().index(0, 0))
         assert opened
         qtbot.waitUntil(lambda: len(list_reviews(case)) == 1)
         assert win.live_hits.model.rows[0]["review"]

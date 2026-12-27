@@ -17,6 +17,7 @@ from PySide6.QtCore import (
     QPoint,
     Qt,
     QTimer,
+    Signal,
 )
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
@@ -36,6 +37,7 @@ from analizator.gui.casedata import matches
 from analizator.gui.cell_dialog import CellDialog
 from analizator.gui.column_filter import ColumnFilters, sort_rows
 from analizator.gui.filter_popup import FilterPopup, evidence_tooltip
+from analizator.gui.finding_scope import FindingScope
 from analizator.gui.i18n import tr
 from analizator.gui.inspect_tools import enable_copy
 
@@ -105,9 +107,12 @@ class RowsModel(QAbstractTableModel):
 
 
 class FilterTable(QWidget):
+    rows_set = Signal()
+
     def __init__(self, columns: Sequence[tuple[str, str]], parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.all_rows: list[dict[str, Any]] = []
+        self.finding_scope = FindingScope()
         self.predicate: Callable[[dict[str, Any]], bool] | None = None  # extra filter, e.g. time range
         self.sort_by: dict[str, str] = {"time": "ts_ns"}  # column -> raw value it sorts by
         self.opener: Callable[[dict[str, Any], str], None] | None = None  # double click; None = text window
@@ -189,12 +194,17 @@ class FilterTable(QWidget):
     def set_rows(self, rows: list[dict[str, Any]]) -> None:
         self.all_rows = rows
         self.apply()
+        self.rows_set.emit()
 
     def base_rows(self) -> list[dict[str, Any]]:
         """Rows passing the text and extra filters, before the column filters."""
         keys = [k for k, _ in self.model.columns]
         text = self.filter.text()
-        shown = [r for r in self.all_rows if matches(r, text, keys)] if text.strip() else self.all_rows
+        shown = self.all_rows
+        if self.finding_scope.metadata():
+            shown = [r for r in shown if self.finding_scope.accepts(r)]
+        if text.strip():
+            shown = [r for r in shown if matches(r, text, keys)]
         if self.predicate is not None:
             shown = [r for r in shown if self.predicate(r)]
         return shown
