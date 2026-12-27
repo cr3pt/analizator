@@ -7,6 +7,8 @@ from typing import Any
 from PySide6.QtCore import QProcess, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QHeaderView,
@@ -22,12 +24,12 @@ from analizator.gui import runner
 from analizator.gui.case_panel import label
 from analizator.gui.dialogs import message, pick_open
 from analizator.gui.i18n import tr
-from analizator.gui.jobs import Job
+from analizator.gui.jobs import Job, Target
 
 _MAX_RESULT = 8 * 1024 * 1024
 _MAX_ENTRIES = 1000
 _MAX_SELECTION = 32
-_TITLE = "Inspect PDFs in an archive..."
+_ENGINES = {"yara": "YARA", "clamav": "ClamAV"}
 _STATUS = {
     "ready": "Available for inspection",
     "encrypted": "Encrypted (not supported here)",
@@ -138,7 +140,8 @@ def _plain(text: str) -> QPlainTextEdit:
 
 
 class ArchiveMembers(QDialog):
-    def __init__(self, parent: QWidget, archive: Path, payload: dict[str, Any]) -> None:
+    def __init__(self, parent: QWidget, archive: Path | str, payload: dict[str, Any], *,
+                 offer_engines: bool = False) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Archive members"))
         self.resize(820, 540)
@@ -176,6 +179,13 @@ class ArchiveMembers(QDialog):
             box.addWidget(area)
         if not any(row["status"] == "ready" for row in self.rows):
             box.addWidget(label(tr("No archive entries are available for inspection.")))
+        self.engines: dict[str, QCheckBox] = {}
+        if offer_engines:
+            box.addWidget(label(tr("In-image archive limit: 128 MiB.")))
+            box.addWidget(label(tr("Optional scanners (installed rules only, no download):")))
+            for key, name in _ENGINES.items():
+                option = self.engines[key] = QCheckBox(name)
+                box.addWidget(option)
         box.addWidget(self.selection)
         box.addWidget(self.buttons)
         self.table.itemChanged.connect(self._selection_changed)
@@ -185,10 +195,33 @@ class ArchiveMembers(QDialog):
         return [row["index"] for i, row in enumerate(self.rows)
                 if row["status"] == "ready" and self.table.item(i, 0).checkState() == Qt.CheckState.Checked]
 
+    def engine_args(self) -> tuple[str, ...]:
+        return tuple(f"--{engine}" for engine, option in self.engines.items() if option.isChecked())
+
     def _selection_changed(self) -> None:
         count = len(self.selected())
         self.selection.setText(tr("Selected: {count} / {limit}").format(count=count, limit=_MAX_SELECTION))
         self.inspect.setEnabled(0 < count <= _MAX_SELECTION)
+
+
+def _engine_lines(value: object) -> list[str]:
+    if not isinstance(value, dict):
+        return []
+    lines = []
+    statuses = {"complete": "Completed", "unavailable": "Scanner unavailable", "failed": "Scanner failed",
+                "partial": "Partial scan", "skipped": "Skipped", "not_run": "Not run"}
+    for key, name in _ENGINES.items():
+        state = value.get(key)
+        status = state.get("status") if isinstance(state, dict) else state
+        if isinstance(status, str):
+            readable = tr(statuses[status]) if status in statuses else _text(status, 120)
+            checked = state.get("checked") if isinstance(state, dict) else None
+            coverage = tr("{n} checked").format(n=checked) if type(checked) is int and checked >= 0 else ""
+            lines.append(f"{name}: {readable}" + (f" · {coverage}" if coverage else ""))
+        if isinstance(state, dict):
+            lines.extend(_lines(state.get("indicators")))
+            lines.extend(_lines(state.get("warnings")))
+    return lines
 
 
 def _report(payload: dict[str, Any], requested: list[int]) -> str:
@@ -198,6 +231,9 @@ def _report(payload: dict[str, Any], requested: list[int]) -> str:
     requested_indices = set(requested)
     seen: set[int] = set()
     lines = [f"{tr('Archive SHA-256')}: {payload['archive_sha256']}"]
+    engines = _engine_lines(payload.get("engines"))
+    if engines:
+        lines.extend(("", f"{tr('Optional scanners')}:", *engines))
     warnings = _lines(payload.get("warnings"))
     if warnings:
         lines.extend(("", f"{tr('Warnings')}:", *warnings))
@@ -219,6 +255,9 @@ def _report(payload: dict[str, Any], requested: list[int]) -> str:
         indicators = _lines(result.get("indicators"))
         if indicators:
             lines.extend((f"{tr('Indicators')}:", *indicators))
+        engines = _engine_lines(result.get("engines"))
+        if engines:
+            lines.extend((f"{tr('Optional scanners')}:", *engines))
         warnings = _lines(result.get("warnings"))
         if warnings:
             lines.extend((f"{tr('Warnings')}:", *warnings))
@@ -231,6 +270,8 @@ def _show_report(parent: QWidget, report: str) -> None:
     dialog.resize(780, 560)
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
     buttons.rejected.connect(dialog.reject)
+    copy = buttons.addButton(tr("Copy report"), QDialogButtonBox.ButtonRole.ActionRole)
+    copy.clicked.connect(lambda: QApplication.clipboard().setText(report))
     box = QVBoxLayout(dialog)
     box.addWidget(label(tr("Static indicators are clues, not a safety verdict. PDFs were not opened.")))
     box.addWidget(_plain(report), 1)
@@ -246,10 +287,32 @@ def inspect(parent: QWidget) -> None:
     if not path:
         return
     archive = Path(path).absolute()
-    args = ("archive-pdf", str(archive))
+    _inspect(parent, archive, ("archive-pdf", str(archive)))
+
+
+def inspect_image(parent: QWidget, target: Target, path: str) -> None:
+    if not path.startswith("/") or "\0" in path:
+        message(parent, tr("Open an image and select an archive in its file tree."))
+        return
+    args = ("archive-pdf-image", *target.args(), "--path", path)
+    source = [Path(target.image).name]
+    if target.partition is not None:
+        source.append(f"{tr('Partition')} {target.partition}")
+    if target.volume:
+        source.append(f"APFS {target.volume}")
+    if target.snapshot is not None:
+        source.append(target.snapshot)
+    if target.shadow is not None:
+        source.append(f"VSS {target.shadow}")
+    source.append(path)
+    _inspect(parent, " · ".join(source), args, env=target.env(), offer_engines=True)
+
+
+def _inspect(parent: QWidget, archive: Path | str, args: tuple[str, ...], *,
+             env: dict[str, str] | None = None, offer_engines: bool = False) -> None:
     error = tr("Archive inspection failed. Check ZIP/TAR format, read access and worker sandbox.")
     malformed = tr("The archive inspection tool returned an invalid result.")
-    code, raw = _run_job(parent, Job(tr("Listing archive entries…"), (*args, "--list")))
+    code, raw = _run_job(parent, Job(tr("Listing archive entries…"), (*args, "--list"), env=env or {}))
     if code != 0:
         if code != runner.CANCELLED:
             message(parent, error)
@@ -259,9 +322,10 @@ def inspect(parent: QWidget) -> None:
     except (ValueError, RecursionError):
         message(parent, malformed)
         return
-    members = ArchiveMembers(parent, archive, inventory)
+    members = ArchiveMembers(parent, archive, inventory, offer_engines=offer_engines)
     try:
         selected = members.selected() if members.exec() else []
+        engine_args = members.engine_args()
     finally:
         members.deleteLater()
     if not 0 < len(selected) <= _MAX_SELECTION:
@@ -269,7 +333,8 @@ def inspect(parent: QWidget) -> None:
     expected = inventory["archive_sha256"]
     selection_args = tuple(arg for index in selected for arg in ("--member", str(index)))
     code, raw = _run_job(parent, Job(tr("Inspecting selected PDF entries…"),
-                                   (*args, *selection_args, "--expect-sha256", expected)))
+                                   (*args, *selection_args, "--expect-sha256", expected, *engine_args),
+                                   env=env or {}))
     if code != 0:
         if code != runner.CANCELLED:
             message(parent, tr("Inspection failed or the archive changed. Open the archive list again."))
@@ -282,4 +347,4 @@ def inspect(parent: QWidget) -> None:
     except (ValueError, RecursionError):
         message(parent, malformed)
         return
-    _show_report(parent, report)
+    _show_report(parent, f"{tr('Source')}: {_text(str(archive))}\n{report}")

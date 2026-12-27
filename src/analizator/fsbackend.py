@@ -357,6 +357,20 @@ class WorkerFs:
             raise WorkerFailed(message)
         return errors
 
+    def inspect_archive_pdf(self, path: str, options: dict[str, Any], sink: ArtifactSink, *,
+                            yara: bytes | None = None, clamav: dict[str, Any] | None = None) -> list[str]:
+        from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs
+        from analizator.detect.yara_scan import RULES_FILE
+
+        if not self._sandbox:
+            raise ValueError("archive PDF inspection requires the filesystem worker sandbox")
+        limits = Limits(memory_bytes=CLAMAV_MEMORY if clamav else 1 << 30,
+                        cpu_seconds=60, wall_seconds=120,
+                        max_artifacts=1020, max_file_bytes=TEMP_BYTES if clamav else 0)
+        return self._run({"op": "archive_pdf", "path": path, "archive_pdf": options, "clamav": clamav},
+                         on_artifact=sink, limits=limits, files={RULES_FILE: yara} if yara is not None else None,
+                         read_dirs=read_dirs(clamav) if clamav is not None else ())
+
     def apfs_volumes(self) -> list[dict[str, Any]]:
         """APFS volumes of the container with their snapshots (T-010d1)."""
         out: list[dict[str, Any]] = []
