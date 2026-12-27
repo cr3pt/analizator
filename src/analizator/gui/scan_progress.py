@@ -4,8 +4,8 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QHideEvent, QShowEvent
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QHideEvent, QIcon, QPalette, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -40,6 +40,23 @@ _STATE_LABELS = {
     "interrupted": ("!", "Interrupted"),
     "not_run": ("○", "Not run"),
 }
+# Foregrounds retain at least 4.5:1 on both normal and alternate theme backgrounds.
+_STATE_COLORS = {
+    "active": ("#166534", "#86efac"),
+    "done": ("#1e40af", "#93c5fd"),
+    "failed": ("#991b1b", "#fca5a5"),
+}
+_SCAN_STATES = {"Running": "active", "done": "done", "failed": "failed"}
+
+
+def _state_color(widget: QWidget, state: str) -> QColor:
+    colors = _STATE_COLORS.get(state)
+    if colors is None:
+        return QColor()
+    dark = widget.palette().color(QPalette.ColorRole.Base).lightness() < 128
+    return QColor(colors[dark])
+
+
 _STAGE_LABELS = {
     "open_source": "Open evidence",
     "hashes": "Hashes and reference database",
@@ -125,7 +142,8 @@ class ScanProgressWindow(QDialog):
         self._history: deque[Scan] = deque(maxlen=MAX_SCANS)
         self._running: dict[int, Scan] = {}
         self._rendered: tuple[Scan, tuple[tuple[int, str], ...]] | None = None
-        self._checklist_rendered: tuple[tuple[str, str], ...] = ()
+        self._checklist_rendered: tuple[tuple[tuple[str, str], ...], bool] | None = None
+        self._status_icons: dict[str, QIcon] = {}
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels([tr("Scan"), tr("Status"), tr("Elapsed")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -201,6 +219,25 @@ class ScanProgressWindow(QDialog):
         self._timer.stop()
         super().hideEvent(event)
 
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "_timer"):
+            self._status_icons.clear()
+            self._checklist_rendered = None
+            if self.isVisible() and self.table.rowCount() == len(self._history):
+                self._refresh()
+
+    def _show_scan_status(self, item: QTableWidgetItem, status: str) -> None:
+        item.setText(tr(status))
+        # Keep Qt's normal selected/unselected text colors in the selectable history table.
+        state = _SCAN_STATES.get(status, "")
+        if state not in self._status_icons:
+            color = _state_color(self, state)
+            pixmap = QPixmap(8, 8)
+            pixmap.fill(color if color.isValid() else Qt.GlobalColor.transparent)
+            self._status_icons[state] = QIcon(pixmap)
+        item.setIcon(self._status_icons[state])
+
     def _sync(self, *, select_new: bool = False) -> None:
         item = self.table.item(self.table.currentRow(), 0)
         selected = item.data(Qt.ItemDataRole.UserRole) if item is not None and not select_new else None
@@ -212,7 +249,9 @@ class ScanProgressWindow(QDialog):
                 title = QTableWidgetItem(tr(scan.title))
                 title.setData(Qt.ItemDataRole.UserRole, id(scan))
                 self.table.setItem(row, 0, title)
-                self.table.setItem(row, 1, QTableWidgetItem(tr(scan.status)))
+                status = QTableWidgetItem()
+                self._show_scan_status(status, scan.status)
+                self.table.setItem(row, 1, status)
                 self.table.setItem(row, 2, QTableWidgetItem(elapsed(scan.seconds())))
                 if id(scan) == selected:
                     preferred = row
@@ -224,7 +263,7 @@ class ScanProgressWindow(QDialog):
 
     def _refresh(self) -> None:
         for row, scan in enumerate(self._history):
-            self.table.item(row, 1).setText(tr(scan.status))
+            self._show_scan_status(self.table.item(row, 1), scan.status)
             self.table.item(row, 2).setText(elapsed(scan.seconds()))
         self._details()
 
@@ -247,7 +286,7 @@ class ScanProgressWindow(QDialog):
         self.summary.setText(headline)
         self.bar.setVisible(active)
         self.metrics.setText(metrics if active else "")
-        self._show_checklist(scan.checklist_rows())
+        self._show_checklist(scan.checklist_rows(), failed=scan.status == "failed")
         snapshot = tuple(scan.stages)
         changed_scan = self._rendered is None or self._rendered[0] is not scan
         if changed_scan or (self._rendered is not None and self._rendered[1] != snapshot):
@@ -257,12 +296,13 @@ class ScanProgressWindow(QDialog):
             scroll.setValue(scroll.maximum() if follow else position)
             self._rendered = scan, snapshot
 
-    def _show_checklist(self, rows: tuple[tuple[str, str], ...]) -> None:
+    def _show_checklist(self, rows: tuple[tuple[str, str], ...], *, failed: bool) -> None:
         self.checklist.setVisible(bool(rows))
         self.checklist_title.setVisible(bool(rows))
-        if self._checklist_rendered == rows:
+        snapshot = rows, failed
+        if self._checklist_rendered == snapshot:
             return
-        self._checklist_rendered = rows
+        self._checklist_rendered = snapshot
         self.checklist_title.setText(tr("Completed stages: {} / {}").format(
             sum(state == "done" for _, state in rows), len(rows)))
         scroll = self.checklist.verticalScrollBar()
@@ -273,5 +313,8 @@ class ScanProgressWindow(QDialog):
                 self.checklist.addItem("")
         for i, (name, state) in enumerate(rows):
             mark, status = _STATE_LABELS[state]
-            self.checklist.item(i).setText(f"{mark}  {_stage_label(name)} · {tr(status)}")
+            item = self.checklist.item(i)
+            item.setText(f"{mark}  {_stage_label(name)} · {tr(status)}")
+            color = _state_color(self, "failed" if failed and state == "interrupted" else state)
+            item.setForeground(QBrush(color) if color.isValid() else QBrush())
         scroll.setValue(position)

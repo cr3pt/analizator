@@ -11,6 +11,7 @@ from analizator.contracts.types import Artifact
 from analizator.imageio.archive import archive_format
 from analizator.unpack.members import FORMATS, iter_members
 from analizator.unpack.pdf_inspect import _entries
+from analizator.vm import archive_scope
 from analizator.vm import protocol as p
 from analizator.worker.client import Channel
 
@@ -26,7 +27,7 @@ PDF_LIMIT = 32 << 20
 
 
 def sample_format(data: bytes) -> str:
-    fmt = archive_format(data[:512])
+    fmt = archive_scope.identify(data[:512]) or archive_format(data[:512])
     if fmt in p.FORMATS:
         return fmt
     for magic, name in ((b"%PDF-", "pdf"), (b"MZ", "pe"), (b"\x7fELF", "elf")):
@@ -35,15 +36,33 @@ def sample_format(data: bytes) -> str:
     return "other"
 
 
-def _members(source, fmt):
+def _members(source, fmt, blob):
     if fmt in ("zip", "tar"):
         yield from _entries(source, fmt)
     else:
-        for member in iter_members(source, fmt):
-            yield member.name or "data", member.size, "ready", lambda member=member: member
+        if fmt == "arj":
+            from analizator.worker.tasks.vm_arj import arj_members
+
+            members = arj_members(blob)
+        else:
+            members = iter_members(source, fmt)
+        for member in members:
+            if member.name is None and fmt == "gzip":
+                member.name = _gzip_name(blob)
+            yield member.name or "data", member.size, "skipped" if member.skip else "ready", lambda member=member: member
 
 
-def analyse(data, engine, scanner=None):
+def _gzip_name(blob: bytes) -> str | None:
+    if len(blob) < 10 or not blob[3] & 8:
+        return None
+    start = 10
+    if blob[3] & 4:
+        start = 12 + int.from_bytes(blob[10:12], "little")
+    end = blob.find(b"\0", start, start + 1024)
+    return blob[start:end].decode("latin-1") if end > start else None
+
+
+def analyse(data, engine, scanner=None, *, documents=False):
     findings: list[str] = []
     fmt = sample_format(data)
     expanded = entries = checked = 0
@@ -61,6 +80,18 @@ def analyse(data, engine, scanner=None):
         kind = sample_format(blob)
         if engine == "static":
             checked += 1
+            if documents and depth and kind not in ("pdf", "pe", "elf"):
+                from analizator.worker.tasks.vm_documents import inspect_document
+
+                if document := inspect_document(blob, name):
+                    label, indicators, incomplete = document
+                    partial |= incomplete
+                    summary = "; ".join(indicators[:6]) if indicators else "no selected indicators"
+                    if len(indicators) > 6 or len(summary) > 90:
+                        summary = summary[:87] + "..."
+                        partial = True
+                    add(f"{name}: {label} — {summary}")
+                    return
             if kind == "pdf":
                 from analizator.preview.pdf import inspect_structure
                 if len(blob) > PDF_LIMIT:
@@ -81,12 +112,12 @@ def analyse(data, engine, scanner=None):
         # ClamAV scans the outer container using its own archive handlers.
         if engine == "clamav":
             return
-        if kind in FORMATS:
+        if kind in FORMATS or (kind == "arj" and documents):
             if depth >= 2:
                 partial = True
                 return
             try:
-                with io.BytesIO(blob) as source, closing(_members(source, kind)) as members:
+                with io.BytesIO(blob) as source, closing(_members(source, kind, blob)) as members:
                     for member_name, size, state, open_member in members:
                         if entries == MAX_ENTRIES:
                             partial = True
@@ -96,6 +127,8 @@ def analyse(data, engine, scanner=None):
                                 or (size is not None and not 0 <= size <= MAX_MEMBER)
                                 or expanded + (size or 0) > MAX_EXPANDED):
                             partial = True
+                            if documents and state == "skipped" and kind == "arj":
+                                add(f"#{entries} {str(member_name)[-72:]}: ARJ member skipped (compression, encryption or invalid data)")
                             continue
                         cap = min(MAX_MEMBER, MAX_EXPANDED - expanded)
                         item = open_member()
@@ -114,7 +147,7 @@ def analyse(data, engine, scanner=None):
             except (OSError, EOFError, ValueError, RuntimeError, tarfile.TarError,
                     zipfile.BadZipFile, AESBadZipFile, zlib.error):
                 partial = True
-        elif archive_format(blob[:512]) is not None:
+        elif archive_format(blob[:512]) is not None or kind == "arj":
             partial = True  # additional archive formats are left to ClamAV
 
     visit(data, "sample", 0)
@@ -123,7 +156,8 @@ def analyse(data, engine, scanner=None):
 
 
 def main(inp: BinaryIO, out: BinaryIO, params: Any = None) -> int:
-    if (type(params) is not dict or set(params) != {"size", "engine", "clamav"}
+    if (type(params) is not dict or set(params) != {"size", "engine", "clamav", "documents"}
+            or type(params["documents"]) is not bool
             or type(size := params["size"]) is not int or not 0 < size <= p.MAX_SAMPLE
             or (engine := params["engine"]) not in p.ENGINES
             or (engine == "clamav") != (params["clamav"] is not None)):
@@ -132,7 +166,7 @@ def main(inp: BinaryIO, out: BinaryIO, params: Any = None) -> int:
     channel.hello(__name__, __version__)
     data = b"".join(channel.read(offset, min(1 << 20, size - offset))
                     for offset in range(0, size, 1 << 20))
-    if len(data) != size:
+    if len(data) != size or (params["documents"] and not archive_scope.identify(data[:512])):
         return 2
     if engine == "static":
         context = nullcontext()
@@ -140,7 +174,7 @@ def main(inp: BinaryIO, out: BinaryIO, params: Any = None) -> int:
         from analizator.worker.tasks.archive_pdf_engine import archive_pdf_engine
         context = archive_pdf_engine(engine, params["clamav"], generic_sample=True)
     with context as scanner:
-        row = analyse(data, engine, scanner)
+        row = analyse(data, engine, scanner, documents=params["documents"])
     channel.artifact(Artifact(__name__, engine, "", None, row))
     channel.done()
     return 0

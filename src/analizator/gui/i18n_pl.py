@@ -402,6 +402,12 @@ PL: dict[str, str] = {
     "Rescan memory dump...": "Skanuj zrzut pamięci od początku...",
     "RESCAN_CONFIRM": "Rozpocząć skan od początku dla {path}? Program wyzeruje postęp dla tych ustawień. "
                       "Poprzednie wyniki pozostaną w sprawie i mogą się powtórzyć.",
+    "VM: not configured": "VM: nieskonfigurowana",
+    "VM: unavailable": "VM: niedostępna",
+    "VM: ready ({backend})": "VM: gotowa ({backend})",
+    "Prepare the isolated VM first: {command}": "Najpierw skonfiguruj izolowaną VM: {command}",
+    "VM setup: {command}": "Konfiguracja VM: {command}",
+    "Inspect documents in this archive in VM…": "Sprawdź dokumenty i skrypty w tym archiwum (VM)…",
     "Inspect PDFs in this archive…": "Sprawdź PDF-y w tym archiwum…",
     "Open an image and select an archive in its file tree.":
         "Otwórz obraz i wybierz archiwum w drzewie plików.",

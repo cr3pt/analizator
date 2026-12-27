@@ -6,14 +6,16 @@ import time
 import pytest
 
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
-from PySide6.QtCore import QCoreApplication, QTimer
+from PySide6.QtCore import QCoreApplication, Qt, QTimer
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QPlainTextEdit
 
 from analizator import commands_fs
-from analizator.gui import jobs, runner
+from analizator.gui import jobs, runner, theme
 from analizator.gui.app import MainWindow
 from analizator.gui.background import BackgroundJob
 from tests.test_gui_flow import FakeFs
+from tests.test_gui_theme import _contrast
 
 
 @pytest.fixture(scope="module")
@@ -140,7 +142,10 @@ def test_scan_status_opens_warnings_for_last_scan_only(qapp, monkeypatch, tmp_pa
 def test_failed_disk_scan_keeps_details_after_popup(qapp, monkeypatch, tmp_path):
     class Failure(jobs.Job):
         def argv(self):
-            return [sys.executable, "-c", "raise SystemExit('error: scan could not open the volume')"]
+            return [sys.executable, "-c",
+                    "import os; prefix=os.environ['ANALIZATOR_SCAN_CHECKLIST']; "
+                    '''print(prefix+'{"rows":[["open_source","active"]]}', flush=True); '''
+                    "raise SystemExit('error: scan could not open the volume')"]
 
     win = MainWindow()
     popups = []
@@ -162,6 +167,14 @@ def test_failed_disk_scan_keeps_details_after_popup(qapp, monkeypatch, tmp_path)
         assert win.scan_status.errors_btn.isVisibleTo(win)
         win.scan_status.errors_btn.click()
         assert details == ["error: scan could not open the volume"]
+        win.show_scan_progress()
+        dialog = win.scan_progress
+        status = dialog.table.item(0, 1)
+        assert status.text() == "failed"
+        icon = status.icon().pixmap(8, 8).toImage().pixelColor(4, 4)
+        stage = dialog.checklist.item(0)
+        assert stage.text() == "!  Open evidence · Interrupted"
+        assert stage.foreground().color() == icon and icon.red() > icon.blue()
     finally:
         win.close()
 
@@ -221,7 +234,8 @@ def test_scan_progress_window_can_close_and_reopen_while_scan_runs(qapp, noindex
         win.close()
 
 
-def test_checklist_marks_only_completed_steps_and_survives_window_close(qapp, noindex_dir):
+@pytest.mark.parametrize("dark", [False, True])
+def test_checklist_marks_only_completed_steps_and_survives_window_close(qapp, noindex_dir, dark):
     class StageJob(jobs.Job):
         def argv(self):
             return [
@@ -237,6 +251,7 @@ def test_checklist_marks_only_completed_steps_and_survives_window_close(qapp, no
         assert win.new_case(str(noindex_dir))
         win.run_background(StageJob("Scan example.dd", ("scan",)))
         dialog = win.scan_progress
+        dialog.setPalette(theme.palette(dark))
         win.show_scan_progress()
         deadline = time.monotonic() + 8
         while not dialog._history[0].checklist and time.monotonic() < deadline:
@@ -244,6 +259,18 @@ def test_checklist_marks_only_completed_steps_and_survives_window_close(qapp, no
             time.sleep(0.01)
         dialog._refresh()
         assert [dialog.checklist.item(i).text()[0] for i in range(dialog.checklist.count())] == ["✓", "▶", "○"]
+        completed, active, waiting = (dialog.checklist.item(i).foreground() for i in range(3))
+        assert completed.color().blue() > completed.color().green()
+        assert active.color().green() > active.color().blue()
+        assert waiting.style() == Qt.BrushStyle.NoBrush
+        pal = dialog.checklist.palette()
+        for brush in (completed, active):
+            for role in (QPalette.ColorRole.Base, QPalette.ColorRole.AlternateBase):
+                assert _contrast(brush.color(), pal.color(role)) >= 4.5
+        dialog.setPalette(theme.palette(not dark))
+        QCoreApplication.processEvents()
+        assert dialog.checklist.item(0).foreground().color() != completed.color()
+
         dialog.close()
         assert win.scan_job.running
         win.scan_job.cancel()
@@ -251,5 +278,6 @@ def test_checklist_marks_only_completed_steps_and_survives_window_close(qapp, no
         win.show_scan_progress()
         assert [dialog.checklist.item(i).text()[0] for i in range(dialog.checklist.count())] == ["✓", "!", "○"]
         assert "Not run" in dialog.checklist.item(2).text()
+        assert dialog.checklist.item(1).foreground().style() == Qt.BrushStyle.NoBrush
     finally:
         win.close()

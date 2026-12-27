@@ -8,9 +8,10 @@ from typing import BinaryIO
 MAX_SAMPLE = 128 << 20
 MAX_REPLY = 64 << 10
 DIGEST = re.compile(r"[0-9a-f]{64}")
+SAMPLE_TAGS = (b"SAMP", b"ADOC")
 ENGINES = ("static", "yara", "clamav")
 STATES = ("complete", "partial", "failed", "unavailable")
-FORMATS = ("zip", "tar", "7z", "rar", "gzip", "bzip2", "xz", "zstd", "lz4", "pdf", "pe", "elf", "other")
+FORMATS = ("zip", "tar", "7z", "rar", "arj", "gzip", "bzip2", "xz", "zstd", "lz4", "pdf", "pe", "elf", "other")
 
 # Only this constant is allowed to return detailed engine startup diagnostics.
 # Normal evidence reports never include subprocess exceptions or stderr.
@@ -33,11 +34,15 @@ def header(magic: bytes, size: int) -> bytes:
     return struct.pack(">4sI", magic, size)
 
 
-def read_frame(stream: BinaryIO, magic: bytes, cap: int) -> bytes:
+def read_tagged_frame(stream: BinaryIO, allowed: tuple[bytes, ...], cap: int) -> tuple[bytes, bytes]:
     tag, size = struct.unpack(">4sI", read_exact(stream, 8))
-    if tag != magic or not 1 <= size <= cap:
+    if tag not in allowed or not 1 <= size <= cap:
         raise ValueError("invalid VM frame")
-    return read_exact(stream, size)
+    return tag, read_exact(stream, size)
+
+
+def read_frame(stream: BinaryIO, magic: bytes, cap: int) -> bytes:
+    return read_tagged_frame(stream, (magic,), cap)[1]
 
 
 def _unique(items):

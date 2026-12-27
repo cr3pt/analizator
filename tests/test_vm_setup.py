@@ -16,7 +16,8 @@ def test_lock_uses_hashes_and_requires_all_guest_packages():
     make = runpy.run_path(str(VM / "locked-guest-deps.py"))["requirements"]
     lock = tomllib.loads((VM.parents[1] / "uv.lock").read_text())
     output = make(lock)
-    assert len(output.splitlines()) == 4 and all("--hash=sha256:" in line for line in output.splitlines())
+    assert len(output.splitlines()) == 5 and all("--hash=sha256:" in line for line in output.splitlines())
+    assert "olefile==0.47 --hash=sha256:" in output
     with pytest.raises(ValueError, match="incomplete"):
         make({"package": []})
 

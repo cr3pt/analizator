@@ -4,7 +4,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-REQUIRED = {"psutil", "pyzipper", "pycryptodomex", "yara-x"}
+REQUIRED = {"olefile", "psutil", "pyzipper", "pycryptodomex", "yara-x"}
 
 
 def requirements(lock, arch="arm64"):
