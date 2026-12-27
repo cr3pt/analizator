@@ -17,7 +17,8 @@ def _label(value: str) -> str:
 
 
 @contextmanager
-def archive_pdf_engine(mode: str, clamav: dict[str, Any] | None = None) -> Iterator[PdfScanner]:
+def archive_pdf_engine(mode: str, clamav: dict[str, Any] | None = None,
+                       *, generic_sample: bool = False) -> Iterator[PdfScanner]:
     """Reuse one engine per pass. The member never becomes a filesystem path.
 
     Empty results with no warnings mean the engine reported no matches, not
@@ -28,7 +29,7 @@ def archive_pdf_engine(mode: str, clamav: dict[str, Any] | None = None) -> Itera
             raise ValueError("ClamAV configuration is not valid for YARA")
         yield _yara_scanner()
     elif mode == "clamav":
-        with _clamav_scanner(clamav) as scan:
+        with _clamav_scanner(clamav, "sample" if generic_sample else "archive-member.pdf") as scan:
             yield scan
     else:
         raise ValueError("unknown archive PDF engine")
@@ -66,7 +67,7 @@ def _yara_scanner() -> PdfScanner:
 
 
 @contextmanager
-def _clamav_scanner(clamav: dict[str, Any] | None) -> Iterator[PdfScanner]:
+def _clamav_scanner(clamav: dict[str, Any] | None, display_name: str) -> Iterator[PdfScanner]:
     from analizator.detect.clamav_lib import Engine
     from analizator.detect.clamav_scan import ENGINE_LIMITS, validate
 
@@ -89,7 +90,7 @@ def _clamav_scanner(clamav: dict[str, Any] | None) -> Iterator[PdfScanner]:
         try:
             # A fixed in-memory display name preserves the PDF suffix but
             # never hands an evidence member name to native code as a path.
-            hit = engine.scan(data, "archive-member.pdf")
+            hit = engine.scan(data, display_name)
         except (OSError, ValueError):
             return [], ["ClamAV could not scan the PDF"]
         if hit and hit.startswith("Heuristics.Limits.Exceeded"):

@@ -1,0 +1,22 @@
+[Unit]
+Description=Analizator offline one-sample guest
+After=dev-hvc0.device
+Requires=dev-hvc0.device
+Conflicts=serial-getty@hvc0.service getty@hvc0.service
+
+[Service]
+Type=oneshot
+User=analizator-vm
+Group=analizator-vm
+SupplementaryGroups=dialout
+Environment=HOME=/var/lib/analizator-vm
+ExecStart=/opt/analizator-vm/bin/python -I -m analizator.vm.guest /dev/hvc0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+TemporaryFileSystem=/tmp:rw,nosuid,nodev,size=512M
+TimeoutStartSec=270
+
+[Install]
+WantedBy=multi-user.target

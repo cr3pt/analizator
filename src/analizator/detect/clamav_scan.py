@@ -69,12 +69,15 @@ def scan_clamav(fs: FileSystem, entries: Iterable[FileEntry], cfg: dict[str, Any
                 errors.append(f"{e.path}: clamav skipped, size {e.size} exceeds {cfg['max_size']}")
                 continue
             try:
-                name = engine.scan(b"".join(file_chunks(fs, e)), e.path.rsplit("/", 1)[-1])
+                data = b"".join(file_chunks(fs, e))
+                name = engine.scan(data, e.path.rsplit("/", 1)[-1])
             except (OSError, ValueError) as exc:
                 errors.append(f"{e.path}: clamav: {exc}")
                 continue
             if name is not None:
+                from hashlib import sha256
+
                 yield Artifact(MODULE, "clamav_match", e.path, e.mtime_ns,
-                               {"signature": name, "severity": severity(name), "size": e.size, **info})
+                               {"signature": name, "severity": severity(name), "size": e.size, "sha256": sha256(data).hexdigest(), **info})
     finally:
         engine.close()

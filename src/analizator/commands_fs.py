@@ -556,7 +556,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
             def store(name: str, *, preview_here: bool = True) -> Callable[[Artifact], None]:
                 def sink(art: Artifact) -> None:
-                    if art.module == "windows.evtx" and art.kind == "evtx_event":
+                    if (art.module, art.kind) in (("windows.evtx", "evtx_event"), ("detect.clamav", "clamav_match")):
                         art = replace(art, data={**art.data, "scan_source": source_id, "scan_origin": scan_origin})
                     if preview_here and preview is not None:
                         art = preview(art)

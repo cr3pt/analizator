@@ -656,3 +656,7 @@ tylko na potrzeby paska postępu. Następna faza czeka na wszystkie grupy,
 a wyniki trafiają do sprawy w dotychczasowej kolejności. Tryb wznowienia
 z zapisanego kursora sygnatur oraz awaryjny odczyt po wyczerpaniu pamięci
 zachowują dotychczasową ścieżkę seryjną.
+
+## Analiza próbek w VM (prototyp)
+
+[Zakres, ograniczenia i procedura testu VM na Apple silicon](VM.md).

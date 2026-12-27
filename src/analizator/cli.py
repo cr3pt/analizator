@@ -25,6 +25,7 @@ from analizator import (
     commands_search,
     commands_sigma,
     commands_unpack,
+    commands_vm,
     commands_windows,
     evidence,
     unlock,
@@ -225,6 +226,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_expose.add_parser(sub, [case, fsp])
     commands_unpack.add_parser(sub, [case])
     commands_archive_pdf.add_parser(sub)
+    commands_vm.add_parser(sub)
     commands_memory.add_parser(sub, case, fsp)
 
     commands_case.add_parsers(sub, case)

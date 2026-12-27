@@ -54,6 +54,7 @@ from analizator.gui import (
     runner,
     theme,
     view_state,
+    vm_scan,
 )
 from analizator.gui.auto_rules import AutoRules
 from analizator.gui.background import BackgroundJob, ScanStatus, on_finish
@@ -140,6 +141,7 @@ class MainWindow(QMainWindow):
         self.files.hashlist_requested.connect(self.hash_list)
         self.files.search_requested.connect(self.search_contents)
         self.files.archive_pdf_requested.connect(self.inspect_image_archive)
+        self.files.vm_scan_requested.connect(self.inspect_image_vm)
         self.artifacts = FilterTable(ARTIFACT_COLUMNS)
         self.artifacts.compact(("id", "module", "evtx_record_status", "attack", "tags", "timestamp_utc",
                                 "source_time", "source_time_utc", "source_zone_status"))
@@ -160,6 +162,9 @@ class MainWindow(QMainWindow):
         for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.diagnostic_log, "Log")):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
+        vm_queue = QPushButton("Kolejka VM · ClamAV…")
+        vm_queue.clicked.connect(self.inspect_clamav_queue)
+        self.ct.alerts.toolbar.addWidget(vm_queue)
         for table, alerts in ((self.artifacts, False), (self.ct.alerts, True)):
             interrupted = QPushButton(tr("Interrupted scans…"))
             interrupted.clicked.connect(lambda _checked=False, alerts=alerts: self.show_interrupted(alerts))
@@ -1031,6 +1036,31 @@ class MainWindow(QMainWindow):
         out = pick_save(self, tr("Export JSON"), "JSON (*.json)", f"artifact-{row['id']}.json")
         if out:
             self.run(jobs.artifact_job(str(self.case.dir), row["id"], out, self.examiner))
+
+    def _vm_target(self) -> jobs.Target | None:
+        target = self.target()
+        if (self.session is None or self.session.fs is None or self.files.session is not self.session
+                or target is None or (target.partition is not None
+                                      and self.session.partition_index != target.partition)):
+            self._error("Otwórz właściwy obraz i partycję przed analizą w VM.")
+            return None
+        return target
+
+    def inspect_image_vm(self, path: str) -> None:
+        if target := self._vm_target():
+            self._job_depth += 1
+            try:
+                vm_scan.inspect(self, target, path)
+            finally:
+                self._job_depth -= 1
+
+    def inspect_clamav_queue(self) -> None:
+        if target := self._vm_target():
+            self._job_depth += 1
+            try:
+                vm_scan.queue(self, target, self.artifacts.all_rows)
+            finally:
+                self._job_depth -= 1
 
     def inspect_image_archive(self, path: str) -> None:
         target = self.target()

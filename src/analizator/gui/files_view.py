@@ -57,6 +57,7 @@ class FilesView(QSplitter):
     export_requested = Signal()  # context menu (T-064)
     hashlist_requested = Signal()
     search_requested = Signal(str)
+    vm_scan_requested = Signal(str)
     archive_pdf_requested = Signal(str)  # raw filesystem path, never a display label
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -310,6 +311,12 @@ class FilesView(QSplitter):
                     self.archive_pdf_requested.emit(path)
 
             menu.addAction(tr("Inspect PDFs in this archive…"), inspect_archive)
+
+            def inspect_vm() -> None:
+                if isinstance(path, str) and session is self.session and fs is session.fs:
+                    self.vm_scan_requested.emit(path)
+
+            menu.addAction("Analizuj plik w VM…", inspect_vm)
         try:
             menu.exec(self.tree.viewport().mapToGlobal(pos))
         finally:
