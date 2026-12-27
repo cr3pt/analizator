@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QToolButton,
     QTreeWidget,
@@ -119,10 +120,14 @@ class FilesView(QSplitter):
         self.search_bar = QWidget()
         bar = QHBoxLayout(self.search_bar)
         bar.setContentsMargins(0, 0, 0, 0)
-        self.filters_button = QToolButton()
+        self.filters_button = QPushButton()
         self.filters_button.setCheckable(True)
         self.filters_button.toggled.connect(self._controls_visibility)
         for widget in (self.query, self.mode, go, self.filters_button, export):
+            # Grow shorter controls to the natural height of the tallest control in this row.
+            policy = widget.sizePolicy()
+            policy.setVerticalPolicy(QSizePolicy.Policy.Minimum)
+            widget.setSizePolicy(policy)
             bar.addWidget(widget)
         box.addWidget(self.search_bar)
         self.filter_panel = QWidget()
