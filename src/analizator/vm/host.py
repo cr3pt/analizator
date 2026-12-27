@@ -1,6 +1,7 @@
 """One disposable VM per sample. No non-VM fallback or VM-initiated channel."""
 import os
 import platform
+import re
 import selectors
 import stat
 import struct
@@ -17,17 +18,34 @@ TIMEOUT = 260
 def runtime() -> Path:
     if sys.platform != "darwin" or platform.machine() != "arm64" or os.geteuid() == 0:
         raise ValueError("VM analysis currently requires an unprivileged Apple-silicon macOS host")
-    root = Path.home() / "Library/Application Support/analizator/vm-runtime"
-    # Runtime is explicitly provisioned by the examiner, never supplied by evidence.
-    for name in ("", "analizator-vm-runner", "vmlinuz", "initrd.img", "root.raw"):
+    base = Path.home() / "Library/Application Support/analizator/vm-runtime"
+    # Activating a generation swaps only a small, non-symlink reference.
+    _trusted(base, stat.S_ISDIR)
+    pointer = base / "current"
+    _trusted(pointer, stat.S_ISREG)
+    with pointer.open("rt", encoding="ascii") as stream:
+        generation = stream.read(80).strip()
+    if not re.fullmatch(r"vm-[0-9a-f]{24}", generation):
+        raise ValueError("invalid VM runtime generation")
+    return validate_root(base / generation)
+
+
+def _trusted(path: Path, kind) -> None:
+    try:
+        s = path.lstat()
+    except FileNotFoundError as exc:
+        raise ValueError("VM runtime is not installed; run tools/vm/setup-macos.sh") from exc
+    if not kind(s.st_mode) or s.st_mode & 0o022 or s.st_uid not in (0, os.getuid()):
+        raise ValueError("untrusted VM runtime directory or file")
+
+
+def validate_root(root: Path) -> Path:
+    _trusted(root, stat.S_ISDIR)
+    for name in ("analizator-vm-runner", "vmlinuz", "initrd.img", "root.raw"):
         path = root / name
-        try:
-            s = path.lstat()
-        except FileNotFoundError as exc:
-            raise ValueError("VM runtime is not installed; no sample was analysed") from exc
-        want = stat.S_ISREG if name else stat.S_ISDIR
-        if not want(s.st_mode) or s.st_mode & 0o022 or s.st_uid not in (0, os.getuid()):
-            raise ValueError("untrusted VM runtime directory or file")
+        _trusted(path, stat.S_ISREG)
+        if path.stat().st_size <= 0:
+            raise ValueError("incomplete VM runtime")
     return root
 
 

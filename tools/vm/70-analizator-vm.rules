@@ -1,1 +1,0 @@
-KERNEL=="hvc0", GROUP="dialout", MODE="0660", TAG+="systemd"

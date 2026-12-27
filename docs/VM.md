@@ -1,10 +1,9 @@
 # Analiza w jednorazowej VM (prototyp na Apple silicon)
 
 **Status:** protokół, odczyt próbki, parser, kolejka i interfejs mają testy
-programowe. Natywne budowanie programu Swift i pełny start gościa ARM64
-wymagają próby na Macu. Nie traktuj tego wariantu jako zweryfikowanej ochrony
-przed rzeczywistą złośliwą próbką przed tą próbą. Instalator Analizatora nie
-instaluje ani nie pobiera obrazu gościa automatycznie.
+programowe. Natywna instalacja i pełny start gościa ARM64 wymagają próby na
+Macu. Nie używaj tej wersji jako zweryfikowanej ochrony dla złośliwych próbek
+przed natywną próbą. Budowa gościa jest osobnym krokiem, włączanym jawnie.
 
 ## Pięć etapów
 
@@ -41,36 +40,37 @@ instaluje ani nie pobiera obrazu gościa automatycznie.
    próba pozostaje bez wyniku. Brak gotowej VM ani niespójny plik nie tworzy
    wpisu sugerującego przesłanie próbki.
 
-## Przygotowanie zaufanego środowiska do testu
+## Instalacja od zera
 
-Na Macu z narzędziami deweloperskimi Apple, z katalogu repozytorium:
+Na Macu z Apple silicon potrzebujesz uruchomionego **lokalnego Docker Desktop
+lub domyślnej Colimy**, Buildx, Git, Apple Command Line Tools i co najmniej 12 GiB wolnego miejsca. Docker służy
+**tylko do zbudowania obrazu**, nie dostaje zrzutu dysku ani próbek. Skrypt
+odrzuca zdalny builder. Nie instaluje Dockera i nie prosi o sudo.
+
+Z czystego, zaufanego checkoutu:
 ```sh
-./tools/vm/build-macos.sh
+./install.sh --with-vm --no-rules
 ```
 
-W katalogu `~/Library/Application Support/analizator/vm-runtime` umieść
-trzy pliki z **zaufanego gościa Linux ARM64**, zbudowane wcześniej, nie
-z badanego obrazu: `vmlinuz`, pasujący `initrd.img` oraz `root.raw`.
-To ma być obraz pojedynczego systemu plików z rootem montowanym z
-`/dev/vda`, nie cały dysk z tablicą partycji. Jądro/initramfs potrzebują
-obsługi virtio-blk, virtio-console i systemu plików root. Przekazywane
-pliki oraz katalog nie mogą być dowiązaniami ani zapisywalne dla grupy/innych.
+Jeśli Analizator i uv są już zainstalowane, wystarczy:
+```sh
+./tools/vm/setup-macos.sh
+```
 
-W obrazie wzorcowym przygotuj nieuprzywilejowanego użytkownika
-`analizator-vm` z katalogiem domowym `/var/lib/analizator-vm` i grupę
-o tej samej nazwie. Zainstaluj tę wersję kodu z Pythonem 3.15 w zaufanym
-`/opt/analizator-vm`. Do opcjonalnych silników zainstaluj YARA-X i
-libclamav oraz wstępnie przygotuj bazy jako ten użytkownik (poza sesją z
-dowodem). Dodatkowe kodeki i libarchive zwiększają obsługę formatów.
-`/dev/shm` musi być tmpfs; zapisy potrzebne podczas pracy gościa (`/run`,
-`/tmp`, logi) kieruj do tmpfs, nie na dysk wzorcowy.
+Skrypt sam bierze tylko pliki z zatwierdzonego HEAD, buduje Debian ARM64
+z przypiętego oficjalnego obrazu Pythona 3.15, instaluje jądro i podpisane
+pakiety Debiana, a wybrane koła Pythona sprawdza według hashy z `uv.lock`.
+Kompiluje przypięty YARA Forge Core i pobiera sygnatury przez oficjalny
+FreshClam. Generuje system plików ext4 bez montowania na hoście oraz manifest
+SHA-256 i listy wersji. Pakiety Debiana i sygnatury ClamAV są aktualizowane
+na etapie budowy, więc dwie budowy w różne dni nie muszą dać identycznych bajtów.
 
-Zainstaluj pliki `tools/vm/analizator-vm.service` i
-`tools/vm/70-analizator-vm.rules` odpowiednio w `/etc/systemd/system` i
-`/etc/udev/rules.d` gościa, włącz usługę, wyłącz getty na `hvc0`.
-Port należy do protokołu, nie do konsoli logowania ani komunikatów jądra.
-Nie uruchamiaj usługi na hoście. Gość ma działać bez sieci po rozpoczęciu
-analizy i nie aktualizować wtedy pakietów ani sygnatur.
+Następnie skrypt buduje i podpisuje pomocnika Swift, uruchamia jednorazową VM
+z nieszkodliwym PDF-em i wymaga prawdziwego wyniku od wszystkich trzech silników.
+Dopiero po tym atomowo przełącza aktywną generację. Błąd zachowuje poprzednią
+wersję, jeśli była. Kolejne uruchomienie skryptu odświeża gościa; nie ma pobierania
+baz przy zwykłym skanie. Poprzednie generacje pozostają na dysku, aby nie
+przerywać analiz uruchomionych przed aktualizacją.
 
 Pierwsza próba tylko na znanym nieszkodliwym pliku z obrazu testowego:
 ```sh

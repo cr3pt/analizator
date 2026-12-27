@@ -24,7 +24,7 @@ private final class Runner: NSObject, VZVirtualMachineDelegate {
         c.memorySize = 8 * 1024 * 1024 * 1024
         let loader = VZLinuxBootLoader(kernelURL: root.appendingPathComponent("vmlinuz"))
         loader.initialRamdiskURL = root.appendingPathComponent("initrd.img")
-        loader.commandLine = "root=/dev/vda ro quiet console=tty0"
+        loader.commandLine = "root=/dev/vda rootfstype=ext4 ro quiet console=tty0 init=/usr/local/sbin/analizator-vm-init"
         c.bootLoader = loader
         let disk = try VZDiskImageStorageDeviceAttachment(
             url: root.appendingPathComponent("root.raw"), readOnly: true)
@@ -33,6 +33,7 @@ private final class Runner: NSObject, VZVirtualMachineDelegate {
         port.attachment = VZFileHandleSerialPortAttachment(
             fileHandleForReading: .standardInput, fileHandleForWriting: .standardOutput)
         c.serialPorts = [port]
+        c.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
         c.networkDevices = []
         c.directorySharingDevices = []
         c.socketDevices = []

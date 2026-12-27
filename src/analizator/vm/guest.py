@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tty
+from pathlib import Path
 
 from analizator.vm import protocol as p
 from analizator.worker.evidence import EvidenceReadHandler
@@ -23,8 +24,17 @@ def scan(sample: bytes) -> dict:
               "format": "other", "engines": {}}
     for engine in p.ENGINES:
         try:
-            yara = _yara("installed") if engine == "yara" else None
-            clam = _clamav("installed", 128) if engine == "clamav" else None
+            packaged = os.environ.get("ANALIZATOR_VM_PACKAGED") == "1"
+            yara = None
+            if engine == "yara":
+                if packaged:
+                    rules = Path("/opt/analizator-vm-rules/core.yarac")
+                    if not 0 < rules.stat().st_size <= 64 << 20:
+                        raise ValueError("invalid guest YARA rule pack")
+                    yara = (rules.read_bytes(),)
+                else:
+                    yara = _yara("installed")
+            clam = _clamav("system" if packaged else "installed", 128) if engine == "clamav" else None
         except (ImportError, OSError, RuntimeError, ValueError):
             yara = clam = None
         if (engine == "yara" and not yara) or (engine == "clamav" and not clam):
