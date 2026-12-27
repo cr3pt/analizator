@@ -14,10 +14,11 @@ linux_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Li
 KILL, ALLOW = sl.SECCOMP_RET_KILL_PROCESS, sl.SECCOMP_RET_ALLOW
 
 
-def run_bpf(prog: bytes, nr: int, arch: int) -> int:
+def run_bpf(prog: bytes, nr: int, arch: int, *args: int) -> int:
     """Minimal interpreter for the instructions the filter uses (ld abs, jeq, jge, ret)."""
     insns = [struct.unpack_from("=HBBI", prog, i) for i in range(0, len(prog), 8)]
-    data = {sl.OFF_NR: nr, sl.OFF_ARCH: arch}
+    data = {sl.OFF_NR: nr, sl.OFF_ARCH: arch,
+            **{16 + 8 * i: value for i, value in enumerate((*args, *([0] * (6 - len(args)))))}}
     acc, pc = 0, 0
     while True:
         code, jt, jf, k = insns[pc]

@@ -1,4 +1,5 @@
 """Defensive checks of the Linux worker launch policy and compiled filter decisions."""
+import errno
 import os
 import struct
 import subprocess
@@ -87,6 +88,17 @@ assert os.path.expanduser("~") == os.getcwd()
             arch = sl.ARCHES[machine][0]
             for nr in blocked:
                 self.assertEqual(_decision(program, nr, arch), sl.SECCOMP_RET_KILL_PROCESS)
+
+    def test_private_cleanup_mode_is_denied_without_killing_the_worker(self):
+        for machine, call, prefix in (("x86_64", "chmod", (0,)),
+                                      ("aarch64", "fchmodat", (0, 0))):
+            arch, numbers = sl.ARCHES[machine]
+            program = sl.seccomp_program(machine)
+            self.assertEqual(_decision(program, numbers[call], arch, *prefix, 0o700),
+                             sl.SECCOMP_RET_ERRNO | errno.EPERM)
+            for mode in (0o755, 0o777, 0o4700, 0o2700):
+                self.assertEqual(_decision(program, numbers[call], arch, *prefix, mode),
+                                 sl.SECCOMP_RET_KILL_PROCESS)
 
     def test_same_user_ipc_and_scheduling_denied(self):
         # Landlock scopes signals and abstract sockets, not System V IPC or other tasks' scheduling.
