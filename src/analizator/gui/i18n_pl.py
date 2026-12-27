@@ -829,6 +829,11 @@ PL: dict[str, str] = {
     "Scan stages will appear here.": "Tutaj pojawią się etapy skanowania.",
     "Closing this window does not stop the scan. History is kept for this session.":
         "Zamknięcie okna nie przerywa skanu. Historia jest dostępna do zamknięcia aplikacji.",
+    "Prevent automatic sleep during scans": "Nie usypiaj Maca podczas skanowania",
+    "Could not prevent sleep. The scan is still running.":
+        "Nie udało się zablokować usypiania. Skan nadal trwa.",
+    "Could not release the sleep lock. Quit Analizator to release it.":
+        "Nie udało się zwolnić blokady usypiania. Zamknij Analizator, żeby ją zwolnić.",
     "No scan progress for {time}": "Brak postępu skanu od {time}",
     "Last scan progress: {time} ago": "Ostatni postęp skanu: {time} temu",
     "Child processes: {n}": "Procesy potomne: {n}",

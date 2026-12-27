@@ -32,6 +32,7 @@ from analizator.gui.diagnostic_log import consume
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import Job
 from analizator.gui.process import start_job
+from analizator.gui.scan_awake import ScanAwake
 from analizator.gui.scan_health import STALL_AFTER, ScanHealth
 from analizator.scan_checklist import CHANNEL, decode
 
@@ -42,6 +43,7 @@ class BackgroundJob(QObject):
     live_hit = Signal(object)
     current_file = Signal(object)
     finished = Signal(int)
+    awake_warning = Signal(str)
 
     def __init__(self, parent: QObject | None, job: Job) -> None:
         super().__init__(parent)
@@ -50,6 +52,8 @@ class BackgroundJob(QObject):
         self.output: list[str] = []
         self.started = time.monotonic()
         self.health = ScanHealth()
+        self._keep_awake = False
+        self._awake = ScanAwake()
         self.progress.connect(self._health_progress)
         self.checklist.connect(self.health.observe)
         self.live_hit.connect(self._health_hit)
@@ -68,15 +72,29 @@ class BackgroundJob(QObject):
         self._health_timer = QTimer(self)
         self._health_timer.setInterval(5000)
         self._health_timer.timeout.connect(self._health_sample)
-        self.proc.started.connect(self._health_started)
+        self.proc.started.connect(self._started)
         self.proc.readyReadStandardOutput.connect(self._read)
         self.proc.finished.connect(self._finished)
         self.proc.errorOccurred.connect(self._error)
 
-    def _health_started(self) -> None:
+    def _started(self) -> None:
         if is_scan(self.job):
+            self.keep_awake(self._keep_awake)
             self._health_sample()
             self._health_timer.start()
+
+    def keep_awake(self, enabled: bool) -> None:
+        self._keep_awake = enabled
+        if not enabled:
+            try:
+                self._awake.stop()
+            except OSError:
+                self.awake_warning.emit(tr("Could not release the sleep lock. Quit Analizator to release it."))
+        elif is_scan(self.job) and self.running and self.proc.state() == QProcess.ProcessState.Running:
+            try:
+                self._awake.start()
+            except (OSError, AttributeError):
+                self.awake_warning.emit(tr("Could not prevent sleep. The scan is still running."))
 
     def _health_sample(self) -> None:
         self.health.sample(int(self.proc.processId()))
@@ -179,6 +197,7 @@ class BackgroundJob(QObject):
         if self.code is None:
             self.code = code
             self._health_timer.stop()
+            self.keep_awake(False)
             if self._activity_gate is not None:
                 self._activity_gate[0] = 0
                 self._activity_gate.close()

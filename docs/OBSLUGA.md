@@ -131,6 +131,14 @@ oraz pamięci w tej sesji. Możesz je zamknąć i otworzyć ponownie bez
 przerywania pracy; zatrzymanie skanu nadal wymaga osobnego przycisku
 **Anuluj**. Po zakończeniu aplikacji historia tego okna nie jest zapisywana.
 
+Na macOS zaznacz **Analiza → Nie usypiaj Maca podczas skanowania**, aby
+wstrzymać automatyczne usypianie komputera podczas skanu dysku lub pamięci.
+Opcja jest domyślnie wyłączona, zapamiętuje wybór i działa również po
+zamknięciu okna postępu. Można ją przełączyć podczas skanu; blokada jest
+zwalniana także po zakończeniu, anulowaniu lub błędzie skanu. Ekran nadal
+może zgasnąć. Ręczne uśpienie, zamknięcie pokrywy i decyzje ochronne
+systemu nadal działają. Opcja nie zmienia ustawień zasilania macOS.
+
 Dla skanów dysku okno pokazuje listę zaplanowanych etapów. Ptaszek oznacza ukończony etap;
 przy równoległym skanie ukończona praca może chwilowo czekać na zapis wyników w ustalonej kolejności.
 Etapy w toku są zielone, ukończone niebieskie, a przerwane z powodu błędu
