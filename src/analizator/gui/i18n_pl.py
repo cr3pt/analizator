@@ -14,6 +14,17 @@ PL: dict[str, str] = {
     "Previous page": "Poprzednia strona",
     "Next page": "Następna strona",
     "No previews on this page.": "Brak podglądów na tej stronie.",
+    "Close Analizator": "Zamknij Analizator",
+    "Stop scanning and close Analizator?": "Przerwać skanowanie i zamknąć Analizator?",
+    "Stop, keep previews and close": "Przerwij, zachowaj podglądy i zamknij",
+    "Stop, discard previews and close": "Przerwij, odrzuć podglądy i zamknij",
+    "Don't close": "Nie zamykaj",
+    "The scan stopped, but its previews could not be saved.":
+        "Skanowanie przerwano, ale nie udało się zapisać podglądów.",
+    "Retry saving and close": "Ponów zapis i zamknij",
+    "Discard previews and close": "Odrzuć podglądy i zamknij",
+    "Resolve the unsaved previews in the close dialog before starting another job.":
+        "Przed rozpoczęciem innej operacji zdecyduj w oknie zamykania, co zrobić z niezapisanymi podglądami.",
     "Stop scan": "Przerwij skan",
     "Stop scanning?": "Przerwać skanowanie?",
     "You can keep or discard the unsaved artifact and alert previews from this scan. "

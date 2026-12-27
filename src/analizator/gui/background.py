@@ -48,6 +48,7 @@ class BackgroundJob(QObject):
         self._buf = b""
         self._cancelled = False
         self.keep_previews = True
+        self.preview_save_error = ""
         self._checklist_prefix = ""
         self._live_prefix = ""
         self.proc = QProcess(self)
