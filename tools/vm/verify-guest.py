@@ -20,6 +20,23 @@ def smoke_failure(report: dict) -> str | None:
     return "\n".join(lines)
 
 
+def smoke_text(root: Path) -> None:
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from analizator.vm import host
+
+    body = b"Analizator offline VM text preview fixture\n"
+    buf = BytesIO()
+    with ZipFile(buf, "w") as archive:
+        archive.writestr("first.txt", b"unselected entry")
+        archive.writestr("fixture.txt", body)
+    request = {"id": "2", "sha256": hashlib.sha256(body).hexdigest(), "size": len(body), "offset": 0}
+    result = host.analyse(buf.getvalue(), root, diagnostics=True, preview=request)
+    if result["status"] != "text" or result["text"] != body.decode("ascii") or result["next"] is not None:
+        raise ValueError("offline VM smoke test did not confirm archive text preview")
+
+
 def verify_files(root: Path, expected_commit: str):
     manifest = root / "SHA256SUMS"
     if manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > 2048:
@@ -58,7 +75,8 @@ def main():
         report = host.analyse(SMOKE_PDF, host.validate_root(root), diagnostics=True)
         if error := smoke_failure(report):
             raise ValueError(error)
-        print("Offline VM: static PDF, YARA and ClamAV passed.")
+        smoke_text(root)
+        print("Offline VM: static PDF, YARA, ClamAV and archive text preview passed.")
     return 0
 
 

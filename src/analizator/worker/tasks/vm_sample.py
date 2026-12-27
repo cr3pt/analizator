@@ -166,7 +166,9 @@ def analyse(data, engine, scanner=None, *, documents=False):
                         if (state != "ready" or open_member is None
                                 or (size is not None and not 0 <= size <= MAX_MEMBER)
                                 or expanded + (size or 0) > MAX_EXPANDED):
-                            if state == "ready" and open_member is not None:
+                            if state == "encrypted":
+                                entry["status"] = "skipped_encrypted"
+                            elif state == "ready" and open_member is not None:
                                 entry["status"] = "skipped_limit"
                             partial = True
                             if documents and state == "skipped" and kind == "arj":
@@ -211,11 +213,17 @@ def analyse(data, engine, scanner=None, *, documents=False):
 
 
 def main(inp: BinaryIO, out: BinaryIO, params: Any = None) -> int:
-    if (type(params) is not dict or set(params) != {"size", "engine", "clamav", "documents"}
+    from analizator.vm import text_preview
+
+    fields = {"size", "engine", "clamav", "documents"}
+    if (type(params) is not dict or set(params) not in (fields, fields | {"preview"})
             or type(params["documents"]) is not bool
             or type(size := params["size"]) is not int or not 0 < size <= p.MAX_SAMPLE
             or (engine := params["engine"]) not in p.ENGINES
             or (engine == "clamav") != (params["clamav"] is not None)):
+        return 2
+    request = params.get("preview")
+    if "preview" in params and (engine != "static" or params["documents"] or not text_preview.valid(request)):
         return 2
     channel = Channel(inp, out)
     channel.hello(__name__, __version__)
@@ -223,6 +231,12 @@ def main(inp: BinaryIO, out: BinaryIO, params: Any = None) -> int:
                     for offset in range(0, size, 1 << 20))
     if len(data) != size or (params["documents"] and not archive_scope.identify(data[:512])):
         return 2
+    if request is not None:
+        from analizator.worker.tasks.vm_text import preview
+
+        channel.artifact(Artifact(__name__, "text", "", None, preview(data, request)))
+        channel.done()
+        return 0
     if engine == "static":
         context = nullcontext()
     else:

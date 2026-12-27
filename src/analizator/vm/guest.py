@@ -7,6 +7,7 @@ import tty
 from pathlib import Path
 
 from analizator.vm import protocol as p
+from analizator.vm import text_preview
 from analizator.worker.evidence import EvidenceReadHandler
 from analizator.worker.limits import Limits
 from analizator.worker.supervisor import WorkerResult, run_worker
@@ -126,6 +127,33 @@ def scan(sample: bytes, *, documents: bool = False) -> dict:
     return result
 
 
+def preview(sample: bytes, request: dict) -> dict:
+    rows = []
+    worker = run_worker(
+        TASK, Limits(memory_bytes=1 << 30, cpu_seconds=35, wall_seconds=50, max_artifacts=1, max_file_bytes=0),
+        EvidenceReadHandler(len(sample), lambda offset, length: sample[offset:offset + length]),
+        params={"size": len(sample), "engine": "static", "clamav": None, "documents": False, "preview": request},
+        on_artifact=rows.append, sandbox=True)
+    if worker.status != "ok" or len(rows) != 1 or rows[0].module != TASK or rows[0].kind != "text":
+        return {"request": request, "status": "unavailable", "text": "", "encoding": None,
+                "line": 1, "next": None, "limited": False}
+    return rows[0].data
+
+
+def respond(tag: bytes, sample: bytes) -> bytes:
+    if tag == b"TEXT":
+        request, sample = text_preview.split(sample)
+        raw = json.dumps(preview(sample, request), ensure_ascii=True, separators=(",", ":")).encode("ascii")
+        text_preview.decode(raw, request)
+    else:
+        if len(sample) > p.MAX_SAMPLE:
+            raise ValueError("VM sample exceeds limit")
+        raw = json.dumps(scan(sample, documents=tag == b"ADOC"), ensure_ascii=True,
+                         separators=(",", ":")).encode("ascii")
+        p.decode_report(raw, sample, require_inventory=True)
+    return raw
+
+
 def main() -> int:
     if sys.platform != "linux" or os.geteuid() == 0 or len(sys.argv) != 2 or sys.argv[1] != "/dev/hvc0":
         return 2
@@ -133,9 +161,8 @@ def main() -> int:
         tty.setraw(port.fileno())
         # Ready byte prevents the host sending evidence before the port is raw.
         port.write(b"AVM1")
-        tag, sample = p.read_tagged_frame(port, p.SAMPLE_TAGS, p.MAX_SAMPLE)
-        reply = json.dumps(scan(sample, documents=tag == b"ADOC"), ensure_ascii=True, separators=(",", ":")).encode("ascii")
-        p.decode_report(reply, sample, require_inventory=True)
+        tag, sample = p.read_tagged_frame(port, (*p.SAMPLE_TAGS, b"TEXT"), p.MAX_SAMPLE + text_preview.META + 2)
+        reply = respond(tag, sample)
         for part in (p.header(b"RSLT", len(reply)), reply):
             view = memoryview(part)
             while view:

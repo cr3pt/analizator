@@ -123,3 +123,17 @@ URI, odmowę po zmianie oczekiwanej sumy oraz to, czy wybranie Anuluj
 kończy pomocnika. Testuj też brak sieci i zapis w gościu tylko do RAM.
 Na Ubuntu i Windows nie ma przełączenia do emulacji programowej (TCG),
 jeżeli sprzętowy akcelerator nie działa.
+
+### Podgląd tekstowy wpisu archiwum
+
+W raporcie **VM → Zawartość archiwum** kliknij prawym przyciskiem wpis i wybierz **Pokaż jako tekst**.
+Dla zapisanego raportu najpierw otwórz ten sam obraz, partycję, wolumin i migawkę.
+Analizator porównuje SHA-256 archiwum, a worker w jednorazowej VM sprawdza numer, rozmiar i SHA-256 wpisu.
+Nie jest tworzony plik na hoście; do widoku trafia tylko bezpiecznie wyświetlany fragment, bez aktywnych linków.
+Treść nie jest dopisywana do raportu ani historii. VM pozostaje bez sieci.
+
+Tekst ma numery linii. Dla binarek i PDF widok pokazuje tylko znalezione ciągi ASCII z przesunięciami,
+nie renderuje stron PDF i nie robi OCR. Limit podglądu to 256 KiB początku wpisu (i 256 Ki znaków
+po przetworzeniu), w porcjach do 4096 znaków. Kolejna porcja ponownie otwiera tę samą próbkę w VM,
+bez uruchamiania skanerów. Wpisy bez zweryfikowanego skrótu, w tym niedostępne i zaszyfrowane, nie są odczytywane.
+Po aktualizacji Analizatora przebuduj obraz VM, np. na macOS: `./install.sh --no-rules --with-vm`.
