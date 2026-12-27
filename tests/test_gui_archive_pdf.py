@@ -191,3 +191,43 @@ def test_image_tree_context_action_uses_exact_volume_and_private_unlock(qtbot, m
     assert path in reports[0] and "YARA: sample match" in reports[0] and "ClamAV not installed" in reports[0]
     assert tr("{n} checked").format(n=1) in reports[0] and secret not in reports[0]
     assert not win.diagnostic_log.lines and not win.log.toPlainText()
+
+
+def test_archived_disguised_file_alert_and_right_click_copy(qtbot, monkeypatch, tmp_path):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    monkeypatch.setattr(archive_pdf, "pick_open", lambda *_: str(tmp_path / "archive.zip"))
+    entry = {"index": 2, "name": "CV.pdf/CV.pdf .cmd", "size": 20, "status": "ready", "name_truncated": False}
+    inventory = {**_inventory(), "members": [entry]}
+    jobs = []
+    observed = {}
+
+    def choose_copy():
+        menu = QApplication.activePopupWidget()
+        assert isinstance(menu, QMenu)
+        action = next(a for a in menu.actions() if a.text() == tr("Copy SHA-256"))
+        menu.close()
+        action.trigger()
+
+    def inside():
+        dialog = win.findChild(ArchiveMembers)
+        observed["alert"] = dialog.table.item(0, 4).text()
+        item = dialog.table.item(0, 1)
+        for _ in range(2):
+            QTimer.singleShot(0, choose_copy)
+            dialog._context_menu(dialog.table.visualItemRect(item).center())
+        observed["digest"] = QApplication.clipboard().text()
+        dialog.reject()
+
+    def run(_parent, job):
+        jobs.append(job.args)
+        if "--list" in job.args:
+            QTimer.singleShot(0, inside)
+            return 0, json.dumps(inventory)
+        return 0, json.dumps({**inventory, "results": [{**entry, "status": "hashed", "sha256": "a" * 64}]})
+
+    monkeypatch.setattr(archive_pdf, "_run_job", run)
+    archive_pdf.inspect(win)
+    assert ".pdf" in observed["alert"] and ".cmd" in observed["alert"]
+    assert observed["digest"] == "a" * 64
+    assert len(jobs) == 2 and jobs[1][-4:] == ("--hash-member", "2", "--expect-sha256", _DIGEST)

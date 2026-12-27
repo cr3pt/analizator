@@ -1,10 +1,12 @@
 """Read-only, plain-text frontend for the sandboxed archive-pdf command."""
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QProcess, Qt
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -12,6 +14,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHeaderView,
+    QMenu,
     QPlainTextEdit,
     QTableWidget,
     QTableWidgetItem,
@@ -20,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.cli_output import printable
+from analizator.detect.disguised_name import extensions
 from analizator.gui import runner
 from analizator.gui.case_panel import label
 from analizator.gui.dialogs import message, pick_open
@@ -39,6 +43,7 @@ _STATUS = {
     "too_large": "Over the size limit",
     "not_pdf": "Not verified as PDF",
     "analysed": "Inspected",
+    "hashed": "SHA-256 calculated",
     "read_error": "Could not read the entry",
     "limit": "Inspection limit reached",
 }
@@ -128,6 +133,19 @@ def _status(value: str) -> str:
     return tr(_STATUS.get(value, "Unknown status"))
 
 
+def _name_alert(row: dict[str, Any]) -> str:
+    matched = extensions(row["name"])
+    flagged = row.get("disguised_name")
+    if (matched is None and row.get("name_truncated") is True
+            and isinstance(flagged, list) and len(flagged) == 2
+            and all(type(part) is str and 0 < len(part) <= 5 for part in flagged)):
+        matched = extensions(f"f.{flagged[0]}.{flagged[1]}")
+    if matched is None:
+        return ""
+    return tr("Suspicious name: looks like .{document}, ends in .{actual}").format(
+        document=matched[0], actual=matched[1])
+
+
 def _lines(value: object) -> list[str]:
     return [_text(line) for line in value[:256] if isinstance(line, str)] if type(value) is list else []
 
@@ -141,18 +159,25 @@ def _plain(text: str) -> QPlainTextEdit:
 
 class ArchiveMembers(QDialog):
     def __init__(self, parent: QWidget, archive: Path | str, payload: dict[str, Any], *,
-                 offer_engines: bool = False) -> None:
+                 offer_engines: bool = False,
+                 member_digest: Callable[[QWidget, dict[str, Any]], str | None] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Archive members"))
         self.resize(820, 540)
         self.rows = payload["members"]
-        self.table = QTableWidget(len(self.rows), 4, self)
-        self.table.setHorizontalHeaderLabels([tr(k) for k in ("Select", "Name", "Size (bytes)", "Status")])
+        self.member_digest = member_digest
+        self._digests: dict[int, str] = {}
+        self.table = QTableWidget(len(self.rows), 5, self)
+        self.table.setHorizontalHeaderLabels([tr(k) for k in ("Select", "Name", "Size (bytes)", "Status", "Alerts")])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().hide()
+        if member_digest is not None:
+            self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            self.table.customContextMenuRequested.connect(self._context_menu)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        flagged_count = 0
         for i, row in enumerate(self.rows):
             pick = QTableWidgetItem()
             if row["status"] == "ready":
@@ -163,6 +188,14 @@ class ArchiveMembers(QDialog):
             self.table.setItem(i, 0, pick)
             for column, value in enumerate((_name(row), _text(row.get("size")), _status(row["status"])), 1):
                 self.table.setItem(i, column, QTableWidgetItem(value))
+            warning = _name_alert(row)
+            flagged_count += bool(warning)
+            item = QTableWidgetItem(warning)
+            if warning:
+                font = QFont(item.font())
+                font.setBold(True)
+                item.setFont(font)
+            self.table.setItem(i, 4, item)
 
         self.selection = label()
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
@@ -172,6 +205,9 @@ class ArchiveMembers(QDialog):
         box = QVBoxLayout(self)
         box.addWidget(label(_text(str(archive))))
         box.addWidget(label(tr("Select ZIP/TAR entries to inspect without opening or extracting them.")))
+        if flagged_count:
+            box.addWidget(label(tr("{n} entries with suspicious names. Names alone do not prove malware.").format(
+                n=flagged_count), "heading"))
         box.addWidget(self.table, 1)
         if warnings := _lines(payload.get("warnings")):
             area = _plain("\n".join(warnings))
@@ -190,6 +226,31 @@ class ArchiveMembers(QDialog):
         box.addWidget(self.buttons)
         self.table.itemChanged.connect(self._selection_changed)
         self._selection_changed()
+
+    def _context_menu(self, pos) -> None:
+        row = self.table.rowAt(pos.y())
+        if row < 0:
+            return
+        entry = self.rows[row]
+        if entry["status"] != "ready" or self.member_digest is None:
+            return
+        self.table.selectRow(row)
+        menu = QMenu(self.table)
+        menu.addAction(tr("Copy SHA-256"), lambda: self._copy_sha256(entry))
+        try:
+            menu.exec(self.table.viewport().mapToGlobal(pos))
+        finally:
+            menu.deleteLater()
+
+    def _copy_sha256(self, entry: dict[str, Any]) -> None:
+        if self.member_digest is None:
+            return
+        index = entry["index"]
+        digest = self._digests.get(index) or self.member_digest(self, entry)
+        if digest:
+            self._digests[index] = digest
+            QApplication.clipboard().setText(digest)
+            self.selection.setText(tr("SHA-256 copied."))
 
     def selected(self) -> list[int]:
         return [row["index"] for i, row in enumerate(self.rows)
@@ -238,6 +299,8 @@ def _report(payload: dict[str, Any], requested: list[int]) -> str:
     if warnings:
         lines.extend(("", f"{tr('Warnings')}:", *warnings))
     for member in payload["members"]:
+        if warning := _name_alert(member):
+            lines.append(f"{_name(member)}: {warning}")
         if member["index"] in requested_indices:
             lines.append(f"{_name(member)}: {_status(member['status'])}")
     for result in results:
@@ -323,7 +386,28 @@ def _inspect(parent: QWidget, archive: Path | str, args: tuple[str, ...], *,
     except (ValueError, RecursionError):
         message(parent, malformed)
         return
-    members = ArchiveMembers(parent, archive, inventory, offer_engines=offer_engines)
+    def member_digest(dialog: QWidget, entry: dict[str, Any]) -> str | None:
+        code, raw = _run_job(dialog, Job(tr("Calculating SHA-256…"), (
+            *args, "--hash-member", str(entry["index"]), "--expect-sha256", inventory["archive_sha256"],
+        ), env=env or {}))
+        if code == runner.CANCELLED:
+            return None
+        try:
+            if code != 0:
+                raise ValueError("archive hash failed")
+            response = _payload(raw)
+            row, = response["results"]
+            if (response["archive_sha256"] != inventory["archive_sha256"]
+                    or not isinstance(row, dict) or row.get("status") != "hashed"
+                    or any(row.get(k) != entry[k] for k in ("index", "name", "size"))
+                    or not isinstance(digest := row.get("sha256"), str) or re.fullmatch(r"[a-f0-9]{64}", digest) is None):
+                raise ValueError("unbound archive hash")
+        except (ValueError, KeyError, TypeError, RecursionError):
+            message(dialog, tr("Could not calculate the selected entry's SHA-256. Nothing was copied."))
+            return None
+        return digest
+
+    members = ArchiveMembers(parent, archive, inventory, offer_engines=offer_engines, member_digest=member_digest)
     try:
         selected = members.selected() if members.exec() else []
         engine_args = members.engine_args()

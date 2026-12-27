@@ -213,6 +213,18 @@ nie dowodzi bezpieczeństwa dokumentu.
 Limity: archiwum do 1 GiB, lista do 1000 wpisów, do 32 dokumentów na
 przebieg, do 32 MiB na dokument i 128 MiB łącznie z próbami odczytu
 nagłówków. Analiza wymaga działającej piaskownicy, bez trybu zastępczego.
+W drzewie **Pliki** użyj **Kopiuj SHA-256** z menu po prawym kliknięciu.
+Program oblicza skrót wybranego pliku bez eksportowania go i kopiuje go do
+schowka. Skan nie zapisuje osobnego skrótu każdego pliku.
+
+Inwentarz oznacza podejrzane nazwy, np. `CV.pdf .cmd`, już przed wyborem
+wpisów do analizy. To sygnał podszywania się pod dokument, nie wynik
+skanowania antywirusowego. W zwykłym skanie nazwy plików o takim wzorcu
+wykrywa detektor sygnatur; nie rozpakowuje on automatycznie archiwów.
+Prawy przycisk w inwentarzu pozwala **Kopiuj SHA-256** także dla dostępnego
+wpisu, który nie jest PDF-em. Analizator oblicza skrót w piaskownicy na
+żądanie (do 32 MiB), weryfikuje tożsamość archiwum i niczego nie eksportuje.
+
 Polecenie CLI `analizator archive-pdf ARCHIWUM --list` wypisuje inwentarz
 w JSON. Wybierz wpisy przez powtarzane `--member N` i podaj
 `--expect-sha256 HASH` z inwentarza. Bez tych opcji polecenie sprawdza

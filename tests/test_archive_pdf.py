@@ -50,7 +50,8 @@ def _loopback(monkeypatch, path):
         assert handler.size == path.stat().st_size
         calls.append(params)
         with path.open("rb") as stream:
-            spec.inspect(stream, params["format"], params["list_only"], params["selected"], on_artifact)
+            spec.inspect(stream, params["format"], params["list_only"], params["selected"], on_artifact,
+                         hash_only=params.get("hash_only", False))
         return SimpleNamespace(status="ok")
 
     monkeypatch.setattr(command, "run_worker", fixture_worker)
@@ -183,3 +184,24 @@ def test_real_worker_task_exchanges_artifacts_over_read_only_ipc(tmp_path):
             assert result.result(timeout=4) == 0
     assert [r.data["index"] for r in received if r.data.get("status") == "analysed"] == [2]
     assert received[-1].kind == "complete"
+
+
+def test_archive_list_warns_on_disguised_name_and_hashes_only_requested_non_pdf(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "misnamed.rar"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("CV.pdf", PDF)
+        archive.writestr("CV.pdf/CV.pdf .cmd", b"inert fixture")
+        archive.writestr("CV.pdf.txt", b"unremarkable")
+    before = path.read_bytes()
+    _loopback(monkeypatch, path)
+    assert main(["archive-pdf", str(path), "--list"]) == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert listed["format"] == "zip"
+    assert [r.get("disguised_name") for r in listed["members"]] == [None, ["pdf", "cmd"], None]
+    assert listed["results"] == []
+    assert main(["archive-pdf", str(path), "--hash-member", "2", "--expect-sha256", listed["archive_sha256"]]) == 0
+    result, = json.loads(capsys.readouterr().out)["results"]
+    assert result["sha256"] == hashlib.sha256(b"inert fixture").hexdigest()
+    assert result["status"] == "hashed" and result["index"] == 2 and "indicators" not in result
+    assert path.read_bytes() == before and list(tmp_path.iterdir()) == [path]
+    assert main(["archive-pdf", str(path), "--hash-member", "2"]) == 1

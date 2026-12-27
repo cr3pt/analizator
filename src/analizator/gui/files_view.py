@@ -45,6 +45,7 @@ KIND_ROLE = Qt.ItemDataRole.UserRole + 1
 TIMES_ROLE = Qt.ItemDataRole.UserRole + 2
 FULL_TEXT_ROLE = Qt.ItemDataRole.UserRole + 3
 ARCHIVE_SOURCE_ROLE = Qt.ItemDataRole.UserRole + 4
+FILE_IDENTITY_ROLE = Qt.ItemDataRole.UserRole + 5
 EXTRA_COLUMNS = (2, 4, 5, 6)
 TREE_HEADERS = ("Name", "Size", "Created", "Modified", "Accessed", "Changed", "Flags")
 FOUND_COLUMNS = [("path", "Path"), ("size", "Size"), ("created", "Created"), ("modified", "Modified"),
@@ -56,6 +57,7 @@ class FilesView(QSplitter):
     mail_found = Signal(str, str)  # (path, store format): a previewed file is a mailbox (T-055c)
     export_requested = Signal()  # context menu (T-064)
     hashlist_requested = Signal()
+    file_sha256_requested = Signal(str, object)
     search_requested = Signal(str)
     vm_scan_requested = Signal(str)
     archive_documents_requested = Signal(str)
@@ -304,6 +306,15 @@ class FilesView(QSplitter):
             menu.addAction(tr("Copy cell"), lambda: QApplication.clipboard().setText(self._tree_cell(item, column)))
         menu.addAction(tr("Export..."), self.export_requested.emit)
         menu.addAction(tr("Hash list..."), self.hashlist_requested.emit)
+        identity = item.data(0, FILE_IDENTITY_ROLE)
+        if identity is not None and self.session.fs is not None:
+            path, selected, backend = item.data(0, PATH_ROLE), self.session, self.session.fs
+
+            def copy_file_sha256() -> None:
+                if selected is self.session and backend is selected.fs:
+                    self.file_sha256_requested.emit(path, tuple(identity))
+
+            menu.addAction(tr("Copy SHA-256"), copy_file_sha256)
         if item.data(0, ARCHIVE_SOURCE_ROLE):
             path, session, fs = item.data(0, PATH_ROLE), self.session, self.session.fs
 
@@ -485,7 +496,10 @@ class FilesView(QSplitter):
             item.setToolTip(0, evidence_tooltip(row.path))
             item.setData(0, PATH_ROLE, row.path)
             item.setData(0, KIND_ROLE, row.kind)
-            item.setData(0, ARCHIVE_SOURCE_ROLE, row.kind == "file" and "deleted" not in row.flags.split(", "))
+            ordinary = row.kind == "file" and "deleted" not in row.flags.split(", ")
+            item.setData(0, ARCHIVE_SOURCE_ROLE, ordinary)
+            if ordinary:
+                item.setData(0, FILE_IDENTITY_ROLE, (row.inode, row.size))
             item.setData(0, TIMES_ROLE, row.ns())
             kind = getattr(self.session, "folder_kinds", {}).get(row.path)
             colors = {"Empty": ("#687580", "#a9b5c3"), "Folders": ("#2259ac", "#84baff"),

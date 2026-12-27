@@ -453,6 +453,15 @@ PL: dict[str, str] = {
     "Inspecting selected PDF entries…": "Sprawdzanie wybranych plików PDF…",
     "Selected: {count} / {limit}": "Wybrano: {count} / {limit}",
     "No archive entries are available for inspection.": "Nie ma plików dostępnych do analizy.",
+    "Suspicious name: looks like .{document}, ends in .{actual}":
+        "Podejrzana nazwa: wygląda na .{document}, kończy się na .{actual}",
+    "{n} entries with suspicious names. Names alone do not prove malware.":
+        "Podejrzane nazwy: {n}. Sama nazwa nie dowodzi obecności malware.",
+    "Alerts": "Alerty",
+    "Calculating SHA-256…": "Obliczanie SHA-256…",
+    "SHA-256 calculated": "Obliczono SHA-256",
+    "Could not calculate the selected entry's SHA-256. Nothing was copied.":
+        "Nie udało się obliczyć SHA-256 wybranego wpisu. Niczego nie skopiowano.",
     "Available for inspection": "Dostępny do analizy",
     "Encrypted (not supported here)": "Zaszyfrowany (brak obsługi w tym oknie)",
     "Not selected": "Niewybrany",
@@ -462,6 +471,11 @@ PL: dict[str, str] = {
     "Inspected": "Sprawdzony",
     "Could not read the entry": "Nie udało się odczytać",
     "Inspection limit reached": "Osiągnięto limit analizy",
+    "Copy SHA-256": "Kopiuj SHA-256",
+    "Calculating file SHA-256…": "Obliczanie SHA-256 pliku…",
+    "Could not calculate SHA-256 for the selected file.": "Nie udało się obliczyć SHA-256 wybranego pliku.",
+    "Open the volume with the selected file.": "Otwórz wolumin z wybranym plikiem.",
+    "SHA-256 copied.": "Skopiowano SHA-256.",
     "Archive SHA-256": "SHA-256 archiwum",
     "PDF version": "Wersja PDF",
     "Objects": "Obiekty",
