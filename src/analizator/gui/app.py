@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analizator import case_scans
 from analizator.case_evidence_status import path_availability
 from analizator.case_index import Results, Volume, stamp
 from analizator.cli_output import format_import_counts
@@ -56,6 +57,7 @@ from analizator.gui import (
     view_state,
     vm_scan,
 )
+from analizator.gui import case_scans as scan_history_view
 from analizator.gui.auto_rules import AutoRules
 from analizator.gui.background import BackgroundJob, ScanStatus, on_finish
 from analizator.gui.case_fields import ask_new_case
@@ -129,6 +131,8 @@ class MainWindow(QMainWindow):
         self.image: str | None = None
         self.planned_source: tuple[str, int | None, int] | None = None
         self.deferred_source: list | None = None
+        self.saved_scans: tuple[case_scans.ScanRun, ...] = ()
+        self.saved_scans_verified = True
         self.unlocks: dict[str, jobs.Unlock] = {}  # image -> password/key, in memory only
         self._session_recovery: dict[int | None, jobs.Unlock] = {}
         self.key_file: CaseKeyFile | None = None
@@ -155,6 +159,9 @@ class MainWindow(QMainWindow):
         drafts = QPushButton(tr("Review drafts…"))
         drafts.clicked.connect(self.review_drafts)
         self.artifacts.toolbar.addWidget(drafts)
+        saved_scans = QPushButton(tr("Saved scans…"))
+        saved_scans.clicked.connect(self.show_saved_scans)
+        self.artifacts.toolbar.addWidget(saved_scans)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(20000)
@@ -204,8 +211,10 @@ class MainWindow(QMainWindow):
         self.auto_rules.running_changed.connect(self.rules_status.setVisible)
         self.program_updates = ProgramUpdates(self, self.update_idle)
         if case:
-            self.open_case(case, load_evidence=not saved_results)
+            self.open_case(case, load_evidence=False)
         if image:
+            if self.case and not saved_results:
+                self._case_keys(self.case)
             self.load_image(image)
 
     # -- layout -------------------------------------------------------------------------------
@@ -310,23 +319,18 @@ class MainWindow(QMainWindow):
         path = pick_dir(self, tr("Open case directory (*.noindex)"))
         if not path:
             return
-        box = QMessageBox(self)
-        box.setWindowTitle(tr("Open case..."))
-        box.setText(tr("Open saved analysis results without reading the image, or open the image for browsing. "
-                       "Neither option starts a scan."))
-        saved = box.addButton(tr("Saved results only"), QMessageBox.ButtonRole.AcceptRole)
-        browse = box.addButton(tr("Open with image"), QMessageBox.ButtonRole.ActionRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(saved)
-        box.exec()
-        choice = box.clickedButton()
-        box.deleteLater()
-        if choice not in (saved, browse):
-            return
-        # A deliberate reopen may retry a password prompt previously cancelled for this case.
+        # Merely reopening the case never touches evidence or asks for its keys.
         if self.key_file is None:
             self._key_file_prompted = False
-        self.open_case(path, load_evidence=choice is browse)
+        self.open_case(path, load_evidence=False)
+
+    def show_saved_scans(self) -> None:
+        if self.case is not None:
+            self._read_saved_scans()
+            scan_history_view.show(self, self.saved_scans, self.saved_scans_verified, self.tz)
+
+    def _read_saved_scans(self) -> None:
+        self.saved_scans, self.saved_scans_verified = case_scans.read(self.case.dir) if self.case else ((), True)
 
     def open_case(self, directory: str, *, key_file_checked: bool = False, load_evidence: bool = True) -> bool:
         try:
@@ -352,9 +356,13 @@ class MainWindow(QMainWindow):
         self.parts.clear()
         self.mail.image_changed()
         self.case = view
+        self._read_saved_scans()
+        self.status.setToolTip("")
         self.status.setText(tr("Ready"))
         state = view_state.read(self)
         source = [*self.planned_source, None, None] if self.planned_source else state.get("source")
+        if not load_evidence and (not isinstance(source, list) or len(source) != 5):
+            source = next((scope for scan in self.saved_scans if (scope := scan.disk_source())), None)
         self.deferred_source = source if not load_evidence and isinstance(source, list) and len(source) == 5 else None
         if sys.platform == "darwin" and not view.name.endswith(jobs.NOINDEX):
             self._error("This case directory does not end with .noindex: Spotlight may index it and "
@@ -423,7 +431,13 @@ class MainWindow(QMainWindow):
         view_state.restore(self, state)
         if not load_evidence:
             self.tabs.setCurrentWidget(self.artifacts)
-            self.status.setText(tr("Saved results · select evidence to browse its files"))
+            help_text = tr("Saved results · select evidence to browse its files")
+            if self.saved_scans:
+                self.status.setText(tr("Last saved scan: {summary}").format(
+                    summary=scan_history_view.summary(self.saved_scans[0], self.tz)))
+                self.status.setToolTip(help_text)
+            else:
+                self.status.setText(help_text)
         elif getattr(self, "_adding_ad1", None):
             self.tabs.setCurrentWidget(self.artifacts)
         return True
@@ -636,8 +650,9 @@ class MainWindow(QMainWindow):
         text = item.data(LABEL_ROLE)
         item.setText(f"{text} · {location_status(state)}" if missing else text)
         if item.data(FORMAT_ROLE) != "ad1" and not missing:
-            if self.deferred_source and self.deferred_source[0] == path:
-                part, volume = self.deferred_source[1:3]
+            deferred = self.deferred_source if self.deferred_source and self.deferred_source[0] == path else None
+            if deferred:
+                part, volume = deferred[1:3]
                 if (part is None or type(part) is int) and type(volume) is int and 0 <= volume <= self.volume.maximum():
                     restore = part, volume
                 if self.case is not None:
@@ -647,6 +662,10 @@ class MainWindow(QMainWindow):
             else:
                 self.load_image(path, restore=restore)
             if self.session is not None and self.image == path:
+                if deferred:
+                    snap = ("vss", deferred[4]) if deferred[4] is not None else deferred[3]
+                    if snap is not None and (pos := self.snapshot.findData(snap)) >= 0:
+                        self.snapshot.setCurrentIndex(pos)
                 self.deferred_source = None
             return
         # Missing and logical evidence have no active disk target. Saved records are still available.
@@ -956,7 +975,9 @@ class MainWindow(QMainWindow):
         dlg = ScanDialog(self, f"{target.image} partition {target.partition} volume {target.volume}")
         if rescan:
             dlg.setWindowTitle(tr("Rescan"))
-        elif options := ScanOptions.load(settings_key(self.case.dir, target)):
+        key = settings_key(self.case.dir, target)
+        options = ScanOptions.load(key) if not rescan else None
+        if options := options or ScanOptions.load(settings_key(self.case.dir, target, finished=True)):
             dlg.restore_options(options)
         if not dlg.exec():
             return
@@ -990,11 +1011,13 @@ class MainWindow(QMainWindow):
             return 1
         scan_case = self.case.dir
         key = settings_key(scan_case, target)
+        last_key = settings_key(scan_case, target, finished=True)
         options = ScanOptions(tuple(disabled), hashdb, yara, clamav, preliminary)
         options.remember(key)
 
         def complete(code: int) -> None:
             if code == 0:
+                options.remember(last_key)
                 options.forget(key)
             vol = getattr(self.files.session, "catalog", None)
             if (not code and vol and vol.directory == scan_case and self.target() == target

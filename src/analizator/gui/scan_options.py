@@ -1,4 +1,4 @@
-"""Remember unfinished GUI scan options without storing target credentials."""
+"""Remember unfinished and last completed GUI scan options without storing target credentials."""
 from __future__ import annotations
 
 import hashlib
@@ -10,11 +10,12 @@ from analizator.gui import actions
 from analizator.gui.jobs import Target
 
 
-def settings_key(case: Path, target: Target) -> str:
+def settings_key(case: Path, target: Target, *, finished: bool = False) -> str:
     fields = [str(case.resolve()), str(Path(target.image).absolute()), target.partition,
               target.volume, target.snapshot, target.shadow]
     key = hashlib.sha256(json.dumps(fields).encode()).hexdigest()
-    return f"unfinished-scan/{key}"
+    namespace = "last-scan" if finished else "unfinished-scan"
+    return f"{namespace}/{key}"
 
 
 @dataclass(frozen=True)

@@ -60,3 +60,8 @@ def test_scan_restores_previous_options_on_same_target(qapp, tmp_path, monkeypat
     assert ScanOptions.load(key) is not None
     callbacks.pop()(0)
     assert ScanOptions.load(key) is None
+    assert ScanOptions.load(settings_key(case, target, finished=True)) is not None
+    assert ScanOptions.load(settings_key(case, replace(target, partition=7), finished=True)) is None
+    MainWindow.scan(win)
+    assert ScanOptions.load(key) is not None
+    callbacks.pop()(runner.CANCELLED)

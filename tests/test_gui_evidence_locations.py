@@ -83,8 +83,7 @@ def test_location_dialog_checks_all_registered_types_on_request(qapp, tmp_path, 
         win.close()
 
 
-def test_open_case_menu_offers_saved_results_without_touching_image(qapp, tmp_path, monkeypatch):
-    from PySide6.QtCore import QTimer
+def test_open_case_menu_shows_saved_results_without_questions(qapp, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 
     from analizator.case_index import Results
@@ -98,42 +97,62 @@ def test_open_case_menu_offers_saved_results_without_touching_image(qapp, tmp_pa
     with closing(Case(str(folder), "Examiner", False)) as case:
         case.db.add_evidence(ImageInfo(str(disk), 18, "e01", 512))
         case.db.add_artifact(Artifact("fixture.log", "ordinary", "/saved-result", 1, {}))
+        case.audit.append("Examiner", "scan_start", str(disk),
+                          details={"run_id": "test-run", "partition": 7, "volume": 0, "preliminary": True,
+                                   "detectors": ["yara"]})
+        case.audit.append("Examiner", "scan_done", str(disk),
+                          details={"run_id": "test-run", "status": "complete", "errors": 0,
+                                   "artifacts": {"fixture": 1}})
     source = [str(disk), 7, 0, None, None]
-    Results(folder).put("case", "view", "", {"source": source})
     before = (folder / "case.db").read_bytes()
-    scanned, images, passwords = [], [], []
-    mode = "Saved results only"
+    scanned, images, passwords, checks = [], [], [], []
     win = MainWindow()
-    original_exec = QMessageBox.exec
+    availability = app.path_availability
 
-    def choose(dialog):
-        if mode == "Saved results only":
-            assert dialog.defaultButton().text() == tr(mode)
-        button = next(b for b in dialog.buttons() if b.text() == tr(mode))
-        QTimer.singleShot(0, button.click)
-        return original_exec(dialog)
+    def track(path):
+        checks.append(path)
+        return availability(path)
 
     monkeypatch.setattr(app, "pick_dir", lambda *_args: str(folder))
-    monkeypatch.setattr(QMessageBox, "exec", choose)
+    monkeypatch.setattr(app, "path_availability", track)
+    monkeypatch.setattr(QMessageBox, "exec", lambda *_args: pytest.fail("unexpected opening prompt"))
     monkeypatch.setattr(win, "_case_keys", lambda *_args: passwords.append(True))
     monkeypatch.setattr(win, "load_image", lambda path, **kw: images.append((path, kw.get("restore"))))
     monkeypatch.setattr(win, "run_scan", lambda *_args, **_kw: scanned.append(True))
     try:
-        win.actions_by_name["open"].trigger()
-        assert win.tabs.currentWidget() is win.artifacts
-        assert win.case.artifacts()[0]["path"] == "/saved-result"
-        assert win.evidence.currentItem() is None
-        assert not images and not passwords and not scanned
+        for _ in range(2):
+            win.actions_by_name["open"].trigger()
+            assert win.tabs.currentWidget() is win.artifacts
+            assert win.case.artifacts()[0]["path"] == "/saved-result"
+            assert win.evidence.currentItem() is None
+            assert win.saved_scans[0].detectors == ("yara",)
+            assert tr("Preliminary scan") in win.status.text()
+        assert not images and not passwords and not scanned and not checks
         assert (folder / "case.db").read_bytes() == before
-        # The choice does not discard the saved partition, even if the case is closed first.
+        # The saved scope remains available after reading only saved results.
         from analizator.gui import view_state
 
         view_state.save(win)
         assert Results(folder).get("case", "view")["source"] == source
         win.evidence.setCurrentRow(0)
         assert images == [(str(disk), (7, 0))] and passwords == [True] and not scanned
-        mode = "Open with image"
-        win.actions_by_name["open"].trigger()
-        assert images == [(str(disk), (7, 0))] * 2 and not scanned
+        assert checks == [str(disk)]
+    finally:
+        win.close()
+
+
+def test_starting_with_case_without_image_opens_offline(qapp, tmp_path, monkeypatch):
+    folder = tmp_path / "case.noindex"
+    with closing(Case(str(folder), "Examiner", False)) as case:
+        case.db.add_evidence(ImageInfo("/path/on/unmounted/disk.E01", 18, "e01", 512))
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("offline startup tried to open evidence")
+
+    monkeypatch.setattr(MainWindow, "_case_keys", unexpected)
+    monkeypatch.setattr(MainWindow, "load_image", unexpected)
+    win = MainWindow(case=str(folder))
+    try:
+        assert win.case.dir == folder and win.evidence.currentItem() is None and win.session is None
     finally:
         win.close()

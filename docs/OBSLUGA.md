@@ -93,10 +93,17 @@ zapisu do innego katalogu.
 
 ### Otwieranie wcześniejszych wyników
 
-Po kliknięciu **Otwórz sprawę** wybierz **Tylko zapisane wyniki**, żeby przejść do
-artefaktów bez odczytywania obrazu i bez pytania o hasło do pliku kluczy. Obraz
-możesz otworzyć później, wybierając dowód z listy. **Otwórz z obrazem** od razu
-otwiera ostatnio wybraną partycję do przeglądania, ale nie uruchamia skanu.
+**Otwórz sprawę** od razu pokazuje zapisane artefakty i alerty. Nie otwiera
+obrazu, nie prosi o hasło do pliku kluczy i nie pyta o uruchomienie skanu.
+Nośnik otworzysz później, wybierając konkretny dowód z listy. Skan lub
+ponowny skan to oddzielne polecenie; dla tego samego obrazu, partycji,
+woluminu i migawki formularz podpowiada zapamiętane ustawienia.
+
+W zakładce **Artefakty → Zapisane skany…** widać zakończone skany z
+potwierdzonego audytu: tryb, zakres, detektory, liczbę artefaktów i ostrzeżeń.
+Wynik częściowy jest oznaczony oddzielnie. Niezakończone próby nie są
+prezentowane jako zakończone; ich podgląd jest w **Przerwane skany…**.
+
 W kreatorze **Otwórz dowód**, po wybraniu partycji, na stronie **Tryb analizy**
 są trzy wzajemnie wykluczające się opcje:
 
@@ -290,8 +297,8 @@ pliku `bitlocker-keys.enc` w katalogu sprawy. Ustaw **osobne hasło** (co najmni
 najlepiej kilka losowo wybranych słów). Klucz szyfrowania jest wyprowadzany z tego hasła
 przez Argon2id, a plik jest szyfrowany i uwierzytelniany przez AES‑256‑GCM.
 
-Przy otwarciu sprawy z zapisanym plikiem Analizator najpierw prosi o **hasło pliku**,
-przed próbą otwarcia ostatnio używanej partycji. W kreatorze pytanie pojawia się
+Samo otwarcie sprawy nie wymaga hasła. Po wybraniu nośnika z zapisanym kluczem
+Analizator prosi o **hasło pliku** przed próbą otwarcia partycji. W kreatorze pytanie pojawia się
 po zatwierdzeniu **Otwórz istniejącą sprawę**, na stronie **Sprawa**. Gdy plik kluczy
 został odblokowany i wybierzesz dowód już w sprawie, kreator dla obrazu E01 pomija
 stronę **Szyfrowanie**. Analizator sam dopasowuje klucz do zarejestrowanego SHA-256
