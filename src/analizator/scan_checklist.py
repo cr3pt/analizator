@@ -2,11 +2,11 @@
 import json
 import os
 import re
-import sys
 from collections.abc import Iterable
 from threading import Lock
 from typing import Any
 
+from analizator.cli_output import stderr_line
 from analizator.scan_eta import check
 
 CHANNEL = "ANALIZATOR_SCAN_CHECKLIST"
@@ -54,7 +54,7 @@ class Checklist:
         return bool(self.prefix)
 
     def _emit(self, event: dict[str, Any]) -> None:
-        print(self.prefix + json.dumps(event, separators=(",", ":"), ensure_ascii=True), file=sys.stderr, flush=True)
+        stderr_line(self.prefix + json.dumps(event, separators=(",", ":"), ensure_ascii=True))
 
     def plan(self, names: Iterable[str], *, done: Iterable[str] = (), skipped: Iterable[str] = ()) -> None:
         if not self.enabled:

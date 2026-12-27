@@ -1,7 +1,18 @@
 """Text-only CLI output. Keep structured records intact for machine consumers."""
 import sys
 from collections.abc import Callable, Mapping
+from threading import Lock
 from typing import Any, TextIO
+
+_STDERR_LINE_LOCK = Lock()
+
+
+def stderr_line(text: str, stream: TextIO | None = None) -> None:
+    """Keep simultaneous progress and preview lines intact."""
+    stream = sys.stderr if stream is None else stream
+    with _STDERR_LINE_LOCK:
+        stream.write(text + "\n")
+        stream.flush()
 
 
 def printable(s: str) -> str:

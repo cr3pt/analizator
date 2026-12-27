@@ -4,7 +4,7 @@ import json
 import sqlite3
 import time
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -382,7 +382,8 @@ class CaseDB:
                     sessions += 1
         return alerts, sessions
 
-    def store_evtx_rules(self, matches: Iterable[Artifact]) -> Counter[str]:
+    def store_evtx_rules(self, matches: Iterable[Artifact], *,
+                         on_hit: Callable[[Artifact], None] | None = None) -> Counter[str]:
         counts: Counter[str] = Counter()
         with self._db:
             self._db.execute("BEGIN IMMEDIATE")
@@ -400,6 +401,8 @@ class CaseDB:
                      json.dumps(a.data, sort_keys=True), json.dumps(list(a.attack))),
                 )
                 counts[str(a.data["severity"])] += 1
+                if on_hit is not None:
+                    on_hit(a)
         return counts
 
     def iter_evtx(self) -> Iterator[dict[str, Any]]:

@@ -31,6 +31,7 @@ from analizator.progress_line import ProgressLine
 from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, use_lease, yara_rules
 from analizator.scan_checklist import Checklist
 from analizator.scan_eta import ScanEta
+from analizator.scan_live import LiveHits
 from analizator.scan_metrics import ScanMetrics
 from analizator.scan_priority import FILE_ENGINES, KEY_BYTES, PHASES, KnownOrder, stage
 from analizator.scan_resume import checkpoint, fingerprint
@@ -350,6 +351,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
     severity: Counter[str] = Counter()
     line = ProgressLine(getattr(a, "progress", False))
     finalizing = False
+    live = LiveHits()
     checklist = Checklist()
     checklist.plan(["open_source"])
     checklist.mark("open_source", "active")
@@ -431,7 +433,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                skipped=["clamav"] if skipped else [])
 
             checklist_plan()
-            observer = {"observe": checklist.observe} if checklist.enabled else {}
+            observer: dict[str, Any] = {"observe": checklist.observe} if checklist.enabled else {}
+            preview = live.hit if live.prefix else None
+            if preview is not None:
+                observer["preview"] = preview
 
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, "offset": part.offset, "resumed": list(completed),
@@ -506,11 +511,13 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     tick("detectors", force=d.get("phase") == "step" and d.get("files") == 0)  # new step
                 return on
 
-            def store(name: str) -> Callable[[Artifact], None]:
+            def store(name: str, *, preview_here: bool = True) -> Callable[[Artifact], None]:
                 def sink(art: Artifact) -> None:
                     if art.module == "windows.evtx" and art.kind == "evtx_event":
                         art = replace(art, data={**art.data, "scan_source": source_id, "scan_origin": scan_origin})
                     job.stage(art)
+                    if preview_here and preview is not None:
+                        preview(art)
                     counts[name] += 1
                     severity[str(art.data.get("severity", "-"))] += 1
                     tick(name)
@@ -551,6 +558,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 def accept(art: Artifact) -> None:
                     store(_BY_MODULE.get(art.module, art.module))(art)
 
+                def accept_parallel(art: Artifact) -> None:
+                    store(_BY_MODULE.get(art.module, art.module), preview_here=False)(art)
+
                 def serial(items: list[str], mark: list[Any] | None = None) -> None:
                     options: dict[str, Any] = {"streaming": True} if streaming else {}
                     if priority is not None:
@@ -583,7 +593,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         mixed_groups = divide(prefix, mixed["groups"].workers)
                         names = " and ".join(name.upper() if name == "yara" else "ClamAV" for name in tail)
                         line.show(f"scanning structural detectors and {names} together", force=True)
-                        fs.scan_mixed(mixed_groups, mixed, accept, begin_group, errors.extend,
+                        fs.scan_mixed(mixed_groups, mixed, accept_parallel, begin_group, errors.extend,
                                       yara_rules, clam_config, priority, **observer)
                         return
                     mixed = choose_mixed(0, tail)
@@ -598,12 +608,12 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 if group_config is not None and parallel_prefix:
                     line.show(f"scanning independent detectors with {len(lanes)} workers", force=True)
 
-                    fs.scan_groups(lanes, group_config, accept, begin_group, errors.extend, priority, **observer)
+                    fs.scan_groups(lanes, group_config, accept_parallel, begin_group, errors.extend, priority, **observer)
                 elif prefix:
                     serial(prefix, cursor)
                 if mixed:
                     line.show("scanning ClamAV and YARA together", force=True)
-                    fs.scan_mixed([], mixed, accept, begin_group, errors.extend, yara_rules, clam_config, priority, **observer)
+                    fs.scan_mixed([], mixed, accept_parallel, begin_group, errors.extend, yara_rules, clam_config, priority, **observer)
                     return
                 for name in tail:
                     config = configs.get(name)
@@ -615,10 +625,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         serial([name])
                         continue
                     line.show(f"{name.upper()}: scanning with {config.workers} workers", force=True)
-                    errors.extend(fs.scan_parallel(name, config, accept,
+                    errors.extend(fs.scan_parallel(name, config, accept_parallel,
                                                    rules[0] if rules and name == "yara" else None,
                                                    clam[0] if clam and name == "clamav" else None,
-                                                   report(0), priority))
+                                                   report(0), priority, preview=preview))
 
             for phase, requested in phases:
                 dets = remaining(requested, phase)
@@ -647,6 +657,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     # Same evidence handles, rules, input key, case lock and sandbox.
                     diagnostics.event("retry", index_budget=0)
                     job.discard_pending()
+                    live.rollback()
                     completed = list(job.state.get("done", []))
                     checklist_plan(hashes_done=preliminary)
                     yara_coverage = job.state.get("yara_coverage")
@@ -705,7 +716,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             from analizator.commands_windows import apply_rules
 
             checklist.mark("evtx_rules", "active")
-            applied = apply_rules(case, pack, a.evtx_rules)
+            applied = (apply_rules(case, pack, a.evtx_rules, on_hit=live.hit) if live.prefix
+                       else apply_rules(case, pack, a.evtx_rules))
             checklist.mark("evtx_rules", "done")
             counts["evtx_rules"] += applied["stored"]
             coverage["evtx_ruleset"] = applied["ruleset"]

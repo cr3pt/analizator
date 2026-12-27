@@ -124,6 +124,19 @@ przy równoległym skanie ukończona praca może chwilowo czekać na zapis wynik
 Lista odróżnia etapy w toku, oczekujące, pominięte i przerwane. Zamknięcie okna nie zatrzymuje skanu.
 Wznowienie korzysta z zachowanych etapów, a nie z liczby plików z ostatniego komunikatu.
 
+### Trafienia na żywo
+
+Podczas pełnego i wstępnego skanu dysku otwórz **Artefakty** albo kliknij
+**Pokaż artefakty** na pasku skanu. U góry pojawia się podgląd kolejnych
+trafień bez czekania na koniec etapu. **ALERTS** pokazuje w podglądzie
+trafienia krytyczne, wysokie i średnie. Przy skanie równoległym kolejność
+podglądu może być inna niż kolejność zapisu.
+
+Filtry, szczegóły i eksport poniżej podglądu dotyczą zapisanych wyników.
+Po zakończeniu skanu podgląd znika, a zakładki wczytują wyniki z bazy sprawy.
+Po anulowaniu w bazie pozostają wyłącznie wyniki z zapisanych punktów
+kontrolnych; nie każde trafienie z podglądu musiało już zostać zapisane.
+
 ### Skanowanie wstępne z NSRL
 
 W oknie **Skanuj** wybierz bazę skrótów (np. zainstalowaną NSRL) i zaznacz

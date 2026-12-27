@@ -669,6 +669,7 @@ PL: dict[str, str] = {
     "partial results": "wyniki częściowe",
     "Progress": "Postęp",
     "Scan progress": "Postęp skanów",
+    "Live findings: {} (preview; saved results below)": "Trafienia na żywo: {} (podgląd; zapisane wyniki poniżej)",
     "Scan stages": "Etapy skanowania",
     "Elapsed": "Czas",
     "Running": "W toku",

@@ -80,6 +80,7 @@ from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.filter_popup import evidence_tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.index_view import IndexView
+from analizator.gui.live_hits import LiveHitView
 from analizator.gui.mail_tab import MailTab
 from analizator.gui.memory_model import dump_paths
 from analizator.gui.memory_tab import MemoryTab
@@ -141,6 +142,7 @@ class MainWindow(QMainWindow):
         for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.diagnostic_log, "Log")):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
+        self.live_hits = LiveHitView(self.artifacts, self.ct.alerts)
         self.documents = Documents(self)
         self.mail = MailTab(self)  # tab shown only when mail stores are found (T-055c)
         self.memory = MemoryTab(self)  # tab shown only when the case has memory dumps (T-059d)
@@ -1076,6 +1078,18 @@ class MainWindow(QMainWindow):
         self.scan_case = self.case.dir
         self.scan_status.watch(bg)
         self.scan_progress.track(bg)
+        if job.args[:1] == ("scan",):
+            self.live_hits.start()
+
+            def show_hit(event: str | list[str]) -> None:
+                if self.scan_job is bg and self.case is not None and self.case.dir == self.scan_case:
+                    self.live_hits.receive(event)
+                    if event == "rollback":
+                        self.refresh_artifacts()
+                    elif self.scan_status.show_btn.isHidden():
+                        self.scan_status.show_btn.show()
+
+            bg.live_hit.connect(show_hit)
         if job.args[:1] == ("scan",) and "--preliminary" in job.args:
             def show_preliminary(text: str) -> None:
                 if (text == "preliminary: recognized files" and self.scan_job is bg
@@ -1091,6 +1105,8 @@ class MainWindow(QMainWindow):
 
     def _scan_done(self, bg: BackgroundJob, code: int, then: Callable[[int], object] | None,
                    intercept: Callable[[BackgroundJob, int], bool] | None = None) -> None:
+        if self.scan_job is bg and bg.job.args[:1] == ("scan",):
+            self.live_hits.stop()
         self._log(f"[{bg.job.title}]")
         import_text = ""
         displayed = []
