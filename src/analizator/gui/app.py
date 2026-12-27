@@ -53,6 +53,7 @@ from analizator.gui import (
     jobs,
     known_view,
     runner,
+    scan_awake,
     theme,
     view_state,
     vm_scan,
@@ -1431,6 +1432,15 @@ class MainWindow(QMainWindow):
         bg.preview_save_error = ""
         return kept
 
+    def set_scan_keep_awake(self, enabled: bool) -> None:
+        actions.settings().setValue(scan_awake.SETTING, enabled)
+        if self.scan_job is not None:
+            self.scan_job.keep_awake(enabled)
+
+    def _scan_awake_warning(self, text: str) -> None:
+        self._log(text)
+        self.statusBar().showMessage(text, 15000)
+
     def run_background(self, job: jobs.Job, then: Callable[[int], object] | None = None, *,
                        intercept: Callable[[BackgroundJob, int], bool] | None = None) -> int:
         """One case-writing job at a time in the background (scan, memory scan, correlate)."""
@@ -1446,6 +1456,9 @@ class MainWindow(QMainWindow):
             return 1
         self._log("$ analizator " + shlex.join(job.args) + "  &")
         bg = self.scan_job = BackgroundJob(self, job)
+        bg.awake_warning.connect(self._scan_awake_warning)
+        if scan_awake.supported():
+            bg.keep_awake(actions.settings().value(scan_awake.SETTING, False, type=bool))
         self.scan_case = self.case.dir
         self.scan_status.watch(bg)
         self.scan_progress.track(bg)

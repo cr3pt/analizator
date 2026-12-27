@@ -325,3 +325,75 @@ def test_scan_health_reports_stall_but_does_not_stop_and_recovers(qapp):
         assert window.health_status.isHidden()
         window.close()
         status.close()
+
+
+def test_macos_sleep_option_applies_to_running_scan_and_releases(qapp, noindex_dir, tmp_path, monkeypatch):
+    from PySide6.QtCore import QSettings
+
+    from analizator.gui import actions, scan_awake
+
+    events = []
+    prefs = QSettings(str(tmp_path / "prefs.ini"), QSettings.Format.IniFormat)
+    monkeypatch.setattr(actions, "settings", lambda: prefs)
+    monkeypatch.setattr(scan_awake, "supported", lambda: True)
+
+    def acquire():
+        events.append("acquired")
+        return lambda: events.append("released")
+
+    monkeypatch.setattr(scan_awake, "_acquire", acquire)
+
+    class Sleep(jobs.Job):
+        def argv(self):
+            return [sys.executable, "-c", "import time; time.sleep(20)"]
+
+    win = MainWindow()
+    try:
+        assert win.new_case(str(noindex_dir))
+        analysis = next(a.menu() for a in win.menuBar().actions() if a.text() == "&Analysis")
+        keep = next(a for a in analysis.actions() if a.text() == "Prevent automatic sleep during scans")
+        assert not keep.isChecked()
+        win.run_background(Sleep("Scan test", ("scan",)))
+        job = win.scan_job
+        assert job.proc.waitForStarted(2000)
+        assert events == []
+        keep.trigger()
+        assert prefs.value(scan_awake.SETTING, False, type=bool)
+        assert events == ["acquired"]
+        win.show_scan_progress()
+        win.scan_progress.close()
+        assert events == ["acquired"]
+        keep.trigger()
+        assert events == ["acquired", "released"]
+        keep.trigger()
+        job.cancel()
+        assert not job.running and events == ["acquired", "released"] * 2
+
+        # A saved choice applies as soon as the next memory scan starts.
+        win.run_background(Slow("Scan memory test", ("memory", "scan")))
+        wait(win.scan_job)
+        assert events == ["acquired", "released"] * 3
+    finally:
+        if win.scan_job is not None and win.scan_job.running:
+            win.scan_job.cancel()
+        win.close()
+
+
+def test_sleep_assertion_failure_leaves_scan_running(qapp, monkeypatch):
+    from analizator.gui import scan_awake
+
+    def fail():
+        raise OSError("test")
+
+    monkeypatch.setattr(scan_awake, "supported", lambda: True)
+    monkeypatch.setattr(scan_awake, "_acquire", fail)
+    job = BackgroundJob(None, Slow("Scan test", ("scan",)))
+    seen = []
+    job.awake_warning.connect(seen.append)
+    job.keep_awake(True)
+    job.start()
+    assert job.proc.waitForStarted(2000)
+    assert job.running
+    assert seen == ["Could not prevent sleep. The scan is still running."]
+    wait(job)
+    assert job.code == 0

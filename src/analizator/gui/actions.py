@@ -11,7 +11,7 @@ from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import QApplication, QStyle, QToolBar
 
-from analizator.gui import archive_pdf, known_view, theme
+from analizator.gui import archive_pdf, known_view, scan_awake, theme
 from analizator.gui.dialogs import message
 from analizator.gui.i18n import LANGUAGES, language, tr
 
@@ -97,6 +97,12 @@ def build(win: MainWindow) -> dict[str, QAction]:
             name, text, icon, shortcut, slot = item
             actions[name] = _action(win, text, icon, shortcut, slot)
             menu.addAction(actions[name])
+        if title == "&Analysis" and scan_awake.supported():
+            menu.addSeparator()
+            awake = menu.addAction(tr("Prevent automatic sleep during scans"))
+            awake.setCheckable(True)
+            awake.setChecked(settings().value(scan_awake.SETTING, False, type=bool))
+            awake.toggled.connect(win.set_scan_keep_awake)
     _view_menu(win)
     help_menu = bar.addMenu(tr("&Help"))
     updates = help_menu.addMenu(tr("Updates"))
