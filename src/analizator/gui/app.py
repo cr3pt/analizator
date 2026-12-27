@@ -1141,10 +1141,10 @@ class MainWindow(QMainWindow):
             except (*ERRORS, sqlite3.Error) as exc:
                 self._error(str(exc))
                 return
-            labels = [tr(name) for name, enabled in (("Your note", bool(result.note.strip())),
-                                                     ("Important", result.important), ("For export", result.export))
-                      if enabled]
-            self.live_hits.marked(row, labels)
+            flags = tuple(name for name, enabled in (("note", bool(result.note.strip())),
+                                                     ("important", result.important), ("export", result.export))
+                          if enabled)
+            self.live_hits.marked(row, flags)
             if not self.scanning:
                 self._apply_live_review()
                 self.ct.refresh()

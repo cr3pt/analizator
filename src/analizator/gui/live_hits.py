@@ -2,7 +2,7 @@
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QModelIndex, QRegularExpression, QSortFilterProxyModel, Qt, QTimer
+from PySide6.QtCore import QModelIndex, QSortFilterProxyModel, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -15,10 +15,36 @@ from PySide6.QtWidgets import (
 
 from analizator.cli_output import printable
 from analizator.gui.case_panel import label
+from analizator.gui.casedata import matches
+from analizator.gui.finding_filters import FindingFilters
+from analizator.gui.finding_scope import MARKS, FindingScope, alert_eligible
 from analizator.gui.i18n import tr
 from analizator.gui.tables import FilterTable, RowsModel
 from analizator.scan_live import COLUMNS
 
+
+class LiveFilter(QSortFilterProxyModel):
+    def __init__(self, source: RowsModel, only_alerts: bool, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.source = source
+        self.only_alerts = only_alerts
+        self.scope = FindingScope()
+        self.text = ""
+        self.setSourceModel(source)
+
+    def filterAcceptsRow(self, source_row: int, parent: QModelIndex) -> bool:  # noqa: N802
+        row = self.source.rows[source_row]
+        return ((not self.only_alerts or alert_eligible(row)) and self.scope.accepts(row)
+                and (not self.text or matches(row, self.text,
+                                              (*COLUMNS, "module", "detail", "review"))))
+
+    def update_scope(self, scope: FindingScope, text: str) -> None:
+        text = text.strip().lower()
+        if (scope, text) == (self.scope, self.text):
+            return
+        self.beginFilterChange()
+        self.scope, self.text = scope, text
+        self.endFilterChange(QSortFilterProxyModel.Direction.Rows)
 
 class LiveHitView:
     def __init__(self, artifacts: FilterTable, alerts: FilterTable, open_hit: Callable[[dict[str, Any]], None]) -> None:
@@ -30,6 +56,7 @@ class LiveHitView:
         self.timer.setSingleShot(True)
         self.timer.setInterval(80)
         self.timer.timeout.connect(self.flush)
+        self.filters: list[FindingFilters] = []
         self.panels = [self._pane(artifacts, False), self._pane(alerts, True)]
 
     def _pane(self, host: FilterTable, only_alerts: bool) -> QWidget:
@@ -44,28 +71,20 @@ class LiveHitView:
         toolbar.addWidget(details)
         box.addLayout(toolbar)
         view = QTableView(panel)
-        model: QSortFilterProxyModel | RowsModel
-        if only_alerts:
-            proxy = QSortFilterProxyModel(view)
-            proxy.setSourceModel(self.model)
-            proxy.setFilterKeyColumn(0)
-            proxy.setFilterRegularExpression(QRegularExpression(r"^(critical|high|medium)$",
-                                                               QRegularExpression.PatternOption.CaseInsensitiveOption))
-            model = proxy
-        else:
-            model = self.model
+        model = LiveFilter(self.model, only_alerts, view)
         view.setModel(model)
 
         def open_hit(index: QModelIndex) -> None:
             if not index.isValid():
                 return
-            source = model.mapToSource(index) if isinstance(model, QSortFilterProxyModel) else index
+            source = model.mapToSource(index)
             self.open_hit(self.model.rows[source.row()])
 
         selection = view.selectionModel()
         selection.selectionChanged.connect(lambda: details.setEnabled(bool(selection.selectedRows())))
         model.modelReset.connect(lambda: details.setEnabled(False))
         view.doubleClicked.connect(open_hit)
+
         def open_selected() -> None:
             rows = selection.selectedRows()
             if rows:
@@ -74,7 +93,25 @@ class LiveHitView:
         details.clicked.connect(open_selected)
 
         def update_count(*_args: object) -> None:
-            heading.setText(tr("Live findings: {} (preview; saved results below)").format(model.rowCount()))
+            count = model.rowCount()
+            visible = self.model.rowCount() if not only_alerts else eligible_count
+            heading.setText(tr("Live findings: {} of {} (preview; saved results below)").format(count, visible))
+
+        eligible_count = 0
+
+        def added(_parent: QModelIndex, first: int, last: int) -> None:
+            nonlocal eligible_count
+            if only_alerts:
+                eligible_count += sum(alert_eligible(self.model.rows[i]) for i in range(first, last + 1))
+            update_count()
+
+        def reset() -> None:
+            nonlocal eligible_count
+            eligible_count = (sum(map(alert_eligible, self.model.rows)) if only_alerts else 0)
+            update_count()
+
+        self.model.rowsInserted.connect(added)
+        self.model.modelReset.connect(reset)
 
         model.rowsInserted.connect(update_count)
         model.rowsRemoved.connect(update_count)
@@ -92,6 +129,7 @@ class LiveHitView:
         box.addWidget(view)
         host.box.insertWidget(0, panel, 1)
         host.box.setStretchFactor(host.view, 1)
+        self.filters.append(FindingFilters(host, only_alerts, model.update_scope))
         panel.hide()
         return panel
 
@@ -104,6 +142,8 @@ class LiveHitView:
         self.timer.stop()
         self.pending.clear()
         self.model.set_rows([])
+        for bar in self.filters:
+            bar.clear_live()
         for panel in self.panels:
             panel.hide()
 
@@ -112,6 +152,8 @@ class LiveHitView:
             self.timer.stop()
             self.pending.clear()
             self.model.set_rows([])
+            for bar in self.filters:
+                bar.clear_live()
         elif isinstance(event, list):
             row = dict(zip(COLUMNS, map(printable, event[:4]), strict=True))
             self.pending.append({**row, "module": printable(event[4]), "review_key": event[5], "detail": event[6]})
@@ -120,8 +162,9 @@ class LiveHitView:
             elif not self.timer.isActive():
                 self.timer.start()
 
-    def marked(self, row: dict[str, Any], labels: list[str]) -> None:
-        row["review"] = " · ".join(labels)
+    def marked(self, row: dict[str, Any], flags: tuple[str, ...]) -> None:
+        row["_review_flags"] = flags
+        row["review"] = " · ".join(tr(MARKS[name]) for name in flags)
         for i, current in enumerate(self.model.rows):
             if current is row:
                 index = self.model.index(i, self.model.columnCount() - 1)
@@ -131,4 +174,6 @@ class LiveHitView:
     def flush(self) -> None:
         if self.pending:
             self.model.append_rows(self.pending)
+            self.filters[0].append_live(self.pending)
+            self.filters[1].append_live(row for row in self.pending if alert_eligible(row))
             self.pending.clear()

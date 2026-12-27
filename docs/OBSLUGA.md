@@ -149,6 +149,21 @@ Przycisk **Eksportuj oznaczone…** zapisuje do nowego JSON-a tylko zapisane
 artefakty z oznaczeniem **Do eksportu**. Eksport zawiera pełne dane tych
 artefaktów; nie zawiera treści notatek.
 
+### Filtrowanie artefaktów i alertów
+
+Nad tabelami **Artefakty** i **ALERTS** możesz połączyć wyszukiwanie tekstowe,
+**wagę**, **rodzaj artefaktu** oraz **oznaczenie**: *Ważne*, *Do eksportu*
+lub *Z notatką*. Pasek działa na wynikach zapisanych i na trafieniach na
+żywo w tej zakładce. Każda zakładka ma niezależne filtry. ALERTS nadal
+obejmuje tylko trafienia krytyczne, wysokie i średnie.
+
+**Wyczyść filtry** usuwa wyszukiwany tekst, szybkie filtry i filtry kolumn
+w tej zakładce. Zakres czasu ustawiony na osi czasu nadal może ograniczać
+zapisane Artefakty; zmienisz go osobno na osi czasu. **Eksportuj widok…**
+zapisuje tylko widoczne, zapisane artefakty i odnotowuje szybkie filtry
+w metadanych. **Eksportuj oznaczone…** nadal działa niezależnie od widoku:
+obejmuje wszystkie zapisane artefakty z oznaczeniem *Do eksportu*.
+
 ### Skanowanie wstępne z NSRL
 
 W oknie **Skanuj** wybierz bazę skrótów (np. zainstalowaną NSRL) i zaznacz

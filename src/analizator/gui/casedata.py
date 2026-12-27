@@ -14,6 +14,7 @@ from typing import Any
 
 from analizator.audit import VerifyResult, verify
 from analizator.commands_fs import _check_tz, printable
+from analizator.live_review import FOR_EXPORT, IMPORTANT
 from analizator.timeline import artifact_clock, clock_basis, clock_columns, evtx_record_status
 from analizator.timeutil import to_iso
 
@@ -65,6 +66,7 @@ class CaseView:
         """Rows for the artifact table, most severe first; "id" is the target for notes and tags."""
         _check_tz(tz)
         tags = self.tags_by_target()
+        noted = {r[0] for r in self._query("SELECT DISTINCT target FROM notes WHERE target_type='artifact'")}
         out = []
         for r in self._query("SELECT * FROM artifacts"):
             data = _loads(r["data"], {})
@@ -76,6 +78,11 @@ class CaseView:
             basis = clock_basis(module, kind, stamp, info)
             evtx = (module, kind) == ("windows.evtx", "evtx_event")
             channel = info.get("channel")
+            target = str(r["id"])
+            tagged = tags.get(("artifact", target), ())
+            flags = tuple(name for name, enabled in (("important", IMPORTANT in tagged),
+                                                      ("export", FOR_EXPORT in tagged), ("note", target in noted))
+                          if enabled)
             out.append({
                 **_clock_columns(stamp, raw), **_basis_columns(*basis),
                 "evtx_record_status": _record_status_label(evtx_record_status(module, kind, info)),
@@ -88,7 +95,7 @@ class CaseView:
                 "kind": printable(str(r["kind"])), "path": printable(str(r["source_path"])),
                 "ts_ns": stamp, "time": "" if stamp is None else to_iso(stamp, tz),
                 "attack": ", ".join(printable(str(x)) for x in attack) if isinstance(attack, list) else "",
-                "tags": ", ".join(tags.get(("artifact", str(r["id"])), [])),
+                "tags": ", ".join(tagged), "_review_flags": flags,
                 "summary": artifact_summary(module, kind, info),
                 "detail": printable(json.dumps(data, ensure_ascii=False, sort_keys=True)),
             })
