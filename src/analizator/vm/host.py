@@ -12,7 +12,7 @@ from pathlib import Path
 from threading import Thread
 
 from analizator.imageio.archive import archive_format
-from analizator.vm import archive_scope, backend
+from analizator.vm import archive_scope, backend, text_preview
 from analizator.vm import protocol as p
 
 TIMEOUT = 260
@@ -62,7 +62,16 @@ def validate_root(root: Path) -> Path:
     return root
 
 
-def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *, documents: bool = False) -> bytes:
+def _sample_header(size, documents, preview):
+    if preview is None:
+        return p.header(b"ADOC" if documents else b"SAMP", size)
+    if documents:
+        raise ValueError("choose a single VM action")
+    prefix = text_preview.encode(preview)
+    return p.header(b"TEXT", size + len(prefix)) + prefix
+
+
+def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *, documents: bool = False, preview: dict | None = None) -> bytes:
     assert proc.stdin is not None and proc.stdout is not None
     rfd, wfd = proc.stdout.fileno(), proc.stdin.fileno()
     os.set_blocking(rfd, False)
@@ -72,7 +81,7 @@ def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *,
     sent = 0
     ready = False
     size = None
-    head = p.header(b"ADOC" if documents else b"SAMP", len(sample))
+    head = _sample_header(len(sample), documents, preview)
     data = memoryview(sample)
     with selectors.DefaultSelector() as selector:
         selector.register(rfd, selectors.EVENT_READ)
@@ -111,7 +120,7 @@ def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *,
                         selector.unregister(wfd)
 
 
-def _pipe_exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *, documents: bool = False) -> bytes:
+def _pipe_exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *, documents: bool = False, preview: dict | None = None) -> bytes:
     """Bounded protocol for Windows anonymous pipes (not selectable with selectors)."""
     assert proc.stdin is not None and proc.stdout is not None
     outcome = queue.Queue(maxsize=1)
@@ -120,7 +129,7 @@ def _pipe_exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEO
         try:
             if p.read_exact(proc.stdout, 4) != b"AVM1":
                 raise ValueError("invalid VM startup response")
-            proc.stdin.write(p.header(b"ADOC" if documents else b"SAMP", len(sample)))
+            proc.stdin.write(_sample_header(len(sample), documents, preview))
             for offset in range(0, len(sample), 1 << 20):
                 proc.stdin.write(sample[offset:offset + (1 << 20)])
             proc.stdin.flush()
@@ -161,9 +170,12 @@ def _win_job(proc: subprocess.Popen):
     return lambda: k.kernel32.CloseHandle(job)
 
 
-def analyse(sample: bytes, root: Path, *, diagnostics: bool = False, documents: bool = False) -> dict:
+def analyse(sample: bytes, root: Path, *, diagnostics: bool = False, documents: bool = False,
+            preview: dict | None = None) -> dict:
     if not 0 < len(sample) <= p.MAX_SAMPLE:
         raise ValueError("sample exceeds the VM size limit")
+    if preview is not None and (documents or not text_preview.valid(preview)):
+        raise ValueError("invalid VM text selection")
     kind, arch = backend.current()
     validate_root(root)
     env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
@@ -190,6 +202,9 @@ def analyse(sample: bytes, root: Path, *, diagnostics: bool = False, documents: 
             proc.stdin.write(b"G")
             proc.stdin.flush()
         runner = _pipe_exchange if kind == "whpx" else exchange
+        if preview is not None:
+            raw = runner(proc, sample, timeout=100, preview=preview)
+            return text_preview.decode(raw, preview)
         raw = runner(proc, sample, documents=True) if documents else runner(proc, sample)
         head = sample[:512]
         archive = documents or archive_scope.identify(head) is not None or archive_format(head) is not None

@@ -174,6 +174,7 @@ class MainWindow(QMainWindow):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
         self.vm_history = vm_scan.HistoryTab()
+        self.vm_history.current_target = self._vm_open_target
         self.tabs.addTab(self.vm_history, "VM")
         vm_queue = QPushButton("Kolejka VM · ClamAV…")
         vm_queue.clicked.connect(self.inspect_clamav_queue)
@@ -1153,13 +1154,22 @@ class MainWindow(QMainWindow):
         if out:
             self.run(jobs.artifact_job(str(self.case.dir), row["id"], out, self.examiner))
 
-    def _vm_target(self) -> jobs.Target | None:
+    def _vm_open_target(self) -> jobs.Target | None:
         target = self.target()
         if (self.session is None or self.session.fs is None or self.files.session is not self.session
                 or target is None or (target.partition is not None
                                       and self.session.partition_index != target.partition)):
-            self._error("Otwórz właściwy obraz i partycję przed analizą w VM.")
             return None
+        if target.partition is None:
+            from dataclasses import replace
+
+            return replace(target, partition=self.session.partition_index)
+        return target
+
+    def _vm_target(self) -> jobs.Target | None:
+        target = self._vm_open_target()
+        if target is None:
+            self._error("Otwórz właściwy obraz i partycję przed analizą w VM.")
         return target
 
     def inspect_image_archive_documents(self, path: str) -> None:

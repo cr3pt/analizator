@@ -155,13 +155,14 @@ def setup(if_needed: bool) -> None:
             report = host.analyse(SMOKE_PDF, host.validate_root(candidate), diagnostics=True)
             if error := checks["smoke_failure"](report):
                 raise ValueError(error)
+            checks["smoke_text"](candidate)
             pointer = work / "current"
             pointer.write_text(build_id + "\n", encoding="ascii")
             if os.name == "posix":
                 pointer.chmod(0o600)
             os.replace(pointer, base / "current")
             activated = True
-        print(f"VM ready ({VM_HARDWARE[kind]}). Static PDF, YARA and ClamAV passed.")
+        print(f"VM ready ({VM_HARDWARE[kind]}). Static PDF, YARA, ClamAV and archive text preview passed.")
     finally:
         if created and not activated and candidate.is_dir() and not backend.is_link(candidate.lstat()):
             # A signal between os.replace and the boolean cannot delete the active generation.

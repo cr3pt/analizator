@@ -4,6 +4,7 @@ import json
 import secrets
 import sys
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -32,7 +33,7 @@ from analizator.gui.i18n import tr
 from analizator.gui.jobs import Job, Target
 from analizator.gui.tables import FilterTable
 from analizator.timeutil import to_iso
-from analizator.vm import backend, history, host, protocol
+from analizator.vm import backend, history, host, protocol, text_preview
 
 
 def queue_rows(artifacts, target: Target):
@@ -103,6 +104,7 @@ _MEMBER_LABELS = {
     "partial": "częściowo",
     "empty": "pusty plik",
     "skipped_access": "niedostępny / nieobsługiwany",
+    "skipped_encrypted": "zaszyfrowany",
     "skipped_limit": "limit",
     "read_error": "błąd odczytu",
     "not_listed": "brak w przebiegu silnika",
@@ -111,7 +113,100 @@ _MEMBER_LABELS = {
 }
 
 
-def _show_vm_report(parent, path, report, scope=""):
+def _preview_job(parent, target, path, digest, member):
+    if not _ready(parent):
+        return
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("Podgląd tekstowy w VM")
+    dialog.resize(920, 600)
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(label(f"#{member['id']}  {member['name']}"))
+    status = label("Treść jest odczytywana w VM. Nie jest zapisywana w historii.")
+    layout.addWidget(status)
+    view = QPlainTextEdit(dialog)
+    view.setReadOnly(True)
+    layout.addWidget(view)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+    buttons.rejected.connect(dialog.reject)
+    more = buttons.addButton("Następny fragment", QDialogButtonBox.ButtonRole.ActionRole)
+    more.setEnabled(False)
+    layout.addWidget(buttons)
+    cursor = None
+
+    def load(offset):
+        nonlocal cursor
+        request = {"id": member["id"], "sha256": member["sha256"], "size": member["size"], "offset": offset}
+        more.setEnabled(False)
+        args = ("vm-scan-image", *target.args(), "--path", path, "--expect-sha256", digest,
+                "--member-id", request["id"], "--member-sha256", request["sha256"],
+                "--member-size", str(request["size"]), "--text-offset", str(offset))
+        code, output = _run_job(dialog, Job("Odczyt tekstu w VM", args, env=target.env()))
+        if code == runner.CANCELLED:
+            more.setEnabled(cursor is not None)
+            return False
+        if code:
+            status.setText("Nie odczytano wpisu. Sprawdź obraz i jego skrót oraz przebuduj VM, jeśli jest starsza.")
+            return True
+        try:
+            row = text_preview.decode(output.encode("utf-8"), request)
+        except (ValueError, KeyError, TypeError):
+            status.setText("Odrzucono nieprawidłową odpowiedź VM.")
+            return True
+        cursor = row["next"]
+        kind = row["status"]
+        if kind == "text":
+            body = "\n".join(f"{line:>6}  {value}" for line, value in
+                              enumerate(row["text"].removesuffix("\n").split("\n"), row["line"]))
+            title = f"Tekst · {row['encoding']}"
+        elif kind == "strings":
+            body = row["text"]
+            title = "Ciągi ASCII z przesunięciami w pliku · niepełny wyciąg, nie widok dokumentu"
+        else:
+            body = ""
+            title = {"empty": "Pusty wpis.", "no_text": "W odczytanym fragmencie nie znaleziono tekstu.",
+                     "encrypted": "Wpis jest zaszyfrowany.", "unavailable": "Wpis niedostępny lub przekroczono limit odczytu.",
+                     "mismatch": "Wpis nie zgadza się z zapisanym rozmiarem lub SHA-256."}[kind]
+        if row["limited"]:
+            title += " · podgląd ograniczony do początku pliku"
+        status.setText(title)
+        view.setPlainText(body)
+        more.setEnabled(cursor is not None)
+        return True
+
+    more.clicked.connect(lambda: load(cursor) if cursor is not None else None)
+    try:
+        # Show a normal modal dialog before starting the private job, including on macOS.
+        from PySide6.QtCore import QTimer
+
+        def start():
+            if not load(0):
+                dialog.reject()
+
+        QTimer.singleShot(0, dialog, start)
+        dialog.exec()
+    finally:
+        dialog.deleteLater()
+
+
+def _preview_entry(parent, target, path, digest, member):
+    if target is None:
+        message(parent, "Otwórz obraz i wybierz tę samą partycję, wolumin i migawkę co w raporcie VM.")
+    elif member["sha256"] is None:
+        states = ", ".join(dict.fromkeys(_MEMBER_LABELS[item] for item in member["engines"].values()))
+        message(parent, f"Nie odczytano tego wpisu w całości podczas analizy: {states}.")
+    elif isinstance(digest, str) and protocol.DIGEST.fullmatch(digest):
+        _preview_job(parent, target, path, digest, member)
+    else:
+        message(parent, "Raport nie zawiera prawidłowej sumy SHA-256 archiwum.")
+
+
+def _matches_scope(target, row):
+    return (target is not None and Path(target.image).name == row["source"]
+            and (target.partition or 0) == row["partition_no"] and target.volume == row["volume"]
+            and target.snapshot == row["snapshot"] and target.shadow == row["shadow"])
+
+
+def _show_vm_report(parent, path, report, scope="", *, open_text=None):
     text = _report(path, report)
     if scope:
         text = f"{scope}\n{text}"
@@ -145,12 +240,20 @@ def _show_vm_report(parent, path, report, scope=""):
 
     def menu_at(pos):
         item = table.itemAt(pos)
-        if item is None or not (digest := members[item.row()]["sha256"]):
+        if item is None:
+            return
+        member = members[item.row()]
+        digest = member["sha256"]
+        if not digest and open_text is None:
             return
         menu = QMenu(table)
-        menu.addAction("Kopiuj SHA-256", lambda: QApplication.clipboard().setText(digest))
+        if digest:
+            menu.addAction("Kopiuj SHA-256", lambda: QApplication.clipboard().setText(digest))
+        action = menu.addAction("Pokaż jako tekst") if open_text is not None else None
         try:
-            menu.exec(table.viewport().mapToGlobal(pos))
+            chosen = menu.exec(table.viewport().mapToGlobal(pos))
+            if action is not None and chosen is action:
+                open_text(dialog, member)
         finally:
             menu.deleteLater()
 
@@ -187,6 +290,7 @@ class HistoryTab(FilterTable):
     def __init__(self):
         super().__init__(COLUMNS)
         self.case: Path | None = None
+        self.current_target = None
         self.opener = self._open
         details = QPushButton("Pokaż raport")
         details.clicked.connect(lambda: self._open(row, "") if (row := self.selected()) else None)
@@ -229,7 +333,15 @@ class HistoryTab(FilterTable):
             if row["shadow"] is not None:
                 scope += f" · VSS {row['shadow']}"
             if result:
-                _show_vm_report(self, row["file_path"], result, scope)
+                def preview(parent, member):
+                    target = self.current_target() if self.current_target else None
+                    if result.get("sha256") != row["sha256"]:
+                        message(parent, "Skrót archiwum nie zgadza się z historią VM.")
+                        return
+                    _preview_entry(parent, target if _matches_scope(target, row) else None,
+                                   row["file_path"], result["sha256"], member)
+
+                _show_vm_report(self, row["file_path"], result, scope, open_text=preview)
             else:
                 _show_report(self, f"{scope}\nPlik: {row['file_path']}\nStan: {row['state']}\nBrak raportu z VM.",
                              vm=True)
@@ -261,11 +373,20 @@ def _ready(parent):
     return not detail
 
 
+def _report_target(target, report):
+    part = report.get("partition")
+    if type(part) is int and part >= 0 and (target.partition is None or target.partition == part):
+        return replace(target, partition=part)
+    return None
+
+
 def inspect(parent, case: Path, target: Target, path: str, *, documents: bool = False) -> None:
     if _ready(parent):
         report, state = _scan(parent, case, target, path, documents=documents)
         if report:
-            _show_vm_report(parent, path, report)
+            exact = _report_target(target, report)
+            _show_vm_report(parent, path, report, open_text=lambda owner, member:
+                            _preview_entry(owner, exact, path, report["sha256"], member))
         elif state != "Anulowano":
             message(parent, state)
 
@@ -297,7 +418,10 @@ def queue(parent, case: Path, target: Target, artifacts) -> None:
     def show():
         index = items.currentRow()
         if result := reports.get(index):
-            _show_vm_report(dialog, candidates[index][0], result)
+            path = candidates[index][0]
+            exact = _report_target(target, result)
+            _show_vm_report(dialog, path, result, open_text=lambda owner, member:
+                            _preview_entry(owner, exact, path, result["sha256"], member))
 
     def batch():
         run.setEnabled(False)

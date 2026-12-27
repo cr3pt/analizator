@@ -6,7 +6,7 @@ import secrets
 from contextlib import suppress
 from pathlib import Path
 
-from analizator.vm import archive_scope, history, host, protocol
+from analizator.vm import archive_scope, history, host, protocol, text_preview
 
 
 def command(args) -> int:
@@ -25,6 +25,15 @@ def command(args) -> int:
     expected = args.expect_sha256
     if expected is not None and not protocol.DIGEST.fullmatch(expected):
         raise ValueError("invalid expected sample SHA-256")
+    preview = None
+    if getattr(args, "member_id", None) is not None or any(
+        getattr(args, key, None) is not None for key in ("member_sha256", "member_size", "text_offset")
+    ):
+        preview = {"id": args.member_id, "sha256": args.member_sha256, "size": args.member_size,
+                   "offset": 0 if args.text_offset is None else args.text_offset}
+        if (not text_preview.valid(preview) or expected is None or documents
+                or getattr(args, "case", None) or getattr(args, "attempt_id", None)):
+            raise ValueError("text preview requires the archive and member digests, without history writing")
     root = host.runtime()
     with opened(args) as (image, fs, partition):
         if not isinstance(fs, WorkerFs):
@@ -48,7 +57,10 @@ def command(args) -> int:
         payload = b"".join(parts)
         del parts
     if expected and hashlib.sha256(payload).hexdigest() != expected:
-        raise ValueError("sample differs from the original ClamAV hit; not sent to VM")
+        raise ValueError("sample differs from the expected SHA-256; not sent to VM")
+    if preview is not None:
+        print(json.dumps(host.analyse(payload, root, preview=preview), ensure_ascii=True, separators=(",", ":")))
+        return 0
     folder = Path(args.case) if getattr(args, "case", None) else None
     attempt = getattr(args, "attempt_id", None) or secrets.token_hex(16)
     if folder is not None:
@@ -81,6 +93,10 @@ def add_parser(sub):
     parser.add_argument("--shadow", type=int)
     parser.add_argument("--expect-sha256")
     parser.add_argument("--archive-documents", action="store_true", help="inspect documents only inside an archive")
+    parser.add_argument("--member-id", help="VM archive inventory entry to preview as plain text")
+    parser.add_argument("--member-sha256")
+    parser.add_argument("--member-size", type=int)
+    parser.add_argument("--text-offset", type=int)
     parser.add_argument("--case", help="save result privately in this existing case")
     parser.add_argument("--attempt-id", help=argparse.SUPPRESS)
     add_arguments(parser)
