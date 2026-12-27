@@ -189,3 +189,13 @@ ACE odczytu dla profilu `analizator.worker` do katalogow Pythona i venv. `--unsa
 Skan wymaga piaskownicy. Pliki z obrazu trafiają do silnika jako bufory. Przy analizie archiwów silnik może rozpakowywać dane do prywatnego katalogu w pamięci. Na macOS Analizator tworzy dla procesu skanu dysk RAM o rozmiarze 1 GiB i odłącza go przy zamykaniu. Linux wymaga tmpfs pod `/dev/shm` z miejscem na pliki robocze i rozpakowanie sygnatur. Brak zweryfikowanego zasobu RAM blokuje skan z ClamAV. Dotyczy to także Windows, gdzie nie ma jeszcze obsługi takiego katalogu w AppContainer. Pozostałe skany można uruchomić bez detektora ClamAV.
 
 Wyniki analizy i audyt nadal trafiają do sprawy. Pobieranie i sprawdzanie sygnatur jest oddzielne od skanu. Mechanizm nie wyłącza systemowej pamięci wymiany, hibernacji ani zrzutów awaryjnych. Awaria całego procesu nadzorującego może pozostawić zasób RAM do ręcznego usunięcia. Brak miejsca lub błąd procesu wymaga sprawdzenia kompletności skanu.
+
+
+### Domyślny krok instalatora: analiza w VM
+
+Na macOS ARM64, Ubuntu 64-bit i Windows 64-bit Pro, Enterprise lub Education
+instalator domyślnie próbuje przygotować VM dla właściwego hypervisora.
+Budowa wymaga lokalnego Dockera oraz osobno zainstalowanych narzędzi
+wirtualizacji. Można pominąć krok przez `--without-vm` lub `-WithoutVm`;
+bez sprawdzonej VM tryb izolowany jest niedostępny, bez powrotu do hosta.
+[Instrukcja, wymagania i granice obecnego prototypu](VM.md).

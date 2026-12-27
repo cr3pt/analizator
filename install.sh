@@ -8,7 +8,7 @@ set -euo pipefail
 PY_VER="3.15"
 ALL_EXTRAS="fs,e01,apfs,yara,gui,dmg"
 EXTRAS="all"; DRY=0; YES=0; DEV=0; NO_GUI=0; NO_SYSTEM=0; UV_METHOD="auto"; SRC=""
-NO_RULES=0; RULES=""; WITHOUT=""
+NO_RULES=0; RULES=""; WITHOUT=""; VM_MODE="auto"
 
 usage() {
   cat <<'EOF'
@@ -19,6 +19,8 @@ Uzycie: ./install.sh [opcje]
   --no-gui           bez PySide6 i bibliotek Qt
   --dev              srodowisko deweloperskie w katalogu zrodel (uv sync + extras dev)
   --source KATALOG   katalog zrodel (domyslnie: katalog tego skryptu)
+  --without-vm       pomin budowe offline VM (domyslnie na macOS arm64 i Linuksie 64-bit)
+  --with-vm          wymagaj udanej budowy i testu offline VM
   --no-system        nie instaluj pakietow systemowych (tylko wypisz brakujace)
   --uv-method M      skad wziac uv, gdy go brak: auto|brew|pkg|pipx|script
 Domyslnie instaluje i pobiera WSZYSTKO: ClamAV (z menedzera pakietow, jesli go brak) i wszystkie
@@ -49,6 +51,8 @@ parse_args() {
       --dev) DEV=1 ;;
       --source) [ $# -ge 2 ] || die "--source wymaga wartosci"; SRC="$2"; shift ;;
       --no-system) NO_SYSTEM=1 ;;
+      --with-vm) VM_MODE="required" ;;
+      --without-vm|--no-vm) VM_MODE="off" ;;
       --uv-method) [ $# -ge 2 ] || die "--uv-method wymaga wartosci"; UV_METHOD="$2"; shift ;;
       --no-rules) NO_RULES=1 ;;
       --rules) [ $# -ge 2 ] || die "--rules wymaga wartosci"; RULES="$2"; shift ;;
@@ -341,6 +345,22 @@ plan_rules() {
     "$cmd rules update${args:+ $args} || echo 'UWAGA: czesc regul nie zostala pobrana; ponow: analizator rules update' >&2"
 }
 
+plan_vm() {
+  [ "$VM_MODE" != "off" ] || return 0
+  local backend cmd
+  case "$OS/$ARCH" in
+    Darwin/arm64) backend="Apple Virtualization" ;;
+    Linux/arm64|Linux/x86_64) backend="QEMU/KVM" ;;
+    *) [ "$VM_MODE" != "required" ] || die "brak obslugi VM dla $OS/$ARCH"; return 0 ;;
+  esac
+  [ -x "$SRC/tools/vm/setup-native.sh" ] || die "brak tools/vm/setup-native.sh"
+  cmd="$(q "$SRC/tools/vm/setup-native.sh")"
+  if [ "$VM_MODE" = "auto" ]; then
+    cmd="$cmd --if-needed || echo 'UWAGA: VM nie zostala aktywowana. Analiza VM nie ma zastepstwa na hoscie.' >&2"
+  fi
+  add "VM ($backend): zbuduj Linux, sprawdz trzy silniki i aktywuj sprawdzony obraz" "$cmd"
+}
+
 rules_desc() {
   [ -n "$RULES" ] && { echo "$RULES"; return 0; }
   local d=""
@@ -447,7 +467,7 @@ main() {
   detect; resolve_extras; resolve_source
   export PATH="$HOME/.local/bin:$PATH"
   if [ "$PKG" = brew ] && [ "$BREW" != brew ]; then PATH="$(dirname "$BREW"):$PATH"; export PATH; fi
-  plan_system; plan_clamav; plan_uv; plan_app; plan_macos_clamav_install; plan_rules
+  plan_system; plan_clamav; plan_uv; plan_app; plan_macos_clamav_install; plan_rules; plan_vm
   show_env; show_plan
   if [ "$DRY" = 1 ]; then say ""; say "--dry-run: niczego nie zmieniono."; exit 0; fi
   confirm

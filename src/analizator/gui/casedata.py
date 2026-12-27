@@ -87,6 +87,10 @@ class CaseView:
                 **_clock_columns(stamp, raw), **_basis_columns(*basis),
                 "evtx_record_status": _record_status_label(evtx_record_status(module, kind, info)),
                 "_scan_origin": info.get("scan_origin") if evtx else None,
+                "_vm_candidate": {"origin": info.get("scan_origin"), "path": str(r["source_path"]),
+                                  "sha256": info.get("sha256")}
+                if (module, kind) == ("detect.clamav", "clamav_match")
+                and not str(info.get("signature", "")).startswith("Heuristics.Limits.Exceeded") else None,
                 "_evtx_scan_source": info.get("scan_source") if evtx else None,
                 "_evtx_inode": info.get("source_inode") if evtx else None,
                 "_evtx_channel": channel if evtx and isinstance(channel, str) else "",

@@ -14,6 +14,8 @@ param(
     [string]$Source = "",
     [ValidateSet("auto", "winget", "scoop", "script")][string]$UvMethod = "auto",
     [switch]$NoRules,
+    [switch]$WithoutVm,
+    [switch]$WithVm,
     [ValidatePattern('^[a-z0-9,-]*$')][string]$Rules = "",
     [switch]$AllRules,  # domyslne od T-047; zostawione dla starych skryptow
     # Domyslnie wszystko (ClamAV z winget + wszystkie reguly i bazy, w tym NSRL ~24 GB); wlasny zestaw = odejmowanie.
@@ -94,9 +96,16 @@ function Get-Environment {
         $admin = (New-Object Security.Principal.WindowsPrincipal $id).IsInRole(
             [Security.Principal.WindowsBuiltInRole]::Administrator)
     }
+    $edition = ""
+    if ($env:OS -eq "Windows_NT") {
+        $key = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion" -Name EditionID
+        $edition = $key.EditionID
+    } elseif ($env:AI_FORCE_WINDOWS -eq "1") {
+        $edition = $env:AI_EDITION
+    }
     $uvPath = Find-Uv
     [pscustomobject]@{
-        Arch = $arch; Build = $build; Name = $name; Admin = $admin; Uv = $uvPath
+        Arch = $arch; Edition = $edition; Build = $build; Name = $name; Admin = $admin; Uv = $uvPath
         Winget = (Have "winget"); Scoop = (Have "scoop"); Cl = (Have "cl"); ClamAV = (Find-ClamAV)
         Ps = $PSVersionTable.PSVersion.ToString()
     }
@@ -225,6 +234,31 @@ function Add-RulesStep([string]$src, [string]$extras) {
         "Invoke-Rules '$q' '$ruleArgs'"
 }
 
+function Add-VmStep($envInfo, [string]$src) {
+    if ($WithVm -and $WithoutVm) { Fail "nie lacz -WithVm i -WithoutVm" }
+    if ($WithoutVm) { return }
+    $supported = ($envInfo.Arch -in @("arm64", "x86_64")) -and ($envInfo.Edition -match "^(Professional|Enterprise|Education)")
+    if (-not $supported) {
+        if ($WithVm) { Fail "VM wymaga Windows Pro, Enterprise lub Education (64-bit)" }
+        return
+    }
+    $scriptPath = (Join-Path $src "tools/vm/setup-native.py").Replace("'", "''")
+    $optional = '$true'
+    if ($WithVm) { $optional = '$false' }
+    Add-Step "VM (Windows Hypervisor Platform): zbuduj Linux i sprawdz trzy silniki" "Invoke-VmSetup '$scriptPath' $optional"
+}
+
+function Invoke-VmSetup([string]$scriptPath, [bool]$optional) {
+    Resolve-Uv
+    $argsVm = @()
+    if ($optional) { $argsVm += "--if-needed" }
+    & $script:Uv run --no-project --python 3.15.3 python -I $scriptPath @argsVm
+    if ($LASTEXITCODE -ne 0 -and $optional) {
+        Warn "VM nie zostala aktywowana. Analiza VM nie ma zastepstwa na hoscie."
+        $global:LASTEXITCODE = 0
+    }
+}
+
 function Show-Notes {
     Say ""
     Say "Windows: parsery dowodow dzialaja w sandboxie AppContainer (profil analizator.worker, Job Object,"
@@ -311,6 +345,7 @@ Add-UvStep $envInfo
 Add-ClamAVStep $envInfo
 Add-AppSteps $src $extras
 Add-RulesStep $src $extras
+Add-VmStep $envInfo $src
 Show-Environment $envInfo $src $extras
 Show-Plan
 if ($DryRun) { Say ""; Say "-DryRun: niczego nie zmieniono."; exit 0 }

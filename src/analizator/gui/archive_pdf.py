@@ -264,16 +264,17 @@ def _report(payload: dict[str, Any], requested: list[int]) -> str:
     return "\n".join(lines)
 
 
-def _show_report(parent: QWidget, report: str) -> None:
+def _show_report(parent: QWidget, report: str, *, vm: bool = False) -> None:
     dialog = QDialog(parent)
-    dialog.setWindowTitle(tr("Archive PDF inspection results"))
+    dialog.setWindowTitle("Analiza w VM" if vm else tr("Archive PDF inspection results"))
     dialog.resize(780, 560)
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
     buttons.rejected.connect(dialog.reject)
     copy = buttons.addButton(tr("Copy report"), QDialogButtonBox.ButtonRole.ActionRole)
     copy.clicked.connect(lambda: QApplication.clipboard().setText(report))
     box = QVBoxLayout(dialog)
-    box.addWidget(label(tr("Static indicators are clues, not a safety verdict. PDFs were not opened.")))
+    if not vm:
+        box.addWidget(label(tr("Static indicators are clues, not a safety verdict. PDFs were not opened.")))
     box.addWidget(_plain(report), 1)
     box.addWidget(buttons)
     try:
