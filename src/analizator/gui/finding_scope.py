@@ -1,4 +1,5 @@
 """Common quick-filter semantics for saved and provisional findings."""
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,6 +13,14 @@ class FindingScope:
     severity: str = ""
     kind: str = ""
     mark: str = ""
+    search_in: str = ""
+
+    def text_columns(self, default: Iterable[str]) -> tuple[str, ...]:
+        if self.search_in == "path":
+            return ("path",)
+        if self.search_in == "details":
+            return ("summary", "detail")
+        return tuple(default)
 
     def accepts(self, row: dict[str, Any]) -> bool:
         return ((not self.severity or level(row) == self.severity)

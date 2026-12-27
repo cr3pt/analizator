@@ -4,6 +4,7 @@
 Views (`ls`, `timeline`, the GUI) can hide them. Only the "good" disposition counts: a file that also
 matches a known-bad or informational list is never recorded here, so it is never hidden.
 """
+import json
 import os
 import sqlite3
 from collections.abc import Callable
@@ -117,3 +118,82 @@ def hidden_paths(a: Any, part: Any) -> set[str]:
     shadow = getattr(a, "shadow", None)
     view = f"vss:{shadow}" if shadow is not None else getattr(a, "snapshot", None)
     return read_known(a.case, Scope.of(a.image, part.index, getattr(a, "volume", 0), view))
+
+
+def record_hashes_resumable(job: Any, scope: Scope, fs: Any, db: HashDB, sink: Callable[[Artifact], None],
+                            errors: list[str], on_progress: Callable[[dict[str, Any]], None],
+                            save: Callable[[list[Any] | None, int], None], *,
+                            on_known: Callable[[str], None] | None = None) -> int:
+    """Commit recognized paths, findings and the file cursor in one case transaction.
+
+    This scan's paths are isolated until classification is complete; another scan
+    of the same volume must not alter the priority list used when resuming.
+    """
+    from analizator.worker.tasks.scan_index import valid_cursor
+
+    mark = job.state.get("hash_cursor")
+    total = job.state.get("hash_known", 0)
+    if type(total) is not int or total < 0 or (mark is not None and not valid_cursor(mark)):
+        raise ValueError("invalid digest checkpoint")
+    if on_known is not None:
+        for path, in job.db.execute("SELECT path FROM scan_known_pending WHERE job=?", (job.key,)):
+            on_known(path)
+    if job.state.get("hash_done") is True:
+        return total
+
+    job.db.execute("CREATE TEMP TABLE pending_known (job TEXT, path TEXT, sha256 TEXT, lists TEXT, "
+                   "PRIMARY KEY(job,path)) WITHOUT ROWID")
+    batch: list[tuple[str, str, str, str]] = []
+    last = mark[0] if mark is not None else 0
+    delivered = last
+
+    def flush() -> None:
+        job.db.executemany("INSERT OR REPLACE INTO pending_known VALUES (?,?,?,?)", batch)
+        batch.clear()
+
+    def persist() -> None:
+        flush()
+        job.db.execute("INSERT OR REPLACE INTO scan_known_pending SELECT * FROM pending_known")
+        job.db.execute("DELETE FROM pending_known")
+
+    def match(art: Artifact) -> None:
+        nonlocal total, delivered
+        d = digests_from(art)
+        if d is None:
+            raise ValueError("invalid digest record in resumable scan")
+        delivered += 1
+        hits = list(match_digests(db, art.source_path, art.timestamp_ns, d, include_good=True))
+        if [h.kind for h in hits] == [GOOD_KIND]:
+            matches = hits[0].data["matches"]
+            batch.append((job.key, art.source_path, d.sha256, json.dumps(sorted(m["list"] for m in matches))))
+            if len(batch) >= BATCH:
+                flush()  # No commit before the corresponding progress message.
+            total += 1
+            if on_known is not None:
+                on_known(art.source_path)
+            return
+        for hit in hits:
+            if hit.kind != GOOD_KIND:
+                sink(hit)
+
+    def report(event: dict[str, Any]) -> None:
+        nonlocal last
+        if event.get("phase") != "hash_cursor":
+            on_progress(event)
+            return
+        cursor = event.get("cursor")
+        if not valid_cursor(cursor) or not last < cursor[0] == delivered:
+            raise ValueError("invalid digest checkpoint")
+        persist()
+        save(cursor, total)
+        last = cursor[0]
+
+    errors.extend(fs.digests(MAX_SIZE, match, on_progress=report, count_first=False,
+                             hash_checkpoint=True, hash_cursor=mark))
+    persist()
+    job.db.execute("DELETE FROM known_files WHERE image = ? AND partition = ? AND volume = ? AND snapshot = ?",
+                   scope.key())
+    job.db.execute("INSERT INTO known_files SELECT ?, ?, ?, ?, path, sha256, lists "
+                   "FROM scan_known_pending WHERE job=?", (*scope.key(), job.key))
+    save(None, total)
+    return total

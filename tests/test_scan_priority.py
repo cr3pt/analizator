@@ -120,7 +120,7 @@ def test_preliminary_scan_finishes_unknown_files_before_revisiting_only_known(tm
     assert data["yara_coverage"]["files_scanned"] == 3
     assert data["yara_coverage"]["bytes_scanned"] == sum(map(len, bodies.values()))
     expected = [(op, path) for path in bodies for op in ("entry", "read")]
-    assert hash_walk == expected * (2 if interrupt else 1)
+    assert hash_walk == expected
     assert [e for e in events if e[0] != "hash"] == [
         ("signature", unknown), ("signature", disputed), ("evtx", known), ("evtx", unknown), ("evtx", disputed),
         ("clam", unknown), ("clam", disputed), ("yara", unknown), ("yara", disputed),

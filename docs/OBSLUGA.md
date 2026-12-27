@@ -132,10 +132,12 @@ trafień bez czekania na koniec etapu. **ALERTS** pokazuje w podglądzie
 trafienia krytyczne, wysokie i średnie. Przy skanie równoległym kolejność
 podglądu może być inna niż kolejność zapisu.
 
-Filtry, szczegóły i eksport poniżej podglądu dotyczą zapisanych wyników.
 Po zakończeniu skanu podgląd znika, a zakładki wczytują wyniki z bazy sprawy.
-Po anulowaniu w bazie pozostają wyłącznie wyniki z zapisanych punktów
-kontrolnych; nie każde trafienie z podglądu musiało już zostać zapisane.
+Po kliknięciu **Anuluj** możesz skan kontynuować, przerwać i zachować
+niezapisane podglądy lub przerwać i je odrzucić. **Przerwane skany…** w
+**Artefaktach** i **ALERTS** pokazują zachowane podglądy z danego skanu,
+również po ponownym otwarciu sprawy. Nie trafiają one do raportów.
+Zapisane artefakty, alerty, notatki i punkty wznowienia pozostają w obu przypadkach.
 
 Dwuklik trafienia lub **Szczegóły i notatka** otwiera podgląd wybranych
 pól artefaktu. Z tego okna można podejrzeć plik, jeśli nadal jest otwarte
@@ -156,6 +158,13 @@ Nad tabelami **Artefakty** i **ALERTS** możesz połączyć wyszukiwanie tekstow
 lub *Z notatką*. Pasek działa na wynikach zapisanych i na trafieniach na
 żywo w tej zakładce. Każda zakładka ma niezależne filtry. ALERTS nadal
 obejmuje tylko trafienia krytyczne, wysokie i średnie.
+
+Wybierz **Szukaj w ścieżkach** albo **Szukaj w szczegółach**, aby ograniczyć
+wyszukiwanie do tego pola. Wystarczy fragment z dowolnego miejsca, także
+ze środka ścieżki; wielkość liter nie ma znaczenia.
+W tabeli **Trafienia na żywo** można też kliknąć nagłówek **Ścieżka** lub
+**Szczegóły** i wpisać fragment bezpośrednio tam. ✓ oznacza aktywny filtr. Szczegóły oznaczają dane
+trafienia dostępne w tabeli lub w jej podglądzie, a nie zawartość pliku na obrazie.
 
 **Wyczyść filtry** usuwa wyszukiwany tekst, szybkie filtry i filtry kolumn
 w tej zakładce. Zakres czasu ustawiony na osi czasu nadal może ograniczać
@@ -295,7 +304,10 @@ W oknie skanowania i kreatorze Analizator domyślnie wybiera zainstalowane lokal
 Przy wyniku częściowym przycisk **Pokaż błędy** na pasku stanu otwiera komunikaty z ostatniego skanu.
 Ostrzeżenie o pominięciu strumienia z powodu rozmiaru nie oznacza błędu odczytu obrazu.
 
-Po przerwaniu skanu powtórz go z tym samym materiałem i ustawieniami w tej samej sprawie. **Rescan** rozpoczyna analizę od początku. Szczegóły znajdziesz w [opisie wznawiania](SKAN.md#wznawianie-skanu-dysku-i-pamięci).
+Po przerwaniu otwórz tę samą sprawę i wybierz to samo źródło, partycję i widok.
+Kliknij **Skanuj**. Okno przywróci ostatnie ustawienia niedokończonego skanu
+GUI, w tym tryb i użyte bazy. **Rescan** zaczyna od początku. Szczegóły
+znajdziesz w [opisie wznawiania](SKAN.md#wznawianie-skanu-dysku-i-pamięci).
 
 ### MySQL i MariaDB
 

@@ -52,16 +52,26 @@ CLI z `--clamav` nadal zgłasza błąd zamiast samodzielnie pomijać detektor.
 
 ## Wznawianie skanu dysku i pamięci
 
-Po przerwaniu uruchom ponownie ten sam skan w GUI lub powtórz polecenie
-`scan` albo `memory scan` z tą samą sprawą, ścieżką i ustawieniami.
-Program automatycznie odczyta postęp z `case.db` i odnotuje wznowienie w dzienniku audytu.
+Po przerwaniu uruchom **Skanuj** w tej samej sprawie, z tym samym źródłem,
+partycją, widokiem i ustawieniami. GUI podstawi ostatnie opcje niedokończonego
+skanu. W CLI powtórz to samo polecenie `scan` albo `memory scan`
+bez `--rescan`. Program odczyta punkty z `case.db` i odnotuje wznowienie
+w dzienniku audytu.
 
-- Pamięć — zapis po bloku, gdy od ostatniego zapisu minęło 30 s lub przetworzono
-  co najmniej 256 MiB. Wstępne obliczanie skrótów zrzutu musi się zakończyć w jednym przebiegu.
-- Dysk — zapis po ukończeniu detektora, a w trakcie etapu `signatures` dodatkowo
-  co około 15 s po obsłużeniu wpisu. Przy wznowieniu program porównuje skrót
-  metadanych i kolejności przetworzonych wpisów przed odczytem kolejnych nagłówków.
-  Pozostałe przerwane detektory i porównywanie skrótów startują od początku etapu.
+- Pamięć: zapis po bloku, gdy od ostatniego zapisu minęło 30 s lub
+  przetworzono co najmniej 256 MiB. Wstępne haszowanie zrzutu musi się
+  zakończyć w jednym przebiegu.
+- Dysk: zapis po ukończeniu detektora. Haszowanie i porównanie z NSRL
+  zapisują także pozycję w trakcie etapu, również w trybie równoległym.
+  Dotyczy to też sygnatur nagłówków, identyfikacji binariów, YARA i ClamAV.
+  Kolejny punkt powstaje po przetworzeniu pliku lub partii po upływie około
+  15 s, nie w środku odczytu pliku.
+- Przy wznowieniu skaner ponownie przechodzi metadane do zapisanej pozycji,
+  aby zweryfikować kolejność. Nie czyta ponownie zawartości plików z zapisanych
+  partii danego etapu. Niedokończony etap bez wewnętrznego punktu wznowienia
+  powtarza się od początku; inne zapisane etapy pozostają ukończone.
+  Przy skanie równoległym wyniki zapisują się w ustalonej kolejności.
+  Partie, które jeszcze czekały na zapis, mogą zostać przeliczone.
 
 Podczas liczenia wpisów skaner buduje w RAM wspólny indeks metadanych.
 Szacowany budżet to najmniejsza z wartości 384 MiB, 20% limitu procesu roboczego

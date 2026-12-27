@@ -18,6 +18,7 @@ from analizator.gui.dialogs import pick_dir, pick_open
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import detector_help
 from analizator.gui.rules_model import installed_scan_defaults
+from analizator.gui.scan_options import ScanOptions
 from analizator.rules.clamav import SYSTEM
 from analizator.rules.installed import KEYWORD
 
@@ -65,12 +66,26 @@ class ScanDialog(QDialog):
         buttons.rejected.connect(self.reject)
         lay = QVBoxLayout(self)
         lay.addWidget(info)
+        self.previous_options = QLabel(tr("Restored options from the unfinished scan. Changing them may start a new scan."))
+        self.previous_options.setTextFormat(Qt.TextFormat.PlainText)
+        self.previous_options.setWordWrap(True)
+        self.previous_options.hide()
+        lay.addWidget(self.previous_options)
         lay.addLayout(toggles)
         lay.addLayout(grid)
         for row in (hash_row, yara_row, clam_row):
             lay.addWidget(row)
         lay.addWidget(self.preliminary)
         lay.addWidget(buttons)
+
+    def restore_options(self, options: ScanOptions) -> None:
+        for name, box in self.boxes.items():
+            box.setChecked(name not in options.disabled)
+        self.hashdb.setText(options.hashdb or "")
+        self.yara.setText(options.yara or "")
+        self.clamav.setText(options.clamav or "")
+        self.preliminary.setChecked(options.preliminary)
+        self.previous_options.show()
 
     def _path_row(self, label: str, allow_dir: bool, installed: bool, allow_file: bool = True) -> tuple[QWidget, QLineEdit]:
         row = QWidget()

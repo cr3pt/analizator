@@ -19,6 +19,9 @@ class FindingFilters(QWidget):
         self.on_live = on_live
         self.live_kinds: set[str] = set()
         self.saved_kinds: set[str] = set()
+        self.search_in = self._combo("Search all fields", "Finding text search scope")
+        self.search_in.addItem(tr("Search paths"), "path")
+        self.search_in.addItem(tr("Search finding details"), "details")
         self.severity = self._combo("Any severity", "Severity")
         self.kind = self._combo("Any artifact type", "Kind")
         self.mark = self._combo("Any review mark", "Review marks")
@@ -32,7 +35,7 @@ class FindingFilters(QWidget):
         host.toolbar.removeWidget(host.filter)
         host.filter.setPlaceholderText(tr("Search findings by name, path or details"))
         bar.addWidget(host.filter, 1)
-        for combo in (self.severity, self.kind, self.mark):
+        for combo in (self.search_in, self.severity, self.kind, self.mark):
             bar.addWidget(combo)
             combo.currentIndexChanged.connect(self._apply)
         clear = QPushButton(tr("Clear finding filters"))
@@ -89,24 +92,44 @@ class FindingFilters(QWidget):
             self.kind.setCurrentIndex(max(0, self.kind.findData(active)))
 
     def _scope(self) -> FindingScope:
-        return FindingScope(*(str(box.currentData() or "") for box in (self.severity, self.kind, self.mark)))
+        return FindingScope(
+            severity=str(self.severity.currentData() or ""),
+            kind=str(self.kind.currentData() or ""),
+            mark=str(self.mark.currentData() or ""),
+            search_in=str(self.search_in.currentData() or ""),
+        )
 
     def _live(self) -> None:
         self.on_live(self._scope(), self.host.filter.text())
 
+    def _update_placeholder(self) -> None:
+        self.host.filter.setPlaceholderText(tr({
+            "path": "Any fragment of the path",
+            "details": "Any fragment of the finding details",
+        }.get(self.search_in.currentData(), "Search findings by name, path or details")))
+
     def _apply(self) -> None:
+        self._update_placeholder()
         self.host.finding_scope = self._scope()
         self.host.apply()
         self._live()
 
+    def set_text_filter(self, scope: str, text: str) -> None:
+        """Apply a live header's text in the shared saved/live filter bar."""
+        with QSignalBlocker(self.search_in), QSignalBlocker(self.host.filter):
+            self.search_in.setCurrentIndex(max(0, self.search_in.findData(scope)))
+            self.host.filter.setText(text)
+        self._apply()
+
     def reset(self) -> None:
-        for widget in (self.host.filter, self.severity, self.kind, self.mark):
+        for widget in (self.host.filter, self.search_in, self.severity, self.kind, self.mark):
             with QSignalBlocker(widget):
                 if isinstance(widget, QComboBox):
                     widget.setCurrentIndex(0)
                 else:
                     widget.clear()
         self._load_kinds()
+        self._update_placeholder()
         self.host.finding_scope = FindingScope()
         self.host.clear_column_filters()
         self._live()

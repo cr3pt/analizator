@@ -112,13 +112,16 @@ class InProcessFs:
     def scan(self, detectors: list[str], sink: ArtifactSink, yara_rules: bytes | None = None,
              clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None,
              cursor: list[Any] | None = None, *, streaming: bool = False,
-             priority: tuple[str, bytes] | None = None) -> list[str]:
+             priority: tuple[str, bytes] | None = None,
+             file_resume: dict[str, Any] | None = None) -> list[str]:
         from analizator.worker.tasks.fs import scan_artifacts
 
         errors: list[str] = []
         params = {"detectors": detectors, "clamav": clamav, "cursor": cursor}
         if streaming:
             params["index_bytes"] = 0
+        if file_resume is not None:
+            params["file_resume"] = file_resume
         if priority is not None:
             params["priority_phase"] = priority[0]
         for a in scan_artifacts(self._fs, params, errors, yara_rules, _tracker(on_progress),
@@ -127,11 +130,16 @@ class InProcessFs:
         return self._errors(errors)
 
     def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
-                on_progress: ProgressSink | None = None, *, count_first: bool = True) -> list[str]:
+                on_progress: ProgressSink | None = None, *, count_first: bool = True,
+                hash_checkpoint: bool = False, hash_cursor: list[Any] | None = None) -> list[str]:
         from analizator.worker.tasks.fs import digest_artifacts
 
         errors: list[str] = []
-        params = {"max_size": max_size, "path": path, "count_first": count_first}
+        params: dict[str, Any] = {"max_size": max_size, "path": path, "count_first": count_first}
+        if hash_checkpoint:
+            params["hash_checkpoint"] = True
+        if hash_cursor is not None:
+            params["hash_cursor"] = hash_cursor
         for a in digest_artifacts(self._fs, params, errors, _tracker(on_progress)):
             sink(a)
         return self._errors(errors)
@@ -424,7 +432,7 @@ class WorkerFs:
              clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None,
              cursor: list[Any] | None = None, *, streaming: bool = False,
              priority: tuple[str, bytes] | None = None,
-             read_lock: Any = None) -> list[str]:
+             read_lock: Any = None, file_resume: dict[str, Any] | None = None) -> list[str]:
         """clamav: {lib, db[, max_size]} (T-046): both directories become sandbox read paths, and the
         worker gets room for the signature set (memory) and for ClamAV's unpacked temp files."""
         from analizator.detect.yara_scan import RULES_FILE
@@ -449,6 +457,8 @@ class WorkerFs:
             params["cursor"] = cursor
         if priority is not None:
             params["priority_phase"] = priority[0]
+        if file_resume is not None:
+            params["file_resume"] = file_resume
         wrap = None
         if read_lock is not None:
             params["scan_no_precount"] = True
@@ -517,9 +527,11 @@ class WorkerFs:
                     begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
                     priority: tuple[str, bytes] | None, *, read_lock: Any = None,
                     observe: Callable[[int, dict[str, Any]], None] | None = None,
-                    preview: Callable[[Artifact], Artifact | None] | None = None) -> None:
+                    preview: Callable[[Artifact], Artifact | None] | None = None,
+                    file_resume: dict[str, Any] | None = None) -> None:
         from analizator.diagnostics import event
         from analizator.parallel_scan_groups import run
+        from analizator.worker.tasks.fs_scan import scan_steps
 
         if not 2 <= len(groups) <= config.workers:
             raise ValueError("parallel detector groups exceed the worker budget")
@@ -532,7 +544,9 @@ class WorkerFs:
             def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
                 if not names or set(names) & {"yara", "clamav"}:
                     raise ValueError("file engines use a dedicated parallel scan")
-                return lane.scan(names, write, on_progress=progress, priority=priority, read_lock=read_lock)
+                active = scan_steps(names, priority[0] if priority else None)
+                options = {"file_resume": file_resume} if file_resume and file_resume["name"] in active else {}
+                return lane.scan(names, write, on_progress=progress, priority=priority, read_lock=read_lock, **options)
 
             return execute
 
@@ -544,10 +558,14 @@ class WorkerFs:
                    begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
                    yara_rules: bytes | None, clamav: dict[str, Any] | None, priority: tuple[str, bytes] | None, *,
                    observe: Callable[[int, dict[str, Any]], None] | None = None,
-                    preview: Callable[[Artifact], Artifact | None] | None = None) -> None:
+                    preview: Callable[[Artifact], Artifact | None] | None = None,
+                   file_resume: dict[str, Any] | None = None) -> None:
         from analizator.parallel_scan_groups import run
+        from analizator.scan_priority import stage
+        from analizator.worker.tasks.fs_scan import scan_steps
 
         read_lock = Lock()
+        phase = priority[0] if priority else None
 
         def lane(config: Plan | None = None) -> WorkerFs:
             limits = self._limits if config is None else replace(self._limits, memory_bytes=config.lane_bytes)
@@ -556,13 +574,17 @@ class WorkerFs:
 
         def engine(name: str, fs: WorkerFs) -> Callable[[ArtifactSink, ProgressSink], list[str]]:
             def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
+                options = {"file_cursor": file_resume["cursor"]} if file_resume and file_resume["name"] == stage(name, phase) else {}
                 return fs.scan_parallel(name, configs[name], write, yara_rules if name == "yara" else None,
-                                        clamav if name == "clamav" else None, progress, priority, read_lock=read_lock, preview=preview)
+                                        clamav if name == "clamav" else None, progress, priority,
+                                        read_lock=read_lock, preview=preview, **options)
             return execute
 
         def structural(names: list[str], fs: WorkerFs) -> Callable[[ArtifactSink, ProgressSink], list[str]]:
             def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
-                return fs.scan(names, write, on_progress=progress, priority=priority, read_lock=read_lock)
+                active = scan_steps(names, phase)
+                options = {"file_resume": file_resume} if file_resume and file_resume["name"] in active else {}
+                return fs.scan(names, write, on_progress=progress, priority=priority, read_lock=read_lock, **options)
             return execute
 
         tasks = [structural(names, lane(configs["groups"])) for names in groups]
@@ -575,7 +597,8 @@ class WorkerFs:
     def scan_parallel(self, detector: str, config: Plan, sink: ArtifactSink,
                       yara_rules: bytes | None, clamav: dict[str, Any] | None,
                       on_progress: ProgressSink, priority: tuple[str, bytes] | None, *, read_lock: Any = None,
-                      preview: Callable[[Artifact], Artifact | None] | None = None) -> list[str]:
+                      preview: Callable[[Artifact], Artifact | None] | None = None,
+                      file_cursor: list[Any] | None = None) -> list[str]:
         from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs
         from analizator.detect.yara_scan import RULES_FILE, Coverage, validate_coverage
         from analizator.diagnostics import event
@@ -616,11 +639,30 @@ class WorkerFs:
             return walker._run({"op": "walk", "path": "/", "recursive": True}, on_entry=route,
                                wrap=lambda source: FeedHandler(source, read_lock))
 
-        def scan(get: Callable[[], bytes], consume: ArtifactSink) -> list[str]:
+        def scan(get: Callable[[], bytes], consume: ArtifactSink, acknowledge: ProgressSink) -> list[str]:
             completed = False
+            last = Coverage().summary()
 
             def report(update: dict[str, Any]) -> None:
-                nonlocal completed
+                nonlocal completed, last
+                if update.get("phase") == "file_batch":
+                    warnings = update.get("warnings")
+                    overflow = update.get("overflow")
+                    if (completed or type(warnings) is not list or len(warnings) > 100 or type(overflow) is not bool
+                            or any(type(w) is not str or len(w) > 512 for w in warnings)):
+                        raise ValueError("invalid parallel detector batch")
+                    metadata = {"warnings": warnings, "overflow": overflow}
+                    if detector == "yara":
+                        incoming = validate_coverage(update.get("yara_coverage"))
+                        delta = dict(incoming)
+                        for field in Coverage.__dataclass_fields__:
+                            delta[field] = int(incoming[field]) - int(last[field])
+                        metadata["yara_coverage"] = validate_coverage(delta)
+                        last = incoming
+                    elif "yara_coverage" in update:
+                        raise ValueError("unexpected parallel detector coverage")
+                    acknowledge(metadata)
+                    return
                 if update.get("phase") != "complete":
                     return
                 if completed or update.get("name") != detector:
@@ -628,6 +670,8 @@ class WorkerFs:
                 completed = True
                 if detector == "yara":
                     incoming = validate_coverage(update.get("yara_coverage"))
+                    if incoming != last:
+                        raise ValueError("parallel YARA coverage differs from acknowledged batches")
                     with totals_lock:
                         for name in Coverage.__dataclass_fields__:
                             coverage[name] = int(coverage[name]) + int(incoming[name])
@@ -642,14 +686,15 @@ class WorkerFs:
             return errors
 
         event("detector_workers", detector=detector, workers=config.workers, lane_bytes=config.lane_bytes)
-        warnings = run_ordered(workers=config.workers, max_size=None, walk=walk, digest=scan, sink=sink,
-                               progress=on_progress, module=f"detect.{detector}", step=step, preview=preview)
+        warnings = run_ordered(workers=config.workers, max_size=None, walk=walk, engine=scan, sink=sink,
+                               progress=on_progress, module=f"detect.{detector}", step=step, preview=preview,
+                               engine_cursor=file_cursor)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         details: dict[str, Any] = {}
         if detector == "yara":
             relevant = ("files_scanned", "files_skipped_empty", "files_skipped_unallocated",
                         "files_skipped_size", "files_read_error", "files_engine_error")
-            if sum(int(coverage[name]) for name in relevant) != assigned:
+            if sum(int(coverage[name]) for name in relevant) + (file_cursor[0] if file_cursor else 0) != assigned:
                 raise ValueError("parallel YARA coverage does not match the assigned files")
             details["yara_coverage"] = validate_coverage(coverage)
         on_progress({"phase": "complete", "name": step, "warnings": [str(w)[:512] for w in warnings[:100]],
@@ -657,7 +702,8 @@ class WorkerFs:
         return warnings
 
     def _digests_parallel(self, max_size: int, sink: ArtifactSink, on_progress: ProgressSink | None,
-                          config: Plan) -> list[str]:
+                          config: Plan, *, hash_checkpoint: bool = False,
+                          hash_cursor: list[Any] | None = None) -> list[str]:
         from analizator.diagnostics import event
         from analizator.parallel_digests import FeedHandler, run_ordered
 
@@ -681,19 +727,28 @@ class WorkerFs:
 
         self.digest_workers = config.workers
         errors = run_ordered(workers=config.workers, max_size=max_size, walk=walk, digest=digest,
-                             sink=sink, progress=on_progress)
+                             sink=sink, progress=on_progress, hash_checkpoint=hash_checkpoint,
+                             hash_cursor=hash_cursor)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         return errors
 
     def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
-                on_progress: ProgressSink | None = None, *, count_first: bool = True) -> list[str]:
+                on_progress: ProgressSink | None = None, *, count_first: bool = True,
+                hash_checkpoint: bool = False, hash_cursor: list[Any] | None = None) -> list[str]:
         self.digest_workers = 1
         if not count_first and path == "/":
             config = self._parallel_plan()
             if config is not None:
+                if hash_checkpoint:
+                    return self._digests_parallel(max_size, sink, on_progress, config,
+                                                  hash_checkpoint=True, hash_cursor=hash_cursor)
                 return self._digests_parallel(max_size, sink, on_progress, config)
-        return self._run({"op": "digests", "max_size": max_size, "path": path, "count_first": count_first},
-                         on_artifact=sink, on_progress=on_progress)
+        params: dict[str, Any] = {"op": "digests", "max_size": max_size, "path": path, "count_first": count_first}
+        if hash_checkpoint:
+            params["hash_checkpoint"] = True
+        if hash_cursor is not None:
+            params["hash_cursor"] = hash_cursor
+        return self._run(params, on_artifact=sink, on_progress=on_progress)
 
     def search(self, patterns: list[dict[str, Any]], max_hits: int, max_size: int, sink: ArtifactSink,
                path: str = "/") -> list[str]:

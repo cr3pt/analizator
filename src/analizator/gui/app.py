@@ -85,6 +85,7 @@ from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.filter_popup import evidence_tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.index_view import IndexView
+from analizator.gui.interrupted_scan import browse as browse_interrupted
 from analizator.gui.live_hits import LiveHitView
 from analizator.gui.live_review_dialog import LiveReviewDialog
 from analizator.gui.mail_tab import MailTab
@@ -95,9 +96,11 @@ from analizator.gui.open_task import OpenCancelled, run_open
 from analizator.gui.partition_dialog import PartitionDialog
 from analizator.gui.program_updates import ProgramUpdates
 from analizator.gui.scan_dialog import ScanDialog
+from analizator.gui.scan_options import ScanOptions, settings_key
 from analizator.gui.scan_progress import ScanProgressWindow
 from analizator.gui.tables import FilterTable
 from analizator.imageio import sniff
+from analizator.interrupted_scan import remember as remember_interrupted
 from analizator.isolated import media_digests
 from analizator.live_review import Review, list_reviews, save_review
 
@@ -155,6 +158,10 @@ class MainWindow(QMainWindow):
         for widget, title in ((self.files, "Files"), (self.artifacts, "Artifacts"), (self.diagnostic_log, "Log")):
             self.tabs.addTab(widget, tr(title))
         self.ct = CaseTabs(self, self.tabs)
+        for table, alerts in ((self.artifacts, False), (self.ct.alerts, True)):
+            interrupted = QPushButton(tr("Interrupted scans…"))
+            interrupted.clicked.connect(lambda _checked=False, alerts=alerts: self.show_interrupted(alerts))
+            table.toolbar.addWidget(interrupted)
         self.live_hits = LiveHitView(self.artifacts, self.ct.alerts, self.review_hit)
         self.review_windows: dict[tuple[Path, str], LiveReviewDialog] = {}
         self.documents = Documents(self)
@@ -174,6 +181,7 @@ class MainWindow(QMainWindow):
         self.scan_case: Path | None = None
         self.scan_status = ScanStatus()
         self.scan_progress = ScanProgressWindow(self)
+        self.scan_status.cancel_requested.connect(self.cancel_background)
         self.scan_status.progress_btn.clicked.connect(self.show_scan_progress)
         self.scan_status.show_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.artifacts))
         self.statusBar().addPermanentWidget(self.scan_status)
@@ -937,6 +945,8 @@ class MainWindow(QMainWindow):
         dlg = ScanDialog(self, f"{target.image} partition {target.partition} volume {target.volume}")
         if rescan:
             dlg.setWindowTitle(tr("Rescan"))
+        elif options := ScanOptions.load(settings_key(self.case.dir, target)):
+            dlg.restore_options(options)
         if not dlg.exec():
             return
         if rescan and not ask_yes(self, tr("Rescan"), tr("RESCAN_CONFIRM").format(path=target.image)):
@@ -968,8 +978,13 @@ class MainWindow(QMainWindow):
             self._error(str(exc))
             return 1
         scan_case = self.case.dir
+        key = settings_key(scan_case, target)
+        options = ScanOptions(tuple(disabled), hashdb, yara, clamav, preliminary)
+        options.remember(key)
 
         def complete(code: int) -> None:
+            if code == 0:
+                options.forget(key)
             vol = getattr(self.files.session, "catalog", None)
             if (not code and vol and vol.directory == scan_case and self.target() == target
                     and not vol.ready() and not self.documents.task):
@@ -1184,6 +1199,32 @@ class MainWindow(QMainWindow):
     def show_scan_progress(self) -> None:
         self.scan_progress.open_window()
 
+    def show_interrupted(self, alerts: bool = False) -> None:
+        if self.case is not None:
+            browse_interrupted(self.case.dir, self, alerts=alerts)
+
+    def cancel_background(self) -> None:
+        bg = self.scan_job
+        if bg is None or not bg.running:
+            return
+        if bg.job.args[:1] == ("scan",):
+            box = QMessageBox(self)
+            box.setWindowTitle(tr("Stop scan"))
+            box.setText(tr("Stop scanning?"))
+            box.setInformativeText(tr("You can keep or discard the unsaved artifact and alert previews from this "
+                                      "scan. Saved results, notes and progress checkpoints are kept either way."))
+            keep = box.addButton(tr("Stop and keep previews"), QMessageBox.ButtonRole.AcceptRole)
+            discard = box.addButton(tr("Stop and discard previews"), QMessageBox.ButtonRole.DestructiveRole)
+            continued = box.addButton(tr("Continue scanning"), QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(keep)
+            box.setEscapeButton(continued)
+            box.exec()
+            choice = box.clickedButton()
+            if choice not in (keep, discard) or self.scan_job is not bg or not bg.running:
+                return
+            bg.keep_previews = choice is keep
+        bg.cancel()
+
     def run_background(self, job: jobs.Job, then: Callable[[int], object] | None = None, *,
                        intercept: Callable[[BackgroundJob, int], bool] | None = None) -> int:
         """One case-writing job at a time in the background (scan, memory scan, correlate)."""
@@ -1226,8 +1267,30 @@ class MainWindow(QMainWindow):
 
     def _scan_done(self, bg: BackgroundJob, code: int, then: Callable[[int], object] | None,
                    intercept: Callable[[BackgroundJob, int], bool] | None = None) -> None:
+        kept = 0
+        retain_error = ""
         if self.scan_job is bg and bg.job.args[:1] == ("scan",):
-            self.live_hits.stop()
+            if code == runner.CANCELLED and bg.keep_previews and self.scan_case is not None:
+                self.live_hits.flush()
+                try:
+                    target = bg.job.scan_target
+                    title = bg.job.title
+                    if target is not None:
+                        target_parts = [target.image]
+                        if target.partition is not None:
+                            target_parts.append(f"{tr('Partition')} {target.partition}")
+                        if target.volume:
+                            target_parts.append(f"{tr('Volume')} {target.volume}")
+                        if target.snapshot is not None:
+                            target_parts.append(f"{tr('Snapshot')} {target.snapshot}")
+                        if target.shadow is not None:
+                            target_parts.append(f"VSS {target.shadow}")
+                        title = " · ".join(target_parts)
+                    kept = remember_interrupted(self.scan_case, title, self.live_hits.model.rows)
+                except (OSError, ValueError, sqlite3.Error) as exc:
+                    retain_error = f"{tr('Could not retain previews:')} {printable(str(exc))}"
+            if not retain_error:
+                self.live_hits.stop()
         self._log(f"[{bg.job.title}]")
         import_text = ""
         displayed = []
@@ -1276,7 +1339,10 @@ class MainWindow(QMainWindow):
                 self.scan_status.text.setToolTip(import_text)
         elif code == runner.CANCELLED:
             self.scan_progress.end(bg, "cancelled")
-            self.scan_status.ended(f"{title}: {tr('cancelled')}", False)
+            note = f" · {tr('Previews kept: {}').format(kept)}" if kept else ""
+            self.scan_status.ended(f"{title}: {tr('cancelled')}{note}", same_case and disk_scan, retain_error)
+            if retain_error:
+                self._error(retain_error)
         else:
             tail = "\n".join(displayed[-15:])
             details = ""

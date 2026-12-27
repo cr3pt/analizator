@@ -3,6 +3,28 @@
 from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
+    "Restored options from the unfinished scan. Changing them may start a new scan.":
+        "Przywrócono ustawienia przerwanego skanu. Ich zmiana może rozpocząć nowy skan.",
+    "Interrupted scans…": "Przerwane skany…",
+    "These previews belong to interrupted scans. They are not verified case results "
+    "and are not included in reports.":
+        "To podglądy z przerwanych skanów, a nie zweryfikowane wyniki sprawy. Nie trafiają do raportów.",
+    "Older scans": "Starsze skany",
+    "Newer scans": "Nowsze skany",
+    "Previous page": "Poprzednia strona",
+    "Next page": "Następna strona",
+    "No previews on this page.": "Brak podglądów na tej stronie.",
+    "Stop scan": "Przerwij skan",
+    "Stop scanning?": "Przerwać skanowanie?",
+    "You can keep or discard the unsaved artifact and alert previews from this scan. "
+    "Saved results, notes and progress checkpoints are kept either way.":
+        "Możesz zachować lub odrzucić niezapisane podglądy artefaktów i alertów z tego skanu. "
+        "Zapisane wyniki, notatki i punkty wznowienia pozostaną w obu przypadkach.",
+    "Stop and keep previews": "Przerwij i zachowaj podglądy",
+    "Stop and discard previews": "Przerwij i odrzuć podglądy",
+    "Continue scanning": "Skanuj dalej",
+    "Previews kept: {}": "Zachowane podglądy: {}",
+    "Could not retain previews:": "Nie udało się zachować podglądów:",
     "Scan checklist": "Lista etapów skanu",
     "Waiting": "Oczekuje",
     "Scan finished, results pending": "Skan gotowy, wyniki czekają na zapis",
@@ -689,6 +711,13 @@ PL: dict[str, str] = {
     "Any artifact type": "Wszystkie rodzaje",
     "Any review mark": "Wszystkie oznaczenia",
     "With a note": "Z notatką",
+    "Finding text search scope": "Zakres wyszukiwania w wynikach",
+    "Click to filter this column by a text fragment": "Kliknij, aby filtrować tę kolumnę po fragmencie tekstu",
+    "Search all fields": "Szukaj wszędzie",
+    "Search paths": "Szukaj w ścieżkach",
+    "Search finding details": "Szukaj w szczegółach",
+    "Any fragment of the path": "Dowolny fragment ścieżki",
+    "Any fragment of the finding details": "Dowolny fragment szczegółów znaleziska",
     "Search findings by name, path or details": "Szukaj w wynikach: nazwa, ścieżka, szczegóły",
     "Clear finding filters": "Wyczyść filtry",
     "Live findings: {} of {} (preview; saved results below)": "Trafienia na żywo: {} z {} (zapisane wyniki poniżej)",
