@@ -53,9 +53,14 @@ sprawdza jego manifest i nie uruchamia kolejnej budowy bez potrzeby.
 
 | System hosta | Wymagania odseparowanej VM | Instalator |
 |---|---|---|
-| macOS na Apple silicon | Apple Command Line Tools; lokalny Docker Desktop lub domyślna Colima | `./install.sh --no-rules` |
+| macOS na Apple silicon | Apple Command Line Tools; lokalny [OrbStack](https://docs.orbstack.dev/quick-start) (zalecany), Docker Desktop lub domyślna Colima | `./install.sh --no-rules` |
 | Ubuntu 64-bit (x86-64/ARM64) | Natywny QEMU z właściwym `qemu-system-*`; konto z dostępem do `/dev/kvm`; lokalny Linux Docker | `./install.sh --no-rules` |
 | Windows 64-bit Pro, Enterprise, Education | Włączona **Windows Hypervisor Platform**; natywny QEMU w Program Files; Docker Desktop z kontenerami Linux. Na ARM64 wymagany Windows 11 24H2 z aktualizacjami obsługującymi WHPX i binarny QEMU ARM64. | `.\install.ps1 -NoRules` |
+
+Jeśli OrbStack zwraca brak gniazda lub połączenia, otwórz aplikację OrbStack
+(lub wykonaj `orb start`), a potem sprawdź `docker --context orbstack info`.
+Nie trzeba zmieniać kontekstu globalnie: do jednego uruchomienia instalacji
+można podać `DOCKER_CONTEXT=orbstack ./tools/vm/setup-native.sh`.
 
 Wszędzie potrzebny jest Git, Buildx i min. 12 GiB wolnego miejsca.
 Docker służy wyłącznie do **budowy**, nie dostaje analizowanych próbek.
