@@ -9,15 +9,24 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QDialog,
+    QDialogButtonBox,
+    QHeaderView,
     QLabel,
     QListWidget,
+    QMenu,
+    QPlainTextEdit,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
 )
 
 from analizator.gui import runner
 from analizator.gui.archive_pdf import _run_job, _show_report
+from analizator.gui.case_panel import label
 from analizator.gui.dialogs import message
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import Job, Target
@@ -60,10 +69,12 @@ def _scan(parent, case, target, path, expected=None, *, documents=False):
         if documents:
             return None, ("Nie wykonano analizy: wymagane jest prawidłowe archiwum do 128 MiB "
                           "i aktualny obraz VM. Po aktualizacji uruchom ponownie instalator VM.")
-        return None, "Nie wykonano: sprawdź stan VM oraz zgodność i limit pliku (128 MiB)."
+        return None, ("Nie wykonano: sprawdź zgodność pliku (limit 128 MiB) i stan VM. "
+                      "Po aktualizacji Analizatora uruchom ponownie instalator VM.")
     try:
         row = json.loads(output)
-        return _report(path, row), "Raport gotowy"
+        _report(path, row)  # Reject malformed CLI output before showing or queueing it.
+        return row, "Raport gotowy"
     except (ValueError, KeyError, TypeError):
         return None, "Nieprawidłowy raport VM."
 
@@ -76,8 +87,94 @@ def _report(path, row):
                  "unavailable": "niedostępny"}[engine["status"]]
         lines.extend(("", f"{name}: {state} · sprawdzono: {engine['checked']}"))
         lines.extend(engine["findings"])
+    if row["format"] not in ("pdf", "pe", "elf", "other") and "members" not in row:
+        lines.extend(("", "Ten raport nie zawiera listy wpisów (starsza wersja VM)."))
+    elif row.get("members") == []:
+        lines.extend(("", "Brak wpisów do pokazania. Sprawdź stan i limity silników w podsumowaniu."))
+    elif row.get("members"):
+        lines.extend(("", "Liczniki obejmują archiwum jako osobny obiekt i poszczególne wpisy. "
+                      "Szczegóły są na liście zawartości."))
     lines.extend(("", "Brak trafień nie oznacza, że plik jest bezpieczny. Nie uruchomiono próbki."))
     return "\n".join(lines)
+
+
+_MEMBER_LABELS = {
+    "complete": "sprawdzono",
+    "partial": "częściowo",
+    "empty": "pusty plik",
+    "skipped_access": "niedostępny / nieobsługiwany",
+    "skipped_limit": "limit",
+    "read_error": "błąd odczytu",
+    "not_listed": "brak w przebiegu silnika",
+    "failed": "błąd silnika",
+    "unavailable": "silnik niedostępny",
+}
+
+
+def _show_vm_report(parent, path, report, scope=""):
+    text = _report(path, report)
+    if scope:
+        text = f"{scope}\n{text}"
+    if not (members := report.get("members")):
+        _show_report(parent, text, vm=True)
+        return
+    protocol.validate_members(members, report["engines"])
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("Analiza w VM")
+    dialog.resize(1080, 620)
+    layout = QVBoxLayout(dialog)
+    tabs = QTabWidget(dialog)
+    body = QPlainTextEdit(text, tabs)
+    body.setReadOnly(True)
+    tabs.addTab(body, "Podsumowanie")
+    table = QTableWidget(len(members), 7, tabs)
+    table.setHorizontalHeaderLabels(["Nr", "Wpis", "Rozmiar (B)", "SHA-256", "Statyczna", "YARA", "ClamAV"])
+    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+    table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+    table.verticalHeader().hide()
+    copy_lines = []
+    for index, row in enumerate(members):
+        states = [_MEMBER_LABELS[row["engines"][name]] for name in protocol.ENGINES]
+        cells = [row["id"], row["name"], str(row["size"]) if row["size"] is not None else "—",
+                 row["sha256"] or "—", *states]
+        for col, value in enumerate(cells):
+            table.setItem(index, col, QTableWidgetItem(value))
+        copy_lines.append("\t".join(cells))
+
+    def menu_at(pos):
+        item = table.itemAt(pos)
+        if item is None or not (digest := members[item.row()]["sha256"]):
+            return
+        menu = QMenu(table)
+        menu.addAction("Kopiuj SHA-256", lambda: QApplication.clipboard().setText(digest))
+        try:
+            menu.exec(table.viewport().mapToGlobal(pos))
+        finally:
+            menu.deleteLater()
+
+    table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    table.customContextMenuRequested.connect(menu_at)
+    tabs.addTab(table, "Zawartość archiwum")
+    tabs.setCurrentWidget(table)
+    if scope:
+        layout.addWidget(label(scope))
+    layout.addWidget(label("Wpisy odczytane w VM. SHA-256 dotyczy zawartości wpisu, nie pliku archiwum. "
+                           "Brak skrótu oznacza, że wpisu nie odczytano w całości."))
+    if report.get("members_truncated"):
+        layout.addWidget(label("Lista wpisów została ograniczona do 64 pozycji."))
+    layout.addWidget(tabs)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+    buttons.rejected.connect(dialog.reject)
+    copy = buttons.addButton("Kopiuj raport", QDialogButtonBox.ButtonRole.ActionRole)
+    copy.clicked.connect(lambda: QApplication.clipboard().setText(
+        text + "\n\nNr\tWpis\tRozmiar (B)\tSHA-256\tStatyczna\tYARA\tClamAV\n" + "\n".join(copy_lines)))
+    layout.addWidget(buttons)
+    try:
+        dialog.exec()
+    finally:
+        dialog.deleteLater()
 
 
 COLUMNS = [("time", "Czas rozpoczęcia"), ("state", "Stan"), ("source", "Obraz"),
@@ -131,9 +228,11 @@ class HistoryTab(FilterTable):
                 scope += f" · migawka {row['snapshot']}"
             if row["shadow"] is not None:
                 scope += f" · VSS {row['shadow']}"
-            text = f"{scope}\n{_report(row['file_path'], result)}" if result else (
-                f"{scope}\nPlik: {row['file_path']}\nStan: {row['state']}\nBrak raportu z VM.")
-            _show_report(self, text, vm=True)
+            if result:
+                _show_vm_report(self, row["file_path"], result, scope)
+            else:
+                _show_report(self, f"{scope}\nPlik: {row['file_path']}\nStan: {row['state']}\nBrak raportu z VM.",
+                             vm=True)
         except (ValueError, OSError, TypeError, KeyError) as exc:
             message(self, str(exc))
 
@@ -166,7 +265,7 @@ def inspect(parent, case: Path, target: Target, path: str, *, documents: bool = 
     if _ready(parent):
         report, state = _scan(parent, case, target, path, documents=documents)
         if report:
-            _show_report(parent, report, vm=True)
+            _show_vm_report(parent, path, report)
         elif state != "Anulowano":
             message(parent, state)
 
@@ -196,8 +295,9 @@ def queue(parent, case: Path, target: Target, artifacts) -> None:
     reports = {}
 
     def show():
-        if text := reports.get(items.currentRow()):
-            _show_report(dialog, text, vm=True)
+        index = items.currentRow()
+        if result := reports.get(index):
+            _show_vm_report(dialog, candidates[index][0], result)
 
     def batch():
         run.setEnabled(False)

@@ -24,3 +24,19 @@ def test_flat_signature_scan_yields_high_alert_before_reading_contents():
     hit = next(scanned)
     scanned.close()
     assert hit.kind == "disguised_executable_name" and hit.source_path == path and hit.data["severity"] == "high"
+
+
+def test_shortcut_named_like_sibling_directory_is_high_priority():
+    path = "/Photos.lnk"
+    folder = FileEntry("/Photos", 9, "dir", 0)
+    opened = []
+
+    def stat(name):
+        opened.append(name)
+        return folder
+
+    fs = SimpleNamespace(stat=stat, read=lambda *_: pytest.fail("matching folders should not need contents"))
+    result, = scan_signatures(fs, [FileEntry(path, 1, "file", 0, True)])
+    assert opened == ["/Photos"]
+    assert result.kind == "shortcut_named_like_folder"
+    assert result.data["severity"] == "high" and result.data["matching_directory"] == "/Photos"

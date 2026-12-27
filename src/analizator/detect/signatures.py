@@ -149,7 +149,7 @@ def scan_signatures(
     fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None, *,
     activity: Activity | None = None
 ) -> Iterator[Artifact]:
-    from analizator.detect.disguised_name import extensions
+    from analizator.detect.disguised_name import extensions, shortcut_target
 
     read_header = getattr(fs, "read_header", None)
     for e in entries:
@@ -161,6 +161,16 @@ def scan_signatures(
                            {"severity": "high", "looks_like": pretend, "extension": actual,
                             "reason": "The name looks like a document, but ends in an executable or script extension"},
                            (ATTACK_MASQ,))
+        if (sibling := shortcut_target(e.path)) and (stat := getattr(fs, "stat", None)):
+            try:
+                folder = stat(sibling)
+            except OSError:
+                folder = None
+            if folder is not None and folder.kind == "dir" and folder.allocated:
+                yield Artifact("detect.signature", "shortcut_named_like_folder", e.path, e.mtime_ns,
+                               {"severity": "high", "matching_directory": folder.path,
+                                "reason": "A Windows shortcut has the same name as a sibling directory"},
+                               (ATTACK_MASQ,))
         if e.size == 0 or not (ext := _extension(e.path)):
             continue
         try:

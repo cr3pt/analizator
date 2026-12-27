@@ -1,4 +1,5 @@
 """Static analysis only, under the guest's real worker sandbox."""
+import hashlib
 import io
 import tarfile
 import zipfile
@@ -8,7 +9,7 @@ from typing import Any, BinaryIO
 
 from analizator import __version__
 from analizator.contracts.types import Artifact
-from analizator.detect.disguised_name import extensions
+from analizator.detect.disguised_name import archive_shortcuts, extensions
 from analizator.imageio.archive import archive_format
 from analizator.unpack.members import FORMATS, iter_members
 from analizator.unpack.pdf_inspect import _entries
@@ -21,7 +22,9 @@ try:
 except ImportError:
     AESBadZipFile = zipfile.BadZipFile
 
-MAX_ENTRIES = 64
+ARCHIVE_ERRORS = (OSError, EOFError, ValueError, RuntimeError, tarfile.TarError,
+                  zipfile.BadZipFile, AESBadZipFile, zlib.error)
+MAX_ENTRIES = p.MAX_MEMBERS
 MAX_MEMBER = 32 << 20
 MAX_EXPANDED = 128 << 20
 PDF_LIMIT = 32 << 20
@@ -37,16 +40,16 @@ def sample_format(data: bytes) -> str:
     return "other"
 
 
-def _members(source, fmt, blob):
+def _members(source, fmt, blob, directory=None):
     if fmt in ("zip", "tar"):
-        yield from _entries(source, fmt)
+        yield from _entries(source, fmt, directory)
     else:
         if fmt == "arj":
             from analizator.worker.tasks.vm_arj import arj_members
 
             members = arj_members(blob)
         else:
-            members = iter_members(source, fmt)
+            members = iter_members(source, fmt, directory=directory)
         for member in members:
             if member.name is None and fmt == "gzip":
                 member.name = _gzip_name(blob)
@@ -65,6 +68,7 @@ def _gzip_name(blob: bytes) -> str | None:
 
 def analyse(data, engine, scanner=None, *, documents=False):
     findings: list[str] = []
+    inventory: list[dict] = []
     fmt = sample_format(data)
     expanded = entries = checked = 0
     partial = False
@@ -72,13 +76,17 @@ def analyse(data, engine, scanner=None, *, documents=False):
     def add(text: str):
         nonlocal partial
         if len(findings) < 32:
-            findings.append("".join(c if c.isprintable() else "?" for c in text[:180]))
+            findings.append(p.safe_label(text, 180))
         else:
             partial = True
 
-    def visit(blob, name, depth):
+    def visit(blob, name, depth, locator="", member=None):
         nonlocal expanded, entries, checked, partial
         kind = sample_format(blob)
+        if member is not None:
+            member["size"] = len(blob)
+            member["sha256"] = hashlib.sha256(blob).hexdigest()
+            member["status"] = "complete"
         if engine == "static":
             checked += 1
             if documents and depth and kind not in ("pdf", "pe", "elf"):
@@ -87,76 +95,119 @@ def analyse(data, engine, scanner=None, *, documents=False):
                 if document := inspect_document(blob, name):
                     label, indicators, incomplete = document
                     partial |= incomplete
+                    if incomplete and member is not None:
+                        member["status"] = "partial"
                     summary = "; ".join(indicators[:6]) if indicators else "no selected indicators"
                     if len(indicators) > 6 or len(summary) > 90:
                         summary = summary[:87] + "..."
                         partial = True
+                        if member is not None:
+                            member["status"] = "partial"
                     add(f"{name}: {label} — {summary}")
                     return
             if kind == "pdf":
                 from analizator.preview.pdf import inspect_structure
                 if len(blob) > PDF_LIMIT:
                     partial = True
+                    if member is not None:
+                        member["status"] = "partial"
                 else:
                     report = inspect_structure(blob)
                     partial |= bool(report["warnings"])
+                    if report["warnings"] and member is not None:
+                        member["status"] = "partial"
                     for item in report["indicators"]:
                         add(f"{name}: {item}")
             elif kind in ("pe", "elf"):
                 add(f"{name}: {kind.upper()} executable header (not executed)")
-        else:
+        elif blob:
             hits, warnings = scanner(blob, name)
             checked += int(not warnings)
             partial |= bool(warnings)
+            if warnings and member is not None:
+                member["status"] = "partial"
             for item in hits:
                 add(f"{name}: {item}")
-        # ClamAV scans the outer container using its own archive handlers.
-        if engine == "clamav":
-            return
-        if kind in FORMATS or (kind == "arj" and documents):
+        elif member is not None:
+            member["status"] = "empty"
+            partial = True
+        # ClamAV checks the outer container and every accessible member explicitly.
+        # Its internal recursion/coverage isn't inferred from the container result.
+        if kind in FORMATS or kind == "arj":
             if depth >= 2:
                 partial = True
                 return
+            names: list[tuple[str, str]] = []
+            folders: list[str] = []
+
+            def directory(path: str) -> None:
+                if len(folders) < MAX_ENTRIES and len(path) <= 4096:
+                    folders.append(path)
+
             try:
-                with io.BytesIO(blob) as source, closing(_members(source, kind, blob)) as members:
-                    for member_name, size, state, open_member in members:
+                with io.BytesIO(blob) as source, closing(_members(
+                    source, kind, blob, directory if engine == "static" else None
+                )) as members:
+                    for ordinal, (member_name, size, state, open_member) in enumerate(members, 1):
                         if entries == MAX_ENTRIES:
                             partial = True
                             break
                         entries += 1
+                        member_id = f"{locator}.{ordinal}" if locator else str(ordinal)
+                        name = p.safe_label(str(member_name), 96)
+                        entry = {"id": member_id, "name": name, "size": size if type(size) is int and 0 <= size < (1 << 64)
+                                 else None, "sha256": None, "status": "skipped_access"}
+                        inventory.append(entry)
+                        if engine == "static" and len(member_name) <= 4096:
+                            names.append((member_id, member_name))
                         if engine == "static" and (match := extensions(member_name)):
                             pretend, actual = match
-                            add(f"#{entries} {str(member_name)[-72:]}: document-like name .{pretend} ends in .{actual} (not executed)")
+                            add(f"#{member_id} {str(member_name)[-72:]}: document-like name .{pretend} ends in .{actual} (not executed)")
                         if (state != "ready" or open_member is None
                                 or (size is not None and not 0 <= size <= MAX_MEMBER)
                                 or expanded + (size or 0) > MAX_EXPANDED):
+                            if state == "ready" and open_member is not None:
+                                entry["status"] = "skipped_limit"
                             partial = True
                             if documents and state == "skipped" and kind == "arj":
                                 add(f"#{entries} {str(member_name)[-72:]}: ARJ member skipped (compression, encryption or invalid data)")
                             continue
                         cap = min(MAX_MEMBER, MAX_EXPANDED - expanded)
-                        item = open_member()
-                        if item.stream is None:
+                        entry["status"] = "read_error"
+                        try:
+                            item = open_member()
+                            if item.stream is None:
+                                entry["status"] = "skipped_access"
+                                partial = True
+                                continue
+                            with closing(item.stream) as stream:
+                                child = stream.read((cap if size is None else size) + 1)
+                        except ARCHIVE_ERRORS:
+                            expanded += cap if size is None else size
                             partial = True
-                            continue
-                        with closing(item.stream) as stream:
-                            child = stream.read((cap if size is None else size) + 1)
+                            continue  # ZIP and some other readers can still yield sibling entries.
                         expanded += min(cap, len(child))
                         if len(child) > cap or (size is not None and len(child) != size):
                             partial = True
+                            if len(child) > cap:
+                                entry["status"] = "skipped_limit"
                             if size is None:
                                 break
                             continue
-                        visit(child, f"#{entries} {str(member_name)[-72:]}", depth + 1)
-            except (OSError, EOFError, ValueError, RuntimeError, tarfile.TarError,
-                    zipfile.BadZipFile, AESBadZipFile, zlib.error):
+                        visit(child, f"#{member_id} {str(member_name)[-72:]}", depth + 1, member_id, entry)
+            except ARCHIVE_ERRORS:
                 partial = True
+            if names:
+                clones = archive_shortcuts([path for _, path in names], folders)
+                for ident, path in names:
+                    if path in clones:
+                        add(f"#{ident} {path[-72:]}: shortcut named like a sibling folder (not executed)")
         elif archive_format(blob[:512]) is not None or kind == "arj":
             partial = True  # additional archive formats are left to ClamAV
 
     visit(data, "sample", 0)
     return {"format": fmt, "result": {"status": "partial" if partial else "complete",
-                                      "checked": checked, "findings": findings}}
+                                      "checked": checked, "findings": findings}, "members": inventory}
 
 
 def main(inp: BinaryIO, out: BinaryIO, params: Any = None) -> int:

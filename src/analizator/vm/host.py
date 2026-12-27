@@ -11,7 +11,8 @@ import time
 from pathlib import Path
 from threading import Thread
 
-from analizator.vm import backend
+from analizator.imageio.archive import archive_format
+from analizator.vm import archive_scope, backend
 from analizator.vm import protocol as p
 
 TIMEOUT = 260
@@ -189,7 +190,10 @@ def analyse(sample: bytes, root: Path, *, diagnostics: bool = False, documents: 
             proc.stdin.write(b"G")
             proc.stdin.flush()
         runner = _pipe_exchange if kind == "whpx" else exchange
-        return p.decode_report(runner(proc, sample, documents=True) if documents else runner(proc, sample), sample)
+        raw = runner(proc, sample, documents=True) if documents else runner(proc, sample)
+        head = sample[:512]
+        archive = documents or archive_scope.identify(head) is not None or archive_format(head) is not None
+        return p.decode_report(raw, sample, require_inventory=archive)
     finally:
         if close_job:
             close_job()

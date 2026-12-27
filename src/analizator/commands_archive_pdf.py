@@ -6,7 +6,7 @@ from collections import Counter
 from typing import Any
 
 from analizator.contracts.types import Artifact
-from analizator.detect.disguised_name import extensions
+from analizator.detect.disguised_name import archive_shortcuts, extensions
 from analizator.imageio.archive import HEAD_BYTES, archive_format
 from analizator.imageio.blob import FileBlob
 from analizator.ipc.messages import ProtocolError
@@ -31,6 +31,8 @@ class _Report:
         self.members: list[dict[str, Any]] = []
         self.results: list[dict[str, Any]] = []
         self.truncated: bool | None = None
+        self.directories: list[str] = []
+        self.directories_limited = False
         self.list_only, self.selected, self.hash_only = list_only, set(selected), hash_only
         self.total_bytes = 0
 
@@ -40,8 +42,18 @@ class _Report:
             raise ProtocolError(error)
         data = row.data
         if row.kind == "complete":
-            if set(data) != {"truncated"} or type(data["truncated"]) is not bool:
+            if (set(data) not in ({"truncated"}, {"truncated", "directories", "directories_limited"})
+                    or type(data["truncated"]) is not bool):
                 raise ProtocolError(error)
+            if "directories" in data:
+                dirs = data["directories"]
+                if (not self.list_only or type(dirs) is not list or len(dirs) > spec.MAX_ENTRIES
+                        or any(type(d) is not str or len(d) > spec.MAX_DIRECTORY_JSON
+                               or len(json.dumps(d, ensure_ascii=True)) > spec.MAX_DIRECTORY_JSON for d in dirs)
+                        or type(data["directories_limited"]) is not bool):
+                    raise ProtocolError(error)
+                self.directories = dirs
+                self.directories_limited = data["directories_limited"]
             self.truncated = data["truncated"]
             return
         fields = MEMBER_KEYS | ({"disguised_name"} if "disguised_name" in data else set())
@@ -95,6 +107,14 @@ class _Report:
             raise ValueError("archive inspection did not confirm the entire result")
         if self.truncated:
             warnings.append(f"Inventory stopped at {spec.MAX_ENTRIES} entries")
+        if self.list_only:
+            if self.directories_limited:
+                warnings.append("Some archive directory names exceeded the inventory limits")
+            safe_names = [m["name"] for m in self.members if not m["name_truncated"]]
+            shortcuts = archive_shortcuts(safe_names, self.directories)
+            for row in self.members:
+                if not row["name_truncated"] and row["name"] in shortcuts:
+                    row["shortcut_named_like_folder"] = True
         if not self.list_only:
             restricted = {"encrypted", "skipped", "too_large", "read_error", "limit"}
             missing = Counter(row["status"] for row in self.members

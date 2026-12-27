@@ -27,8 +27,16 @@ przed natywną próbą. Budowa gościa jest osobnym krokiem, włączanym jawnie.
    nie zamienia się w analizę próbki na hoście. Analiza statyczna archiwum
    rozpoznaje m.in. ZIP, TAR, RAR, 7z i formaty strumieniowe, jeśli parser
    gościa je obsługuje. Zagnieżdżenie do 2, maks. 64 wpisy, 32 MiB na wpis,
-   128 MiB rozpakowanych danych. ClamAV ma odrębne limity własnego parsera.
+   128 MiB rozpakowanych danych. Wpisy są odczytywane do pamięci w gościu.
+   ClamAV analizuje archiwum jako osobny obiekt i dostaje także każdy dostępny,
+   niepusty wpis z tej ograniczonej listy osobno. Ma własne limity parsera.
    Zaszyfrowane, niedostępne i przekraczające limity części mogą być pominięte.
+   Tabela **Zawartość archiwum** podaje kolejność, nazwę wpisu, rozmiar, wynik
+   każdego silnika i SHA-256 bajtów wpisu po dekompresji (menu **Kopiuj SHA-256**).
+   Jeśli nie odczytano wszystkich bajtów, skrótu nie ma; brak wpisu w raporcie
+   silnika lub wynik częściowy nie jest oznaczany jako „sprawdzono”.
+   Starsze raporty mogą nie mieć tej tabeli. Do nowej analizy z listą zaktualizuj
+   obraz VM, a nie tylko aplikację na hoście.
    W otwartej sprawie „Sprawdź dokumenty i skrypty w tym archiwum (VM)…”
    pojawia się tylko dla plików TAR, GZ/TGZ, ZIP, 7z, RAR i ARJ;
    program potwierdza nagłówek przed przesłaniem. W gościu sprawdzane są
