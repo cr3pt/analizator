@@ -126,7 +126,11 @@ def inspect_document(blob: bytes, name: str):
             indicators.append("RTF object requests update on open")
         return "RTF", sorted(set(indicators)), bool(len(blob) > TEXT_LIMIT or doc.too_deep or doc.unbalanced)
     if name.endswith(".ps1"):
-        from analizator.worker.tasks.vm_powershell import LIMIT, network_indicators
+        from analizator.worker.tasks.vm_powershell import (
+            LIMIT,
+            network_indicators,
+            policy_indicators,
+        )
 
         data = blob[:LIMIT]
         codec = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
@@ -137,8 +141,9 @@ def inspect_document(blob: bytes, name: str):
         if "\0" in code:
             return "PS1", ["Not a supported PowerShell text encoding"], True
         network, limited = network_indicators(code)
+        policy, policy_limited = policy_indicators(code)
         indicators = [label for rule, label in PS_RULES if re.search(rule, code, re.I)]
-        return "PS1", network + indicators, limited or len(blob) > LIMIT
+        return "PS1", policy + network + indicators, limited or policy_limited or len(blob) > LIMIT
     if name.endswith(DOC_SUFFIXES):
         return "Document", ["Name and file format do not match"], True
     return None

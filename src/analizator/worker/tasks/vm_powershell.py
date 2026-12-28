@@ -1,4 +1,5 @@
-"""Find literal network indicators in PowerShell source without interpreting it."""
+"""Find literal launcher and network indicators without interpreting PowerShell."""
+import ntpath
 import re
 from urllib.parse import urlsplit
 
@@ -25,6 +26,89 @@ NAMED_URI = re.compile(r"(?i)(?:^|\s)-Uri(?:[ \t]+|:[ \t]*)")
 NAMED_SOURCE = re.compile(r"(?i)(?:^|\s)-Source(?:[ \t]+|:[ \t]*)")
 END = re.compile(r"[\n;|]")
 INLINE = re.compile(r"(?:^|\s)-(?:Command|c)\s+(.+)$", re.I)
+
+START = re.compile(r"(?m)(?P<separator>^|[;=|&({])")
+SPACE = re.compile(r"[ \t]*")
+ARGUMENT = re.compile(r"""[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s;|&(){}<>'"]+))(?![^\s;|&(){}<>])""")
+LAUNCHERS = frozenset({"powershell", "powershell.exe", "pwsh", "pwsh.exe"})
+COMMAND_FLAGS = frozenset({"-command", "-c", "-commandwithargs", "-cwa"})
+STOP_FLAGS = COMMAND_FLAGS | {"-file", "-f", "-encodedcommand", "-ec", "-e", "--", "--%"}
+VALUE_FLAGS = frozenset({"-executionpolicy", "-windowstyle", "-inputformat", "-outputformat",
+                         "-version", "-configurationname", "-workingdirectory", "-settingsfile"})
+SWITCHES = frozenset({"-nologo", "-noprofile", "-noexit", "-noninteractive", "-sta", "-mta"})
+POLICY_CLUE = "PowerShell launcher requests execution-policy bypass"
+HIDDEN_COMMAND_CLUE = "PowerShell launcher requests execution-policy bypass and a hidden inline command"
+
+
+def _argument(text, offset, end=None):
+    match = ARGUMENT.match(text, offset, len(text) if end is None else end)
+    if match is None:
+        return None
+    return next(value for value in match.groups() if value is not None), match.end()
+
+
+def launcher_indicator(arguments):
+    """Recognize known literal launcher options, stopping before any script or command body."""
+    options = {}
+    position = 0
+    boundary = ""
+    for _ in range(64):
+        token = _argument(arguments, position)
+        if token is None:
+            break
+        value, position = token
+        flag = value.casefold()
+        if flag in STOP_FLAGS:
+            boundary = flag
+            break
+        if flag in SWITCHES:
+            continue
+        if flag not in VALUE_FLAGS:
+            break
+        token = _argument(arguments, position)
+        if token is None or token[0].startswith("-"):
+            break
+        option, position = token
+        options[flag] = option.casefold()
+    if options.get("-executionpolicy") == "bypass":
+        if options.get("-windowstyle") == "hidden" and boundary in COMMAND_FLAGS:
+            return HIDDEN_COMMAND_CLUE
+        return POLICY_CLUE
+    return None
+
+
+def policy_indicators(source):
+    limited = len(source) > LIMIT
+    body = source[:LIMIT].replace("\r\n", "\n").replace("\r", "\n")
+    code, literal = _views(body)
+    hits = []
+    for start in START.finditer(code):
+        # Match the launcher against the literal view at a *code* boundary.
+        # A quoted executable is a call only after the actual call operator.
+        offset = start.end("separator")
+        end = min(len(body), offset + SPAN)
+        whitespace = SPACE.match(literal, offset, end)
+        assert whitespace is not None
+        beginning = whitespace.end()
+        if beginning == end:
+            continue
+        if literal[beginning] in "'\"":
+            if start["separator"] != "&":
+                continue
+        elif code[beginning].isspace():
+            continue  # An interior line of a multiline quoted string is not code.
+        token = _argument(literal, beginning, end)
+        if token is None:
+            continue
+        command, after = token
+        if any(c in command for c in "$`*?") or ntpath.basename(command).casefold() not in LAUNCHERS:
+            continue
+        if detail := launcher_indicator(literal[after:end]):
+            if len(hits) == MAX_HITS:
+                limited = True
+                break
+            hits.append(f"line {body.count(chr(10), 0, offset) + 1}: {detail}")
+    return hits, limited
 
 
 def _redacted_address(value):

@@ -75,12 +75,15 @@ def _batch(blob):
             if len(findings) == FINDING_LIMIT:
                 return "CMD/BAT", findings, True
             if tool in ("powershell", "pwsh"):
-                from analizator.worker.tasks.vm_powershell import inline_network
+                from analizator.worker.tasks.vm_powershell import inline_network, launcher_indicator
 
-                network, limited = inline_network(part[match.end():])
+                arguments = part[match.end():]
+                clue = launcher_indicator(arguments)
+                network, limited = inline_network(arguments)
                 partial |= limited
-                if network:
-                    details = [f"line {line}: {detail.partition(': ')[2]}" for detail in network]
+                if clue or network:
+                    details = [f"line {line}: {clue}"] if clue else []
+                    details.extend(f"line {line}: {detail.partition(': ')[2]}" for detail in network)
                     left = FINDING_LIMIT - len(findings)
                     findings.extend(details[:left])
                     if len(details) > left:
@@ -114,8 +117,14 @@ def _link(blob):
         findings.append("Target unavailable in the parsed fields (not resolved)")
     if arguments := fields.get("arguments"):
         findings.append(f"Recorded arguments: {arguments}")
-    if any(_tool(value) in TOOLS for _, value in targets):
+    tools = {_tool(value) for _, value in targets}
+    if tools & TOOLS.keys():
         findings.append("Target names a script host or system utility")
+    if arguments and tools & {"powershell", "pwsh"}:
+        from analizator.worker.tasks.vm_powershell import launcher_indicator
+
+        if clue := launcher_indicator(arguments):
+            findings.append(clue)
     return "LNK", findings, partial
 
 

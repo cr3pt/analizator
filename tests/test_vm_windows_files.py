@@ -108,3 +108,13 @@ def test_archive_magic_takes_precedence_over_script_name():
     result = vm_sample.analyse(archive([("inner.cmd", nested)]), "static")
     assert [row["id"] for row in result["members"]] == ["1", "1.1"]
     assert result["members"][1]["status"] == "complete"
+
+
+def test_link_policy_clue_requires_launcher_target():
+    from analizator.worker.tasks.vm_powershell import HIDDEN_COMMAND_CLUE
+
+    arguments = '-ExecutionPolicy Bypass -WindowStyle Hidden -Command "Write-Output fixture"'
+    _, found, _ = vm_windows_files.inspect_windows(shortcut(r".\PowerShell.exe", arguments), "fixture.lnk")
+    assert HIDDEN_COMMAND_CLUE in found
+    _, found, _ = vm_windows_files.inspect_windows(shortcut(r".\notepad.exe", arguments), "fixture.lnk")
+    assert HIDDEN_COMMAND_CLUE not in found
