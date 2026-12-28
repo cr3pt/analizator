@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analizator.cli_output import printable
 from analizator.gui.background import BackgroundJob, describe_progress, elapsed, is_scan
 from analizator.gui.case_panel import label
 from analizator.gui.current_files import CurrentFiles
@@ -173,6 +174,7 @@ class Scan:
 class ScanProgressWindow(QDialog):
     pin_requested = Signal()
     hide_requested = Signal()
+    active_changed = Signal()
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -273,6 +275,7 @@ class ScanProgressWindow(QDialog):
                 job.show_current_files(True)
         if self.isVisible():
             self._sync(select_new=True)
+        self.active_changed.emit()
 
     def end(self, job: BackgroundJob, status: str, summary: str = "") -> None:
         scan = self._running.pop(id(job), None)
@@ -287,6 +290,18 @@ class ScanProgressWindow(QDialog):
             self.current_files.refresh()
         if self.isVisible():
             self._refresh()
+        self.active_changed.emit()
+
+    def active_summaries(self) -> tuple[str, ...]:
+        """Read only tracked active jobs; no polling of evidence or job history."""
+        result = []
+        for scan in reversed(self._running.values()):
+            text, pct, _, _ = describe_progress(scan.current, scan.preliminary)
+            state = f"{pct}%" if pct is not None and scan.health.age < REPORT_LATE else tr("Running")
+            detail = text or tr("Waiting for scan progress…")
+            title = tr(scan.title or "Scan")
+            result.append(f"{printable(title)}\n{state} · {elapsed(scan.seconds())} · {printable(detail)}")
+        return tuple(result)
 
     def open_window(self) -> None:
         self.show()

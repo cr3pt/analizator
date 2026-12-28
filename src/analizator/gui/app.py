@@ -215,6 +215,10 @@ class MainWindow(QMainWindow):
         self.scan_progress.pin_btn.show()
         self.scan_progress.pin_requested.connect(self._toggle_scan_progress_pin)
         self.scan_progress.hide_requested.connect(self.panel.scan_progress_area.hide)
+        self._active_scan_timer = QTimer(self)
+        self._active_scan_timer.setInterval(1000)
+        self._active_scan_timer.timeout.connect(self._refresh_active_scans)
+        self.scan_progress.active_changed.connect(self._refresh_active_scans)
         self.scan_status.cancel_requested.connect(self.cancel_background)
         self.scan_status.progress_btn.clicked.connect(self.show_scan_progress)
         self.scan_status.show_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.artifacts))
@@ -1547,6 +1551,14 @@ class MainWindow(QMainWindow):
         box.addWidget(buttons)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.show()
+
+    def _refresh_active_scans(self) -> None:
+        summaries = self.scan_progress.active_summaries()
+        self.panel.show_active_scans(summaries)
+        if summaries and not self._active_scan_timer.isActive():
+            self._active_scan_timer.start()
+        elif not summaries:
+            self._active_scan_timer.stop()
 
     def show_scan_progress(self) -> None:
         can_pin = self.case_panel_action.isEnabled()
