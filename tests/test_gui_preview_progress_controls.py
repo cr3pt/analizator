@@ -94,3 +94,48 @@ def test_pinned_progress_is_accessible_when_no_evidence_panel(qtbot):
     assert win.scan_progress.isVisible() and win.scan_progress.isWindow()
     assert not win.scan_progress.pin_btn.isEnabled()
     assert win.panel.scan_progress_area.widget() is None
+
+
+def test_active_scans_remain_under_evidence_with_progress_closed(qtbot, monkeypatch, tmp_path):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    monkeypatch.setattr(runner, "IN_PROCESS", True)
+    assert win.new_case(str(tmp_path / "scans.noindex"))
+    win.resize(1200, 800)
+    win.show()
+    progress = win.scan_progress
+    panel = win.panel
+    assert panel.active_scans_empty.isVisible()
+    assert progress.isHidden() and panel.active_scans.isHidden()
+    assert not win._active_scan_timer.isActive()
+
+    maintenance = BackgroundJob(win, jobs.Job("Not a scan", ("correlate",)))
+    progress.track(maintenance)
+    assert panel.active_scans.isHidden()
+
+    disk = BackgroundJob(win, jobs.Job("Disk <sample>", ("scan",)))
+    memory = BackgroundJob(win, jobs.Job("Memory sample", ("memory", "scan")))
+    progress.track(disk)
+    progress.track(memory)
+    assert panel.active_scans.isVisible() and panel.active_scans.y() > panel.locations.y()
+    assert panel.active_scans_empty.isHidden() and progress.isHidden()
+    assert win._active_scan_timer.isActive()
+    assert panel.active_scans.count() == 2
+
+    disk.progress.emit("File signatures (40% ETA ~12 s)")
+    qtbot.waitUntil(lambda: "40%" in panel.active_scans.item(1).text(), timeout=2500)
+    assert panel.active_scans.item(1).text().startswith("Disk <sample>\n40%")
+    assert "&lt;sample&gt;" in panel.active_scans.item(1).toolTip()
+    assert panel.active_scans.sizeHintForRow(1) > panel.active_scans.fontMetrics().height()
+
+    win.show_scan_progress()
+    progress.pin_btn.click()
+    progress.buttons.button(QDialogButtonBox.StandardButton.Close).click()
+    assert not progress.isVisible() and panel.active_scans.isVisible()
+    progress.end(memory, "cancelled")
+    assert panel.active_scans.count() == 1
+    progress.end(disk, "done")
+    assert panel.active_scans_empty.isVisible() and panel.active_scans.isHidden()
+    assert not win._active_scan_timer.isActive()
+    win.show_scan_progress()
+    assert progress.table.rowCount() == 2

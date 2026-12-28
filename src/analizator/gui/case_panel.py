@@ -8,6 +8,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QListWidget,
+    QListWidgetItem,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -27,6 +29,7 @@ from PySide6.QtWidgets import (
 from analizator.case_evidence_status import path_availability
 from analizator.commands_fs import printable
 from analizator.gui.casedata import Evidence
+from analizator.gui.filter_popup import evidence_tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.tables import FilterTable
 
@@ -98,6 +101,18 @@ class CasePanel(QWidget):
         lay.addWidget(self.saved_scope)
         lay.addWidget(self.open_saved)
         lay.addWidget(self.locations)
+        active_title = tr("Active scans")
+        self.active_scans = QListWidget()
+        self.active_scans.setAccessibleName(active_title)
+        self.active_scans.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.active_scans.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.active_scans.setAlternatingRowColors(True)
+        self.active_scans.hide()
+        self.active_scans_empty = label(tr("No active scans."), "muted")
+        self._active_rows: tuple[str, ...] = ()
+        lay.addWidget(label(active_title, "heading"))
+        lay.addWidget(self.active_scans_empty)
+        lay.addWidget(self.active_scans)
         self.scan_progress_area = QScrollArea()
         self.scan_progress_area.setWidgetResizable(True)
         self.scan_progress_area.setAccessibleName(tr("Pinned scan progress"))
@@ -108,6 +123,27 @@ class CasePanel(QWidget):
         lay.addWidget(label(tr("File system"), "heading"))
         lay.addLayout(form)
         self.show_case(None, "")
+
+    def show_active_scans(self, summaries: tuple[str, ...]) -> None:
+        if summaries == self._active_rows:
+            return
+        self._active_rows = summaries
+        view = self.active_scans
+        while view.count() > len(summaries):
+            view.takeItem(view.count() - 1)
+        for i, summary in enumerate(summaries):
+            item = view.item(i)
+            if item is None:
+                item = QListWidgetItem()
+                view.addItem(item)
+            if item.text() != summary:
+                item.setText(summary)
+                item.setToolTip(evidence_tooltip(summary))
+        if summaries:
+            view.setFixedHeight(sum(view.sizeHintForRow(i) for i in range(min(len(summaries), 3)))
+                                + 2 * view.frameWidth() + 2)
+        view.setVisible(bool(summaries))
+        self.active_scans_empty.setVisible(not summaries)
 
     def show_snapshots(self, snaps: list[tuple[str, Any]]) -> None:
         """snaps: (label, APFS snapshot name or ("vss", N)); the first entry is always the live volume."""
