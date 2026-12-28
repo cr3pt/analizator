@@ -1,5 +1,6 @@
 """Verify guest artifacts and test the native launcher before activation."""
 import hashlib
+import os
 import re
 import sys
 from pathlib import Path
@@ -57,6 +58,24 @@ def smoke_text(root: Path) -> None:
     result = host.analyse(buf.getvalue(), root, diagnostics=True, preview=request)
     if result["status"] != "text" or result["text"] != body.decode("ascii") or result["next"] is not None:
         raise ValueError("offline VM smoke test did not confirm archive text preview")
+
+
+def smoke_custom(root: Path) -> None:
+    from analizator.plugins.custom import encode, loads
+    from analizator.vm import host, protocol
+
+    manifest = encode(loads(b'{"schema":1,"id":"custom.vm-smoke","needles_hex":["746167"]}'))
+    if len(manifest) > protocol.CUSTOM_MANIFEST_CAP:
+        raise ValueError("invalid Custom VM smoke test manifest")
+    # Use dedicated synthetic fixtures; the public action cannot run before this marker exists.
+    if (host._analyse(b"test tag probe", root, custom_wire=manifest) is not True
+            or host._analyse(b"test no indicator", root, custom_wire=manifest) is not False):
+        raise ValueError("offline VM smoke test did not confirm Custom rules")
+    with (root / host._CUSTOM_MARKER).open("xb") as stream:
+        stream.write(host._CUSTOM_STAMP)
+    if os.name == "posix":
+        (root / host._CUSTOM_MARKER).chmod(0o400)
+    host.require_custom(root)
 
 
 def verify_files(root: Path, expected_commit: str):

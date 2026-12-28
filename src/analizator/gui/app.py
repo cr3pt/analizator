@@ -153,6 +153,7 @@ class MainWindow(QMainWindow):
         self.files.search_requested.connect(self.search_contents)
         self.files.archive_pdf_requested.connect(self.inspect_image_archive)
         self.files.vm_scan_requested.connect(self.inspect_image_vm)
+        self.files.vm_custom_requested.connect(self.inspect_image_vm_custom)
         self.files.archive_documents_requested.connect(self.inspect_image_archive_documents)
         self.artifacts = FilterTable(ARTIFACT_COLUMNS)
         self.artifacts.compact(("id", "module", "evtx_record_status", "attack", "tags", "timestamp_utc",
@@ -1308,6 +1309,25 @@ class MainWindow(QMainWindow):
             finally:
                 self._job_depth -= 1
                 self.vm_history.refresh(self.case.dir if self.case else None, self.tz)
+
+    def inspect_image_vm_custom(self, path: str) -> None:
+        if not self.files.analysis_ready():
+            return
+        target = self._vm_target()
+        case, session = self.case, self.session
+        if target is None or session is None:
+            return
+        fs = session.fs
+
+        def current() -> bool:
+            return (self.case is case and self.session is session and session.fs is fs
+                    and self._vm_open_target() == target and self.files.analysis_ready())
+
+        self._job_depth += 1
+        try:
+            vm_scan.inspect_custom(self, target, path, current=current)
+        finally:
+            self._job_depth -= 1
 
     def inspect_clamav_queue(self) -> None:
         if self.case is None:

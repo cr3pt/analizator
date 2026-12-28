@@ -47,3 +47,37 @@ To nie jest parser logów serwerowych.
 Rejestr podglądu plików jest oddzielny. Rozszerzenia skanu nie powinny nigdy
 być wykrywane w analizowanym obrazie ani w katalogu sprawy. Zobacz też
 [kontrakt workera](../docs/INTERFACES.md#rejestr-etapów-skanu).
+
+## Standard i Custom
+
+**Standard** to detektory dostarczane z Analizatorem. Ich rejestr, ustawienia
+i sposób skanowania są niezależne od Custom.
+
+**Custom** to reguły dostarczane z zewnątrz, używane na żądanie na jednym
+wybranym pliku. Obsługiwany jest wyłącznie mały manifest JSON w formacie
+[przykładowej reguły](custom-example/marker.json): wersja schematu `1`,
+identyfikator z prefiksem `custom.` i lista od 1 do 16 dosłownych wzorców
+bajtowych zapisanych małymi literami w hex, każdy od 1 do 64 bajtów.
+Trafienie oznacza wystąpienie dowolnego z tych wzorców w surowych bajtach
+wybranego pliku. Reguła nie rozpakowuje archiwów ani nie interpretuje
+poleceń, wyrażeń regularnych, skryptów, URL-i czy ścieżek do dodatkowych
+plików. Program nie importuje żadnych skryptów, bibliotek ani paczek Custom.
+
+Regułę wybiera analityk z lokalnego pliku; wpis znaleziony na obrazie
+nie może sam dodać ani uruchomić reguły. Na hoście sprawdzany jest tylko
+manifest. Treść wybranego dowodu jest odczytywana przez istniejący worker
+i przekazywana zaufanym kanałem do odłączonej VM. Warunek sprawdza się w VM;
+na zewnątrz wraca tylko **trafienie / brak trafienia**. Nie wracają fragmenty
+pliku, pozycje dopasowań, nazwy plików ani surowe logi gościa. Nie ma ścieżki
+zastępczej na hoście. Jeżeli runtime nie obsługuje Custom, trzeba go
+przebudować; Analizator odmówi wykonania zamiast skanować poza VM.
+
+Przykład CLI, na uprawnionym dowodzie:
+
+```bash
+analizator vm-scan-image obraz.E01 --partition 2 --path /katalog/plik.log \
+  --custom-plugin plugins/custom-example/marker.json
+```
+
+Brak trafienia oznacza tylko brak dopasowania tej reguły, nie ocenę
+bezpieczeństwa pliku.

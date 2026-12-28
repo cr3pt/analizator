@@ -8,6 +8,10 @@ from typing import BinaryIO
 MAX_SAMPLE = 128 << 20
 MAX_REPLY = 64 << 10
 DIGEST = re.compile(r"[0-9a-f]{64}")
+CUSTOM_TAG = b"CSTM"
+CUSTOM_REPLY = b"CSTR"
+CUSTOM_MANIFEST_CAP = 8192
+CUSTOM_FRAME_CAP = MAX_SAMPLE + 4 + CUSTOM_MANIFEST_CAP
 SAMPLE_TAGS = (b"SAMP", b"ADOC")
 ENGINES = ("static", "yara", "clamav")
 STATES = ("complete", "partial", "failed", "unavailable")
@@ -43,8 +47,11 @@ def header(magic: bytes, size: int) -> bytes:
     return struct.pack(">4sI", magic, size)
 
 
-def read_tagged_frame(stream: BinaryIO, allowed: tuple[bytes, ...], cap: int) -> tuple[bytes, bytes]:
+def read_tagged_frame(stream: BinaryIO, allowed: tuple[bytes, ...], cap: int, *,
+                      other_cap: int | None = None) -> tuple[bytes, bytes]:
     tag, size = struct.unpack(">4sI", read_exact(stream, 8))
+    if other_cap is not None and tag != CUSTOM_TAG:
+        cap = other_cap
     if tag not in allowed or not 1 <= size <= cap:
         raise ValueError("invalid VM frame")
     return tag, read_exact(stream, size)

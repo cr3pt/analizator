@@ -157,3 +157,39 @@ def test_pdf_menu_supports_verified_zip_disguised_with_another_extension(qtbot, 
     win.artifacts.set_rows(win.case.artifacts())
     assert win.finding_menus._is_pdf_archive("/renamed.rar")
     assert not win.finding_menus._is_pdf_archive("/wrong.bin")
+
+
+def test_custom_vm_menu_requires_completed_scope_and_one_file(qtbot, monkeypatch, tmp_path):
+    from analizator.gui import vm_scan
+
+    win, folder, image = _setup(qtbot, tmp_path)
+    win.tabs.setCurrentWidget(win.files)
+    calls = []
+
+    def inspect(_parent, target, path, *, current):
+        assert current()
+        calls.append((target.image, target.partition, target.volume, path))
+        fs = win.session.fs
+        try:
+            win.session.fs = object()
+            assert not current()
+        finally:
+            win.session.fs = fs
+
+    monkeypatch.setattr(vm_scan, "inspect_custom", inspect)
+    monkeypatch.setattr(win.files.tabs, "show_file", lambda *_: None)
+    tree = win.files.tree
+    tree.resizeColumnToContents(0)
+    item = tree.topLevelItem(0)
+    def opener():
+        win.files._context_menu(tree.visualItemRect(item).center())
+
+    name = "Run Custom rule in VM…"
+    assert not _menu(opener, name, trigger=True)[tr(name)]
+    _event(folder, image, "scan_start", "full")
+    _event(folder, image, "scan_done", "full", status="complete")
+    assert _menu(opener, name, trigger=True)[tr(name)]
+    assert calls == [(image, 2, 0, "/sample.zip")]
+    tree.topLevelItem(1).setSelected(True)
+    assert not _menu(opener, name, trigger=True)[tr(name)]
+    assert len(calls) == 1

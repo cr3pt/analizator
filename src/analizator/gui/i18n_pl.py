@@ -476,6 +476,19 @@ PL: dict[str, str] = {
     "Prepare the isolated VM first: {command}": "Najpierw skonfiguruj izolowaną VM: {command}",
     "VM setup: {command}": "Konfiguracja VM: {command}",
     "Inspect documents in this archive in VM…": "Sprawdź dokumenty i skrypty w tym archiwum (VM)…",
+    "Run Custom rule in VM…": "Uruchom regułę Custom w VM…",
+    "Select one allocated file.": "Wybierz jeden dostępny plik.",
+    "Choose a local Custom rule": "Wybierz lokalną regułę Custom",
+    "Custom rules (*.json)": "Reguły Custom (*.json)",
+    "Choose a JSON file with a Custom rule.": "Wybierz plik JSON z regułą Custom.",
+    "Custom rule in VM": "Reguła Custom w VM",
+    "The Custom rule could not run. Check the rule and rebuild the isolated VM "
+    "with the installer after updating Analizator. No analysis ran on the host.":
+        "Nie uruchomiono reguły Custom. Sprawdź regułę i po aktualizacji Analizatora "
+        "przebuduj odizolowaną VM instalatorem. Analizy nie wykonano na hoście.",
+    "Rejected an invalid Custom VM response.": "Odrzucono nieprawidłową odpowiedź VM.",
+    "The Custom rule matched the selected file.": "Reguła Custom pasuje do wybranego pliku.",
+    "The Custom rule did not match the selected file.": "Reguła Custom nie pasuje do wybranego pliku.",
     "Analyze file in VM…": "Analizuj plik w VM…",
     "Explain alert": "Wyjaśnij alert",
     "Explain alerts": "Wyjaśnij alerty",

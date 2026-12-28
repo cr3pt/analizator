@@ -142,6 +142,15 @@ def preview(sample: bytes, request: dict) -> dict:
 
 
 def respond(tag: bytes, sample: bytes) -> bytes:
+    if tag == p.CUSTOM_TAG:
+        from analizator.plugins.custom import loads
+
+        size = int.from_bytes(sample[:4], "big")
+        if not 1 <= size <= p.CUSTOM_MANIFEST_CAP or not 1 <= len(sample) - 4 - size <= p.MAX_SAMPLE:
+            raise ValueError("invalid Custom VM request")
+        spec = loads(sample[4:4 + size])
+        # Search raw evidence only; never execute plugin code, parse file formats or emit a match offset.
+        return b"1" if any(sample.find(needle, 4 + size) >= 0 for needle in spec.needles) else b"0"
     if tag == b"TEXT":
         request, sample = text_preview.split(sample)
         raw = json.dumps(preview(sample, request), ensure_ascii=True, separators=(",", ":")).encode("ascii")
@@ -162,9 +171,10 @@ def main() -> int:
         tty.setraw(port.fileno())
         # Ready byte prevents the host sending evidence before the port is raw.
         port.write(b"AVM1")
-        tag, sample = p.read_tagged_frame(port, (*p.SAMPLE_TAGS, b"TEXT"), p.MAX_SAMPLE + text_preview.META + 2)
+        tag, sample = p.read_tagged_frame(port, (*p.SAMPLE_TAGS, b"TEXT", p.CUSTOM_TAG),
+                                          p.CUSTOM_FRAME_CAP, other_cap=p.MAX_SAMPLE + text_preview.META + 2)
         reply = respond(tag, sample)
-        for part in (p.header(b"RSLT", len(reply)), reply):
+        for part in (p.header(p.CUSTOM_REPLY if tag == p.CUSTOM_TAG else b"RSLT", len(reply)), reply):
             view = memoryview(part)
             while view:
                 written = port.write(view)

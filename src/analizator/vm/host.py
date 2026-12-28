@@ -10,12 +10,18 @@ import sys
 import time
 from pathlib import Path
 from threading import Thread
+from typing import TYPE_CHECKING, overload
 
 from analizator.imageio.archive import archive_format
 from analizator.vm import archive_scope, backend, text_preview
 from analizator.vm import protocol as p
 
+if TYPE_CHECKING:
+    from analizator.plugins.custom import CustomSpec
+
 TIMEOUT = 260
+_CUSTOM_MARKER = "custom-rules-v1"
+_CUSTOM_STAMP = b"analizator-offline-custom-v1\n"
 
 
 def runtime() -> Path:
@@ -62,7 +68,24 @@ def validate_root(root: Path) -> Path:
     return root
 
 
-def _sample_header(size, documents, preview):
+def require_custom(root: Path) -> None:
+    validate_root(root)
+    marker = root / _CUSTOM_MARKER
+    try:
+        _trusted(marker, stat.S_ISREG)
+        with marker.open("rb") as stream:
+            if stream.read(len(_CUSTOM_STAMP) + 1) != _CUSTOM_STAMP:
+                raise ValueError("invalid Custom VM marker")
+    except (OSError, ValueError):
+        raise ValueError("Custom wymaga ponownej instalacji i weryfikacji offline VM") from None
+
+
+def _sample_header(size, documents, preview, *, custom_wire=None):
+    if custom_wire is not None:
+        if documents or preview is not None or not 1 <= len(custom_wire) <= p.CUSTOM_MANIFEST_CAP:
+            raise ValueError("invalid Custom VM action")
+        prefix = struct.pack(">I", len(custom_wire)) + custom_wire
+        return p.header(p.CUSTOM_TAG, size + len(prefix)) + prefix
     if preview is None:
         return p.header(b"ADOC" if documents else b"SAMP", size)
     if documents:
@@ -71,7 +94,7 @@ def _sample_header(size, documents, preview):
     return p.header(b"TEXT", size + len(prefix)) + prefix
 
 
-def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *, documents: bool = False, preview: dict | None = None) -> bytes:
+def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *, documents: bool = False, preview: dict | None = None, custom_wire: bytes | None = None) -> bytes:
     assert proc.stdin is not None and proc.stdout is not None
     rfd, wfd = proc.stdout.fileno(), proc.stdin.fileno()
     os.set_blocking(rfd, False)
@@ -81,7 +104,9 @@ def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *,
     sent = 0
     ready = False
     size = None
-    head = _sample_header(len(sample), documents, preview)
+    expected = p.CUSTOM_REPLY if custom_wire is not None else b"RSLT"
+    cap = 1 if custom_wire is not None else p.MAX_REPLY
+    head = _sample_header(len(sample), documents, preview, custom_wire=custom_wire)
     data = memoryview(sample)
     with selectors.DefaultSelector() as selector:
         selector.register(rfd, selectors.EVENT_READ)
@@ -104,7 +129,7 @@ def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *,
                         continue
                     if ready and len(reply) >= 8 and size is None:
                         tag, size = struct.unpack_from(">4sI", reply)
-                        if tag != b"RSLT" or not 1 <= size <= p.MAX_REPLY:
+                        if tag != expected or not 1 <= size <= cap:
                             raise ValueError("invalid VM reply frame")
                     if size is not None and len(reply) >= size + 8:
                         if len(reply) != size + 8 or sent != len(head) + len(data):
@@ -120,20 +145,23 @@ def exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *,
                         selector.unregister(wfd)
 
 
-def _pipe_exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *, documents: bool = False, preview: dict | None = None) -> bytes:
+def _pipe_exchange(proc: subprocess.Popen, sample: bytes, timeout: float = TIMEOUT, *, documents: bool = False, preview: dict | None = None, custom_wire: bytes | None = None) -> bytes:
     """Bounded protocol for Windows anonymous pipes (not selectable with selectors)."""
     assert proc.stdin is not None and proc.stdout is not None
     outcome = queue.Queue(maxsize=1)
+    head = _sample_header(len(sample), documents, preview, custom_wire=custom_wire)
+    expected = p.CUSTOM_REPLY if custom_wire is not None else b"RSLT"
+    cap = 1 if custom_wire is not None else p.MAX_REPLY
 
     def transfer():
         try:
             if p.read_exact(proc.stdout, 4) != b"AVM1":
                 raise ValueError("invalid VM startup response")
-            proc.stdin.write(_sample_header(len(sample), documents, preview))
+            proc.stdin.write(head)
             for offset in range(0, len(sample), 1 << 20):
                 proc.stdin.write(sample[offset:offset + (1 << 20)])
             proc.stdin.flush()
-            outcome.put(p.read_frame(proc.stdout, b"RSLT", p.MAX_REPLY))
+            outcome.put(p.read_frame(proc.stdout, expected, cap))
         except (OSError, ValueError) as exc:
             outcome.put(exc)
 
@@ -170,8 +198,30 @@ def _win_job(proc: subprocess.Popen):
     return lambda: k.kernel32.CloseHandle(job)
 
 
+@overload
 def analyse(sample: bytes, root: Path, *, diagnostics: bool = False, documents: bool = False,
-            preview: dict | None = None) -> dict:
+            preview: dict | None = None, custom: None = None) -> dict: ...
+
+
+@overload
+def analyse(sample: bytes, root: Path, *, diagnostics: bool = False, documents: bool = False,
+            preview: dict | None = None, custom: CustomSpec) -> bool: ...
+
+
+def analyse(sample: bytes, root: Path, *, diagnostics: bool = False, documents: bool = False,
+            preview: dict | None = None, custom: CustomSpec | None = None) -> dict | bool:
+    if custom is not None:
+        from analizator.plugins.custom import encode
+
+        if documents or preview is not None or diagnostics:
+            raise ValueError("choose a single VM action")
+        require_custom(root)
+        return _analyse(sample, root, custom_wire=encode(custom))
+    return _analyse(sample, root, diagnostics=diagnostics, documents=documents, preview=preview)
+
+
+def _analyse(sample: bytes, root: Path, *, diagnostics: bool = False, documents: bool = False,
+             preview: dict | None = None, custom_wire: bytes | None = None) -> dict | bool:
     if not 0 < len(sample) <= p.MAX_SAMPLE:
         raise ValueError("sample exceeds the VM size limit")
     if preview is not None and (documents or not text_preview.valid(preview)):
@@ -202,6 +252,11 @@ def analyse(sample: bytes, root: Path, *, diagnostics: bool = False, documents: 
             proc.stdin.write(b"G")
             proc.stdin.flush()
         runner = _pipe_exchange if kind == "whpx" else exchange
+        if custom_wire is not None:
+            raw = runner(proc, sample, custom_wire=custom_wire)
+            if raw not in (b"0", b"1"):
+                raise ValueError("invalid Custom VM reply")
+            return raw == b"1"
         if preview is not None:
             raw = runner(proc, sample, timeout=100, preview=preview)
             return text_preview.decode(raw, preview)

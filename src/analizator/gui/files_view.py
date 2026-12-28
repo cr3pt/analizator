@@ -63,6 +63,7 @@ class FilesView(QSplitter):
     explain_files_requested = Signal(object)
     search_requested = Signal(str)
     vm_scan_requested = Signal(str)
+    vm_custom_requested = Signal(str)
     archive_documents_requested = Signal(str)
     archive_pdf_requested = Signal(str)  # raw filesystem path, never a display label
 
@@ -339,6 +340,10 @@ class FilesView(QSplitter):
         selected = self.tree.selectedItems()
         records = [self._llm_record(entry) for entry in selected] if len(selected) <= 64 else []
         if ordinary:
+            source_actions.add(menu, "Run Custom rule in VM…",
+                               guarded(lambda: self.vm_custom_requested.emit(path)) if len(selected) == 1 else None,
+                               ready=ready, reason="Select one allocated file." if ready
+                               else "Available after a successful full scan.")
             menu.addSeparator()
             source_actions.add(menu, "Explain where these files came from and what they do"
                                if len(selected) > 1 else "Explain where this file came from and what it does",
