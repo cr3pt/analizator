@@ -51,7 +51,8 @@ def test_file_batches_keep_coverage_metadata_and_allow_multiple_hits(monkeypatch
 def test_scan_feed_not_available_for_global_detectors_or_worker_side_priority():
     params = {"op": "scan", "size": 20, "detectors": ["yara"], "scan_feed": True}
     assert validate(params)["scan_feed"] is True
-    for extra in ({"detectors": ["evtx"]}, {"detectors": ["yara", "evtx"]},
+    assert validate({**params, "detectors": ["evtx"]})["scan_feed"] is True
+    for extra in ({"detectors": ["usnjrnl"]}, {"detectors": ["ransomware"]}, {"detectors": ["yara", "evtx"]},
                   {"priority_phase": "recognized"}, {"op": "walk"}):
         with pytest.raises(TaskParamsError):
             validate({**params, **extra})
@@ -351,3 +352,113 @@ def test_signature_priority_respects_memory_before_starting_other_lanes():
     assert not pd.together(15 * gib, 18, 12 * gib, 6 * gib, 6 * gib, 40, ("signatures",))
     assert not pd.together(15 * gib, 4, 64 * gib, 6 * gib, 6 * gib, 40, ("signatures",))
     assert not pd.together(15 * gib, 18, 64 * gib, 6 * gib, 6 * gib, 40, ("signatures", "clamav"))
+
+
+
+def test_evtx_files_run_in_one_pool_and_checkpoint_resumes_without_replaying(tmp_path, monkeypatch, capsys):
+    import gzip
+    from contextlib import nullcontext
+    from pathlib import Path
+    from threading import Barrier, Lock
+    from types import SimpleNamespace
+
+    from analizator.artifacts.windows_evtx import scan_evtx
+    from analizator.contracts.types import Partition
+    from analizator.scan_resume import Checkpoint
+    from analizator.worker.digest_batch import feed
+    from analizator.worker.tasks import scan_index
+    from analizator.worker.tasks.fs_progress import Tracker
+    from analizator.worker.tasks.fs_scan import scan_artifacts
+
+    data = {f"/{name}.evtx": gzip.decompress((Path(__file__).parent / "data" / "evtx"
+                                               / f"{name}.evtx.gz").read_bytes())
+            for name in ("security", "system")}
+    entries = [FileEntry("/ignore.txt", 0, "file", 100), FileEntry("/folder", 3, "dir", 0),
+               *(FileEntry(path, i, "file", len(raw)) for i, (path, raw) in enumerate(data.items(), 1))]
+    image = tmp_path / "source.raw"
+    image.write_bytes(b"fixture")
+    case = tmp_path / "case.noindex"
+    part = Partition(0, 0, 15 << 30, "none", "")
+    fs = WorkerFs(None, part)
+    first_reads = set()
+    lock = Lock()
+    overlap = Barrier(2, timeout=4)
+    check_overlap = True
+
+    def read(path, offset, length):
+        with lock:
+            first = path not in first_reads
+            first_reads.add(path)
+        if first and check_overlap:
+            overlap.wait()
+        return data[path][offset:offset + length]
+
+    def worker(lane, params, *, on_entry=None, on_artifact=None, on_progress=None, files=None, wrap=None, **_):
+        params = validate({"size": part.length, "progress": True, **params})
+        lane.fs_type = "ntfs"
+        if params["op"] == "walk":
+            for entry in entries:
+                on_entry(entry)
+            return []
+        target = SimpleNamespace(read=read, walk=lambda: iter(entries))
+        error_list = []
+        options = {}
+        if params.get("scan_feed"):
+            ch = SimpleNamespace(read=lambda *_: wrap(None).get())
+            options["feed_entries"] = lambda done: feed(ch, None, done)
+        for art in scan_artifacts(target, params, error_list, tracker=Tracker(on_progress), **options):
+            on_artifact(art)
+        return error_list
+
+    monkeypatch.setattr(WorkerFs, "_run", worker)
+    monkeypatch.setattr(WorkerFs, "detector_plan", lambda _, _det: parallel_digests.Plan(3, 1 << 30))
+    monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((None, fs, part)))
+    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [("windows.evtx", "evtx")])
+    monkeypatch.setattr(parallel_digests, "MAX_BATCH_RESULTS", 1)  # EVTX may exceed the buffered cap
+    monkeypatch.setattr(scan_index, "SAVE_INTERVAL", 0)
+    original = Checkpoint.publish
+
+    def stop_after_commit(job, state=None, **kwargs):
+        original(job, state, **kwargs)
+        if state and "file_cursor" in state:
+            assert state["file_cursor"]["name"] == "evtx"
+            assert state["file_cursor"]["cursor"][0] == 1
+            raise KeyboardInterrupt
+
+    args = ["scan", str(image), "--case", str(case), "--progress", "--json"]
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(Checkpoint, "publish", stop_after_commit)
+        with pytest.raises(KeyboardInterrupt):
+            main(args)
+    check_overlap = False
+    assert first_reads == set(data)
+    expected = list(scan_evtx(SimpleNamespace(read=read), iter(entries), []))
+    assert {art.source_path for art in expected} == set(data)
+    with closing(CaseDB(str(case / "case.db"), readonly=True)) as db:
+        assert {art["source_path"] for art in db.artifacts()} == {"/security.evtx"}
+
+    first_reads.clear()
+    capsys.readouterr()
+    monkeypatch.setattr(WorkerFs, "detector_plan", lambda *_: None)
+    assert main(args) == 0
+    captured = capsys.readouterr()
+    assert "Resuming disk scan at evtx, file 1" in captured.err
+    assert first_reads == {"/system.evtx"}
+    with closing(CaseDB(str(case / "case.db"), readonly=True)) as db:
+        rows = sorted(db.artifacts(), key=lambda row: row["id"])
+    assert [(a["source_path"], a["timestamp_ns"], a["data"]["record_id"]) for a in rows] == [
+        (a.source_path, a.timestamp_ns, a.data["record_id"]) for a in expected
+    ]
+
+
+
+def test_empty_streamed_stage_does_not_start_parser_workers():
+    reports = []
+
+    def unused(*_):
+        pytest.fail("no candidate files, no parser should start")
+
+    assert parallel_digests.run_ordered(workers=8, max_size=None, walk=lambda _: [], engine=unused,
+                                        sink=unused, progress=reports.append, step="evtx",
+                                        stream_results=True) == []
+    assert reports[-1]["files"] == 0

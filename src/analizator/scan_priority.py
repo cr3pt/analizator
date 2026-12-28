@@ -6,6 +6,19 @@ from typing import Final
 from analizator.contracts.types import FileEntry
 
 FILE_ENGINES: Final = ("signatures", "macho", "binids", "clamav", "yara")
+# These parsers do not aggregate across input files or share a global result cap.
+SHARDABLE: Final = {
+    "macho": "detect.macho",
+    "evtx": "windows.evtx",
+    "tcc": "macos.tcc",
+    "knowledgec": "macos.knowledgec",
+    "dsstore": "macos.dsstore",
+    "minidump": "windows.minidump",
+    "profiles": "macos.profiles",
+    "btm": "macos.btm",
+    "biome": "macos.biome",
+}
+FEED_ENGINES: Final = frozenset(FILE_ENGINES) | SHARDABLE.keys()
 PHASES: Final = ("unrecognized", "recognized")
 FILE: Final = "scan-priority.bin"
 KEY_BYTES: Final = 32

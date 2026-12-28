@@ -39,7 +39,7 @@ from analizator.scan_checklist import Checklist
 from analizator.scan_eta import ScanEta
 from analizator.scan_live import LiveHits
 from analizator.scan_metrics import ScanMetrics
-from analizator.scan_priority import FILE_ENGINES, KEY_BYTES, PHASES, KnownOrder, stage
+from analizator.scan_priority import FILE_ENGINES, KEY_BYTES, PHASES, SHARDABLE, KnownOrder, stage
 from analizator.scan_resume import checkpoint, fingerprint
 from analizator.timeutil import to_iso
 from analizator.unlock import audit_details, key_id, secret
@@ -666,6 +666,18 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                                        None, None, progress, priority, preview=preview, **options))
                     if not prefix and not tail:
                         return
+                if len(prefix) == 1 and prefix[0] in SHARDABLE and choose_plan and not streaming and not cursor:
+                    name = prefix[0]
+                    config = choose_plan(name)
+                    if config is not None:
+                        progress = begin_group()
+                        line.show(f"{name.upper()}: scanning with {config.workers} workers", force=True)
+                        mark = file_resume["cursor"] if file_resume and file_resume["name"] == stage(name, phase) else None
+                        errors.extend(fs.scan_parallel(name, config, accept_parallel, None, None, progress, priority,
+                                                       preview=preview, file_cursor=mark))
+                        prefix = []
+                        if not tail:
+                            return
                 mixed = {}
                 units = len(divide(prefix, len(prefix))) if prefix else 0
                 if choose_mixed and tail and not streaming and not cursor:
@@ -686,7 +698,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 lanes = divide(prefix, len(prefix)) if group_config else []
                 parallel_prefix = group_config is not None and len(lanes) > 1
                 if not mixed and not any(configs.values()) and not parallel_prefix:
-                    serial(dets, cursor)
+                    serial(prefix + tail, cursor)
                     return
 
                 if group_config is not None and parallel_prefix:

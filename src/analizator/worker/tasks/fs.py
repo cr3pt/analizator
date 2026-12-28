@@ -100,11 +100,11 @@ def validate(params: Any) -> dict[str, Any]:
                 or mark["name"] not in scan_steps(p["detectors"], p.get("priority_phase"))[:1]):
             raise TaskParamsError("invalid file detector checkpoint")
     if "scan_feed" in p:
-        from analizator.scan_priority import FILE_ENGINES
+        from analizator.scan_priority import FEED_ENGINES
 
         dets = p["detectors"]
         if (p["scan_feed"] is not True or p["op"] != "scan" or type(dets) is not list
-                or len(dets) != 1 or dets[0] not in FILE_ENGINES or "cursor" in p or "priority_phase" in p):
+                or len(dets) != 1 or not isinstance(dets[0], str) or dets[0] not in FEED_ENGINES or "cursor" in p or "priority_phase" in p):
             raise TaskParamsError("scan_feed requires a single file detector and no worker-side filter")
     if "index_bytes" in p or "cursor" in p:
         from analizator.worker.tasks.scan_index import MAX_INDEX, valid_cursor

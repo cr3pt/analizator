@@ -6,7 +6,16 @@ from typing import Any
 
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.scan_activity import Activity
-from analizator.scan_priority import FILE, FILE_ENGINES, KEY_BYTES, MAX_KEYS, select, stage, unpack
+from analizator.scan_priority import (
+    FEED_ENGINES,
+    FILE,
+    FILE_ENGINES,
+    KEY_BYTES,
+    MAX_KEYS,
+    select,
+    stage,
+    unpack,
+)
 from analizator.worker.tasks.scan_index import MAX_INDEX, ScanIndex, signature_entries
 
 
@@ -96,7 +105,7 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
     count_first = phase is None and selected is None and feed_entries is None and not p.get("scan_no_precount")
     t.plan(index, steps, count_first=count_first)
 
-    def content_entries(coverage: Any = None) -> Iterator[FileEntry]:
+    def content_entries(coverage: Any = None, *, prioritize: bool = True) -> Iterator[FileEntry]:
         if feed_entries is not None:
             reported, reported_fs = 0, 0
 
@@ -113,7 +122,7 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
 
             return t.walk(feed_entries(acknowledge))
         entries = selected if selected is not None else index.walk()
-        return t.walk(select(entries, keys, phase) if phase is not None else entries)
+        return t.walk(select(entries, keys, phase) if prioritize and phase is not None else entries)
 
     def save(count: int, digest: str) -> None:
         assert tracker is not None
@@ -136,7 +145,10 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
             tracker.emit({"phase": "file_cursor", "name": step, "cursor": [count, digest],
                           "warnings": list(warnings), **metadata})
 
-        return signature_entries((entry for entry in entries if entry.kind == "file"), mark, save_file)
+        from analizator.worker.tasks.scan_index import candidate
+
+        include = candidate(name)
+        return signature_entries((entry for entry in entries if include(entry)), mark, save_file)
 
     def complete(name: str, **metadata: Any) -> None:
         # A detector can emit results after exhausting its walk. Only its return is a boundary.
@@ -151,12 +163,13 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
             for fn in funcs:
                 # Report the active detector before its first import. A native
                 # dependency can terminate the process before any file is read.
-                entries = content_entries() if name in FILE_ENGINES else t.walk(index.walk())
+                entries = (content_entries(prioritize=name in FILE_ENGINES)
+                           if name in FEED_ENGINES else t.walk(index.walk()))
                 if mod is None:
                     mod = importlib.import_module(module)
                 if name == "signatures" and p.get("cursor") is not None:
                     entries = signature_entries(entries, p["cursor"], save)
-                elif name in FILE_ENGINES:
+                elif name in FEED_ENGINES:
                     entries = resumable(entries, name)
                 options = {"activity": activity} if activity is not None and name in ("signatures", "macho", "binids") else {}
                 yield from getattr(mod, fn)(fs, entries, errors, **options)

@@ -715,11 +715,19 @@ ClamAV może wybrać mniej procesów, ponieważ na każdy przypada osobna baza
 sygnatur i przestrzeń robocza w pamięci. Przy zbyt małym budżecie skan
 pozostaje seryjny.
 
+EVTX, TCC, KnowledgeC, .DS_Store, Mach-O, minidumpy, profile macOS,
+pozycje działające w tle (BTM) i Biome mogą dzielić niezależne pliki między
+procesy jednego etapu. Pojedynczy plik EVTX nadal czyta jeden proces.
+Kolejka wyników jest ograniczona, ale liczny dziennik nie musi mieścić
+wszystkich zdarzeń w pamięci na raz. Wznowienie może przejść z puli do
+jednego procesu bez ponownego odczytu zapisanych już plików. Detektory
+składające dane z całego woluminu, np. MFT i USN, pozostają niepodzielone.
+
 Niezależne detektory strukturalne trafiają do kolejki w ustalonej
 kolejności. Po zwolnieniu miejsca scheduler uruchamia kolejny etap, jeśli
 mieści się on w budżecie CPU i RAM-u; nie czeka na zakończenie statycznie
-przydzielonej grupy. Pojedynczy detektor strukturalny dalej widzi cały
-wolumin i nie jest dzielony na podzadania. Detektory nie zliczają plików
+przydzielonej grupy. Detektor, który korzysta z całego woluminu, nadal
+widzi go w całości. Detektory nie zliczają plików
 osobno na potrzeby paska postępu. Wyniki i punkty wznowienia są zapisywane
 w dotychczasowej kolejności. Bufor wyników i liczba uruchomionych etapów
 wyprzedzających zapis są ograniczone. Tryb wznowienia z zapisanego kursora
