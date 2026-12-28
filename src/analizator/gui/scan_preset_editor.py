@@ -88,9 +88,10 @@ class PresetsDialog(QDialog):
         self.details.setReadOnly(True)
         self.add = QPushButton(tr("New scan preset"))
         self.edit = QPushButton(tr("Edit scan preset"))
+        self.copy = QPushButton(tr("Copy built-in preset…"))
         self.remove = QPushButton(tr("Remove scan preset"))
         row = QHBoxLayout()
-        for button in (self.add, self.edit, self.remove):
+        for button in (self.add, self.edit, self.copy, self.remove):
             row.addWidget(button)
         row.addStretch()
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -104,7 +105,8 @@ class PresetsDialog(QDialog):
         layout.addWidget(close)
         self.add.clicked.connect(lambda: self._edit())
         self.edit.clicked.connect(lambda: self._edit(self._selected()))
-        self.list.itemDoubleClicked.connect(lambda _item: self._edit(self._selected()))
+        self.copy.clicked.connect(self._copy)
+        self.list.itemDoubleClicked.connect(lambda _item: self._open_selected())
         self.remove.clicked.connect(self._remove)
         self.membership.currentIndexChanged.connect(lambda _: self._show())
         self.list.currentItemChanged.connect(lambda *_: self._show_details())
@@ -117,13 +119,13 @@ class PresetsDialog(QDialog):
     def _show(self, selected: str = "") -> None:
         membership = self.membership.currentData()
         self.list.clear()
-        for preset in self.records:
+        for preset in [*scan_presets.builtin_presets(catalog_view=True), *self.records]:
             if membership and membership not in preset.detectors:
                 continue
-            item = QListWidgetItem(preset.name)
+            item = QListWidgetItem(scan_presets.display_name(preset))
             item.setData(Qt.ItemDataRole.UserRole, preset)
             self.list.addItem(item)
-            if preset.name == selected:
+            if type(preset) is ScanPreset and preset.name == selected:
                 self.list.setCurrentItem(item)
         if self.list.currentItem() is None and self.list.count():
             self.list.setCurrentRow(0)
@@ -131,8 +133,10 @@ class PresetsDialog(QDialog):
 
     def _show_details(self) -> None:
         preset = self._selected()
-        self.edit.setEnabled(preset is not None)
-        self.remove.setEnabled(preset is not None)
+        builtin = isinstance(preset, scan_presets.BuiltinScanPreset)
+        self.edit.setEnabled(preset is not None and not builtin)
+        self.remove.setEnabled(preset is not None and not builtin)
+        self.copy.setEnabled(builtin)
         if preset is None:
             self.details.clear()
             return
@@ -140,7 +144,10 @@ class PresetsDialog(QDialog):
         groups: dict[str, list[str]] = {}
         for name in preset.detectors:
             groups.setdefault(detector_group(name), []).append(stage_label(name))
-        self.details.setPlainText(f"{tr('Offer on these systems')}: {systems}\n\n" + "\n".join(
+        header = f"{tr('Offer on these systems')}: {systems}"
+        if builtin:
+            header += "\n" + tr("Built-in presets skip stages outside the volume's profile.")
+        self.details.setPlainText(header + "\n\n" + "\n".join(
             f"{tr(label)}: {', '.join(groups[key])}" for key, label in GROUP_LABELS.items() if key in groups))
 
     def _commit(self, records: list[ScanPreset], selected: str = "") -> bool:
@@ -154,9 +161,25 @@ class PresetsDialog(QDialog):
         self._show(selected.strip())
         return True
 
-    def _edit(self, old: ScanPreset | None = None) -> None:
-        editor = PresetEditor(self, old)
-        if not old and (name := self.membership.currentData()) in editor.detectors:
+    def _copy(self) -> None:
+        preset = self._selected()
+        if isinstance(preset, scan_presets.BuiltinScanPreset):
+            copy = ScanPreset(tr("{name} copy").format(name=preset.name), preset.detectors, preset.platforms)
+            self._edit(template=copy)
+
+    def _open_selected(self) -> None:
+        preset = self._selected()
+        if isinstance(preset, scan_presets.BuiltinScanPreset):
+            self._copy()
+        elif preset is not None:
+            self._edit(preset)
+
+    def _edit(self, old: ScanPreset | None = None, *, template: ScanPreset | None = None) -> None:
+        if isinstance(old, scan_presets.BuiltinScanPreset):
+            return
+        editor = PresetEditor(self, old or template)
+        editor.setWindowTitle(tr("Edit scan preset" if old else "New scan preset"))
+        if not old and not template and (name := self.membership.currentData()) in editor.detectors:
             editor.detectors[name].setChecked(True)
 
         def save() -> None:
@@ -177,7 +200,7 @@ class PresetsDialog(QDialog):
 
     def _remove(self) -> None:
         preset = self._selected()
-        if preset is None:
+        if preset is None or isinstance(preset, scan_presets.BuiltinScanPreset):
             return
         answer = QMessageBox.question(self, tr("Remove scan preset"), tr("Remove the selected scan preset?"),
                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
