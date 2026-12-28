@@ -176,7 +176,10 @@ def write(db: sqlite3.Connection, run_id: str, records: Iterable[Record]) -> Non
         routes.clear()
 
     for record in records:
-        if not isinstance(record, Record) or (record.file_type is not None and not _token(record.file_type)):
+        # 7z is a canonical file signature, not a detector or reason token.
+        if not isinstance(record, Record) or (
+            record.file_type is not None and not (_token(record.file_type) or record.file_type == "7z")
+        ):
             raise ValueError("invalid file history classification")
         entry = record.entry
         key, path, inode = _identity(entry)
