@@ -181,12 +181,13 @@ def test_undeclared_chunk_visible_but_not_aggregated() -> None:
     assert props["outside declared chunks"] == 1 and props["recovered from slack"] == 0
     assert tables["Events"]["rows"][1][7] == "Outside declared chunks"
 
-    def matches(rows: list[dict[str, Any]]) -> list:
+    def matches(rows: list[dict[str, Any]], *, correlate: bool = True) -> list:
         pack = Pack()
         pack.add({"title": "Login", "name": "login",
                   "detection": {"e": {"EventID": 4624}, "condition": "e"}}, "login")
-        pack.add({"title": "Two logins", "correlation": {"type": "event_count", "rules": ["login"],
-                  "group-by": ["Computer"], "timespan": "5s", "condition": {"gte": 2}}}, "pair")
+        if correlate:
+            pack.add({"title": "Two logins", "correlation": {"type": "event_count", "rules": ["login"],
+                      "group-by": ["Computer"], "timespan": "5s", "condition": {"gte": 2}}}, "pair")
         assert not pack.skipped
         return list(pack.match({"id": r["record_id"], "timestamp_ns": r["time_ns"], "source_path": "/Security.evtx",
                                 "data": r} for r in rows))
@@ -194,4 +195,7 @@ def test_undeclared_chunk_visible_but_not_aggregated() -> None:
     assert any(hit.data.get("correlation") == "event_count" for hit in matches([a, {**a, "record_id": 2}]))
     hits = matches([a, b])
     assert not any(hit.data.get("correlation") for hit in hits)
-    assert any(hit.data.get("recovery_basis") == "outside_declared_chunks" for hit in hits)
+    # A correlation dependency is hidden in the combined pack. Verify the
+    # per-record result with the same rule enabled as a standalone rule.
+    individual = matches([a, b], correlate=False)
+    assert any(hit.data.get("recovery_basis") == "outside_declared_chunks" for hit in individual)

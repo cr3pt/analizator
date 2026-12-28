@@ -240,14 +240,19 @@ def iter_file(read: Read, size: int, errors: list[str], where: str, *, with_offs
         header_size, _, major, chunk_offset, count = struct.unpack_from("<I4H", header, 32)
         if (header_size, major, chunk_offset) == (128, 3, HEADER):
             declared = count
+    valid_declared = 0
     for index, off in enumerate(range(HEADER, size - 512 + 1, CHUNK)):
         chunk = read(off, CHUNK)
         if chunk[:8] != CHUNK_MAGIC:
             continue
         outside = declared is not None and index >= declared
+        if declared is not None and not outside and len(chunk) == CHUNK:
+            valid_declared += 1
         for event in chunk_events(chunk.ljust(CHUNK, b"\0"), errors, f"{where} chunk @{off}",
                                   base=off if with_offsets else None):
             if outside:
                 event["recovered"] = True
                 event["recovery_basis"] = OUTSIDE_DECLARED_CHUNKS
             yield event
+    if declared is not None and valid_declared < declared:
+        errors.append(f"evtx: {where}: {declared - valid_declared} declared chunks missing, truncated or invalid")

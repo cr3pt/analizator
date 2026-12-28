@@ -40,7 +40,7 @@ _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
          "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed", "scan_catalog", "scan_header_routes", "scan_history", "scan_typed_routes",
-         "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume", "archive_pdf", "file_identity", "scan_layout"}
+         "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume", "archive_pdf", "file_identity", "scan_layout", "deep_covered"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -100,12 +100,21 @@ def validate(params: Any) -> dict[str, Any]:
                 or type(p["detectors"]) is not list or not valid_file_resume(mark)
                 or mark["name"] not in scan_steps(p["detectors"], p.get("priority_phase"))[:1]):
             raise TaskParamsError("invalid file detector checkpoint")
-    if "scan_typed_routes" in p and (p["scan_typed_routes"] is not True or p["op"] != "scan"
-                                     or p["detectors"] not in (["evtx"], ["minidump"], ["browsers"])
-                                     or not (p.get("scan_feed") or p.get("scan_catalog"))):
-        raise TaskParamsError("typed routes require a single preselected parser input")
+    if "scan_typed_routes" in p:
+        from analizator.server_coverage import TEXT_SERVER_STAGES
+
+        typed = ("evtx", "minidump", "browsers", "mysql", *TEXT_SERVER_STAGES)
+        if (p["scan_typed_routes"] is not True or p["op"] != "scan"
+                or type(p["detectors"]) is not list or len(p["detectors"]) != 1
+                or p["detectors"][0] not in typed or not (p.get("scan_feed") or p.get("scan_catalog"))):
+            raise TaskParamsError("typed routes require a single preselected parser input")
     if "scan_history" in p and (p["scan_history"] is not True or p["op"] not in ("scan", "digests")):
         raise TaskParamsError("file history is available only in scan or digest tasks")
+    if "deep_covered" in p:
+        from analizator.case_scans import valid_deep_covered
+
+        if p["op"] != "scan" or p["detectors"] != ["deep_formats"] or not valid_deep_covered(p["deep_covered"]):
+            raise TaskParamsError("deep coverage exclusions require a dedicated DEEP SEARCH pass")
     if "scan_header_routes" in p:
         from analizator.scan_priority import valid_header_routes
 

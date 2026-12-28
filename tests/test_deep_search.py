@@ -3,13 +3,15 @@ import json
 import sqlite3
 import struct
 from contextlib import closing, nullcontext
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from journal_build import build
 
 from analizator import commands_fs
-from analizator.case_scans import read
+from analizator.case_scans import ScanRun, deep_covered, read
 from analizator.casedb import CaseDB
 from analizator.cli import main
 from analizator.contracts.types import FileEntry, Partition
@@ -108,7 +110,8 @@ class Volume:
 def test_magic_and_exact_schemas_not_names():
     vol = Volume()
     errors = []
-    hits = list(scan_deep_formats(vol, vol.walk(), errors))
+    completed = frozenset({"browsers", "evtx", "journal"})
+    hits = list(scan_deep_formats(vol, vol.walk(), errors, covered=completed))
     assert not errors
     assert {(h.source_path, h.kind, h.data["browser"]) for h in hits if h.module == DEEP_MODULE} == {
         (COPIED, "browser_visit", "chromium"), (COPIED, "browser_download", "chromium"),
@@ -122,12 +125,13 @@ def test_magic_and_exact_schemas_not_names():
     assert journal.source_path == COPY_JOURNAL and journal.kind == "auth_event"
     assert journal.data["event"] == "ssh_login"
     assert journal.data["discovery"] == "deep_signature" and journal.timestamp_ns == 1_700_000_000_000_000_000
-    hive, = (h for h in hits if h.module == REGISTRY_MODULE)
-    assert hive.kind == "registry_hive_copy" and hive.source_path == REGISTRY_BACKUP
-    assert hive.data["root_key"] == "FixtureRoot" and "values" not in hive.data
+    hives = [h for h in hits if h.module == REGISTRY_MODULE]
+    assert {h.source_path for h in hives} == {NORMAL_REGISTRY, REGISTRY_BACKUP}
+    assert all(h.kind == "registry_hive_copy" and h.data["root_key"] == "FixtureRoot"
+               and "values" not in h.data for h in hives)
     assert [(offset, length) for path, offset, length in vol.reads if path == OFFICE] == [(0, 16)]
     assert DELETED not in {path for path, *_ in vol.reads}
-    for path in (NORMAL, NORMAL_EVTX, NORMAL_REGISTRY, NORMAL_JOURNAL):
+    for path in (NORMAL, NORMAL_EVTX, NORMAL_JOURNAL):
         assert [(offset, length) for name, offset, length in vol.reads if name == path] == [(0, 16)]
     test = candidate("deep_formats")
     assert {entry.path for entry in vol.walk() if test(entry)} == vol.data.keys() - {DELETED}
@@ -157,7 +161,9 @@ def test_deep_search_cli_requires_paired_standard_scan_and_preserves_existing_ar
     assert not vol.reads
     slot.part = Partition(0, 0, 16384, "none", "")
     assert main(args + deep) == 0
-    assert json.loads(capsys.readouterr().out)["artifacts"] == {"deep_formats": 7}
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["artifacts"] == {"deep_formats": 8}
+    assert summary["deep_standard_covered"] == ["browsers", "evtx", "journal"]
     with closing(CaseDB(str(folder / "case.db"), readonly=True)) as db:
         rows = list(db.artifacts())
         assert {r["source_path"] for r in db.iter_evtx()} == {NORMAL_EVTX, RENAMED_EVTX}
@@ -201,3 +207,59 @@ def test_deep_journal_rejects_bad_layout():
     warnings = []
     assert list(scan_deep_formats(vol, vol.walk(), warnings)) == []
     assert warnings == [f"{COPY_JOURNAL}: invalid systemd journal header layout"]
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_deep_fills_named_sources_after_triage_or_partial_standard(tmp_path, monkeypatch, capsys, partial):
+    vol = Volume()
+    img = tmp_path / "synthetic.raw"
+    img.write_bytes(b"fixture")
+    folder = tmp_path / "case.noindex"
+    slot = Partition(0, 0, 16384, "none", "")
+    monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((object(), InProcessFs(vol), slot)))
+    options = ["scan", str(img), "--case", str(folder), "--json", "--progress"]
+    standard = {"browsers", "evtx", "journal"} if partial else {"signatures", "ransomware"}
+    if partial:
+        # Force a standard browser warning without invalidating the other
+        # input types. Restore the fixture before performing DEEP SEARCH.
+        data = vol.data[NORMAL]
+        vol.data[NORMAL] = b"unreadable schema"
+    assert main(options + [f"--no-{name}" for _, name in commands_fs.SCAN_DETECTORS if name not in standard]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == ("partial" if partial else "complete")
+    if partial:
+        vol.data[NORMAL] = data
+    assert main(options + ["--deep-search"]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["deep_standard_covered"] == []
+    with closing(CaseDB(str(folder / "case.db"), readonly=True)) as db:
+        records = db.artifacts()
+        assert {r["source_path"] for r in db.iter_evtx()} == {NORMAL_EVTX, RENAMED_EVTX}
+    assert {r["source_path"] for r in records if r["module"] == DEEP_MODULE} == {NORMAL, COPIED, FIREFOX, SAFARI}
+    assert {r["source_path"] for r in records if r["module"] == "linux.journal"} == {NORMAL_JOURNAL, COPY_JOURNAL}
+
+
+def test_deep_excludes_only_verified_done_stage_and_exact_source():
+    names = ("browsers", "evtx", "journal", "winactivity")
+    timing = (42, (("browsers", "done", 2), ("evtx", "reused", None),
+                    ("journal", "not_run", None), ("winactivity", "skipped", None)))
+    path = "/evidence/image"
+    source_id = "1" * 64
+    scope = (path, 3, 0, "snapshot", None)
+    clean = ScanRun(1, path, "full", "complete", names, 3, 0, "snapshot", None, 1, 0, timing, source_id)
+    assert deep_covered((clean,), scope, source_id) == ("browsers", "evtx")
+    for run in (replace(clean, status="partial"), replace(clean, warnings=1), replace(clean, timing=None),
+                replace(clean, source_id=None), replace(clean, source_id="2" * 64), replace(clean, volume=1),
+                replace(clean, partition=4), replace(clean, snapshot=None), replace(clean, mode="deep")):
+        assert deep_covered((run,), scope, source_id) == ()
+
+
+def test_deep_coverage_worker_parameter_is_strict():
+    from analizator.worker.tasks.fs import TaskParamsError, validate
+
+    params = {"op": "scan", "size": 1, "detectors": ["deep_formats"], "deep_covered": ["browsers", "evtx"]}
+    assert validate(params)["deep_covered"] == ["browsers", "evtx"]
+    for names in (["evtx", "evtx"], ["evtx", "browsers"], ["hashes"], "evtx"):
+        with pytest.raises(TaskParamsError, match="deep coverage"):
+            validate({**params, "deep_covered": names})
+    with pytest.raises(TaskParamsError, match="deep coverage"):
+        validate({**params, "detectors": ["signatures"]})

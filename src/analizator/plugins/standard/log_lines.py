@@ -61,6 +61,25 @@ class _EvidenceFile(io.RawIOBase):
             super().close()
 
 
+class _WithPrefix(io.RawIOBase):
+    """Return sniffed bytes to the same reader, including short underlying chunks."""
+    def __init__(self, prefix: bytes, stream: IO[bytes]) -> None:
+        super().__init__()
+        self._prefix = memoryview(prefix)
+        self._stream = stream
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, target) -> int:
+        if self._prefix:
+            n = min(len(self._prefix), len(target))
+            target[:n] = self._prefix[:n]
+            self._prefix = self._prefix[n:]
+            return n
+        return self._stream.readinto(target)
+
+
 def _physical_lines(stream: IO[bytes], path: str, errors: list[str]) -> Iterator[tuple[int, str]]:
     consumed = long_lines = 0
     for number in range(1, MAX_LINES + 1):
@@ -99,17 +118,20 @@ def iter_lines(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[
     if entry.size > MAX_INPUT:
         errors.append(f"{path}: server log input-byte limit exceeded")
         return
-    lower = entry.path.lower()
     try:
+        # The suffix is a path hint only. Use the actual prefix for gzip/bzip2,
+        # then replay those bytes through the same stream (one evidence open).
         with io.BufferedReader(_EvidenceFile(fs, entry), buffer_size=READ_CHUNK) as source:
-            if lower.endswith(".gz"):
-                with gzip.GzipFile(fileobj=source, mode="rb") as stream:
-                    yield from _physical_lines(stream, path, errors)
-            elif lower.endswith(".bz2"):
-                with bz2.BZ2File(source, mode="rb") as stream:
-                    yield from _physical_lines(stream, path, errors)
-            else:
-                yield from _physical_lines(source, path, errors)
+            head = source.read(3)
+            with io.BufferedReader(_WithPrefix(head, source), buffer_size=READ_CHUNK) as replay:
+                if head.startswith(b"\x1f\x8b"):
+                    with gzip.GzipFile(fileobj=replay, mode="rb") as stream:
+                        yield from _physical_lines(stream, path, errors)
+                elif head == b"BZh":
+                    with bz2.BZ2File(replay, mode="rb") as stream:
+                        yield from _physical_lines(stream, path, errors)
+                else:
+                    yield from _physical_lines(replay, path, errors)
     except (OSError, EOFError, ValueError, zlib.error):
         # Record the failure without copying arbitrary exception text or any source bytes.
         errors.append(f"{path}: incomplete or unreadable server log")

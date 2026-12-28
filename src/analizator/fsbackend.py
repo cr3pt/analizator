@@ -128,7 +128,8 @@ class InProcessFs:
              cursor: list[Any] | None = None, *, streaming: bool = False,
              priority: tuple[str, bytes] | None = None,
              file_resume: dict[str, Any] | None = None,
-             header_routes: tuple[str, ...] = ()) -> list[str]:
+             header_routes: tuple[str, ...] = (),
+             deep_covered: tuple[str, ...] = ()) -> list[str]:
         from analizator.worker.tasks.fs import scan_artifacts
 
         errors: list[str] = []
@@ -136,6 +137,8 @@ class InProcessFs:
         on_progress = _header_progress(on_progress, header_routes)
         if header_routes:
             params["scan_header_routes"] = list(header_routes)
+        if deep_covered:
+            params["deep_covered"] = list(deep_covered)
         if streaming:
             params["index_bytes"] = 0
         if file_resume is not None:
@@ -549,7 +552,8 @@ class WorkerFs:
              cursor: list[Any] | None = None, *, streaming: bool = False,
              priority: tuple[str, bytes] | None = None,
              read_lock: Any = None, file_resume: dict[str, Any] | None = None,
-             header_routes: tuple[str, ...] = ()) -> list[str]:
+             header_routes: tuple[str, ...] = (),
+             deep_covered: tuple[str, ...] = ()) -> list[str]:
         """clamav: {lib, db[, max_size]} (T-046): both directories become sandbox read paths, and the
         worker gets room for the signature set (memory) and for ClamAV's unpacked temp files."""
         from analizator.parallel_digests import FeedHandler
@@ -573,6 +577,8 @@ class WorkerFs:
         on_progress = _header_progress(on_progress, header_routes)
         if header_routes:
             params["scan_header_routes"] = list(header_routes)
+        if deep_covered:
+            params["deep_covered"] = list(deep_covered)
         if cursor is not None:
             params["cursor"] = cursor
         if priority is not None:
@@ -863,7 +869,8 @@ class WorkerFs:
                       yara_rules: bytes | None, clamav: dict[str, Any] | None,
                       on_progress: ProgressSink, priority: tuple[str, bytes] | None, *, read_lock: Any = None,
                       preview: Callable[[Artifact], Artifact | None] | None = None,
-                      file_cursor: list[Any] | None = None, header_routes: tuple[str, ...] = ()) -> list[str]:
+                      file_cursor: list[Any] | None = None, header_routes: tuple[str, ...] = (),
+                      deep_covered: tuple[str, ...] = ()) -> list[str]:
         from analizator.diagnostics import event
         from analizator.parallel_digests import FeedHandler, run_ordered
         from analizator.plugins.standard.clamav_scan import TEMP_BYTES, read_dirs
@@ -980,6 +987,8 @@ class WorkerFs:
                             coverage[name] = int(coverage[name]) + int(incoming[name])
 
             params = {"op": "scan", "detectors": [detector], "index_bytes": 0, "scan_feed": True}
+            if deep_covered:
+                params["deep_covered"] = list(deep_covered)
             if header_routes:
                 params["scan_header_routes"] = list(header_routes)
             if typed is not None:

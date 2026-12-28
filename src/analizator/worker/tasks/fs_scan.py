@@ -50,7 +50,9 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
     """Report each detector walk; only full scans pre-count for their ETA."""
     import importlib
 
+    from analizator.server_coverage import TEXT_SERVER_STAGES, observe
     from analizator.worker.tasks.fs_progress import NoTracker
+    from analizator.worker.tasks.scan_index import candidate
 
     dets = p["detectors"]
     t = tracker or NoTracker()
@@ -120,8 +122,6 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
             tracker.emit({"phase": "file_cursor", "name": step, "cursor": [count, digest],
                           "warnings": list(warnings), **metadata})
 
-        from analizator.worker.tasks.scan_index import candidate
-
         include = (lambda e: True) if p.get("scan_typed_routes") else candidate(name)
         return signature_entries((entry for entry in entries if include(entry)), mark, save_file)
 
@@ -158,8 +158,16 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                 options = {"activity": activity} if activity is not None and spec is not None and spec.activity else {}
                 if name == "signatures" and (routes := p.get("scan_header_routes")):
                     options.update(minidumps="minidump" in routes, evtx="evtx" in routes)
+                parse = getattr(mod, fn)
+                if trace is not None and name in TEXT_SERVER_STAGES:
+                    yield from observe(entries, detector=name, include=candidate(name),
+                                       scan=lambda files, parse=parse, options=options: parse(fs, files, errors, **options),
+                                       errors=errors, fs=fs, trace=trace)
+                    continue
+                if name == "deep_formats":
+                    options["covered"] = frozenset(p.get("deep_covered", ()))
                 if trace is not None:
-                    if name in ("signatures", "browsers", "evtx", "minidump"):
+                    if name in ("signatures", "browsers", "evtx", "minidump", "mysql"):
                         options["trace"] = trace
                     elif feed_entries is not None:
                         def audited(source: Iterator[FileEntry], detector: str = name) -> Iterator[FileEntry]:
@@ -168,9 +176,9 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                                 yield entry
 
                         entries = audited(entries)
-                if name in ("evtx", "browsers") and p.get("scan_typed_routes"):
+                if name in ("evtx", "browsers", "mysql") and p.get("scan_typed_routes"):
                     options["classified"] = True
-                yield from getattr(mod, fn)(fs, entries, errors, **options)
+                yield from parse(fs, entries, errors, **options)
             complete(name)
     for spec in tail_detectors(dets):
         mod = importlib.import_module(spec.parser_module)
