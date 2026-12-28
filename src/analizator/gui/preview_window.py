@@ -23,6 +23,8 @@ class PreviewWindow(QWidget):
         self.tabs = FileTabs(text_limit=CHUNK)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 6, 6, 6)
+        self.tabs.header.close_btn.clicked.connect(self.close)
+        self.tabs.header.close_btn.show()
         lay.addWidget(self.tabs.header)
         lay.addWidget(self.tabs)
         for keys in (QKeySequence(QKeySequence.StandardKey.Close), QKeySequence(Qt.Key.Key_Escape)):

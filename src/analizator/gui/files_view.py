@@ -164,6 +164,10 @@ class FilesView(QSplitter):
         summary.addWidget(self.filtered_note)
         summary.addWidget(self.tree_zone)
         filter_layout.addWidget(self.details_toggle)
+        self.show_preview_btn = QPushButton(tr("Show file preview"))
+        self.show_preview_btn.hide()
+        self.show_preview_btn.clicked.connect(lambda: self._show_preview_pane(True))
+        summary.addWidget(self.show_preview_btn)
         summary.addWidget(self.compact_button)
         box.addLayout(summary)
         self.ntfs_note = label("", "muted")
@@ -190,13 +194,16 @@ class FilesView(QSplitter):
             self.tree.setColumnWidth(col, size_width if col == 1 else date_width)
         self._details(False)
         self.addWidget(pane)
-        right = QWidget()
-        preview = QVBoxLayout(right)
+        self.preview_pane = QWidget()
+        self._preview_sizes: list[int] = []
+        preview = QVBoxLayout(self.preview_pane)
         preview.setContentsMargins(8, 8, 10, 8)
         preview.setSpacing(6)
         preview.addWidget(self.tabs.header)
         preview.addWidget(self.tabs)
-        self.addWidget(right)
+        self.tabs.header.close_btn.clicked.connect(lambda: self._show_preview_pane(False))
+        self.tabs.header.close_btn.show()
+        self.addWidget(self.preview_pane)
         self.setChildrenCollapsible(False)
         self.setStretchFactor(0, 3)
         self.setStretchFactor(1, 2)
@@ -207,6 +214,17 @@ class FilesView(QSplitter):
         self.tree.currentItemChanged.connect(self._select)
         self.tree.itemDoubleClicked.connect(self._double_click)
         self.tabs.mail_found.connect(self.mail_found)
+
+    def _show_preview_pane(self, visible: bool) -> None:
+        if visible == (not self.preview_pane.isHidden()):
+            return
+        if not visible:
+            self._preview_sizes = self.sizes()
+            self.tabs.header.reset()  # Stop a whole-file search once the viewer is closed.
+        self.preview_pane.setVisible(visible)
+        self.show_preview_btn.setVisible(not visible)
+        if visible and self._preview_sizes and all(self._preview_sizes):
+            self.setSizes(self._preview_sizes)
 
     def _compact_caption(self) -> None:
         text = tr("Expand file panel") if self._compact_list else tr("Narrow file panel for a larger preview")
@@ -219,6 +237,7 @@ class FilesView(QSplitter):
         if compact == self._compact_list:
             return
         if compact:
+            self._show_preview_pane(True)
             self._expanded_sizes = self.sizes()
             self._expanded_results = not self.found.isHidden(), not self.hits.isHidden()
         self._compact_list = compact
@@ -497,6 +516,7 @@ class FilesView(QSplitter):
                 items = [item.child(i) for i in range(item.childCount())]
         assert item is not None
         self.tree.setCurrentItem(item)
+        self._show_preview_pane(True)
         self.tree.scrollToItem(item)
         return True
 
@@ -635,6 +655,7 @@ class FilesView(QSplitter):
         if current is None or self.session is None or (path := current.data(0, PATH_ROLE)) is None:
             self._selection_location()
             return
+        self._show_preview_pane(True)
         self._selection_location(path, directory=current.data(0, KIND_ROLE) == "dir")
         if self._badclus(path):
             self.ntfs_note.setText(tr("BADCLUS_LOGICAL_SIZE"))

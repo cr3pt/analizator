@@ -4,7 +4,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QHideEvent, QIcon, QPalette, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -171,6 +171,9 @@ class Scan:
 
 
 class ScanProgressWindow(QDialog):
+    pin_requested = Signal()
+    hide_requested = Signal()
+
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Scan progress"))
@@ -212,10 +215,17 @@ class ScanProgressWindow(QDialog):
         self.current_files = CurrentFiles(self, self._toggle_files)
         self.current_files_btn = QPushButton(tr("Files being scanned"))
         self.current_files_btn.clicked.connect(self.current_files.show)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons = self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.addButton(self.current_files_btn, QDialogButtonBox.ButtonRole.ActionRole)
-        buttons.rejected.connect(self.close)
+        self.pin_btn = QPushButton(tr("Pin below evidence"))
+        self.pin_btn.hide()
+        self.pin_btn.clicked.connect(self.pin_requested.emit)
+        buttons.addButton(self.pin_btn, QDialogButtonBox.ButtonRole.ActionRole)
+        buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
+        self.pinned_title = label(tr("Scan progress"), "heading")
+        self.pinned_title.hide()
+        layout.addWidget(self.pinned_title)
         layout.addWidget(label(tr("Closing this window does not stop the scan. History is kept for this session."), "muted"))
         layout.addWidget(self.table, 1)
         for widget in (self.summary, self.bar, self.metrics, self.health_status):
@@ -227,6 +237,17 @@ class ScanProgressWindow(QDialog):
         self._timer = QTimer(self)
         self._timer.setInterval(500)
         self._timer.timeout.connect(self._refresh)
+
+    def set_pinned(self, pinned: bool) -> None:
+        self.pinned_title.setVisible(pinned)
+        self.buttons.setOrientation(Qt.Orientation.Vertical if pinned else Qt.Orientation.Horizontal)
+        self.pin_btn.setText(tr("Unpin to a separate window" if pinned else "Pin below evidence"))
+
+    def reject(self) -> None:
+        if self.isWindow():
+            super().reject()
+        else:
+            self.hide_requested.emit()
 
     def _toggle_files(self, enabled: bool) -> None:
         for job in self._file_jobs.values():
