@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QHeaderView,
     QLabel,
     QListWidget,
@@ -398,6 +399,37 @@ def inspect(parent, case: Path, target: Target, path: str, *, documents: bool = 
                             _preview_entry(owner, exact, path, report["sha256"], member))
         elif state != "Anulowano":
             message(parent, state)
+
+
+def inspect_custom(parent, target: Target, path: str, *, current) -> None:
+    if target.partition is None or not current() or not _ready(parent):
+        return
+    rule, _ = QFileDialog.getOpenFileName(parent, tr("Choose a local Custom rule"),
+                                          str(Path.home()), tr("Custom rules (*.json)"))
+    if not rule or not current():
+        return
+    if Path(rule).suffix.lower() != ".json":
+        message(parent, tr("Choose a JSON file with a Custom rule."))
+        return
+    args = ("vm-scan-image", *target.args(), "--path", path, "--custom-plugin", rule)
+    code, output = _run_job(parent, Job(tr("Custom rule in VM"), args, env=target.env()))
+    if code == runner.CANCELLED or not current():
+        return
+    if code:
+        message(parent, tr("The Custom rule could not run. Check the rule and rebuild the isolated VM "
+                           "with the installer after updating Analizator. No analysis ran on the host."))
+        return
+    try:
+        # Keep field pairs so duplicate keys cannot be interpreted as a verified result.
+        fields = json.loads(output, object_pairs_hook=list) if len(output) <= 64 else None
+        if (type(fields) is not list or len(fields) != 1 or type(fields[0]) is not tuple
+                or fields[0][0] != "matched" or type(fields[0][1]) is not bool):
+            raise ValueError("Custom VM result")
+    except (ValueError, RecursionError):
+        message(parent, tr("Rejected an invalid Custom VM response."))
+        return
+    message(parent, tr("The Custom rule matched the selected file." if fields[0][1]
+                       else "The Custom rule did not match the selected file."), warning=False)
 
 
 def queue(parent, case: Path, target: Target, artifacts) -> None:

@@ -86,6 +86,7 @@ def reuse(commit: str, verify, arch: str) -> bool:
     try:
         root = host.runtime()
         check_appliance(verify, root, commit, arch)
+        host.require_custom(root)
     except (OSError, ValueError):
         return False
     return True
@@ -157,13 +158,14 @@ def setup(if_needed: bool) -> None:
                 raise ValueError(error)
             checks["smoke_archive"](candidate)
             checks["smoke_text"](candidate)
+            checks["smoke_custom"](candidate)
             pointer = work / "current"
             pointer.write_text(build_id + "\n", encoding="ascii")
             if os.name == "posix":
                 pointer.chmod(0o600)
             os.replace(pointer, base / "current")
             activated = True
-        print(f"VM ready ({VM_HARDWARE[kind]}). Static PDF, YARA, ClamAV, archive static coverage and text preview passed.")
+        print(f"VM ready ({VM_HARDWARE[kind]}). Static PDF, YARA, ClamAV, archive static coverage, text preview and Custom rules passed.")
     finally:
         if created and not activated and candidate.is_dir() and not backend.is_link(candidate.lstat()):
             # A signal between os.replace and the boolean cannot delete the active generation.

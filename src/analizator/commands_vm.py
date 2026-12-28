@@ -34,7 +34,20 @@ def command(args) -> int:
         if (not text_preview.valid(preview) or expected is None or documents
                 or getattr(args, "case", None) or getattr(args, "attempt_id", None)):
             raise ValueError("text preview requires the archive and member digests, without history writing")
+    custom = None
+    if (manifest := getattr(args, "custom_plugin", None)) is not None:
+        from analizator.plugins.custom import load_file
+
+        if (documents or preview is not None or getattr(args, "case", None) is not None
+                or getattr(args, "attempt_id", None) is not None):
+            raise ValueError("Custom VM rules cannot be combined with document analysis, preview or case history")
+        try:
+            custom = load_file(Path(manifest))
+        except OSError:
+            raise ValueError("Could not read the selected Custom JSON manifest") from None
     root = host.runtime()
+    if custom is not None:
+        host.require_custom(root)
     with opened(args) as (image, fs, partition):
         if not isinstance(fs, WorkerFs):
             raise ValueError("VM analysis requires a sandboxed filesystem worker")
@@ -58,6 +71,12 @@ def command(args) -> int:
         del parts
     if expected and hashlib.sha256(payload).hexdigest() != expected:
         raise ValueError("sample differs from the expected SHA-256; not sent to VM")
+    if custom is not None:
+        matched = host.analyse(payload, root, custom=custom)
+        if type(matched) is not bool:
+            raise ValueError("invalid Custom VM result")
+        print(json.dumps({"matched": matched}, separators=(",", ":")))
+        return 0
     if preview is not None:
         print(json.dumps(host.analyse(payload, root, preview=preview), ensure_ascii=True, separators=(",", ":")))
         return 0
@@ -93,6 +112,7 @@ def add_parser(sub):
     parser.add_argument("--snapshot")
     parser.add_argument("--shadow", type=int)
     parser.add_argument("--expect-sha256")
+    parser.add_argument("--custom-plugin", metavar="JSON", help="run a declarative Custom rule only in the offline VM")
     parser.add_argument("--archive-documents", action="store_true", help="inspect documents only inside an archive")
     parser.add_argument("--member-id", help="VM archive inventory entry to preview as plain text")
     parser.add_argument("--member-sha256")

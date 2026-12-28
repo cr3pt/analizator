@@ -151,3 +151,24 @@ nie renderuje stron PDF i nie robi OCR. Limit podglądu to 256 KiB początku wpi
 po przetworzeniu), w porcjach do 4096 znaków. Kolejna porcja ponownie otwiera tę samą próbkę w VM,
 bez uruchamiania skanerów. Wpisy bez zweryfikowanego skrótu, w tym niedostępne i zaszyfrowane, nie są odczytywane.
 Po aktualizacji Analizatora przebuduj obraz VM, np. na macOS: `./install.sh --no-rules --with-vm`.
+
+## Reguły Custom
+
+Wbudowane pluginy **Standard** pozostają w zwykłym skanie. Reguła
+**Custom** działa tylko w osobnej operacji **Pliki → prawy przycisk →
+Uruchom regułę Custom w VM** dla jednego pliku po ukończeniu pełnego
+skanu. Nie jest ładowana z katalogu dowodu, nie trafia do zestawów skanu
+i nie uruchamia się automatycznie. Format i przykład:
+[Standard i Custom](../plugins/README.md#standard-i-custom).
+
+Reguła jest deklaratywna: nie pozwala uruchamiać cudzych skryptów,
+programów ani bibliotek. Sprawdza dosłowne wzorce w surowych bajtach
+wybranego pliku w offline VM. Nie rozpakowuje archiwum. Host dopuszcza
+wyłącznie wynik logiczny **trafienie / brak trafienia**; analiza nie
+zapisuje raportu z treścią do sprawy. Bez działającego gościa nie ma
+analizy zastępczej na hoście.
+
+Po aktualizacji **przebuduj VM instalatorem**. Obsługa Custom jest oznaczana
+dla nowego obrazu dopiero po dwóch próbach startowych wewnątrz VM:
+testowej z trafieniem i testowej bez trafienia. Starszy gość pozostaje
+użyteczny dla Standard, ale nie zostanie użyty z regułą Custom.
