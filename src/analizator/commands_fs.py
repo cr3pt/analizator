@@ -300,6 +300,8 @@ def _disk_summary(fs_type: str, counts: Counter[str], severity: Counter[str], er
 def _audit_disk_done(case: Any, image: str, final: dict[str, Any], *, replay: bool) -> None:
     result = final["result"]
     details = {key: value for key, value in result.items() if key not in ("fs_type", "by_severity")}
+    if "timing" in final:
+        details["timing"] = final["timing"]
     run_id = final["run_id"]
     if replay:
         case.audit.append_scan_done_once(case.examiner, image, run_id, details)
@@ -388,8 +390,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             evidence_id = registrations[0] if len(registrations) == 1 else None
             scan_origin = {"partition": part.index, "volume": source[5], "snapshot": source[6], "shadow": source[7],
                            "evidence_id": evidence_id,
-                           "path_key": hashlib.sha256(a.image.encode("utf-8", "surrogatepass")).hexdigest()
-                           if evidence_id is not None else None}
+                           "path_key": hashlib.sha256(a.image.encode("utf-8", "surrogatepass")).hexdigest()}
             clam_input = [clam[1], fingerprint(clam[1]["dir"])] if clam else None
             inputs = [*source, dets, fingerprint(a.hashdb) if hdb else None, rules[1] if rules else None,
                       clam_input, _sandbox(a), audit_details(a)]
@@ -448,7 +449,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                skipped=["clamav"] if skipped else [])
 
             checklist_plan()
-            observer: dict[str, Any] = {"observe": checklist.observe} if checklist.enabled else {}
+            observer: dict[str, Any] = {"observe": checklist.observe}
             preview = live.hit if live.prefix else None
             if preview is not None:
                 observer["preview"] = preview
@@ -610,8 +611,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
             def store(name: str, *, preview_here: bool = True, lane: int = 0) -> Callable[[Artifact], None]:
                 def sink(art: Artifact) -> None:
-                    if (art.module, art.kind) in (("windows.evtx", "evtx_event"), ("detect.clamav", "clamav_match")):
-                        art = replace(art, data={**art.data, "scan_source": source_id, "scan_origin": scan_origin})
+                    # Trusted host-side attribution: evidence text cannot override the file scope.
+                    art = replace(art, data={**art.data, "scan_source": source_id, "scan_origin": scan_origin})
                     if preview_here and preview is not None:
                         art = preview(art)
                     if lane:
@@ -911,6 +912,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             severity.update(pending_severity.pop(0, {}))
             final = {"run_id": run_id, "rules_pending": pack is not None, "warnings": errors,
                      "result": _disk_summary(fs_type, counts, severity, errors, coverage)}
+            if pack is None:
+                checklist.mark("finalize", "active")
+            final["timing"] = checklist.timing()
             job.publish(finalization=final)
             if completed:
                 checklist.mark(completed[-1], "done")
@@ -940,8 +944,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
         if pack is not None:
             final["result"] = _disk_summary(fs_type, counts, severity, errors, coverage)
             final["rules_pending"] = False
+            checklist.mark("finalize", "active")
+            final["timing"] = checklist.timing()
             job.save_finalization(final)
-        checklist.mark("finalize", "active")
+        final["timing"] = checklist.timing(finished="finalize")
         _audit_disk_done(case, a.image, final, replay=False)
         job.clear_finalization()
         checklist.mark("finalize", "done")

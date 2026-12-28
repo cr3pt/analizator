@@ -60,8 +60,8 @@ def _selection(win: MainWindow) -> tuple[jobs.Target, str, bool] | None:
     return target, path, path == "/" or win.files.current_kind() == "dir"
 
 
-def export_selected(win: MainWindow) -> int:
-    sel = _selection(win)
+def export_selected(win: MainWindow, *, selected: tuple[jobs.Target, str, bool] | None = None) -> int:
+    sel = selected if selected is not None else _selection(win)
     if sel is None:
         return 1
     target, path, is_dir = sel
@@ -75,8 +75,9 @@ def export_selected(win: MainWindow) -> int:
     return win.run_background(job)
 
 
-def hash_list(win: MainWindow, out: str | None = None) -> int:
-    sel = _selection(win)
+def hash_list(win: MainWindow, out: str | None = None, *,
+              selected: tuple[jobs.Target, str, bool] | None = None) -> int:
+    sel = selected if selected is not None else _selection(win)
     if sel is None:
         return 1
     target, path, is_dir = sel

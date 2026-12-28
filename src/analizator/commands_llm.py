@@ -67,6 +67,11 @@ def add_parser(sub: Any, case: argparse.ArgumentParser) -> None:
     sp = ls.add_parser("explain", parents=[run], allow_abbrev=False, help="explain one artifact in its context")
     sp.add_argument("--artifact", type=int, required=True, metavar="ID")
     sp.set_defaults(func=cmd_run, task="explain", question=None)
+    for name, text in (("explain-selected", "explain selected saved artifacts or alerts"),
+                       ("explain-files", "explain selected files from metadata and saved scan records")):
+        sp = ls.add_parser(name, parents=[run], allow_abbrev=False, help=text)
+        sp.add_argument("--selection-file", required=True, metavar="JSON", help="local file with the exact selection")
+        sp.set_defaults(func=cmd_run, task=name.replace("-", "_"), question=None, artifact=None)
     hi = ls.add_parser("history", parents=[case], help="stored answers of the case")
     hi.add_argument("--id", type=int, help="show one answer in full")
     hi.add_argument("--json", action="store_true")
@@ -160,13 +165,18 @@ def cmd_run(a: argparse.Namespace) -> int:
                          "Use --send-case-context to authorize this request.")
     from analizator.llm.run import ask
 
+    task: Task = a.task
+    options: dict[str, Any] = {}
+    if task in ("explain_selected", "explain_files"):
+        from analizator.llm.targeted import read_request
+
+        options = read_request(a.selection_file, files=task == "explain_files")
     case = _open(a)
     try:
         prov, cfg = _provider(a)
-        task: Task = a.task
         aid, ans = ask(case, prov, task, a.question, a.artifact, a.budget or cfg.context_chars,
                        a.lang, cfg.timeout_s, include_notes=not a.omit_notes,
-                       include_details=not a.omit_artifact_details)
+                       include_details=not a.omit_artifact_details, **options)
     except LlmError as e:
         raise RuntimeError(f"LLM {e.kind}: {e}") from None
     finally:

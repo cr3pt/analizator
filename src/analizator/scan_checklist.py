@@ -9,12 +9,12 @@ from typing import Any
 
 from analizator.cli_output import stderr_line
 from analizator.scan_eta import check
+from analizator.scan_timing import MAX_STAGES, StageTimes, Timing
 
 CHANNEL = "ANALIZATOR_SCAN_CHECKLIST"
 _STATES = frozenset({"pending", "active", "processed", "done", "skipped"})
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,47}")
 _PREFIX = re.compile(r"steps-[0-9a-f]{32}:")
-MAX_STAGES = 128
 MAX_PROCESS_SLOTS = 4096
 PROGRESS_INTERVAL = 5.0
 MAX_MESSAGE = 8192
@@ -71,6 +71,7 @@ class Checklist:
         prefix = os.environ.get(CHANNEL, "")
         self.prefix = prefix if _PREFIX.fullmatch(prefix) else ""
         self._states: dict[str, str] = {}
+        self._times = StageTimes()
         self._lanes: dict[int, tuple[str, ...]] = {}
         self._lane_slots: dict[int, int] = {}
         self._lane_stage: dict[int, str] = {}
@@ -85,15 +86,15 @@ class Checklist:
         return bool(self.prefix)
 
     def _emit(self, event: dict[str, Any]) -> None:
-        stderr_line(self.prefix + json.dumps(event, separators=(",", ":"), ensure_ascii=True))
+        if self.enabled:
+            stderr_line(self.prefix + json.dumps(event, separators=(",", ":"), ensure_ascii=True))
 
     def plan(self, names: Iterable[str], *, done: Iterable[str] = (), skipped: Iterable[str] = ()) -> None:
-        if not self.enabled:
-            return
         finished, absent = set(done), set(skipped)
         with self._lock:
             self._states = {name: "done" if name in finished else "skipped" if name in absent else "pending"
                             for name in names}
+            self._times.plan(self._states)
             self._lanes.clear()
             self._lane_slots.clear()
             self._lane_stage.clear()
@@ -111,6 +112,7 @@ class Checklist:
         if old == state and (slots is None or slots == self._active_slots.get(name)):
             return
         self._states[name] = state
+        self._times.mark(name, state)
         event: dict[str, Any] = {"name": name, "state": state}
         if slots is not None:
             self._active_slots[name] = slots
@@ -120,16 +122,18 @@ class Checklist:
         self._emit(event)
 
     def mark(self, name: str, state: str, *, process_slots: int | None = None) -> None:
-        if self.enabled:
-            with self._lock:
-                self._mark(name, state, process_slots)
+        with self._lock:
+            self._mark(name, state, process_slots)
+
+    def timing(self, *, finished: str | None = None) -> Timing:
+        with self._lock:
+            return self._times.snapshot(end=self._times.clock(), finished=finished)
 
     def observe(self, lane: int, update: dict[str, Any], *, worker_only: bool = True) -> None:
-        if not self.enabled:
-            return
         with self._lock:
             if update.get("phase") == "discovery":
-                self._discover(update)
+                if self.enabled:
+                    self._discover(update)
                 return
             if update.get("phase") == "queue":
                 if worker_only:
@@ -139,7 +143,7 @@ class Checklist:
                                 **({"name": name} if waiting and name in self._states else {})})
                 return
             event = check(update)
-            if event is not None and event["phase"] in ("step", "count"):
+            if self.enabled and event is not None and event["phase"] in ("step", "count"):
                 sample = event.get("step", -1), event["files"], event.get("bytes", 0)
                 old = self._counters.get(lane)
                 if old != sample:

@@ -7,6 +7,7 @@ from analizator.case_scans import ScanRun
 from analizator.cli_output import printable
 from analizator.gui.case_panel import label
 from analizator.gui.i18n import tr
+from analizator.gui.scan_progress import stage_duration, stage_label
 from analizator.timeutil import to_iso
 
 _MODES = {"full": "Full scan", "preliminary": "Preliminary scan", "memory": "Memory scan"}
@@ -16,6 +17,24 @@ def summary(run: ScanRun, tz: str | None) -> str:
     mode = tr(_MODES[run.mode])
     outcome = tr("Done") if run.status == "complete" else tr("Partial results")
     return f"{mode} · {outcome} · {to_iso(run.when, tz)}"
+
+
+def timing_lines(run: ScanRun) -> list[str]:
+    if run.timing is None:
+        return []
+    total, rows = run.timing
+    states = {"done": "Completed", "reused": "From checkpoint", "skipped": "Skipped",
+              "active": "Interrupted", "interrupted": "Interrupted", "not_run": "Not run"}
+    lines = [tr("Scan attempt time: {}").format(stage_duration(total)),
+             tr("Stage times may overlap. Earlier attempts are not included.")]
+    for name, state, ms in rows:
+        result = tr(states[state])
+        if ms is not None:
+            result = f"{stage_duration(ms)} · {result}"
+        elif state == "done":
+            result = f"{result} · {tr('No timing available')}"
+        lines.append(f"  {stage_label(name)}: {result}")
+    return lines
 
 
 def show(parent: QWidget, history: tuple[ScanRun, ...], verified: bool, tz: str | None) -> None:
@@ -41,6 +60,7 @@ def show(parent: QWidget, history: tuple[ScanRun, ...], verified: bool, tz: str 
         if run.artifacts is not None or run.warnings is not None:
             counts = ((tr("Artifacts"), run.artifacts), (tr("Warnings"), run.warnings))
             lines.append(" · ".join(f"{key}: {value}" for key, value in counts if value is not None))
+        lines.extend(timing_lines(run))
         rows.append("\n".join(lines))
     if not verified:
         rows.append(tr("Scan history is unavailable: the case audit could not be verified."))

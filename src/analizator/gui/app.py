@@ -88,6 +88,7 @@ from analizator.gui.dialogs import (
 from analizator.gui.documents_view import Documents
 from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.filter_popup import evidence_tooltip
+from analizator.gui.finding_menu import FindingMenus
 from analizator.gui.i18n import tr
 from analizator.gui.index_view import IndexView
 from analizator.gui.interrupted_scan import browse as browse_interrupted
@@ -183,6 +184,10 @@ class MainWindow(QMainWindow):
             interrupted = QPushButton(tr("Interrupted scans…"))
             interrupted.clicked.connect(lambda _checked=False, alerts=alerts: self.show_interrupted(alerts))
             table.toolbar.addWidget(interrupted)
+        self.finding_menus = FindingMenus(self)
+        self.files.analysis_ready = self.finding_menus.files_ready
+        self.files.pdf_archive = self.finding_menus._is_pdf_archive
+        self.files.explain_files_requested.connect(self.finding_menus.files)
         self.live_hits = LiveHitView(self.artifacts, self.ct.alerts, self.review_hit)
         self.review_windows: dict[tuple[Path, str], LiveReviewDialog] = {}
         self.documents = Documents(self)
@@ -1200,6 +1205,8 @@ class MainWindow(QMainWindow):
                 self.vm_history.refresh(self.case.dir if self.case else None, self.tz)
 
     def inspect_image_archive(self, path: str) -> None:
+        if not self.finding_menus._is_pdf_archive(path):
+            return
         target = self.target()
         if (self.session is None or self.session.fs is None or self.files.session is not self.session
                 or target is None):
@@ -1618,14 +1625,18 @@ class MainWindow(QMainWindow):
         RulesDialog(self, run=self.run).exec()
         self._refresh_rules_summary()
 
-    def assistant_dialog(self) -> None:
+    def assistant_dialog(self, selection: tuple[str, dict] | None = None) -> None:
         """Local LLM over the open case (T-045e); reads only the case database, never evidence."""
         from analizator.gui.assistant_dialog import AssistantDialog
 
         if self.case is None:
             self._error(tr("Open a case first."))
             return
-        AssistantDialog(self).exec()
+        dialog = AssistantDialog(self, selection=selection)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def llm_settings(self) -> None:
         """Local LLM endpoint, model, key and limits (T-045g); needs no case."""

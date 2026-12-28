@@ -5,8 +5,11 @@ The query runs as `analizator llm <task> --json` in a child process (same audit 
 answer is untrusted text: shown only in a read-only QPlainTextEdit under a fixed banner; cited
 records are listed separately and open the artifact from the case, never anything from evidence.
 """
+import json
 from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt
@@ -48,15 +51,24 @@ def _plain_label(text: str) -> QLabel:
 
 
 class AssistantDialog(QDialog):
-    def __init__(self, win: MainWindow, run_job: RunJob | None = None) -> None:
+    def __init__(self, win: MainWindow, run_job: RunJob | None = None, *,
+                 selection: tuple[str, dict[str, Any]] | None = None) -> None:
         super().__init__(win)
         self.win = win
+        self.selection = selection
+        self.case = win.case
+        self.original_target = win._vm_open_target() if selection and selection[0] == "explain-files" else None
         self._run_job = run_job or (lambda job: runner.run_job(self, job))
         self.setWindowTitle(tr("LLM assistant"))
         self.resize(1000, 640)
         self.task = QComboBox()
-        for key, text in TASKS:
-            self.task.addItem(tr(text), key)
+        if selection:
+            name = selection[0]
+            self.task.addItem(tr("Explain selected findings" if name == "explain-selected"
+                                 else "Explain file origin and purpose"), name)
+        else:
+            for key, text in TASKS:
+                self.task.addItem(tr(text), key)
         self.question = QLineEdit()
         self.question.setPlaceholderText(tr("Question about the case"))
         self.question.returnPressed.connect(self.ask)
@@ -99,12 +111,24 @@ class AssistantDialog(QDialog):
                                         else "Include evidence names, hashes, paths and artifact data")
         for choice in (self.include_notes, self.include_details):
             choice.toggled.connect(lambda: self.consent.setChecked(False))
-            lay.addWidget(choice)
-        lay.addWidget(_plain_label(
-            "Zawsze wysyłane: podsumowanie, typy i czasy artefaktów oraz treść pytania. "
-            "Prompt i odpowiedź zostają w historii sprawy." if pl else
-            "Always sent: summary, artifact types and times, and question text. "
-            "The prompt and answer are kept in case history."))
+        if selection:
+            self.question.hide()
+            self.task.setEnabled(False)
+            field = "artifact_ids" if selection[0] == "explain-selected" else "files"
+            count = len(selection[1][field])
+            self.consent.setText(tr("Send the selected context to the local model"))
+            lay.addWidget(_plain_label(tr("Selected items: {n}").format(n=count)))
+            lay.addWidget(_plain_label(tr("Only collected records for the selection are sent, with paths and scan "
+                                           "details. No original files or analyst notes. The prompt and answer "
+                                           "are kept in case history.")))
+        else:
+            lay.addWidget(self.include_notes)
+            lay.addWidget(self.include_details)
+            lay.addWidget(_plain_label(
+                "Zawsze wysyłane: podsumowanie, typy i czasy artefaktów oraz treść pytania. "
+                "Prompt i odpowiedź zostają w historii sprawy." if pl else
+                "Always sent: summary, artifact types and times, and question text. "
+                "The prompt and answer are kept in case history."))
         lay.addWidget(_plain_label(
             "Lokalna usługa LLM może zapisać dane sprawy lub przesłać je dalej, także do chmury."
             if language() == "pl" else
@@ -153,6 +177,8 @@ class AssistantDialog(QDialog):
         if self.win.case is None:
             QMessageBox.information(self, tr("LLM assistant"), tr("Open a case first."))
             return 1
+        if self.selection is not None:
+            return self._ask_selection()
         try:
             job = jobs.llm_job(str(self.win.case.dir), self.task.currentData(), self.win.examiner,
                                self.question.text(), self._selected_artifact(), language())
@@ -179,6 +205,44 @@ class AssistantDialog(QDialog):
             return 1
         self.refresh_history()
         return 0
+
+    def _ask_selection(self) -> int:
+        if self.case is None or self.case is not self.win.case or not self._endpoint or not self.consent.isChecked():
+            self.consent.setFocus()
+            return 1
+        assert self.selection is not None
+        task, selected = self.selection
+        if task == "explain-files":
+            allowed = self.original_target == self.win._vm_open_target() and self.win.finding_menus.files_ready()
+        else:
+            ids = set(selected["artifact_ids"])
+            rows = [r for r in self.win.artifacts.all_rows if r["id"] in ids]
+            allowed = len(rows) == len(ids) and self.win.finding_menus.explainable(rows)
+        if not allowed or self.win.scanning:
+            self.consent.setChecked(False)
+            self.answer_view.setPlainText(tr("Available after a successful full scan."))
+            return 1
+        self.consent.setChecked(False)
+        try:
+            from analizator.private_output import private_opener
+
+            with TemporaryDirectory(prefix="analizator-llm-") as directory:
+                request = Path(directory) / "selection.json"
+                with open(request, "x", encoding="utf-8", opener=private_opener) as stream:
+                    json.dump(selected, stream, ensure_ascii=True)
+                job = jobs.llm_selection_job(str(self.case.dir), task, str(request), self.win.examiner, language())
+                job = replace(job, args=(*job.args[:2], "--send-case-context", "--llm-url", self._endpoint,
+                                         *job.args[2:]))
+                code, lines = self._run_job(job)
+            if code != 0:
+                self.answer_view.setPlainText("\n".join(lines))
+                return code
+            self.show_answer(am.parse_output(lines))
+            self.refresh_history()
+            return 0
+        except (OSError, ValueError) as exc:
+            self.answer_view.setPlainText(str(exc))
+            return 1
 
     def show_answer(self, doc: dict[str, Any]) -> None:
         self.banner.setText(am.banner(str(doc.get("model", "?"))))

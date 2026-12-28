@@ -1,0 +1,159 @@
+import json
+from contextlib import closing
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+from PySide6.QtCore import QItemSelectionModel, QSignalBlocker, QTimer
+from PySide6.QtWidgets import QApplication, QMenu
+
+from analizator.commands import Case
+from analizator.contracts.types import Artifact
+from analizator.gui.app import MainWindow
+from analizator.gui.assistant_dialog import AssistantDialog
+from analizator.gui.casedata import CaseView
+from analizator.gui.finding_menu import path_key
+from analizator.gui.i18n import tr
+from analizator.gui.model import Row
+
+
+def _setup(qtbot, tmp_path):
+    folder = tmp_path / "example.noindex"
+    image = str(tmp_path / "device.E01")
+    with closing(Case(str(folder), "test", False)) as case:
+        case.db._db.execute("INSERT INTO evidence (path,format,size,sha256,added_ns) VALUES (?,?,?,?,0)", (image, "E01", 0, ""))
+        origin = {"evidence_id": 1, "partition": 2, "volume": 0, "snapshot": None, "shadow": None,
+                  "path_key": path_key(image)}
+        for path, part in (("/sample.zip", 2), ("/other.exe", 2), ("/wrong.zip", 3)):
+            case.db.add_artifact(Artifact("detect.yara", "yara_match", path,
+                                          data={"severity": "high", "scan_origin": {**origin, "partition": part}}))
+        case.db._db.commit()
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.case = CaseView(str(folder))
+    win.image = image
+    with QSignalBlocker(win.parts):
+        win.parts.addItem("Disk", 2)
+        win.parts.setCurrentIndex(win.parts.count() - 1)
+    win.session = win.files.session = SimpleNamespace(partition_index=2, fs=object(), tz=None, close=lambda: None,
+        fs_type="ntfs", children=lambda _: [Row("sample.zip", "/sample.zip", "file", 10, "", "", 22),
+                                            Row("other.exe", "/other.exe", "file", 20, "", "", 23)])
+    win.files._populate(None, "/")
+    win.artifacts.set_rows(win.case.artifacts())
+    win.ct.alerts.refresh(win.artifacts.all_rows)
+    win.resize(1400, 800)
+    win.central.setCurrentWidget(win.tabs)
+    win.show()
+    return win, folder, image
+
+
+def _event(folder, image, action, run, partition=2, **fields):
+    with closing(Case(str(folder), "test", False)) as case:
+        case.audit.append("test", action, image, details={"run_id": run, "partition": partition, **fields})
+
+
+def _menu(open_menu, name, trigger=False):
+    found = {}
+
+    def inspect():
+        menu = QApplication.activePopupWidget()
+        assert isinstance(menu, QMenu)
+        found.update((action.text(), action.isEnabled()) for action in menu.actions() if action.text())
+        action = next((a for a in menu.actions() if a.text() == tr(name)), None)
+        menu.close()
+        if trigger and action and action.isEnabled():
+            action.trigger()
+
+    QTimer.singleShot(0, inspect)
+    open_menu()
+    return found
+
+
+@pytest.mark.parametrize("alert_tab", [True, False])
+def test_finding_menu_selection_and_exact_scope(qtbot, monkeypatch, tmp_path, alert_tab):
+    win, folder, image = _setup(qtbot, tmp_path)
+    table = win.ct.alerts if alert_tab else win.artifacts
+    win.tabs.setCurrentWidget(table)
+    table.view.resizeColumnsToContents()
+    rows = {row["_source_path"]: i for i, row in enumerate(table.model.rows)}
+    explain_calls = []
+    monkeypatch.setattr(win, "assistant_dialog", explain_calls.append)
+
+    def opener(path):
+        column = next(i for i in range(table.model.columnCount()) if not table.view.isColumnHidden(i))
+        idx = table.model.index(rows[path], column)
+        return lambda: win.finding_menus.menu(table, table.view.visualRect(idx).center())
+
+    assert not _menu(opener("/sample.zip"), "Explain alert")[tr("Explain alert")]
+    _event(folder, image, "scan_start", "preview", preliminary=True)
+    _event(folder, image, "scan_done", "preview", status="complete")
+    assert not _menu(opener("/sample.zip"), "Explain alert")[tr("Explain alert")]
+    _event(folder, image, "scan_start", "full")
+    _event(folder, image, "scan_done", "full", status="complete")
+    same = _menu(opener("/sample.zip"), "Explain alert")
+    assert same[tr("Inspect PDFs in this archive…")] and same[tr("Copy SHA-256")]
+    wrong = _menu(opener("/wrong.zip"), "Explain alert")
+    assert not wrong[tr("Inspect PDFs in this archive…")] and not wrong[tr("Explain alert")]
+    normal = _menu(opener("/other.exe"), "Explain alert")
+    assert tr("Inspect PDFs in this archive…") not in normal
+    for p in ("/sample.zip", "/other.exe"):
+        table.view.selectionModel().select(table.model.index(rows[p], 0),
+            QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
+    assert _menu(opener("/other.exe"), "Explain alerts", trigger=True)[tr("Explain alerts")]
+    assert explain_calls == [("explain-selected", {"artifact_ids": sorted(
+        table.model.rows[rows[p]]["id"] for p in ("/sample.zip", "/other.exe"))})]
+    _event(folder, image, "scan_start", "interrupted")
+    assert not win.finding_menus.files_ready()
+
+
+def test_files_explanation_passes_private_selection_only_after_consent(qtbot, monkeypatch, tmp_path):
+    win, folder, image = _setup(qtbot, tmp_path)
+    win.tabs.setCurrentWidget(win.files)
+    win.files.tree.resizeColumnToContents(0)
+    _event(folder, image, "scan_start", "full")
+    _event(folder, image, "scan_done", "full", status="complete")
+    picked = []
+    monkeypatch.setattr(win, "assistant_dialog", picked.append)
+    tree = win.files.tree
+    tree.topLevelItem(0).setSelected(True)
+    tree.topLevelItem(1).setSelected(True)
+    name = "Explain where these files came from and what they do"
+    assert _menu(lambda: win.files._context_menu(tree.visualItemRect(tree.topLevelItem(0)).center()),
+                 name, trigger=True)[tr(name)]
+    assert len(picked) == 1
+    assert {rec["path"] for rec in picked[0][1]["files"]} == {"/sample.zip", "/other.exe"}
+    calls = []
+
+    def run(job):
+        request = Path(job.args[job.args.index("--selection-file") + 1])
+        assert json.loads(request.read_text(encoding="utf-8")) == picked[0][1]
+        assert request.stat().st_mode & 0o077 == 0
+        assert "/sample.zip" not in repr(job)
+        calls.append(request)
+        return 0, ['{"generated_by_llm":true,"answer":"local","claims":[],"attack":[],"gaps":[]}']
+
+    dialog = AssistantDialog(win, run, selection=picked[0])
+    qtbot.addWidget(dialog)
+    assert dialog.ask() == 1 and calls == []
+    dialog.consent.setChecked(True)
+    assert dialog.ask() == 0 and len(calls) == 1 and not calls[0].exists()
+    assert dialog.answer_view.toPlainText() == "local"
+
+
+def test_pdf_menu_supports_verified_zip_disguised_with_another_extension(qtbot, tmp_path):
+    win, folder, image = _setup(qtbot, tmp_path)
+    assert not win.finding_menus._is_pdf_archive("/renamed.rar")
+    with closing(Case(str(folder), "test", False)) as case:
+        case.db.add_artifact(Artifact("detect.signature", "extension_mismatch", "/renamed.rar", data={
+            "detected": "zip", "category": "archive", "scan_origin": {"evidence_id": 1, "partition": 2,
+                "volume": 0, "snapshot": None, "shadow": None, "path_key": path_key(image)}
+        }))
+        case.db.add_artifact(Artifact("detect.signature", "extension_mismatch", "/wrong.bin", data={
+            "detected": "zip", "category": "archive", "scan_origin": {"evidence_id": 1, "partition": 3,
+                "volume": 0, "snapshot": None, "shadow": None, "path_key": path_key(image)}
+        }))
+    win.artifacts.set_rows(win.case.artifacts())
+    assert win.finding_menus._is_pdf_archive("/renamed.rar")
+    assert not win.finding_menus._is_pdf_archive("/wrong.bin")

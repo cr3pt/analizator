@@ -120,7 +120,7 @@ def test_image_tree_context_action_uses_exact_volume_and_private_unlock(qtbot, m
     win.tabs.setCurrentWidget(win.files)
     win.show()
     image = str(tmp_path / "device.E01")
-    path = "/home/some archive (renamed).bin"
+    path = "/home/some archive.ZIP"
     secret = "test-fixture-credential-not-for-argv"
     assert win.case is None
     win.image = image
@@ -131,7 +131,8 @@ def test_image_tree_context_action_uses_exact_volume_and_private_unlock(qtbot, m
         win.snapshot.setCurrentIndex(win.snapshot.count() - 1)
     win._session_recovery[2] = Unlock("recovery", secret, "authorized test")
     rows = [
-        Row("archive.bin", path, "file", 250, "", "", 1),
+        Row("archive.ZIP", path, "file", 250, "", "", 1),
+        Row("ordinary.pdf", "/ordinary.pdf", "file", 250, "", "", 5),
         Row("deleted.zip", "/deleted.zip", "file", 250, "", "deleted", 2),
         Row("symlink.zip", "/symlink.zip", "symlink", 250, "", "symlink", 3),
         Row("folder.zip", "/folder.zip", "dir", 250, "", "", 4),
@@ -139,6 +140,7 @@ def test_image_tree_context_action_uses_exact_volume_and_private_unlock(qtbot, m
     session = SimpleNamespace(partition_index=2, tz=None, fs_type="ntfs", fs=object(), children=lambda _p: rows,
                               close=lambda: None)
     win.session = win.files.session = session
+    win.files.analysis_ready = lambda: True
     win.files._populate(None, "/")
     jobs, reports, availability = [], [], []
 
@@ -183,7 +185,7 @@ def test_image_tree_context_action_uses_exact_volume_and_private_unlock(qtbot, m
 
     expected = ("archive-pdf-image", image, "--partition", "2", *extra,
                 "--recovery-key-env", SECRET_VAR, "--legal-basis", "authorized test", "--path", path)
-    assert availability == [True, False, False, False]
+    assert availability == [True, False, False, False, False]
     assert [job.args for job in jobs] == [(*expected, "--list"),
         (*expected, "--member", "4", "--expect-sha256", _DIGEST, "--yara", "--clamav")]
     assert all(job.env == {SECRET_VAR: secret} and job.writes is None and secret not in repr(job) for job in jobs)

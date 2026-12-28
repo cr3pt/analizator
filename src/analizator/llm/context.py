@@ -8,12 +8,12 @@ is sanitised so it cannot close or forge a block. The choice of rows is determin
 import json
 import secrets
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from analizator.llm import select
+from analizator.llm import select, targeted
 from analizator.llm.sanitize import sanitize
 from analizator.llm.types import Task
 from analizator.timeutil import to_iso
@@ -25,7 +25,7 @@ OVERHEAD = 60  # characters of the <evidence ...></evidence> wrapper
 
 @dataclass(frozen=True)
 class CtxItem:
-    ref: str  # "A<artifact id>" or "N<note id>"
+    ref: str  # "A<artifact id>", "F<selection index>" or "N<note id>"
     kind: str
     ts_ns: int | None
     text: str  # already sanitised
@@ -103,12 +103,86 @@ def _streams(con: sqlite3.Connection, task: Task, question: str | None,
     return [select.detections(con), select.annotated(con), select.timeline_sample(con)]
 
 
+def _build_targeted(con: sqlite3.Connection, case_dir: Path, task: Task, budget: int, nonce: str,
+                    ids: Sequence[int], paths: Sequence[dict[str, Any]], *,
+                    include_details: bool) -> Context:
+    if not 1000 <= budget <= 2_000_000:
+        raise ValueError("LLM context budget must be between 1000 and 2000000 characters")
+    items: list[CtxItem] = []
+    header = ("Selected saved records only." if task == "explain_selected"
+              else "Selected files and only saved findings from their exact evidence scope.")
+    selection: dict[str, Any] = {"task": task, "budget": budget, "include_notes": False,
+                                 "include_details": include_details}
+    # Reserve room for reporting bounded input and unknown provenance outside the records.
+    used = len(header) + OVERHEAD + 250
+    omitted = candidates = uncertain = truncated = vm_omitted = 0
+    scoped_vm: list[tuple[int, dict[str, Any]]] = []
+
+    def add(ref: str, kind: str, ts: int | None, text: str) -> None:
+        nonlocal used, omitted, candidates, truncated
+        candidates += 1
+        limit = len(text) + OVERHEAD
+        if candidates > targeted.MAX_TARGETED_ROWS or used + limit > budget:
+            omitted += 1
+        else:
+            items.append(CtxItem(ref, kind, ts, text))
+            used += limit
+            truncated += text.endswith(" [...cut]")
+
+    if task == "explain_selected":
+        if paths:
+            raise ValueError("Alert explanation accepts only artifact IDs")
+        selected = targeted.artifact_ids(ids)
+        selection["artifact_ids"] = selected
+        rows: Iterable[dict[str, Any]] = targeted.selected_rows(con, selected)
+    else:
+        if ids:
+            raise ValueError("File explanation accepts only selected file scopes")
+        selected_files = targeted.file_scopes(paths)
+        selection["files"] = len(selected_files)
+        for i, file in enumerate(selected_files, 1):
+            known = targeted.known_hash(con, file)  # validates the registration as well
+            payload = ({"path": file["path"],
+                        "scope": {k: file[k] for k in ("partition", "volume", "snapshot", "shadow", "evidence_id")},
+                        "metadata": {**file["metadata"], **known}} if include_details else {})
+            add(f"F{i}", "file", None, sanitize(targeted.metadata_text(payload), ITEM_LIMIT))
+            if include_details:
+                records, unscoped, unavailable = targeted.vm_findings(case_dir, file)
+                vm_omitted += unavailable
+                uncertain += unscoped
+                scoped_vm.extend((i, record) for record in records)
+        rows, unscoped = targeted.file_rows(con, selected_files)
+        uncertain += unscoped
+    for row in rows:
+        if candidates >= targeted.MAX_TARGETED_ROWS:
+            omitted += 1
+            candidates += 1
+            continue
+        add(f"A{row['id']}", row["kind"], row["timestamp_ns"], artifact_text(row, include_details=include_details))
+    for i, (file_id, data) in enumerate(scoped_vm, 1):
+        add(f"V{i}", "vm_report", None, sanitize(targeted.metadata_text({"file_ref": f"F{file_id}", **data}), ITEM_LIMIT))
+    if not items:
+        raise ValueError("The selection does not fit the LLM context budget")
+    selection.update(used=used, candidates=candidates, included=len(items), omitted=omitted,
+                     unknown_scope=uncertain, shortened=truncated, vm_omitted=vm_omitted)
+    return Context(task, header, items, nonce, omitted, selection)
+
+
 def build(db_path: str | Path, task: Task, question: str | None = None,
           artifact_id: int | None = None, budget: int = 48_000,
           nonce: str | None = None, *, include_notes: bool = True,
-          include_details: bool = True) -> Context:
+          include_details: bool = True, artifact_ids: Sequence[int] = (),
+          files: Sequence[dict[str, Any]] = ()) -> Context:
     con = open_ro(db_path)
     try:
+        if task in ("explain_selected", "explain_files"):
+            if question is not None or artifact_id is not None:
+                raise ValueError("Use only a targeted selection")
+            con.execute("BEGIN")  # every selected record is from one consistent database snapshot
+            return _build_targeted(con, Path(db_path).parent, task, budget, nonce or secrets.token_hex(8), artifact_ids, files,
+                                   include_details=include_details)
+        if artifact_ids or files:
+            raise ValueError("The selected records are only supported by targeted explanations")
         header = _header(con, include_details=include_details)
         used = len(header)
         items: list[CtxItem] = []
@@ -149,4 +223,10 @@ def render(ctx: Context) -> str:
         out.append(f'<evidence id="{i.ref}" nonce="{ctx.nonce}">{i.text}</evidence>')
     if ctx.omitted:
         out.append(f"({ctx.omitted} more matching records were left out to fit the context)")
+    if unknown := ctx.selection.get("unknown_scope"):
+        out.append(f"({unknown} same-path records without verified source scope were excluded)")
+    if shortened := ctx.selection.get("shortened"):
+        out.append(f"({shortened} records have details truncated at the per-record limit)")
+    if vm_omitted := ctx.selection.get("vm_omitted"):
+        out.append(f"({vm_omitted} VM report(s) omitted or unavailable due to limits or history validation)")
     return "\n".join(out)

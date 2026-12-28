@@ -37,8 +37,9 @@ def test_office_member_is_checked_as_document_not_generic_zip(folder, extension)
     ])
     report = docs(zipped([(f"sample.{extension}", package)]))
     assert report["status"] == "complete" and report["checked"] == 2
-    assert "VBA macro project" in report["findings"][0]
-    assert "External Office relationship" in report["findings"][0]
+    findings = "\n".join(report["findings"])
+    assert "VBA macro project" in findings
+    assert "External Office relationship" in findings
 
 
 @pytest.mark.parametrize(("name", "indicator"), (("SimpleMacro.doc", "VBA macro"), ("SimpleMacro.xls", "VBA macro")))
@@ -179,6 +180,7 @@ def test_document_archive_context_action_only_for_allocated_archives(qtbot):
     session = SimpleNamespace(partition_index=2, tz=None, fs_type="ntfs", fs=object(), children=lambda _: rows,
                               close=lambda: None)
     win.files.session = session
+    win.files.analysis_ready = lambda: True
     win.files._populate(None, "/")
     win.files.archive_documents_requested.disconnect(win.inspect_image_archive_documents)
     seen, menu_states = [], []
