@@ -300,6 +300,18 @@ def cmd_scan(a: argparse.Namespace) -> int:
 def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
     if not a.case:
         raise ValueError("--case is required for scan")
+    deep = getattr(a, "deep_search", False)
+    deep_runs = ()
+    if deep:
+        from analizator import case_scans
+
+        incompatible = ("hashdb", "yara", "clamav", "evtx_rules", "preliminary", "gui_clamav_skipped")
+        if any(getattr(a, name, False) for name in incompatible) or any(
+                getattr(a, f"no_{name}", False) for _, name in SCAN_DETECTORS):
+            raise ValueError("--deep-search runs separately from standard detectors and rule databases")
+        deep_runs, verified = case_scans.read(Path(a.case))
+        if not verified or not any(run.path == a.image and run.disk_source() and run.detectors for run in deep_runs):
+            raise ValueError("DEEP SEARCH requires a saved standard scan of the same evidence and volume")
     pack = None
     if getattr(a, "evtx_rules", None):
         from analizator.detect.evtx_rules import load
@@ -359,12 +371,17 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
             dets = [n for _, n in SCAN_DETECTORS if not getattr(a, f"no_{n}", False)] + (["yara"] if rules else []) \
                 + (["clamav"] if clam else [])
+            if deep:
+                dets = ["deep_browsers"]
             if not dets and hdb is None:
                 raise ValueError("no detectors enabled")
             members = img.handler().members if isinstance(img, IsolatedImage) else [a.image]
             source = [a.image, [fingerprint(m) for m in members], part.index, part.offset, part.length,
                       getattr(a, "volume", 0), getattr(a, "snapshot", None), getattr(a, "shadow", None)]
             source_id = hashlib.sha256(json.dumps(source).encode()).hexdigest()
+            if deep and not case_scans.standard_for_scope(
+                    deep_runs, (a.image, part.index, *source[5:]), source_id):
+                raise ValueError("DEEP SEARCH requires a saved standard scan of the same unchanged evidence and volume")
             # Record the observed scan target and an unambiguous registration, not a byte verification.
             registrations = [ev["id"] for ev in case.db.list_evidence() if ev["path"] == a.image]
             evidence_id = registrations[0] if len(registrations) == 1 else None
@@ -436,7 +453,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, "offset": part.offset, "resumed": list(completed),
-                                       "run_id": run_id,
+                                       "run_id": run_id, "source_id": source_id,
+                                       **({"deep_search": True} if deep else {}),
                                        "rescan": rescan, "signature_cursor": job.state.get("cursor"),
                                        "hash_cursor": job.state.get("hash_cursor"),
                                        "file_cursor": job.state.get("file_cursor"),
@@ -879,8 +897,12 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 if completed != groups:
                     raise ValueError("preliminary scan did not confirm every detector phase")
                 check_priority_inputs()
+            if deep and [fingerprint(m) for m in members] != source[1]:
+                raise ValueError("evidence changed during DEEP SEARCH; no complete result")
             fs_type = fs.fs_type if fs.fs_type != "unknown" else scan_fs_type
             coverage = {"known_files": known} if hdb is not None else {}
+            if deep:
+                coverage["deep_search"] = True
             if preliminary_info is not None:
                 coverage["preliminary_scan"] = {key: preliminary_info[key] for key in ("deferred", "limit_exceeded")}
             if yara_coverage is not None:

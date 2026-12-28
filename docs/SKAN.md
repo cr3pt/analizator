@@ -121,6 +121,28 @@ w poprzedniej próbie są oznaczone jako **Z punktu wznowienia**, bez przypisywa
 zerowej długości. W starszych skanach i w próbach bez ukończonego wpisu audytu
 nie ma zapisanego podsumowania czasów.
 
+## DEEP SEARCH
+
+Po wykonanym standardowym skanie wybierz **Analiza → DEEP SEARCH…**.
+W terminalu uruchom `analizator scan --case sprawa.noindex obraz.E01 --partition 2 --deep-search`
+(z tą samą partycją, woluminem i migawką co wcześniej). Program sprawdza
+zapis standardowego skanu w zweryfikowanym audycie tej sprawy. Jeżeli ten
+zapis zawiera odcisk źródła, sprawdza też, czy źródło się nie zmieniło.
+
+Pierwszy etap DEEP SEARCH szuka baz SQLite z historią Chromium, Firefoksa i
+Safari poza typowymi profilami. Nazwa i rozszerzenie pliku nie decydują o
+wykryciu. Skan czyta nagłówki przydzielonych plików, a po rozpoznaniu SQLite
+sprawdza schemat. Nie powtarza zwykłych detektorów ani logów z typowych
+lokalizacji obsługiwanych przez `browsers`. Wyniki pojawiają się w **Artefaktach**
+ze źródłem `browser.deep_search`. Przy przeniesionej bazie program nie
+przypisuje na podstawie ścieżki użytkownika ani profilu.
+
+To może wymagać wielu małych odczytów, ale nie jest powtórnym czytaniem
+treści całego dysku. Obowiązują limity parsera: baza do 256 MiB, powiązany
+plik WAL do 64 MiB i ograniczenie liczby rekordów. Ten etap nie rozpakowuje
+archiwów, nie analizuje nieprzydzielonego miejsca i nie szuka formatów
+innych niż SQLite.
+
 ## Uzupełnienie skanu
 
 Jeśli pełny skan lub skan wstępny zakończy się bez błędów, a niektóre

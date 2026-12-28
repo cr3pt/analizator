@@ -492,6 +492,10 @@ PL: dict[str, str] = {
     "Only these detectors will run:": "Uruchomią się tylko te detektory:",
     "Yes": "Tak", "No": "Nie",
     "Rescan memory dump...": "Skanuj zrzut pamięci od początku...",
+    "Deep search: browser history": "DEEP SEARCH: historia przeglądarek",
+    "DEEP_SEARCH_NEEDS_STANDARD": "Przed DEEP SEARCH wykonaj standardowe skanowanie tego dowodu i woluminu.",
+    "DEEP_SEARCH_CONFIRM": "Poszukać baz historii przeglądarek poza typowymi profilami? Program sprawdzi nagłówki "
+                           "plików i przeanalizuje pasujące bazy SQLite bez powtarzania standardowego skanu.",
     "RESCAN_CONFIRM": "Rozpocząć skan od początku dla {path}? Program wyzeruje postęp dla tych ustawień. "
                       "Poprzednie wyniki pozostaną w sprawie i mogą się powtórzyć.",
     "VM: not configured": "VM: nieskonfigurowana",

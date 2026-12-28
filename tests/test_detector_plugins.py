@@ -18,7 +18,7 @@ CLI_ORDER = """
 """.split()
 WORKER_ORDER = """
     signatures launchd quarantine quarantine tcc dsstore macho profiles btm system fsevents knowledgec
-    biome unifiedlog browsers messages notes keychain spotlight authlog journal mft usnjrnl logfile recyclebin
+    biome unifiedlog browsers deep_browsers messages notes keychain spotlight authlog journal mft usnjrnl logfile recyclebin
     pagefile ntfsindex webstorage mail apfsmeta winactivity evtx syslog logins packages minidump mysql ransomware
     iis apache nginx exchange binids shellhistory trash clamav yara
 """.split()
@@ -31,7 +31,7 @@ def test_builtin_registry_preserves_execution_and_cli_identity():
     args = build_parser().parse_args(["scan", "source.img", "--case", "case.noindex",
                                 *(f"--no-{name}" for name in CLI_ORDER)])
     assert all(getattr(args, f"no_{name}") for name in CLI_ORDER)
-    assert set(DETECTORS) == set(CLI_ORDER) | {"binids", "clamav", "yara"}
+    assert set(DETECTORS) == set(CLI_ORDER) | {"binids", "clamav", "yara", "deep_browsers"}
     assert scan_steps(sorted(DETECTORS)) == WORKER_ORDER
     assert scan_steps(["cron", "shellhistory", "clamav", "macho", "yara", "binids"], "recognized") == [
         "macho_recognized", "binids_recognized", "shellhistory", "clamav_recognized", "yara_recognized",

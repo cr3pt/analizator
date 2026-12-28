@@ -177,6 +177,16 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
         help="skip browser history and downloads (Safari, Chromium family, Firefox)",
     ),
     DetectorSpec(
+        "deep_browsers",
+        ("browser.deep_search",),
+        "analizator.plugins.standard.browsers",
+        ("scan_deep_browsers",),
+        group="apps",
+        default=False,
+        pool="files",
+        candidate="deep_candidate",
+    ),
+    DetectorSpec(
         "messages",
         ("macos.messages",),
         "analizator.plugins.standard.macos_messages",

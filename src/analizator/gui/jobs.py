@@ -212,6 +212,11 @@ def scan_job(case: str, target: Target, disabled: list[str], examiner: str | Non
     return Job(f"{title} {Path(target.image).name}", tuple(args), env=target.env(), scan_target=target)
 
 
+def deep_search_job(case: str, target: Target, examiner: str | None = None, tz: str | None = None) -> Job:
+    args = ("scan", *_case(case, examiner), *target.args(), *_tz(tz), "--progress", "--deep-search")
+    return Job(f"DEEP SEARCH · {Path(target.image).name}", args, env=target.env(), scan_target=target)
+
+
 def memory_scan_job(case: str, dump: str, examiner: str | None = None, yara: str | None = None,
                     *, rescan: bool = False) -> Job:
     """Memory dump into the case (T-059): format, search, YARA and symbol-less artifacts, in the worker."""

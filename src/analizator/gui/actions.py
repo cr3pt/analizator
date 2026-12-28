@@ -46,6 +46,7 @@ def _specs(win: MainWindow) -> dict[str, list]:
                   ("examiner", "Examiner...", SP.SP_DirHomeIcon, None, win.set_examiner), SEP,
                   ("quit", "Quit", SP.SP_BrowserStop, QKeySequence.StandardKey.Quit, win.close)],
         "&Analysis": [("scan", "Scan...", SP.SP_FileDialogContentsView, "Ctrl+R", win.scan),
+                      ("deep_search", "DEEP SEARCH…", SP.SP_FileDialogContentsView, None, win.deep_search),
                       ("scan_presets", "Scan presets…", SP.SP_FileDialogDetailedView, None, lambda: show_scan_presets(win)),
                       ("interesting", "Interesting files", SP.SP_FileDialogDetailedView, None, win.documents.show_files),
                       ("index", "Case index", SP.SP_DirOpenIcon, None, win.show_index),

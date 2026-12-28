@@ -25,11 +25,23 @@ class ScanRun:
     artifacts: int | None
     warnings: int | None
     timing: Timing | None = None
+    source_id: str | None = None
 
     def disk_source(self) -> list[Any] | None:
         if self.mode not in ("full", "preliminary") or self.partition is None:
             return None
         return [self.path, self.partition, self.volume, self.snapshot, self.shadow]
+
+
+def standard_for_scope(runs: tuple[ScanRun, ...], scope: tuple[Any, ...],
+                       source_id: str | None = None) -> bool:
+    """A finalized standard disk scan for this exact view, not a deep or memory scan."""
+    for run in runs:
+        place = run.disk_source()
+        if place and tuple(place) == scope and run.detectors:
+            # Older verified audit records identify the scope but lack a source fingerprint.
+            return source_id is None or run.source_id is None or run.source_id == source_id
+    return False
 
 
 def _integer(value: object, default: Any = None) -> Any:
@@ -46,7 +58,7 @@ def read(case: Path, *, latest_only: bool = False) -> tuple[tuple[ScanRun, ...],
     """Newest saved runs. No evidence access, and no completion guessed from artifacts."""
     from analizator.commands_fs import SCAN_DETECTORS
 
-    allowed = {name for _, name in SCAN_DETECTORS} | {"hashes", "yara", "clamav"}
+    allowed = {name for _, name in SCAN_DETECTORS} | {"hashes", "yara", "clamav", "deep_browsers"}
     starts = {}
     latest: dict[tuple[Any, ...], tuple[str, str]] = {}
     finished_keys: deque[tuple[str, str] | None] = deque(maxlen=_MAX_RUNS)
@@ -81,7 +93,7 @@ def read(case: Path, *, latest_only: bool = False) -> tuple[tuple[ScanRun, ...],
             if len(starts) >= _MAX_STARTS:
                 del starts[next(iter(starts))]
             starts[key] = details
-            if latest_only:
+            if latest_only and details.get("deep_search") is not True:
                 loc = source(path, details)
                 latest.pop(loc, None)
                 if len(latest) >= _MAX_STARTS:
@@ -95,12 +107,17 @@ def read(case: Path, *, latest_only: bool = False) -> tuple[tuple[ScanRun, ...],
         detectors = (tuple(dict.fromkeys(n for n in names if type(n) is str and n in allowed))
                      if type(names) is list else ())
         snapshot = scope.get("snapshot")
+        scan_source = scope.get("source_id")
+        if type(scan_source) is not str or len(scan_source) != 64:
+            scan_source = None
+        mode = ("deep" if scope.get("deep_search") is True
+                else "preliminary" if scope.get("preliminary") is True else "full")
         finished_keys.append(key)
-        finished.append(ScanRun(when, path, "preliminary" if scope.get("preliminary") is True else "full",
+        finished.append(ScanRun(when, path, mode,
                                 status, detectors, _integer(scope.get("partition")), _integer(scope.get("volume"), 0),
                                 snapshot if type(snapshot) is str and len(snapshot) <= 1024 else None,
                                 _integer(scope.get("shadow")), _count(details.get("artifacts")),
-                                _integer(details.get("errors")), decode_timing(details.get("timing"))))
+                                _integer(details.get("errors")), decode_timing(details.get("timing")), scan_source))
 
     try:
         checked = verify(str(case / "audit.jsonl"), on_event=visit)
