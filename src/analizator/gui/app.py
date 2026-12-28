@@ -782,8 +782,12 @@ class MainWindow(QMainWindow):
         if not path or not (path := self._unpacked(path) or ""):
             return
         try:
-            if sniff(path) == "ad1":
-                from analizator.gui.ad1_view import browse
+            kind = sniff(path)
+            if kind in ("ad1", "logical"):
+                if kind == "ad1":
+                    from analizator.gui.ad1_view import browse
+                else:
+                    from analizator.gui.logical_ewf_view import browse
 
                 browse(self, path, self._log)
                 return

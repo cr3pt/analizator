@@ -91,6 +91,33 @@ a po ponownym zamontowaniu baza i pliki wynikowe nadal są w zamontowanym obrazi
 obrazu między krokami kreatora a utworzeniem sprawy ma zakończyć się błędem bez
 zapisu do innego katalogu.
 
+### Zaszyfrowana nowa sprawa na Windows
+
+1. W systemie Windows przygotuj odrębny lokalny dysk NTFS chroniony funkcją
+   BitLocker. Możesz użyć odblokowanego, zaszyfrowanego VHDX z przypisaną
+   literą. Poczekaj na zakończenie szyfrowania. Analizator nie tworzy,
+   nie szyfruje ani nie odblokowuje tego dysku i nie obsługuje jego kluczy.
+2. W kreatorze włącz **Zapisz nową sprawę na zaszyfrowanym woluminie** i
+   wskaż główny katalog dysku, np. `E:\`. Program porównuje rzeczywisty
+   identyfikator woluminu i sprawdza czy wolumin jest w pełni zaszyfrowany,
+   odblokowany i ma włączoną ochronę. Weryfikacja może wywołać systemowe
+   pytanie o zgodę administratora, również po zakończeniu kreatora.
+   Zgoda dotyczy tylko odczytu stanu BitLockera; Analizator nie jest
+   uruchamiany jako administrator. Przy braku potwierdzenia nie ma
+   zapisów w innym miejscu.
+3. Po pracy zamknij Analizator i zablokuj lub wysuń dysk z poziomu
+   Windows. Kolejnym razem odblokuj go w systemie i otwórz katalog sprawy.
+
+Sprawdzanie stanu korzysta z [Win32_EncryptableVolume](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume).
+BitLocker zabezpiecza dane na zamkniętym dysku, nie pamięć, pliki tymczasowe
+systemu ani wyniki i dowody zapisane gdzie indziej. Ta opcja nie przenosi
+wcześniejszych spraw. Kreator na Windows pozwala dodać istniejący obraz
+lub zrzut pamięci, a nie wykonać akwizycję na tym woluminie. Na potrzeby
+odbioru użyj pustego woluminu testowego:
+odrzuć zwykły NTFS, ochronę zawieszoną i niepełną konwersję; na chronionym
+woluminie utwórz i ponownie otwórz sprawę po odblokowaniu. Anuluj też
+weryfikację i sprawdź, że program nie tworzy sprawy ani plików poza woluminem.
+
 ### Otwieranie wcześniejszych wyników
 
 **Otwórz sprawę** od razu pokazuje zapisane artefakty i alerty. Nie otwiera

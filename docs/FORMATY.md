@@ -21,7 +21,7 @@ W kreatorze **Otwórz dowód** wybierz obraz dysku lub zrzut RAM we właściwym 
 | Pamięć fizyczna | Płaski RAW, MEM, VMEM, LiME, nieskompresowany AVML v1, ELF core | Dla stanu VMware VMSS/VMSN wybierz odpowiadający mu VMEM. Skompresowany AVML wymaga wcześniejszej konwersji. |
 | Zrzuty awaryjne Windows | DMP pełny 32/64-bitowy, wybrane zrzuty 64-bitowe typu kernel i bitmap | Minidump MDMP zawiera pamięć wirtualną procesu. Nie obejmuje całego RAM. |
 
-**Granice obsługi.** [Obrazy logiczne L01, Lx01 i AD1](ZAMKNIETE.md) są rozpoznawane po sygnaturze. Kreator i czytnik dysków odrzucają je przed analizą partycji. Dla nieszyfrowanego AD1 v4 (1–128 części) wskaż pierwszy plik `.ad1`. Wybierz **Sprawa → Przeglądaj obraz (bez sprawy)**, aby zobaczyć drzewo plików i podgląd szesnastkowy. Dla RAM w E01 lub AFF4 przygotuj eksport RAW. Czytnik RAM nie dekompresuje `hiberfil.sys`.
+**Granice obsługi.** [Obrazy logiczne L01, Lx01 i AD1](ZAMKNIETE.md) są rozpoznawane po sygnaturze. Kreator i czytnik dysków odrzucają je przed analizą partycji. L01/Lx01 mają [osobny przegląd i odczyt](#encase-l01--lx01-dowód-logiczny). Dla nieszyfrowanego AD1 v4 (1–128 części) wskaż pierwszy plik `.ad1`. Wybierz **Sprawa → Przeglądaj obraz (bez sprawy)**, aby zobaczyć drzewo plików i podgląd szesnastkowy. Dla RAM w E01 lub AFF4 przygotuj eksport RAW. Czytnik RAM nie dekompresuje `hiberfil.sys`.
 
 **Brak segmentu przed analizą.** Trzymaj części E01/Ex01 lub AD1 w jednym katalogu i otwieraj pierwszy plik.
 Jeśli ostatni dostępny dla czytnika segment E01/Ex01 ma rozpoznany znacznik kontynuacji, Analizator przerwie otwieranie.
@@ -122,3 +122,31 @@ W oknie skanowania zaznacz potrzebne detektory. Tabela obejmuje detektory standa
 ## Podstawa wykazu
 
 Wykaz opracowano 19 grudnia 2026 r. na podstawie [czytników dysków](../src/analizator/imageio/__init__.py), [formatów RAM](../src/analizator/memory/formats.py), [rejestru podglądu](../src/analizator/preview/plugin.py), [sygnatur](../src/analizator/plugins/standard/signatures.py), [klasyfikacji dokumentów](../src/analizator/documents.py) i [listy detektorów](../src/analizator/commands_fs.py). Wyniki prób na konkretnych obrazach opisuje [walidacja](VALIDATION.md).
+
+### EnCase L01 / Lx01 (dowód logiczny)
+
+**Sprawa → Przeglądaj obraz** otwiera drzewo w trybie tylko do odczytu,
+z podglądem szesnastkowym i sumami wybranego strumienia. Otwórz pierwszy
+segment i zostaw kolejne segmenty w tym samym katalogu. Nie wybiera się
+partycji: L01/Lx01 to kolekcja plików, a nie nośnik blokowy.
+
+- `analizator logical-ewf ls SPRZET.Lx01` zwraca wpisy JSON z identyfikatorami liczbowymi.
+- `analizator logical-ewf read SPRZET.Lx01 --entry 2.0 --offset 0 --length 4096`
+  daje bajty wybranego zakresu w Base64 (do 512 KiB na żądanie).
+- `analizator logical-ewf hash SPRZET.Lx01 --entry 2.0` liczy MD5, SHA-1
+  i SHA-256 strumienia, nie fizycznego obrazu.
+
+Wymaga `libewf-python` z dodatku `e01`. Dekoder działa w obowiązkowej
+piaskownicy; nazwa pozycji jest etykietą, nie ścieżką na hoście. Węzeł
+może mieć zarówno dzieci, jak i własny czytelny strumień. Jeśli biblioteka
+nie umie odczytać danych węzła (np. metadanych folderu w Lx01), widok
+oznacza to jawnie, bez podawania fikcyjnych sum. Limit to 256 segmentów,
+100 000 pozycji i 64 poziomy drzewa. Szyfrowane warianty bez obsługi libewf
+nie są otwierane. To osobny przegląd i odczyt, nie rejestracja do sprawy,
+skan detektorami ani weryfikacja całego kontenera.
+
+Walidacja: [fixture ewfprobe](https://github.com/abrignoni/ewfprobe/tree/d4d263dc060bf42424eaa5bfa376746bd4673f8b/tests/fixtures)
+z obrazami EnCase L01 (Tracy) i Lx01 z EnCase Forensic Imager 7.10
+(skompresowany i nieskompresowany). Dla Lx01 test porównuje rozmiary i
+sumy wszystkich ośmiu plików z manifestem źródłowym; brak obsługi
+strumieni metadanych folderu nie jest interpretowany jako utrata plików.

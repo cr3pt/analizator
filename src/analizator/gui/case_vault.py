@@ -15,7 +15,7 @@ from xml.parsers.expat import ExpatError
 
 HDIUTIL = "/usr/bin/hdiutil"
 VOLUMES = Path("/Volumes")
-SUPPORTED = ("darwin", "linux")
+SUPPORTED = ("darwin", "linux", "win32")
 _SELECT = "Choose the root of the unlocked encrypted volume."
 _CHANGED = "The encrypted volume changed. Select it again."
 
@@ -65,11 +65,19 @@ def _encrypted_attachment(payload: object, root: Path) -> str:
 
 def check_mount(location: str) -> VaultMount:
     """Reject missing mounts, aliases and ordinary directories (not just escaping paths)."""
-    if sys.platform not in SUPPORTED or os.geteuid() == 0:
+    if sys.platform == "win32":
+        from analizator.gui import case_vault_windows
+
+        privileged = case_vault_windows.elevated()
+    else:
+        privileged = sys.platform not in SUPPORTED or os.geteuid() == 0
+    if privileged:
         raise ValueError("This option requires a supported platform and must not run as administrator.")
     if not location.strip():
         raise ValueError(_SELECT)
     root = Path(location.strip()).expanduser()
+    if sys.platform == "win32" and not case_vault_windows.is_drive_root(str(root)):
+        raise ValueError("Choose the root of a local NTFS drive, not a mapped folder.")
     if sys.platform == "darwin" and (root.parent != VOLUMES or not root.is_mount()):
         raise ValueError("Choose the mounted volume itself under /Volumes.")
     # Verify an absolute root with no symlink aliases.
@@ -78,6 +86,8 @@ def check_mount(location: str) -> VaultMount:
     first = root.stat()
     if sys.platform == "darwin":
         attachment = _encrypted_attachment(_hdi_info(), root)
+    elif sys.platform == "win32":
+        attachment = case_vault_windows.attachment(root)
     else:
         from analizator.gui.case_vault_linux import attachment as linux_attachment
 
@@ -92,6 +102,8 @@ def check_mount(location: str) -> VaultMount:
 
 def check_output(path: str, mount: VaultMount) -> str:
     """Acquisitions made by this wizard must stay inside the selected encrypted volume."""
+    if sys.platform == "win32":
+        raise ValueError("For a protected Windows case, add an existing image rather than acquiring a drive here.")
     target = Path(path).expanduser().resolve(strict=False)
     if target == mount.root or not target.is_relative_to(mount.root):
         raise ValueError("Choose an acquisition destination inside the encrypted volume.")
@@ -110,6 +122,12 @@ def prepare_new_case(path: str, mount: VaultMount) -> Iterator[tuple[int, int]]:
     case = Path(path)
     if case.parent != mount.root or not case.name.endswith(".noindex") or case.name == ".noindex":
         raise ValueError("The case folder must be directly inside the encrypted volume.")
+    if sys.platform == "win32":
+        from analizator.gui.case_vault_windows import prepare
+
+        with prepare(mount.root, case, mount.attachment, (mount.device, mount.inode)) as identity:
+            yield identity
+        return
     fd = os.open(mount.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         ident = os.fstat(fd)
