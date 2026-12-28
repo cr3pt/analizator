@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from analizator import __version__
+from analizator import __version__, scan_findings
 from analizator.contracts.types import Artifact
 from analizator.filelock import locked
 
@@ -66,7 +66,7 @@ class Checkpoint:
 
     def __init__(self, db: sqlite3.Connection, key: str) -> None:
         self.db, self.key = db, key
-        db.execute("CREATE TEMP TABLE pending AS SELECT *, 0 AS lane FROM artifacts WHERE 0")
+        db.execute("CREATE TEMP TABLE pending AS SELECT *, 0 AS lane, NULL AS finding_key FROM artifacts WHERE 0")
         db.execute("CREATE INDEX pending_lane ON pending(lane)")
         row = db.execute("SELECT value FROM case_meta WHERE key=?", (key,)).fetchone()
         self.state = json.loads(row[0]) if row else {}
@@ -75,6 +75,11 @@ class Checkpoint:
         db.execute("CREATE TABLE IF NOT EXISTS scan_known_pending (job TEXT, path TEXT, sha256 TEXT, lists TEXT, "
                    "PRIMARY KEY(job, path)) WITHOUT ROWID")
         self.changes: dict[tuple[str, str], tuple[int, str]] = {}
+        self.finding_scope: str | None = None
+
+    def identify_disk_findings(self, scope: str) -> None:
+        scan_findings.prepare(self.db, scope)
+        self.finding_scope = scope
 
     def discard_pending(self) -> None:
         """Read the last committed cursor again while still holding this scan's lock."""
@@ -86,10 +91,12 @@ class Checkpoint:
 
     def stage(self, art: Artifact, *, lane: int = 0) -> None:
         art = art.normalized_time()
-        self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?,?,?)",
+        key = (scan_findings.finding_key(art.module, art.kind, art.source_path, art.timestamp_ns, art.data, art.attack)
+               if self.finding_scope is not None else None)
+        self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?,?,?,?)",
                         (art.module, art.kind, art.source_path, art.timestamp_ns,
                          json.dumps(art.data, sort_keys=True), json.dumps(list(art.attack)),
-                         getattr(art, "review_key", None), lane))
+                         getattr(art, "review_key", None), lane, key))
 
     def memory_input(self) -> bytes:
         rows = self.db.execute("SELECT kind,value,n,phys FROM scan_tally WHERE job=? ORDER BY rowid", (self.key,))
@@ -145,8 +152,17 @@ class Checkpoint:
     def publish(self, state: dict[str, Any] | None = None, *,
                 finalization: dict[str, Any] | None = None, lane: int = 0) -> None:
         with self.db:
-            self.db.execute("INSERT INTO artifacts SELECT id,module,kind,source_path,timestamp_ns,data,attack,review_key "
-                            "FROM pending WHERE lane=? ORDER BY rowid", (lane,))
+            insert = "INSERT INTO artifacts SELECT id,module,kind,source_path,timestamp_ns,data,attack,review_key "
+            if self.finding_scope is None:
+                self.db.execute(insert + "FROM pending WHERE lane=? ORDER BY rowid", (lane,))
+            else:
+                self.db.execute(insert + "FROM pending WHERE lane=? AND (finding_key IS NULL OR rowid IN ("
+                                "SELECT min(p.rowid) FROM pending p WHERE p.lane=? AND p.finding_key IS NOT NULL "
+                                "AND NOT EXISTS (SELECT 1 FROM scan_finding_keys k WHERE k.scope=? "
+                                "AND k.key=p.finding_key) GROUP BY p.finding_key)) ORDER BY rowid",
+                                (lane, lane, self.finding_scope))
+                self.db.execute("INSERT OR IGNORE INTO scan_finding_keys SELECT ?,finding_key "
+                                "FROM pending WHERE lane=? AND finding_key IS NOT NULL", (self.finding_scope, lane))
             self.db.execute("DELETE FROM pending WHERE lane=?", (lane,))
             if finalization is not None:
                 self._save_finalization(finalization)

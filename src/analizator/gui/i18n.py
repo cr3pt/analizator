@@ -38,7 +38,7 @@ EN = {
     "DEEP_SEARCH_CONFIRM": "Look for relocated browser histories, renamed Windows event logs and registry copies? "
                            "This analyses matching file formats without repeating the standard scan.",
     "RESCAN_CONFIRM": "Scan {path} from the beginning? This resets saved progress for these settings. "
-                      "Previous results will remain in the case and may appear twice.",
+                      "Previous results remain. Exact repeats with a verified source and finding identity are not added again.",
     "CORRELATE_HINT": "Open the disk image and partition of the same system in Files, then link the memory dump "
                       "with them.",
     "UNPACK_CONFIRM": "{name} is a {fmt} archive, not a disk image.\n\nUnpack it into {folder}? "

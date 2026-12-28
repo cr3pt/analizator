@@ -424,6 +424,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 if not rescan:
                     checklist.mark("finalize", "done")
                     return _print_disk_summary(a, pending["result"], pending["warnings"])
+            job.identify_disk_findings(source_id)
             run_id = str(uuid4())
             counts.update(job.state.get("counts", {}))
             severity.update(job.state.get("severity", {}))

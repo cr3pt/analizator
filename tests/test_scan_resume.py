@@ -206,7 +206,7 @@ class ResumeTests(unittest.TestCase):
             db = CaseDB(str(Path(self.args.case) / "case.db"))
             try:
                 stored = db.artifacts("evtx_event")
-                self.assertEqual(len(stored), i + 1)
+                self.assertEqual(len(stored), expected)
                 self.assertEqual(stored[-1]["data"]["record_offset"], offset)
                 events = list(db.iter_evtx())
                 self.assertEqual(len(events), expected)
@@ -439,6 +439,34 @@ class ResumeTests(unittest.TestCase):
                 return
             self.assertEqual(calls, ["one", "two", "two"])
             self.assertEqual([k for k, _ in self.results()], ["one", "two"])
+
+    def test_disk_settings_change_does_not_duplicate_committed_findings(self):
+        interrupted = True
+
+        def scan_disk(dets, emit, *args, **kwargs):
+            emit(Artifact("detect.signature", "disguised_executable_name", "/fake.pdf.exe",
+                          123, {"offset": 1, "severity": "medium"}))
+            kwargs["on_progress"]({"phase": "complete", "name": "signatures", "warnings": []})
+            if interrupted:
+                raise KeyboardInterrupt
+            if "other" in dets:
+                emit(Artifact("other", "second", "/fake.pdf.exe", 123))
+            return []
+
+        part = Partition(0, 0, 16384, "none", "")
+        fs = SimpleNamespace(fs_type="mock", scan=scan_disk)
+        with (patch.object(commands_fs, "opened", return_value=nullcontext((None, fs, part))),
+              patch.object(commands_fs, "SCAN_DETECTORS", [("detect.signature", "signatures"), ("other", "other")]),
+              redirect_stdout(StringIO())):
+            with self.assertRaises(KeyboardInterrupt):
+                commands_fs.cmd_scan(self.args)
+            old_rows = self.results()
+            self.assertEqual(len(old_rows), 1)
+            interrupted = False
+            self.args.no_other = True  # changes the input fingerprint and starts a fresh checkpoint
+            commands_fs.cmd_scan(self.args)
+        self.assertEqual(self.results()[:1], old_rows)
+        self.assertEqual([k for k, _ in self.results()], ["disguised_executable_name"])
 
     def test_memory_rescan(self):
         self._memory(True)

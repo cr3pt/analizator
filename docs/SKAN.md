@@ -223,7 +223,16 @@ Transfer IPC może różnić się od fizycznego transferu dysku. W terminalu uż
 
 Używaj niezmienionych obrazów. Program rozpoznaje pliki po ścieżce i metadanych
 systemu plików. Zmiana źródła lub ustawień może rozpocząć osobny skan.
-Po zakończeniu program usuwa punkt wznowienia. Kolejne pełne skany dodają wyniki do sprawy.
+Po zakończeniu program usuwa punkt wznowienia. Kolejne skany (także **Rescan**) dopisują
+nowe znaleziska. Identyczne sygnatury plików, dopasowania YARA lub ClamAV oraz
+jednoznacznie zlokalizowane rekordy EVTX nie są dopisywane ponownie z tego samego
+ustalonego obrazu, partycji, woluminu i migawki. Pozostałe artefakty mogą wyglądać
+identycznie, a mimo to opisywać osobne zdarzenia, więc program ich nie scala.
+Wcześniejsze wpisy, ich identyfikatory i notatki pozostają bez zmian. Starsze wpisy bez
+jednoznacznego przypisania do źródła nie są używane do odrzucania nowych znalezisk.
+Jeśli powtórne trafienie pokazane na żywo nie utworzyło nowego wiersza, jego nowa
+notatka zostaje w **Szkicach notatek**, nie jest przypisywana automatycznie.
+Licznik w podsumowaniu obejmuje wyniki zaobserwowane podczas skanu, nie tylko dopisane wiersze.
 
 ### Rescan
 
