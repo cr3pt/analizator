@@ -189,6 +189,7 @@ class ScanProgressWindow(QDialog):
         self._history: deque[Scan] = deque(maxlen=MAX_SCANS)
         self._running: dict[int, Scan] = {}
         self._file_jobs: dict[int, BackgroundJob] = {}
+        self._select_new_on_show = False
         self._rendered: tuple[Scan, tuple[tuple[int, str], ...]] | None = None
         self._checklist_rendered: tuple[tuple, bool] | None = None
         self._checklist_layout: tuple[tuple[str, bool], ...] = ()
@@ -300,6 +301,17 @@ class ScanProgressWindow(QDialog):
                 job.show_current_files(True)
         if self.isVisible():
             self._sync(select_new=True)
+        else:
+            # Opening the hidden window should follow the job started since
+            # it was closed, not the previously selected (often same-title) scan.
+            self._select_new_on_show = True
+
+    def select_running(self, job: BackgroundJob | None) -> None:
+        if job is not None and job.running and (scan := self._running.get(id(job))) is not None:
+            row = next((i for i, item in enumerate(self._history) if item is scan), None)
+            if row is not None:
+                self.table.selectRow(row)
+                self.table.scrollToItem(self.table.item(row, 0))
 
     def end(self, job: BackgroundJob, status: str, summary: str = "") -> None:
         scan = self._running.pop(id(job), None)
@@ -340,7 +352,8 @@ class ScanProgressWindow(QDialog):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        self._sync()
+        self._sync(select_new=self._select_new_on_show)
+        self._select_new_on_show = False
         self._timer.start()
 
     def hideEvent(self, event: QHideEvent) -> None:

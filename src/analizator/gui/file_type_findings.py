@@ -15,7 +15,7 @@ KINDS = {
 COLUMNS = [
     ("severity", "Severity"), ("finding", "Finding"), ("path", "Path"),
     ("extension", "Actual extension"), ("detected", "Detected type"), ("looks_like", "Looks like"),
-    ("detail", "Detail"),
+    ("time", "Time"), ("detail", "Detail"),
 ]
 
 
@@ -28,7 +28,7 @@ class FileTypeFindings(FilterTable):
         super().__init__(COLUMNS, split_header=True)
         self.view.setColumnHidden(len(COLUMNS) - 1, True)
         self.view.horizontalHeader().setStretchLastSection(False)
-        for column, width in enumerate((90, 300, 385, 110, 150, 125)):
+        for column, width in enumerate((90, 260, 305, 110, 125, 125, 225)):
             self.view.setColumnWidth(column, width)
         description = QLabel(tr("These findings flag discrepancies, not a verdict about the file or an engine's coverage."))
         description.setTextFormat(Qt.TextFormat.PlainText)

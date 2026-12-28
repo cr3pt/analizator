@@ -13,6 +13,7 @@ from analizator.gui.file_tabs import ERRORS
 from analizator.gui.i18n import tr
 from analizator.gui.open_task import OpenCancelled, run_open
 from analizator.gui.tables import RAW_CELL, FilterTable
+from analizator.gui.time_window import finding_time
 from analizator.vm.archive_scope import named_archive
 
 if TYPE_CHECKING:
@@ -197,6 +198,9 @@ class FindingMenus:
         path = clicked_row.get("_source_path", clicked_row.get("path", ""))
         source_actions.add(menu, "Copy path", lambda: QApplication.clipboard().setText(path))
         source_actions.add(menu, "Copy cell", lambda: QApplication.clipboard().setText(cell))
+        if table.model.columns[clicked.column()][0] == "time" and (stamp := finding_time(clicked_row)) is not None:
+            source_actions.add(menu, "Narrow time to this file",
+                               partial(self.win.ct.narrow_to_time, stamp))
         menu.addSeparator()
         # Destructive-to-workflow or source-reading actions apply to the clicked row only.
         # Bulk selection is used by Explain, never to export or open other files.
