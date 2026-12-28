@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from analizator.case_index import stamp
 from analizator.commands_fs import printable
-from analizator.gui import case_credentials
+from analizator.gui import case_credentials, scan_scope
 from analizator.gui import wizard_plan as wp
 from analizator.gui.case_tabs import COMMON_ZONES
 from analizator.gui.casedata import CaseView
@@ -33,6 +33,7 @@ from analizator.gui.model import Session, partition_label
 from analizator.gui.open_task import run_open
 from analizator.gui.rules_model import installed_scan_defaults
 from analizator.gui.scan_dialog import ScanDialog
+from analizator.gui.scan_options import ScanOptions
 from analizator.gui.wizard_pages import ERRORS, CasePage, Page, SourcePage, UnlockPage, plain
 from analizator.rules.installed import KEYWORD
 
@@ -158,6 +159,7 @@ class PartitionPage(Page):
     def check(self) -> None:
         p = self.plan
         p.volume = self.volume.value()
+        p.detector_scope = None
         if p.source == "device":
             p.auto_partition, p.partition = True, None
             return
@@ -215,6 +217,7 @@ class PartitionPage(Page):
         except ERRORS as exc:
             self.plan.locked = str(exc) if is_locked_error(str(exc)) else ""
             raise ValueError(self._hint(exc)) from exc
+        p.detector_scope = getattr(session, "_scan_scope", None)
         self.release()
         self.plan.locked = ""
         self.info.setText(f"File system: {fs_type}")
@@ -329,6 +332,20 @@ class OptionsPage(Page):
                  if value]
         detectors = tr("Disabled: {detectors}").format(detectors=off) if off else tr("All detectors.")
         self.chosen.setText("\n".join([detectors, *extra]))
+
+    def validatePage(self) -> bool:  # noqa: N802 - Qt naming
+        if not super().validatePage():
+            return False
+        p = self.plan
+        if p.scan:
+            options = ScanOptions(tuple(p.disabled), p.hashdb, p.yara, p.clamav, p.preliminary)
+            reviewed = scan_scope.review(self, p.detector_scope, options)
+            if reviewed is None:
+                return False
+            if reviewed.disabled != options.disabled:
+                p.disabled = list(reviewed.disabled)
+                self._show_scan_options()
+        return True
 
     def check(self) -> None:
         p = self.plan

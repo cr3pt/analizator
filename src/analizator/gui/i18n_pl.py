@@ -3,6 +3,16 @@
 from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
+    "Detectors from another system": "Etapy przeznaczone dla innego systemu",
+    "Selected volume: {platform} · {filesystem}": "Wybrany wolumin: {platform} · {filesystem}",
+    "system not identified": "nie rozpoznano systemu",
+    "The following stages usually do not apply to this volume. Run them anyway?":
+        "Poniższe etapy zwykle nie dotyczą tego woluminu. Czy mimo to je wykonać?",
+    "Skipping these stages would leave nothing to scan.": "Po pominięciu tych etapów nie zostałoby nic do skanowania.",
+    "Yes, scan anyway": "Tak, skanuj mimo to",
+    "No, skip listed stages": "Nie, pomiń wymienione etapy",
+    "Back to scan settings": "Wróć do ustawień",
+    "Checking the selected volume": "Sprawdzanie wybranego woluminu",
     "Restored options from the unfinished scan. Changing them may start a new scan.":
         "Przywrócono ustawienia przerwanego skanu. Ich zmiana może rozpocząć nowy skan.",
     "Interrupted scans…": "Przerwane skany…",
@@ -421,6 +431,11 @@ PL: dict[str, str] = {
     "Info": "Informacja", "Other": "Inne",
     # menus and toolbar
     "Rescan": "Rescan",
+    "Supplementary scan": "Skanowanie uzupełniające",
+    "Supplementary scans": "Uzupełnienie skanów",
+    "Run a supplementary scan of the unselected stages?": "Czy wykonać skanowanie uzupełniające o niezaznaczone etapy?",
+    "Only these detectors will run:": "Uruchomią się tylko te detektory:",
+    "Yes": "Tak", "No": "Nie",
     "Rescan memory dump...": "Skanuj zrzut pamięci od początku...",
     "RESCAN_CONFIRM": "Rozpocząć skan od początku dla {path}? Program wyzeruje postęp dla tych ustawień. "
                       "Poprzednie wyniki pozostaną w sprawie i mogą się powtórzyć.",

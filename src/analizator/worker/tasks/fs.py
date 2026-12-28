@@ -44,7 +44,7 @@ _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
          "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed",
-         "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume", "archive_pdf", "file_identity"}
+         "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume", "archive_pdf", "file_identity", "scan_layout"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -62,6 +62,8 @@ def validate(params: Any) -> dict[str, Any]:
          "key_id": None, "shadow": None, "progress": False, "include_ads": False, "include_xattrs": False, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
+    if "scan_layout" in p and (p["op"] != "probe" or p["scan_layout"] is not True):
+        raise TaskParamsError("scan layout is available only in the probe")
     if p["op"] == "tcc_candidates" and (p["path"] != "/" or p["recursive"] is not True):
         raise TaskParamsError("TCC discovery always uses the volume root")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
@@ -479,6 +481,10 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         next(children(fs, "/"), None)
         if getattr(fs, "errors", None):
             raise OSError(fs.errors[0])
+        if p.get("scan_layout"):
+            from analizator.scan_scope import detect
+
+            ch.artifact(Artifact(META_MODULE, "scan_layout", "/", None, {"platform": detect(fs)}))
         return
     if p["op"] == "browse":
         entries_here = list(children(fs, p["path"]))

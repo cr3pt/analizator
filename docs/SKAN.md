@@ -42,6 +42,21 @@ Podczas otwierania partycji można anulować operację. Czasy etapów trafiają 
 odczytującego obraz, w tym ponowne odczyty. Dla E01 obejmuje dane skompresowane,
 więc jego wartość może się różnić od rozmiaru odczytanych danych logicznych.
 
+## Etapy przeznaczone dla innego systemu
+
+Przed skanem Analizator sprawdza typ systemu plików i kilka charakterystycznych
+ścieżek na **wybranym woluminie**. To wskazówka, nie dowód systemu operacyjnego.
+Sam NTFS nie wystarcza do rozpoznania Windows, a sam APFS nie oznacza macOS.
+Gdy systemu nie rozpoznano lub znaleziono ślady kilku systemów, program nie
+proponuje pomijania etapów na podstawie systemu operacyjnego. Nadal może
+wskazać etapy zależne od konkretnego systemu plików, np. MFT na APFS.
+
+Okno wymienia każdy zaznaczony niepasujący etap i jego przeznaczenie.
+**Tak, skanuj mimo to** zachowuje wybór, **Nie, pomiń wymienione etapy**
+pomija tylko pozycje z listy, a **Wróć do ustawień** nie rozpoczyna skanu.
+YARA, ClamAV, NSRL i inne etapy niezależne od platformy pozostają bez zmian.
+Wznowienie z identycznymi ustawieniami nie wymaga ponownego potwierdzenia.
+
 ## Czas etapów skanu
 
 [Opis każdego etapu i liczników w oknie Postęp](ETAPY-SKANU.md).
@@ -55,6 +70,17 @@ Podsumowanie dotyczy jednej próby, również przy wznowieniu. Etapy już zapisa
 w poprzedniej próbie są oznaczone jako **Z punktu wznowienia**, bez przypisywania im
 zerowej długości. W starszych skanach i w próbach bez ukończonego wpisu audytu
 nie ma zapisanego podsumowania czasów.
+
+## Uzupełnienie skanu
+
+Jeśli pełny skan lub skan wstępny zakończy się bez błędów, a niektóre
+detektory były wyłączone, Analizator zapyta, czy chcesz je uruchomić.
+Okno wymienia brakujące etapy. Po wybraniu **Tak** wystartują tylko te
+detektory, bez ponownego haszowania ani ponawiania YARA i ClamAV. Wyniki
+pierwszego skanu pozostają w sprawie. Okno nie pojawia się po przerwaniu
+skanu, przy wynikach częściowych, po zmianie nośnika ani po samym
+uzupełnieniu. Jeżeli uzupełnienie zostanie przerwane, można wznowić je z
+zachowanymi ustawieniami na tym samym woluminie.
 
 ## Gdy ClamAV nie jest gotowy
 

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from analizator.gui.case_vault import check_output, prepare_new_case
 from analizator.gui.i18n import tr
+from analizator.gui.scan_options import ScanOptions
 from analizator.gui.wizard_plan import MEMORY, Plan
 
 if TYPE_CHECKING:
@@ -82,6 +83,14 @@ def _execute(win: MainWindow, plan: Plan, expected: tuple[int, int] | None = Non
     if not _select_partition(win, plan):
         return False
     if plan.scan:  # in the background; the timeline needs its artifacts, so it follows the scan
+        if plan.source == "device":
+            # The acquired filesystem was not available on the wizard's settings page.
+            approved = win.acquired_scan_options(ScanOptions(tuple(plan.disabled), plan.hashdb, plan.yara,
+                                                             plan.clamav, plan.preliminary))
+            if approved is None:
+                return False
+            plan.disabled, plan.hashdb, plan.yara = list(approved.disabled), approved.hashdb, approved.yara
+            plan.clamav, plan.preliminary = approved.clamav, approved.preliminary
         case, session, target = win.case, win.session, win.target()
 
         def complete(code: int) -> None:

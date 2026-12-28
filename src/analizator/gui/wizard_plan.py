@@ -19,8 +19,10 @@ from analizator.gui.case_key_file import CaseKeyFile
 from analizator.gui.case_vault import VaultMount
 from analizator.gui.i18n import tr
 from analizator.imageio import check_not_archive, check_not_logical, sniff
+from analizator.scan_scope import Scope
 
 SOURCES = ("case", "image", "device")  # evidence already in the case | image file | device to acquire
+
 MEMORY = "memory"  # Plan.source when the evidence picked is a memory dump (T-059h): no disk steps
 ENCRYPTED = "encrypted-dmg"
 FORMAT_NAMES = {
@@ -185,6 +187,7 @@ class Plan:
     partition: int | None = None
     auto_partition: bool = True  # largest partition, chosen after the image is read
     volume: int = 0
+    detector_scope: Scope | None = None
     tz: str | None = None
     scan: bool = True
     disabled: list[str] = field(default_factory=list)
