@@ -90,3 +90,27 @@ class FastScanTests(unittest.TestCase):
         clock.return_value = 100
         eta.feed(dict(phase="step", step=0, files=500, bytes=0))
         self.assertEqual(eta.remaining(), 101)
+
+
+
+def test_serial_worker_starts_detectors_without_a_full_precount(monkeypatch):
+    from analizator.contracts.types import Partition
+    from analizator.fsbackend import WorkerFs
+    from analizator.worker.tasks.fs import validate
+
+    fs = WorkerFs(None, Partition(0, 0, 1 << 20, "none", ""))
+
+    def worker(_fs, params, **kwargs):
+        p = validate({"size": 1 << 20, "progress": True, **params})
+        assert p["scan_no_precount"] is True
+        return []
+
+    monkeypatch.setattr(WorkerFs, "_run", worker)
+    assert fs.scan(["yara"], lambda _: None) == []
+
+
+def test_disk_eta_does_not_invent_an_end_time_when_there_is_no_count():
+    eta = ScanEta(clock=lambda: 10.0)
+    eta.feed({"phase": "plan", "steps": ["signatures"], "files": 0, "bytes": 0, "seconds": 0})
+    eta.feed({"phase": "step", "step": 0, "files": 321, "bytes": 1000})
+    assert eta.status() == "signatures · 321 entries"

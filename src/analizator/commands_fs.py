@@ -631,7 +631,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                           clam[0] if clam and "clamav" in items else None,
                                           on_progress=report(0), cursor=mark, **options))
 
-                from analizator.parallel_scan_groups import divide
+                from analizator.parallel_scan_groups import detector_units
 
                 choose_plan = getattr(fs, "detector_plan", None)
                 choose_groups = getattr(fs, "group_plan", None)
@@ -651,15 +651,21 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                     and not streaming and not cursor else None)
                 if signature_config is not None:
                     prefix = prefix[1:]
-                    units = divide(prefix, len(prefix)) if prefix else []
+                    units = detector_units(prefix)
                     first = choose_mixed(len(units), ["signatures"]) if choose_mixed and units else {}
                     if first:
                         prefix = []
                         n = first["signatures"].workers
                         line.show(f"SIGNATURES: priority scan with {n} workers", force=True)
                         options = {"file_resume": file_resume} if file_resume is not None else {}
+                        plan_tail = getattr(fs, "deferred_tail_plans", None)
+                        deferred = plan_tail(first, tail) if tail and plan_tail else {}
+                        if deferred:
+                            options["deferred"] = deferred
+                            tail = [name for name in tail if name not in deferred]
                         fs.scan_mixed(units, first, accept_parallel, begin_group, errors.extend,
-                                      None, None, priority, **options, **observer)
+                                      rules[0] if "yara" in deferred and rules else None,
+                                      clam[0] if "clamav" in deferred and clam else None, priority, **options, **observer)
                     else:
                         progress = begin_group()
                         line.show(f"SIGNATURES: priority scan with {signature_config.workers} workers", force=True)
@@ -681,23 +687,22 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         if not tail:
                             return
                 mixed = {}
-                units = len(divide(prefix, len(prefix))) if prefix else 0
+                units = detector_units(prefix)
                 if choose_mixed and tail and not streaming and not cursor:
-                    mixed = choose_mixed(units, tail) if units >= 2 else {}
+                    mixed = choose_mixed(len(units), tail) if len(units) >= 2 else {}
                     yara_rules = rules[0] if rules else None
                     clam_config = clam[0] if clam else None
                     if mixed:
-                        mixed_groups = divide(prefix, len(prefix))
                         names = " and ".join(name.upper() if name == "yara" else "ClamAV" for name in tail)
                         line.show(f"scanning structural detectors and {names} together", force=True)
                         options = {"file_resume": file_resume} if file_resume is not None else {}
-                        fs.scan_mixed(mixed_groups, mixed, accept_parallel, begin_group, errors.extend,
+                        fs.scan_mixed(units, mixed, accept_parallel, begin_group, errors.extend,
                                       yara_rules, clam_config, priority, **options, **observer)
                         return
                     mixed = choose_mixed(0, tail)
                 configs = {name: choose_plan(name) for name in tail} if choose_plan and not streaming else {}
                 group_config = choose_groups() if choose_groups and len(prefix) > 1 and not streaming and not cursor else None
-                lanes = divide(prefix, len(prefix)) if group_config else []
+                lanes = units if group_config else []
                 parallel_prefix = group_config is not None and len(lanes) > 1
                 if not mixed and not any(configs.values()) and not parallel_prefix:
                     serial(prefix + tail, cursor)

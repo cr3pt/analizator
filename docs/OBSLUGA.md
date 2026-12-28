@@ -741,8 +741,10 @@ Niezależne detektory strukturalne trafiają do kolejki w ustalonej
 kolejności. Po zwolnieniu miejsca scheduler uruchamia kolejny etap, jeśli
 mieści się on w budżecie CPU i RAM-u; nie czeka na zakończenie statycznie
 przydzielonej grupy. Detektor, który korzysta z całego woluminu, nadal
-widzi go w całości. Detektory nie zliczają plików
-osobno na potrzeby paska postępu. Wyniki i punkty wznowienia są zapisywane
+widzi go w całości. Sąsiednie etapy NTFS korzystające z mapy ścieżek
+MFT zachowują jeden wspólny odczyt tej mapy. Przy zwykłym skanie dysku
+nie ma osobnego zliczania plików tylko na potrzeby paska postępu.
+Bez znanej liczby plików interfejs pokazuje postęp bez szacowanego końca. Wyniki i punkty wznowienia są zapisywane
 w dotychczasowej kolejności. Bufor wyników i liczba uruchomionych etapów
 wyprzedzających zapis są ograniczone. Tryb wznowienia z zapisanego kursora
 sygnatur oraz awaryjny odczyt po wyczerpaniu pamięci zachowują ścieżkę seryjną.
@@ -754,8 +756,11 @@ liczone łącznie z procesem odczytującym drzewo plików (np. 14 z 17 przy
 Gdy pula sygnatur zakończy pracę, jej miejsca stają się dostępne dla
 oczekujących detektorów w ramach wspólnego budżetu. Jeśli pamięci nie
 wystarcza na wspólną grupę, najpierw pracuje największa pula sygnatur, jaka
-mieści się w budżecie, albo jeden proces. YARA i ClamAV podlegają osobnemu
-planowi, z uwzględnieniem kosztu silnika w każdym procesie. Podział nie
+mieści się w budżecie, albo jeden proces. YARA i ClamAV mogą
+korzystać z tej samej kolejki i ruszyć, gdy dojdzie ich kolej i są wolne
+procesy oraz pamięć, bez czekania na zakończenie wszystkich
+detektorów strukturalnych. Jeżeli w budżecie nie mieści się nawet
+najmniejsza pula kolejnego silnika, dostaje osobny plan po tej grupie. Podział nie
 oznacza rezerwacji 80% RAM-u dla samych sygnatur.
 
 Na systemach z odczytem pozycyjnym (`pread`) niezależne żądania do zwykłego

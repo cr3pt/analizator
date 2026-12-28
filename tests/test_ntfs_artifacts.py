@@ -282,3 +282,38 @@ def test_full_reference_and_reused_index_entry():
     entry = {"mft_record": 24, "mft_sequence": 1}
     assert ntfs_indexes._locate(paths, entry) == "/$OrphanFiles/record-24"
     assert entry["record_reused"] is True
+
+
+def test_scheduled_ntfs_stages_reuse_mft_records_without_changing_results():
+    from analizator.parallel_scan_groups import detector_units
+    from analizator.worker.tasks.fs_scan import scan_artifacts
+
+    filename = nb.fn("note.txt", 24, (T0,) * 4)
+    mft = mft_image()
+    files = {"/$MFT": mft, "/$MFTMirr": mft[:4096],
+             ntfs_usn.PATH: nb.usn_v2(100, T0, "note.txt", 0x100, 25, 24 | (1 << 48)),
+             "/$LogFile": nb.logfile([(500, 0x0E, 0x0F, nb.index_entry(25 | (1 << 48), filename))])}
+
+    class MeasuredFs(FakeFs):
+        mft_bytes = 0
+
+        def read(self, path, offset, size):
+            data = super().read(path, offset, size)
+            if path == "/$MFT":
+                self.mft_bytes += len(data)
+            return data
+
+    dets = ["mft", "usnjrnl", "logfile"]
+    errors, separate = [], []
+    reads = []
+    for name in dets:
+        fs = MeasuredFs(files)
+        separate.extend(scan_artifacts(fs, {"detectors": [name]}, errors))
+        reads.append(fs.mft_bytes)
+    assert errors == []
+    shared = MeasuredFs(files)
+    [unit] = detector_units(dets)
+    assert list(scan_artifacts(shared, {"detectors": unit}, errors)) == separate
+    assert errors == []
+    assert all(n >= len(mft) for n in reads)
+    assert shared.mft_bytes == reads[0]

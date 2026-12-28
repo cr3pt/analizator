@@ -169,20 +169,19 @@ def run(groups: Sequence[Group | ElasticGroup], sink: ArtifactSink, begin: Calla
             control.cancel()
 
 
-def divide(detectors: list[str], workers: int) -> list[list[str]]:
-    """Contiguous groups retain the sequential engine order, including shell/cron pairing."""
+_MFT_CONTEXT = frozenset({"mft", "usnjrnl", "logfile", "ntfsindex"})
+
+
+def detector_units(detectors: list[str]) -> list[list[str]]:
+    """Preserve checkpoint order and keep consecutive users of one MFT path map together."""
     from analizator.worker.tasks.fs_scan import scan_steps
 
-    units = [[name, "cron"] if name == "shellhistory" and "cron" in detectors else [name]
-             for name in dict.fromkeys(scan_steps(detectors))]
-    count = min(max(1, workers), len(units))
-    if not count:
-        return []
-    width, extra = divmod(len(units), count)
-    groups = []
-    offset = 0
-    for i in range(count):
-        size = width + (i < extra)
-        groups.append([name for unit in units[offset:offset + size] for name in unit])
-        offset += size
-    return groups
+    units: list[list[str]] = []
+    for name in dict.fromkeys(scan_steps(detectors)):
+        if name in _MFT_CONTEXT and units and units[-1][0] in _MFT_CONTEXT:
+            units[-1].append(name)
+        elif name == "shellhistory" and "cron" in detectors:
+            units.append([name, "cron"])
+        else:
+            units.append([name])
+    return units
