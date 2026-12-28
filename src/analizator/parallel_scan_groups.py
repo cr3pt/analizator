@@ -1,7 +1,7 @@
 """Consume independent isolated detector groups in stable checkpoint order."""
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
-from queue import Empty, Full, Queue
+from concurrent.futures import Future, ThreadPoolExecutor
+from queue import Empty, Full, Queue, SimpleQueue
 from threading import Lock
 from typing import Any
 
@@ -11,6 +11,7 @@ from analizator.worker.open_progress import OpenProgress, current_progress
 ArtifactSink = Callable[[Artifact], None]
 ProgressSink = Callable[[dict[str, Any]], None]
 Group = Callable[[ArtifactSink, ProgressSink], list[str]]
+Resources = tuple[int, int]  # process slots, reserved bytes
 QUEUE_LIMIT = 4
 QUEUE_WARNING_POLLS = 10
 
@@ -18,10 +19,19 @@ QUEUE_WARNING_POLLS = 10
 def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], ProgressSink],
         on_result: Callable[[list[str]], None], *, observe: Callable[[int, dict[str, Any]], None] | None = None,
         preview: Callable[[Artifact], Artifact | None] | None = None, preview_groups: int | None = None,
-        preview_from: int = 0) -> None:
+        preview_from: int = 0, capacity: Resources | None = None,
+        costs: Sequence[Resources] | None = None) -> None:
     """Finish output in scan order; cancel siblings on error; leave case writes with the caller."""
     if len(groups) < 2:
         raise ValueError("parallel scan requires at least two groups")
+    slots, memory = capacity or (len(groups), 0)
+    weights = tuple(costs) if costs is not None else ((1, 0),) * len(groups)
+    if len(weights) != len(groups) or any(not 1 <= cores <= slots or not 0 <= size <= memory
+                                          for cores, size in weights):
+        raise ValueError("detector job exceeds the scan budget")
+    # Limit unpublished later jobs as well as running processes. Ordered commit
+    # must not turn a slow first job into unbounded buffered results.
+    lookahead = min(len(groups), 2 * slots)
     control = OpenProgress(parent=current_progress())
     channels = [Queue[tuple[str, Any]](maxsize=QUEUE_LIMIT) for _ in groups]
 
@@ -29,7 +39,7 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
     plans: dict[int, dict[str, Any]] = {}
     progress_lock = Lock()
 
-    def produce(index: int, task: Group, channel: Queue[tuple[str, Any]]) -> None:
+    def produce(index: int, task: Group, channel: Queue[tuple[str, Any]]) -> list[str]:
         def emit(kind: str, data: Any) -> None:
             waits = 0
             try:
@@ -68,17 +78,40 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
             emit("artifact", a)
 
         with control.track():
-            warnings = task(artifact, update)
-        emit("finished", warnings)
+            if control.cancelled():
+                raise RuntimeError("detector group cancelled")
+            return task(artifact, update)
 
-    with ThreadPoolExecutor(max_workers=len(groups), thread_name_prefix="disk-detector") as pool:
-        futures = [pool.submit(produce, i, task, channels[i]) for i, task in enumerate(groups)]
+    with ThreadPoolExecutor(max_workers=min(slots, len(groups)), thread_name_prefix="disk-detector") as pool:
+        futures: dict[int, Future[list[str]]] = {}
+        finished: SimpleQueue[int] = SimpleQueue()
+        next_job = used_slots = used_memory = 0
+
+        def schedule(draining: int) -> None:
+            nonlocal next_job, used_slots, used_memory
+            while not finished.empty():
+                index = finished.get_nowait()
+                futures[index].result()  # a later failure stops all workers immediately
+                cores, size = weights[index]
+                used_slots -= cores
+                used_memory -= size
+            while next_job < min(len(groups), draining + lookahead):
+                cores, size = weights[next_job]
+                if used_slots + cores > slots or used_memory + size > memory:
+                    break  # reserve the next stage's priority; do not jump ahead
+                i = next_job
+                future = pool.submit(produce, i, groups[i], channels[i])
+                futures[i] = future
+                future.add_done_callback(lambda _done, index=i: finished.put(index))
+                next_job += 1
+                used_slots += cores
+                used_memory += size
+
         try:
-            for i, (channel, future) in enumerate(zip(channels, futures, strict=True)):
+            for i, channel in enumerate(channels):
                 progress = begin()
-                while True:
-                    if control.cancelled():
-                        raise RuntimeError("detector groups cancelled")
+                while not control.cancelled():
+                    schedule(i)
                     with progress_lock:
                         plan = plans.pop(i, None)
                         latest = pending.pop(i, None)
@@ -89,23 +122,22 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
                     try:
                         kind, payload = channel.get(timeout=0.05)
                     except Empty:
-                        # A failure in a later lane must not wait behind ordered results.
-                        for sibling in futures:
-                            if sibling.done() and sibling.exception() is not None:
-                                sibling.result()
-                        if future.done():
-                            future.result()
-                            if channel.empty():
-                                raise ValueError("detector group ended without a final result") from None
-                        continue
+                        future = futures.get(i)
+                        if future is None or not future.done() or not channel.empty():
+                            continue
+                        # The producer may have published progress between the
+                        # last snapshot above and its completion. Drain it too.
+                        with progress_lock:
+                            if i in plans or i in pending:
+                                continue
+                        on_result(future.result())
+                        break
                     if kind == "artifact":
                         sink(payload)
-                    elif kind == "progress":
-                        progress(payload)
                     else:
-                        future.result()
-                        on_result(payload)
-                        break
+                        progress(payload)
+                else:
+                    raise RuntimeError("detector groups cancelled")
         finally:
             control.cancel()
 

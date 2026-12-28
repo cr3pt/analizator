@@ -558,7 +558,7 @@ class WorkerFs:
         from analizator.parallel_scan_groups import run
         from analizator.worker.tasks.fs_scan import scan_steps
 
-        if not 2 <= len(groups) <= config.workers:
+        if len(groups) < 2 or config.workers < 2:
             raise ValueError("parallel detector groups exceed the worker budget")
         limits = replace(self._limits, memory_bytes=config.lane_bytes)
         read_lock = read_lock if read_lock is not None else Lock()
@@ -575,8 +575,9 @@ class WorkerFs:
 
             return execute
 
-        event("detector_groups", workers=len(groups), lane_bytes=config.lane_bytes)
-        run([task(lane, names) for lane, names in zip(lanes, groups, strict=True)], sink, begin, on_result, observe=observe, preview=preview)
+        event("detector_groups", workers=min(config.workers, len(groups)), lane_bytes=config.lane_bytes)
+        run([task(lane, names) for lane, names in zip(lanes, groups, strict=True)], sink, begin, on_result,
+            observe=observe, preview=preview, capacity=(config.workers, 0))
         self.fs_type, self.bitlocker = lanes[-1].fs_type, lanes[-1].bitlocker
 
     def scan_mixed(self, groups: list[list[str]], configs: dict[str, Plan], sink: ArtifactSink,
@@ -585,6 +586,7 @@ class WorkerFs:
                    observe: Callable[[int, dict[str, Any]], None] | None = None,
                     preview: Callable[[Artifact], Artifact | None] | None = None,
                    file_resume: dict[str, Any] | None = None) -> None:
+        from analizator.parallel_digests import LANE_RESERVE, STRUCTURAL_RESERVE
         from analizator.parallel_scan_groups import run
         from analizator.scan_priority import stage
         from analizator.worker.tasks.fs_scan import scan_steps
@@ -618,8 +620,17 @@ class WorkerFs:
         tasks = [engine(name, fs) for name, fs in front]
         tasks += [structural(names, fs) for names, fs in zip(groups, group_lanes, strict=True)]
         tasks += [engine(name, fs) for name, fs in tail]
+        def cost(name: str, workers: int) -> tuple[int, int]:
+            extra = {"groups": STRUCTURAL_RESERVE, "clamav": 1 << 30}.get(name, 0)
+            return workers, workers * (configs[name].lane_bytes + LANE_RESERVE + extra)
+
+        costs = [cost(name, configs[name].workers) for name, _ in front]
+        costs += [cost("groups", 1) for _ in groups]
+        costs += [cost(name, configs[name].workers) for name, _ in tail]
+        budget = [cost(name, config.workers) for name, config in configs.items()]
+        capacity = sum(slots for slots, _ in budget), sum(size for _, size in budget)
         run(tasks, sink, begin, on_result, observe=observe, preview=preview,
-            preview_groups=len(front) + len(groups), preview_from=len(front))
+            preview_groups=len(front) + len(groups), preview_from=len(front), capacity=capacity, costs=costs)
         fs = tail[-1][1] if tail else group_lanes[-1] if group_lanes else front[-1][1]
         self.fs_type, self.bitlocker = fs.fs_type, fs.bitlocker
 

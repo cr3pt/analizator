@@ -293,19 +293,12 @@ def test_cli_runs_signatures_before_releasing_slots_to_tail(tmp_path, monkeypatc
     seen = []
 
     def scan_first(_fs, groups, config, sink, begin, on_result, yara, clam, priority, **options):
-        assert groups == [["mft"]]
+        assert groups == [["mft"], ["logfile"]]
         assert not yara and not clam and priority is None and not options
         assert {k: v.workers for k, v in config.items()} == {"signatures": 14, "groups": 1}
-        for name in ("signatures", "mft"):
+        for name in ("signatures", "mft", "logfile"):
             begin()({"phase": "complete", "name": name, "warnings": []})
             seen.append(name)
-
-    def scan_remaining(_fs, detectors, sink, *_, on_progress=None, **options):
-        assert detectors == ["logfile"]
-        assert seen == ["signatures", "mft"]
-        on_progress({"phase": "complete", "name": "logfile", "warnings": []})
-        seen.append("logfile")
-        return []
 
     def scan_yara(_fs, detector, config, sink, rules, clam, progress, priority, **_):
         from analizator.detect.yara_scan import Coverage
@@ -326,7 +319,6 @@ def test_cli_runs_signatures_before_releasing_slots_to_tail(tmp_path, monkeypatc
     monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [
         ("detect.signature", "signatures"), ("windows.mft", "mft"), ("windows.logfile", "logfile"),
     ])
-    monkeypatch.setattr(WorkerFs, "scan", scan_remaining)
     monkeypatch.setattr(WorkerFs, "scan_mixed", scan_first)
     monkeypatch.setattr(WorkerFs, "scan_parallel", scan_yara)
     monkeypatch.setattr(WorkerFs, "mixed_plan", mixed_plan)

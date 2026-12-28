@@ -643,8 +643,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     return report(0)
 
                 choose_mixed = getattr(fs, "mixed_plan", None)
-                # Reserve the main pool for headers. Start a bounded prefix of
-                # independent jobs alongside it, then plan the rest with the freed slots.
+                # Reserve the main pool for headers. While it runs, start the next
+                # structural stages in the slots they can actually use.
                 signature_config = (choose_plan("signatures") if choose_plan and prefix[:1] == ["signatures"]
                                     and not streaming and not cursor else None)
                 if signature_config is not None:
@@ -652,13 +652,11 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     units = divide(prefix, len(prefix)) if prefix else []
                     first = choose_mixed(len(units), ["signatures"]) if choose_mixed and units else {}
                     if first:
-                        early = units[:first["groups"].workers]
-                        scheduled = {name for unit in early for name in unit}
-                        prefix = [name for name in prefix if name not in scheduled]
+                        prefix = []
                         n = first["signatures"].workers
                         line.show(f"SIGNATURES: priority scan with {n} workers", force=True)
                         options = {"file_resume": file_resume} if file_resume is not None else {}
-                        fs.scan_mixed(early, first, accept_parallel, begin_group, errors.extend,
+                        fs.scan_mixed(units, first, accept_parallel, begin_group, errors.extend,
                                       None, None, priority, **options, **observer)
                     else:
                         progress = begin_group()
@@ -675,7 +673,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     yara_rules = rules[0] if rules else None
                     clam_config = clam[0] if clam else None
                     if mixed:
-                        mixed_groups = divide(prefix, mixed["groups"].workers)
+                        mixed_groups = divide(prefix, len(prefix))
                         names = " and ".join(name.upper() if name == "yara" else "ClamAV" for name in tail)
                         line.show(f"scanning structural detectors and {names} together", force=True)
                         options = {"file_resume": file_resume} if file_resume is not None else {}
@@ -685,14 +683,14 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     mixed = choose_mixed(0, tail)
                 configs = {name: choose_plan(name) for name in tail} if choose_plan and not streaming else {}
                 group_config = choose_groups() if choose_groups and len(prefix) > 1 and not streaming and not cursor else None
-                lanes = divide(prefix, group_config.workers) if group_config else []
+                lanes = divide(prefix, len(prefix)) if group_config else []
                 parallel_prefix = group_config is not None and len(lanes) > 1
                 if not mixed and not any(configs.values()) and not parallel_prefix:
                     serial(dets, cursor)
                     return
 
                 if group_config is not None and parallel_prefix:
-                    line.show(f"scanning independent detectors with {len(lanes)} workers", force=True)
+                    line.show(f"scanning independent detectors with {min(len(lanes), group_config.workers)} workers", force=True)
 
                     options = {"file_resume": file_resume} if file_resume is not None else {}
                     fs.scan_groups(lanes, group_config, accept_parallel, begin_group, errors.extend, priority,
