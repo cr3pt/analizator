@@ -100,6 +100,7 @@ def test_wizard_back_preserves_settings_and_no_changes_only_wrong_stages(qtbot, 
     page = wizard.pages[4]
     wizard.plan.image = "/disk.E01"
     wizard.plan.detector_scope = Scope("windows", "ntfs")
+    page._apply_profile()  # Apply the profile first, then simulate an explicit cross-platform selection.
     wizard.plan.disabled = list(options("macho", "evtx", "signatures").disabled)
     before = wizard.plan.disabled.copy()
     page.full.setChecked(True)

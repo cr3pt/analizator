@@ -67,3 +67,34 @@ def mismatches(scope: Scope, selected: Iterable[str]) -> list[tuple[str, str]]:
     if scope.platform == WINDOWS:
         flags.add("unix")
     return [(name, family) for name in selected for family in _NAMES if family in flags and name in _NAMES[family]]
+
+
+GROUP_LABELS = {
+    "common": "General analysis",
+    "windows": "Windows",
+    "macos": "Apple (macOS)",
+    "linux": "Linux",
+    "unix": "Shared by Linux and macOS",
+    "filesystems": "File system metadata",
+    "apps": "Applications",
+}
+_APPS = frozenset({"browsers", "webstorage", "mail", "mysql"})
+
+
+def detector_group(name: str) -> str:
+    """Group each scheduled stage once; platform eligibility is a separate concern."""
+    name = name.removesuffix("_unrecognized").removesuffix("_recognized")
+    if name in _APPS:
+        return "apps"
+    if name in _NAMES["ntfs"] or name in _NAMES["apfs"]:
+        return "filesystems"
+    if name == "evtx_rules":
+        return "windows"
+    for family in ("windows", "macos", "linux", "unix"):
+        if name in _NAMES[family]:
+            return family
+    return "common"
+
+
+def outside_profile(scope: Scope | None, names: Iterable[str]) -> frozenset[str]:
+    return frozenset(name for name, _ in mismatches(scope, names)) if scope else frozenset()

@@ -111,6 +111,7 @@ from analizator.imageio import sniff
 from analizator.interrupted_scan import remember as remember_interrupted
 from analizator.isolated import media_digests
 from analizator.live_review import Review, list_reviews, save_review
+from analizator.scan_scope import Scope
 
 ARTIFACT_COLUMNS = [("id", "ID"), ("severity", "Severity"), ("module", "Module"), ("kind", "Kind"),
                     ("evtx_record_status", "EVTX record status"), ("path", "Path"), ("time", "Time"),
@@ -1062,7 +1063,7 @@ class MainWindow(QMainWindow):
         elif not self.evidence.count():
             self.memory.rescan()
 
-    def _scan_layout(self):
+    def _scan_layout(self) -> Scope | None:
         session = self.files.session
         probe = getattr(session, "scan_scope", None)
         if probe is None or session is not getattr(self, "session", session):
@@ -1076,13 +1077,13 @@ class MainWindow(QMainWindow):
             return None
 
     def _review_scan_settings(self, dlg: ScanDialog, *, resume: ScanOptions | None = None,
-                              accepted: bool = False) -> ScanOptions | None:
+                              accepted: bool = False, scope_loaded: bool = False,
+                              scope: Scope | None = None) -> ScanOptions | None:
         from analizator.gui import scan_scope
 
         # Do not let a modal dialog or a probe silently change the target of an approved scan.
         case, target, session = self.case, self.target(), self.files.session
-        scope = None
-        probed = False
+        probed = scope_loaded
         while accepted or dlg.exec():
             accepted = False
             options = dlg.current_options()
@@ -1110,9 +1111,17 @@ class MainWindow(QMainWindow):
     def acquired_scan_options(self, options: ScanOptions) -> ScanOptions | None:
         dlg = ScanDialog(self, self.image or "")
         try:
+            case, target, session = self.case, self.target(), self.files.session
+            try:
+                scope = self._scan_layout()
+            except OpenCancelled:
+                return None
+            if self.case is not case or self.target() != target or self.files.session is not session or self.scanning:
+                return None
             dlg.restore_options(options)
+            dlg.configure_scope(scope)
             dlg.previous_options.hide()
-            return self._review_scan_settings(dlg, accepted=True)
+            return self._review_scan_settings(dlg, accepted=True, scope_loaded=True, scope=scope)
         finally:
             dlg.deleteLater()
 
@@ -1130,9 +1139,17 @@ class MainWindow(QMainWindow):
                 dlg.setWindowTitle(tr("Rescan"))
             key = settings_key(self.case.dir, target)
             unfinished = ScanOptions.load(key) if not rescan else None
-            if options := unfinished or ScanOptions.load(settings_key(self.case.dir, target, finished=True)):
+            options = unfinished or ScanOptions.load(settings_key(self.case.dir, target, finished=True))
+            try:
+                scope = MainWindow._scan_layout(self)
+            except OpenCancelled:
+                return
+            if self.case is not case or self.target() != target or self.files.session is not session or self.scanning:
+                return
+            if options is not None:
                 dlg.restore_options(options)
-            reviewed = MainWindow._review_scan_settings(self, dlg, resume=unfinished)
+            dlg.configure_scope(scope, preserve=options is not None)
+            reviewed = MainWindow._review_scan_settings(self, dlg, resume=unfinished, scope_loaded=True, scope=scope)
         finally:
             dlg.deleteLater()
         if reviewed is None:
@@ -1142,6 +1159,8 @@ class MainWindow(QMainWindow):
         if self.case is not case or self.target() != target or self.files.session is not session or self.scanning:
             return
         extra = {"supplement": True} if reviewed.supplement else {}
+        if scope is not None:
+            extra = {**extra, "detector_scope": scope}
         self.run_scan(list(reviewed.disabled), reviewed.hashdb, reviewed.yara, reviewed.clamav,
                       rescan=rescan, preliminary=reviewed.preliminary, **extra)
 
@@ -1151,7 +1170,8 @@ class MainWindow(QMainWindow):
 
     def run_scan(self, disabled: list[str], hashdb: str | None = None, yara: str | None = None,
                  clamav: str | None = None, then: Callable[[int], object] | None = None,
-                 *, rescan: bool = False, preliminary: bool = False, supplement: bool = False) -> int:
+                 *, rescan: bool = False, preliminary: bool = False, supplement: bool = False,
+                 detector_scope: Scope | None = None) -> int:
         """Starts the scan in the background (T-050): the disk stays browsable while it runs.
 
         Returns 0 once started (or the exit code when it ended at once); then(code) runs at its end.
@@ -1194,7 +1214,7 @@ class MainWindow(QMainWindow):
             if (not supplement and not code and disabled and session is not None
                     and bg is not None and bg.job is job and same_scope() and not self.scanning
                     and scan_supplement.completed(bg.output)):
-                missing = scan_supplement.missing(options.disabled)
+                missing = scan_supplement.missing(options.disabled, detector_scope)
                 if (missing and scan_supplement.ask(self, missing)
                         and self.scan_job is bg and same_scope() and not self.scanning):
                     called = False

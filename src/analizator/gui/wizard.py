@@ -29,6 +29,7 @@ from analizator.gui.case_tabs import COMMON_ZONES
 from analizator.gui.casedata import CaseView
 from analizator.gui.dialogs import ask_unlock, is_locked_error
 from analizator.gui.i18n import tr
+from analizator.gui.jobs import detector_help
 from analizator.gui.model import Session, partition_label
 from analizator.gui.open_task import run_open
 from analizator.gui.rules_model import installed_scan_defaults
@@ -36,6 +37,7 @@ from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.scan_options import ScanOptions
 from analizator.gui.wizard_pages import ERRORS, CasePage, Page, SourcePage, UnlockPage, plain
 from analizator.rules.installed import KEYWORD
+from analizator.scan_scope import outside_profile
 
 ROLE = 0x0100  # Qt.ItemDataRole.UserRole
 
@@ -238,6 +240,8 @@ class OptionsPage(Page):
             self.modes.addButton(choice)
         self.quick.setChecked(True)
         self._source: tuple[str, bool, str, str] | None = None
+        self._profile_key: tuple | None = None
+        self._automatic_off: frozenset[str] = frozenset()
         self.register_preview = QCheckBox(tr("Register this image in the case without scanning"))
         self.notice = plain()
         self.quick_hint = plain()
@@ -272,8 +276,20 @@ class OptionsPage(Page):
             self.quick.setChecked(True)
             self.register_preview.setChecked(False)
             self.timeline.setChecked(False)
+        self._apply_profile()
         self._show_scan_options()
         self._controls()
+
+    def _apply_profile(self) -> None:
+        p = self.plan
+        key = (p.case, p.image, p.partition, p.volume, p.detector_scope)
+        if self._profile_key == key:
+            return
+        self._profile_key = key
+        catalog = tuple(detector_help())
+        disabled = set(p.disabled) - self._automatic_off
+        self._automatic_off = outside_profile(p.detector_scope, catalog) - disabled
+        p.disabled = [name for name in catalog if name in disabled or name in self._automatic_off]
 
     def _standalone_allowed(self) -> bool:
         window = self.wizard().parentWidget()
@@ -309,6 +325,7 @@ class OptionsPage(Page):
         self.timeline.setEnabled(disk and not quick)
 
     def _choose(self) -> None:
+        self._apply_profile()
         dlg = ScanDialog(self, self.plan.image)
         try:
             dlg.preliminary.hide()  # The wizard has its own single choice of scan mode.
@@ -317,6 +334,7 @@ class OptionsPage(Page):
             dlg.hashdb.setText(self.plan.hashdb or "")
             dlg.yara.setText(self.plan.yara or "")
             dlg.clamav.setText(self.plan.clamav or "")
+            dlg.configure_scope(self.plan.detector_scope, preserve=True)
             if dlg.exec():
                 self.plan.disabled, self.plan.hashdb, self.plan.yara = dlg.disabled(), dlg.hashdb_path(), dlg.yara_path()
                 self.plan.clamav = dlg.clamav_db()
@@ -334,6 +352,7 @@ class OptionsPage(Page):
         self.chosen.setText("\n".join([detectors, *extra]))
 
     def validatePage(self) -> bool:  # noqa: N802 - Qt naming
+        self._apply_profile()
         if not super().validatePage():
             return False
         p = self.plan
