@@ -838,6 +838,8 @@ PL: dict[str, str] = {
     "Clear finding filters": "Wyczyść filtry",
     "Live findings: {} of {} (preview; saved results below)": "Trafienia na żywo: {} z {} (zapisane wyniki poniżej)",
     "waiting for space in the results queue": "czeka na miejsce w kolejce wyników",
+    "Looking for input files": "wyszukiwanie plików wejściowych",
+    "Entries visited: {} · candidates: {}": "Przejrzane wpisy: {} · kandydaci: {}",
     "1 process": "1 proces",
     "pool: up to {} processes": "pula: do {} procesów",
     "Scan stages": "Etapy skanowania",

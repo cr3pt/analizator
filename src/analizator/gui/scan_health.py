@@ -40,8 +40,10 @@ class ScanHealth:
         if "rows" in event:
             self.waiting.clear()
             state = dict(event["rows"])
-        else:
+        elif "state" in event:
             state = {**self._checklist, event["name"]: event["state"]}
+        else:
+            return
         if state != self._checklist:
             self._checklist = state
             self.last_work = self.clock()

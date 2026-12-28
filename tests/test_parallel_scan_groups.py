@@ -241,3 +241,58 @@ def test_memory_bound_preserves_priority_even_with_idle_cpu():
     run([headers, big, small], lambda _: None, lambda: lambda _: None, drained.extend,
         capacity=(4, 400), costs=[(1, 300), (2, 200), (1, 100)])
     assert drained == ["headers", "big", "small"]
+
+
+def test_sparse_scan_does_not_reserve_all_16_slots(monkeypatch):
+    from threading import Event
+
+    from analizator.contracts.types import Partition
+    from analizator.fsbackend import WorkerFs
+    from analizator.parallel_digests import Plan
+
+    fs = WorkerFs(None, Partition(0, 0, 15 << 30, "none", ""))
+    tcc_walking, next_stage_started = Event(), Event()
+    published = []
+
+    def pool(_lane, name, config, sink, _rules, _clam, progress, _priority, **kwargs):
+        if name == "tcc":
+            assert config.workers == 2
+            tcc_walking.set()
+            assert next_stage_started.wait(3)
+        else:
+            assert name == "macho" and config.workers == 14
+            assert tcc_walking.wait(3)
+            next_stage_started.set()
+        progress({"phase": "complete", "name": name, "warnings": []})
+        return []
+
+    monkeypatch.setattr(WorkerFs, "scan_parallel", pool)
+    fs.scan_groups([["tcc"], ["macho"]], Plan(16, 1 << 30), lambda _: None,
+                   lambda: lambda p: published.append(p["name"]), lambda _: None, None)
+    assert published == ["tcc", "macho"]
+
+
+def test_elastic_scan_obeys_memory_per_slot():
+    from threading import Event
+
+    from analizator.parallel_scan_groups import ElasticGroup
+
+    started = Event()
+    drained = []
+
+    def first(_sink, _progress):
+        assert started.wait(3)
+        return ["first"]
+
+    def make(slots):
+        assert slots == 2  # 7 slots free, but only 100 bytes at 50 per slot
+
+        def task(_sink, _progress):
+            started.set()
+            return ["elastic"]
+
+        return task
+
+    run([first, ElasticGroup(make)], lambda _: None, lambda: lambda _: None, drained.extend,
+        capacity=(8, 400), costs=[(1, 300), (4, 200)])
+    assert drained == ["first", "elastic"]

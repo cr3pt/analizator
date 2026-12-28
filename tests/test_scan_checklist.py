@@ -199,3 +199,21 @@ def test_worker_allocation_updates_an_active_stage_and_is_reset_on_replan(monkey
     assert _events(capsys.readouterr().err)[-1] == {
         "name": "yara_recognized", "state": "active", "process_slots": 1,
     }
+
+
+def test_candidate_discovery_reports_progress_without_a_match(monkeypatch, capsys):
+    monkeypatch.setenv(CHANNEL, PREFIX)
+    checklist = Checklist()
+    checklist.plan(["tcc"])
+    checklist.mark("tcc", "active", process_slots=2)
+    report = {"phase": "discovery", "name": "tcc", "walked": 1073, "candidates": 0, "enumerating": True}
+    checklist.observe(-1, report, worker_only=False)
+    checklist.observe(-1, {**report, "candidates": 2000}, worker_only=False)
+    checklist.mark("tcc", "done")
+    checklist.observe(-1, report, worker_only=False)
+    assert _events(capsys.readouterr().err)[2:] == [
+        {"work": True},
+        {"name": "tcc", "walked": 1073, "candidates": 0, "enumerating": True},
+        {"name": "tcc", "state": "done"},
+    ]
+    assert decode('{"name":"tcc","walked":1,"candidates":2,"enumerating":true}') is None

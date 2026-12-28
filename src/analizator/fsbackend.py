@@ -18,7 +18,7 @@ from analizator.worker.limits import Limits
 
 if TYPE_CHECKING:
     from analizator.parallel_digests import Plan
-    from analizator.parallel_scan_groups import Group
+    from analizator.parallel_scan_groups import ElasticGroup, Group
 
 TASK = "analizator.worker.tasks.fs"
 META_MODULE = "worker.fs"
@@ -275,6 +275,8 @@ class WorkerFs:
                     if self.on_view_size is not None:
                         self.on_view_size(v)
                 elif a.kind == "scan_progress" and on_progress is not None:
+                    if a.data.get("phase") == "discovery":
+                        return  # parent-side telemetry only
                     report = check(a.data)
                     if report:
                         if report["phase"] == "plan":
@@ -544,34 +546,49 @@ class WorkerFs:
             return {}
 
     def detector_plan(self, detector: str) -> Plan | None:
-        from analizator.scan_priority import SHARDABLE
+        from analizator.scan_priority import SHARDABLE, SPARSE_SHARDS
 
+        if detector in SPARSE_SHARDS:
+            config = self._parallel_plan(detector)
+            return replace(config, workers=min(2, config.workers)) if config is not None else None
         return self._parallel_plan(detector) if detector in ("signatures", "yara", "clamav") or detector in SHARDABLE else None
 
     def group_plan(self) -> Plan | None:
         return self._parallel_plan("groups")
 
     def _stage_task(self, names: list[str], config: Plan, priority: tuple[str, bytes] | None,
-                    read_lock: Any, file_resume: dict[str, Any] | None) -> tuple[Group, int]:
-        from analizator.scan_priority import SHARDABLE, stage
+                    read_lock: Any, file_resume: dict[str, Any] | None) -> tuple[Group | ElasticGroup, int]:
+        from analizator.parallel_scan_groups import ElasticGroup
+        from analizator.scan_priority import SHARDABLE, SPARSE_SHARDS, stage
         from analizator.worker.tasks.fs_scan import scan_steps
 
         if not names or set(names) & {"yara", "clamav"}:
             raise ValueError("file engines use a dedicated parallel scan")
-        pooled = len(names) == 1 and names[0] in SHARDABLE and config.workers >= 2
         phase = priority[0] if priority else None
 
-        def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
-            if pooled:
-                name = names[0]
-                mark = file_resume["cursor"] if file_resume and file_resume["name"] == stage(name, phase) else None
-                return self.scan_parallel(name, config, write, None, None, progress, priority,
-                                          read_lock=read_lock, file_cursor=mark)
+        def serial(write: ArtifactSink, progress: ProgressSink) -> list[str]:
             active = scan_steps(names, phase)
             options = {"file_resume": file_resume} if file_resume and file_resume["name"] in active else {}
             return self.scan(names, write, on_progress=progress, priority=priority, read_lock=read_lock, **options)
 
-        return execute, config.workers if pooled else 1
+        name = names[0]
+        if len(names) != 1 or name not in SHARDABLE or config.workers < 2:
+            return serial, 1
+        mark = file_resume["cursor"] if file_resume and file_resume["name"] == stage(name, phase) else None
+
+        def make(slots: int) -> Group:
+            if slots == 1:
+                return serial
+
+            def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
+                return self.scan_parallel(name, replace(config, workers=slots), write, None, None, progress, priority,
+                                          read_lock=read_lock, file_cursor=mark)
+            return execute
+
+        # A sparse stage must never hold up the next jobs just to get a second
+        # slot. If only one slot is free, start it with the serial parser.
+        return (ElasticGroup(make, minimum=1), min(2, config.workers)) if name in SPARSE_SHARDS else (
+            ElasticGroup(make), config.workers)
 
     def scan_groups(self, groups: list[list[str]], config: Plan, sink: ArtifactSink,
                     begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
@@ -672,7 +689,7 @@ class WorkerFs:
         totals_lock = Lock()
         warnings: list[str] = []
         coverage = Coverage().summary()
-        assigned = 0
+        visited = assigned = 0
 
         def lane() -> WorkerFs:
             return WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
@@ -682,7 +699,8 @@ class WorkerFs:
 
         def walk(consume: EntrySink) -> list[str]:
             def route(e: FileEntry) -> None:
-                nonlocal assigned
+                nonlocal visited, assigned
+                visited += 1
                 if not include(e):
                     return
                 matched = bool(keys and e.allocated and e.size and key(e.path) in keys)
@@ -742,7 +760,8 @@ class WorkerFs:
         event("detector_workers", detector=detector, workers=config.workers, lane_bytes=config.lane_bytes)
         warnings = run_ordered(workers=config.workers, max_size=None, walk=walk, engine=scan, sink=sink,
                                progress=on_progress, module=module, step=step, preview=preview,
-                               engine_cursor=file_cursor, stream_results=detector in SHARDABLE)
+                               engine_cursor=file_cursor, stream_results=detector in SHARDABLE,
+                               discovery=(lambda: (visited, assigned)) if detector in SHARDABLE else None)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         details: dict[str, Any] = {}
         if detector == "yara":
