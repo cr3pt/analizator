@@ -33,9 +33,11 @@ def finding_key(module: str, kind: str, path: str, stamp: int | None, data: dict
         # Without a known stable location/identity, two equal rows can be separate evidence.
         return None
     omitted = _COORDINATOR
-    if module == "windows.evtx" and data.get("discovery") in ("deep_signature", "standard_header"):
-        # The same immutable record may be discovered by a different pass.
-        omitted += ("discovery",)
+    if module == "windows.evtx":
+        omitted += ("sysmon",)  # Derived display fields are not a second Windows event.
+        if data.get("discovery") in ("deep_signature", "standard_header"):
+            # The same immutable record may be discovered by a different pass.
+            omitted += ("discovery",)
     payload = (module, kind, path, stamp, {k: v for k, v in data.items() if k not in omitted}, attack)
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).digest()
 

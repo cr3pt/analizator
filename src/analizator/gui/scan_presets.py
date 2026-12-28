@@ -53,12 +53,15 @@ _BUILTINS = (
     BuiltinScanPreset("Windows AD Server", _WINDOWS_SERVER, ("windows",)),
     BuiltinScanPreset("Linux web server", (*_LINUX_SERVER, "apache", "nginx"), ("linux",)),
     BuiltinScanPreset("Linux database server (MySQL/MariaDB)", (*_LINUX_SERVER, "mysql"), ("linux",)),
+    BuiltinScanPreset("PostgreSQL server", ("signatures", "ransomware", "postgresql", "evtx", "authlog", "journal")),
+    BuiltinScanPreset("Redis server", (*_LINUX_SERVER, "redis"), ("linux", "macos")),
+    BuiltinScanPreset("SSH server", ("signatures", "ransomware", "ssh", "evtx", "authlog", "journal", "syslog")),
     BuiltinScanPreset("Server logs", (
-        "iis", "exchange", "apache", "nginx", "mysql", "evtx", "authlog", "syslog", "journal",
+        "iis", "exchange", "apache", "nginx", "mysql", "postgresql", "redis", "ssh", "evtx", "authlog", "syslog", "journal",
     )),
     BuiltinScanPreset("Quick triage scan", ("signatures", "ransomware")),
 )
-_SERVER_PORTABLE = frozenset({"apache", "nginx", "mysql"})
+_SERVER_PORTABLE = frozenset({"apache", "nginx", "mysql", "postgresql", "ssh"})
 
 
 def builtin_presets(scope: Scope | None = None, *, catalog_view: bool = False) -> list[BuiltinScanPreset]:

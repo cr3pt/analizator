@@ -32,7 +32,7 @@ def detector_controls(*, checked: bool = True) -> tuple[QScrollArea, dict[str, Q
         names = [name for name in help_by_detector if detector_group(name) == family]
         for i, name in enumerate(names):
             box = QCheckBox(name)
-            box.setChecked(checked)
+            box.setChecked(checked and family != "servers")
             box.setToolTip(_tooltip(name, help_by_detector[name]))
             boxes[name] = box
             grid.addWidget(box, i // 3, i % 3)
