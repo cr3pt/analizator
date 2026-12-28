@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from analizator.artifacts.macos_keychain import KEYCHAIN, KeychainError, parse, scan_keychain
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_keychain import KEYCHAIN, KeychainError, parse, scan_keychain
 
 DATA = (Path(__file__).parent / "data" / "login.keychain").read_bytes()
 

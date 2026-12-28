@@ -3,8 +3,8 @@ import sqlite3
 
 import pytest
 
-from analizator.artifacts.macos_tcc import candidate_entries, is_tcc_entry, scan_tcc
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_tcc import candidate_entries, is_tcc_entry, scan_tcc
 from analizator.worker.tasks.fs import TaskParamsError, validate
 from analizator.worker.tasks.fs_progress import Tracker
 from analizator.worker.tasks.fs_scan import scan_artifacts

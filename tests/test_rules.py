@@ -256,7 +256,7 @@ def test_cli_list_dry_run_verify(capsys, tmp_path):
 
 
 def test_yara_severity_from_forge_score():
-    from analizator.detect.yara_scan import severity
+    from analizator.plugins.standard.yara_scan import severity
 
     assert severity({"severity": "Low", "score": 90}) == "low"
     assert [severity({"score": x}) for x in (85, 70, 45, 10)] == ["high", "medium", "low", "info"]

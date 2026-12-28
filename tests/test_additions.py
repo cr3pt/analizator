@@ -8,7 +8,6 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from analizator.artifacts.browsers import history, scan_browsers
 from analizator.commands import Case
 from analizator.commands_memory import _register, cmd_memory_export
 from analizator.contracts.types import Artifact, FileEntry
@@ -16,6 +15,7 @@ from analizator.detect.attack import TECHNIQUES
 from analizator.gui import jobs
 from analizator.gui.attack_help import NOTES, tooltip
 from analizator.memory.export import export_findings, export_match
+from analizator.plugins.standard.browsers import history, scan_browsers
 from analizator.rules.build import _techniques
 
 

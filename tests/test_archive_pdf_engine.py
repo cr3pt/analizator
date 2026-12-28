@@ -3,7 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from analizator.detect import clamav_lib, yara_scan
+from analizator.detect import clamav_lib
+from analizator.plugins.standard import yara_scan
 from analizator.worker.bootstrap import TMP_ENV
 from analizator.worker.tasks import archive_pdf_engine as adapter
 

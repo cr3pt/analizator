@@ -5,7 +5,7 @@ import os
 import pytest
 
 from analizator.contracts.types import FileEntry
-from analizator.detect import yara_scan as ys
+from analizator.plugins.standard import yara_scan as ys
 
 pytestmark = pytest.mark.skipif(importlib.util.find_spec("yara_x") is None, reason="yara-x not installed")
 RULES = """

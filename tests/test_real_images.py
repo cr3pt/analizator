@@ -121,8 +121,8 @@ def test_macos_xattrs_resource_fork_and_symlink(images, name):
 
 @pytest.mark.parametrize("name", ["apfs.raw.gz", "hfsplus.raw.gz"])
 def test_fsevents_written_by_macos(images, name, tmp_path, capsys):
-    from analizator.artifacts.macos_fsevents import flag_names
     from analizator.casedb import CaseDB
+    from analizator.plugins.standard.macos_fsevents import flag_names
 
     case = str(tmp_path / "c.noindex")
     assert main(["scan", images[name], "--case", case, "--json"]) == 0

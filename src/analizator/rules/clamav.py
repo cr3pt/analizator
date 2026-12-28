@@ -65,7 +65,7 @@ def config(lib: str, db: str, max_size: int | None = None) -> dict[str, Any]:
 
 def check_in_worker(cfg: dict[str, Any], sandbox: bool = True) -> dict[str, Any]:
     """Load the signatures with libclamav in the sandboxed worker: {"engine", "signatures"}."""
-    from analizator.detect.clamav_scan import read_dirs
+    from analizator.plugins.standard.clamav_scan import read_dirs
     from analizator.worker.supervisor import run_worker
 
     def no_reads(req: object) -> bytes:

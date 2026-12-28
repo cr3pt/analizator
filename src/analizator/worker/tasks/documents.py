@@ -95,7 +95,7 @@ def main(inp: BinaryIO, out: BinaryIO, params: dict[str, Any]) -> int:
         root = Path(os.environ[TMP_ENV])
         if params["tool"] == "clamav":
             from analizator.detect.clamav_lib import Engine
-            from analizator.detect.clamav_scan import ENGINE_LIMITS, validate
+            from analizator.plugins.standard.clamav_scan import ENGINE_LIMITS, validate
 
             cfg = validate(params["config"])
             engine = Engine(cfg["lib"], cfg["db"], str(root), ENGINE_LIMITS, cfg.get("certs"))

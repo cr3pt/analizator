@@ -2,10 +2,10 @@
 import gzip
 from datetime import UTC, datetime
 
-from analizator.artifacts.unix_auth import scan_authlog
-from analizator.artifacts.unix_shell import cron_jobs, history_commands, scan_shell
 from analizator.contracts.types import FileEntry
 from analizator.detect.attack import TECHNIQUES
+from analizator.plugins.standard.unix_auth import scan_authlog
+from analizator.plugins.standard.unix_shell import cron_jobs, history_commands, scan_shell
 
 MTIME = int(datetime(2024, 2, 10, tzinfo=UTC).timestamp()) * 10**9
 

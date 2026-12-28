@@ -17,9 +17,9 @@ import pytest
 
 from analizator.artifacts import chromium_storage as cs
 from analizator.artifacts import leveldb, v8value
-from analizator.artifacts.chromium_webstorage import app_name, scan_webstorage, store_kind
 from analizator.cli import main
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.chromium_webstorage import app_name, scan_webstorage, store_kind
 
 FIXTURE = Path(__file__).parent / "data" / "leveldb" / "chrome_storage.tar.gz"
 CHROME = "/Users/anna/Library/Application Support/Google/Chrome/Default"

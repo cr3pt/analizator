@@ -51,8 +51,8 @@ def _merge_members(ledger: dict[str, dict], rows: object, engine: str) -> dict[s
 
 def scan(sample: bytes, *, documents: bool = False) -> dict:
     from analizator.commands_fs import _clamav, _yara
-    from analizator.detect.clamav_scan import read_dirs
-    from analizator.detect.yara_scan import RULES_FILE
+    from analizator.plugins.standard.clamav_scan import read_dirs
+    from analizator.plugins.standard.yara_scan import RULES_FILE
 
     rows = []
     ledger: dict[str, dict] = {}

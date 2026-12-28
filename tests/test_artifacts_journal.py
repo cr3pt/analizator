@@ -7,9 +7,9 @@ import subprocess
 import pytest
 from journal_build import HSIZE, build
 
-from analizator.artifacts.linux_journal import scan_journal
 from analizator.artifacts.linux_journal_format import Journal, JournalError, header
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.linux_journal import scan_journal
 
 T0 = 1_700_000_000_000_000
 SSH = b"Accepted publickey for root from 198.51.100.7 port 41000 ssh2"

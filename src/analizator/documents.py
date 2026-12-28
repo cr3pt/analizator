@@ -82,7 +82,7 @@ def inspect_one(tool: str, data: bytes) -> tuple[str, bool]:
 
 def antivirus(data: bytes) -> str:
     from analizator.commands_fs import _clamav
-    from analizator.detect.clamav_scan import read_dirs
+    from analizator.plugins.standard.clamav_scan import read_dirs
     from analizator.rules.clamav import CHECK_LIMITS
     from analizator.rules.installed import use_lease
     from analizator.worker.supervisor import run_worker
@@ -108,7 +108,7 @@ def antivirus(data: bytes) -> str:
 
 
 def analyze(fs: Any, path: str, size: int, cancelled: Callable[[], bool]) -> tuple[str, bool, str]:
-    from analizator.detect.clamav_scan import severity
+    from analizator.plugins.standard.clamav_scan import severity
 
     if not 0 < size <= MAX_DOCUMENT:
         raise ValueError("Static analysis requires a nonempty file up to 32 MiB")

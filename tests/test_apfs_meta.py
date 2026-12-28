@@ -4,7 +4,6 @@ from typing import Any
 
 import pytest
 
-from analizator.artifacts.macos_apfsmeta import scan_apfsmeta
 from analizator.contracts.types import FileEntry
 from analizator.fs.apfs_meta import (
     INODE_IS_SPARSE,
@@ -16,6 +15,7 @@ from analizator.fs.apfs_meta import (
 from analizator.fs.apfs_snap import ApfsContainer
 from analizator.fs.apfs_snapfs import ApfsSnapshotFileSystem
 from analizator.fs.apfs_tree import FsTree
+from analizator.plugins.standard.macos_apfsmeta import scan_apfsmeta
 from tests.apfs_build import BS, S_IFDIR, S_IFREG, Src, Tree, build
 from tests.apfs_fixture import SNAP, Blocks
 

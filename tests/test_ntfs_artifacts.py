@@ -6,16 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from analizator.artifacts import (
-    ntfs_logfile,
-    ntfs_meta,
-    ntfs_mft,
-    ntfs_secure,
-    ntfs_usn,
-    windows_recyclebin,
-)
+from analizator.artifacts import ntfs_meta, ntfs_secure
 from analizator.artifacts.ntfs_record import NtfsError, apply_fixup, parse_record
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard import ntfs_logfile, ntfs_mft, ntfs_usn, windows_recyclebin
 from tests import ntfs_build as nb
 
 DATA = Path(__file__).parent / "data"
@@ -268,7 +262,7 @@ def test_cycle_and_non_directory_are_not_absolute_paths():
 
 
 def test_full_reference_and_reused_index_entry():
-    from analizator.artifacts import ntfs_indexes
+    from analizator.plugins.standard import ntfs_indexes
 
     paths = ntfs_mft.Paths.sized(27)
     paths.add(parse_record(nb.file_record(5, ".", 5, (T0,) * 4, is_dir=True), 5))

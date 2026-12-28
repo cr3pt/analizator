@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from analizator.contracts.types import FileEntry
-from analizator.detect import ransomware as rw
+from analizator.plugins.standard import ransomware as rw
 from analizator.scan_priority import key
 from analizator.worker.tasks.fs import validate
 from analizator.worker.tasks.fs_progress import Tracker

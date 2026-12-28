@@ -5,7 +5,8 @@ import zlib
 
 import pytest
 
-from analizator.artifacts.macos_biome import (
+from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_biome import (
     SegbError,
     proto_strings,
     scan_biome,
@@ -13,7 +14,6 @@ from analizator.artifacts.macos_biome import (
     segb2,
     version,
 )
-from analizator.contracts.types import FileEntry
 from analizator.timeutil import from_cocoa
 
 APP = "/Users/anna/Library/Biome/streams/restricted/App.InFocus/local/724000000000000"

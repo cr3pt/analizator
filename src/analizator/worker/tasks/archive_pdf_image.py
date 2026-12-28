@@ -29,7 +29,7 @@ def validate(options: Any, path: str, clamav: Any) -> None:
     if (options["engine"] == "clamav") != (clamav is not None):
         raise ValueError("invalid archive ClamAV configuration")
     if clamav is not None:
-        from analizator.detect.clamav_scan import validate as validate_clamav
+        from analizator.plugins.standard.clamav_scan import validate as validate_clamav
 
         validate_clamav(clamav)
 

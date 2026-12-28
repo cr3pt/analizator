@@ -1,8 +1,8 @@
 # FILE: tests/test_artifacts_knowledgec.py
 import sqlite3
 
-from analizator.artifacts.macos_knowledgec import scan_knowledgec
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_knowledgec import scan_knowledgec
 from analizator.timeutil import from_cocoa
 
 SYS = "/private/var/db/CoreDuet/Knowledge/knowledgeC.db"

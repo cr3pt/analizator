@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 
 from analizator.contracts.types import FileEntry
 from analizator.detect.hashlist import CHUNK
-from analizator.detect.yara_scan import MAX_SIZE, Coverage, compile_rules, scan_yara
+from analizator.plugins.standard.yara_scan import MAX_SIZE, Coverage, compile_rules, scan_yara
 
 MARKER = b"dfir-synthetic-marker"
 OFFSETS = (CHUNK - 2, MAX_SIZE - len(MARKER))

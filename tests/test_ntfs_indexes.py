@@ -14,9 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from analizator.artifacts import ntfs_index, ntfs_indexes, ntfs_views
+from analizator.artifacts import ntfs_index, ntfs_views
 from analizator.artifacts.ntfs_record import NtfsError
 from analizator.cli import main
+from analizator.plugins.standard import ntfs_indexes
 from tests import ntfs_build as nb
 
 DATA = Path(__file__).parent / "data"
@@ -145,8 +146,8 @@ def test_scan_through_worker(tmp_path, capsys):
 
 def test_directory_i30_and_deleted_mft_records(tmp_path):
     """scripts/ntfs_index_fixture.sh creates f1..f40 and unlinks f29 and f30."""
-    from analizator.artifacts.ntfs_mft import scan_mft
     from analizator.artifacts.ntfs_record import apply_fixup
+    from analizator.plugins.standard.ntfs_mft import scan_mft
 
     fs, _ = _fs(tmp_path)
     deleted = {"/d/f29": 93, "/d/f30": 94}

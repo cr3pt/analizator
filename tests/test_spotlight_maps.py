@@ -6,8 +6,8 @@ import struct
 import pytest
 
 from analizator.artifacts import macos_spotlight_maps as dbstr
-from analizator.artifacts.macos_spotlight import paths
 from analizator.artifacts.macos_spotlight_format import SpotlightError, Store
+from analizator.plugins.standard.macos_spotlight import paths
 
 
 def make_map(values: list[bytes]) -> tuple[bytes, bytes, bytes]:
@@ -85,8 +85,8 @@ def test_items_under_unindexed_root_folder():
 
 
 def test_missing_map_file_is_an_error_not_a_crash():
-    from analizator.artifacts.macos_spotlight import scan_spotlight
     from analizator.contracts.types import FileEntry
+    from analizator.plugins.standard.macos_spotlight import scan_spotlight
 
     head = bytearray(4096)
     head[:4] = b"8tsd"

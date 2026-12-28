@@ -36,7 +36,7 @@ def archive_pdf_engine(mode: str, clamav: dict[str, Any] | None = None,
 
 
 def _yara_scanner() -> PdfScanner:
-    from analizator.detect.yara_scan import MAX_SIZE, RULES_FILE, load_yara_x
+    from analizator.plugins.standard.yara_scan import MAX_SIZE, RULES_FILE, load_yara_x
 
     workspace = os.environ.get(TMP_ENV)
     if not workspace:
@@ -69,7 +69,7 @@ def _yara_scanner() -> PdfScanner:
 @contextmanager
 def _clamav_scanner(clamav: dict[str, Any] | None, display_name: str) -> Iterator[PdfScanner]:
     from analizator.detect.clamav_lib import Engine
-    from analizator.detect.clamav_scan import ENGINE_LIMITS, validate
+    from analizator.plugins.standard.clamav_scan import ENGINE_LIMITS, validate
 
     workspace = os.environ.get(TMP_ENV)
     if not workspace:

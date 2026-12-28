@@ -5,9 +5,9 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from analizator.artifacts.windows_activity import Source
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact
+from analizator.plugins.standard.windows_activity import Source
 
 
 def _records(src: Source, errors: list[str]) -> Iterator[tuple[str, dict[str, Any]]]:
@@ -18,7 +18,7 @@ def _records(src: Source, errors: list[str]) -> Iterator[tuple[str, dict[str, An
         for item in records(src):
             yield "registry", item
     elif head.startswith(b"FILE"):
-        from analizator.artifacts.ntfs_mft import _data, iter_records
+        from analizator.plugins.standard.ntfs_mft import _data, iter_records
 
         for idx, rec in iter_records(src.read, src.size, errors):
             if rec is not None:

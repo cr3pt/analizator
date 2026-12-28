@@ -37,7 +37,7 @@ def headers(db: str) -> dict[str, Any]:
 
 def run(ch: Channel, params: Any, tmpdir: str) -> None:
     from analizator.detect.clamav_lib import Engine
-    from analizator.detect.clamav_scan import validate
+    from analizator.plugins.standard.clamav_scan import validate
 
     cfg = validate(params)
     engine = Engine(cfg["lib"], cfg["db"], tmpdir, certs=cfg.get("certs"))

@@ -63,6 +63,6 @@ Zakładka klasyfikuje pliki według nazw i rozszerzeń. Jeden plik może należe
 | Databases | `.accdb`, `.accde`, `.db`, `.db3`, `.dbf`, `.edb`, `.ldf`, `.leveldb`, `.mdb`, `.mdf`, `.sdb`, `.sql`, `.sqlite`, `.sqlite2`, `.sqlite3` oraz nazwy `history`, `archived history` |
 | DoubleExt | Podwójne rozszerzenia, np. `faktura.pdf.exe`. Oba człony muszą być alfanumeryczne, mieć po 1–16 znaków i zawierać coś poza samymi cyframi. |
 
-Szczegóły implementacji: [sygnatury](../src/analizator/detect/signatures.py),
+Szczegóły implementacji: [sygnatury](../src/analizator/plugins/standard/signatures.py),
 [klasyfikacja nazw](../src/analizator/documents.py) i
 [rejestr podglądu](../src/analizator/preview/plugin.py).

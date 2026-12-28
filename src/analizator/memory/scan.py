@@ -67,7 +67,7 @@ def _banners(seen: set[bytes], phys: int, buf: bytes, last: bool, fo: int) -> It
 
 
 def _yara(scanner: Any, phys: int, buf: bytes, last: bool, fo: int) -> Iterator[Artifact]:
-    from analizator.detect.yara_scan import severity
+    from analizator.plugins.standard.yara_scan import severity
 
     for rule in scanner.scan(buf).matching_rules:
         # Overlap starts form a suffix in offset order. Keep one extra to detect
@@ -102,7 +102,7 @@ def _carve(tally: Tally, phys: int, buf: bytes, last: bool) -> Iterator[Artifact
 def _scanner(rules: bytes | None) -> Any:
     if rules is None:
         return None
-    from analizator.detect.yara_scan import load_yara_x
+    from analizator.plugins.standard.yara_scan import load_yara_x
 
     yx = load_yara_x()
     return yx.Scanner(yx.Rules.deserialize_from(io.BytesIO(rules)))

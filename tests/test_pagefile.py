@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from analizator.artifacts import windows_pagefile as pf
 from analizator.cli import main
+from analizator.plugins.standard import windows_pagefile as pf
 from analizator.preview import run as prun
 from analizator.preview.plugin import Options
 from analizator.preview.validate import Collector

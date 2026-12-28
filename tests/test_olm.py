@@ -4,9 +4,9 @@ import hashlib
 import io
 import zipfile
 
-from analizator.artifacts.mail_stores import scan_mail, sniff
 from analizator.contracts.types import FileEntry
 from analizator.gui.mail_model import PLUGIN, Store, split
+from analizator.plugins.standard.mail_stores import scan_mail, sniff
 from analizator.preview import run as prun
 from analizator.preview.olm import folder_of
 from analizator.preview.plugin import NOLIST, Options

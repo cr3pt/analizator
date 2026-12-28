@@ -38,7 +38,7 @@ RUN set -eu; curl -fL --retry 2 --max-time 120 \
     && chmod 0755 /build || exit 1; \
     mkdir /build/yara; chown 17203:17203 /build/yara; \
     setpriv --reuid=17203 --regid=17203 --clear-groups --no-new-privs python3 -I -c \
-      'from zipfile import ZipFile; from pathlib import Path; from analizator.detect.yara_scan import compile_rules; p=Path("/build/yara/core.yar"); z=ZipFile("/build/yara.zip"); i=z.getinfo("packages/core/yara-rules-core.yar"); assert i.file_size<10_000_000; p.write_bytes(z.read(i)); p.with_suffix(".yarac").write_bytes(compile_rules(str(p))[0])'; \
+      'from zipfile import ZipFile; from pathlib import Path; from analizator.plugins.standard.yara_scan import compile_rules; p=Path("/build/yara/core.yar"); z=ZipFile("/build/yara.zip"); i=z.getinfo("packages/core/yara-rules-core.yar"); assert i.file_size<10_000_000; p.write_bytes(z.read(i)); p.with_suffix(".yarac").write_bytes(compile_rules(str(p))[0])'; \
     install -m 0444 /build/yara/core.yarac /opt/analizator-vm-rules/core.yarac
 ARG SOURCE_COMMIT
 ARG BUILD_NONCE

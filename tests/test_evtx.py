@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from analizator.artifacts import windows_evtx
 from analizator.artifacts.evtx_file import CHUNK, HEADER, iter_file
 from analizator.contracts.types import FileEntry
 from analizator.detect import sigma_match
+from analizator.plugins.standard import windows_evtx
 from analizator.preview import run as prun
 from analizator.preview.plugin import Options
 from analizator.preview.validate import Collector

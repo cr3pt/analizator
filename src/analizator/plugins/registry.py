@@ -45,7 +45,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "signatures",
         ("detect.signature",),
-        "analizator.detect.signatures",
+        "analizator.plugins.standard.signatures",
         ("scan_signatures",),
         priority=True,
         pool="engine",
@@ -54,7 +54,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "launchd",
         ("detect.launchd",),
-        "analizator.detect.persistence_launchd",
+        "analizator.plugins.standard.persistence_launchd",
         ("scan_launchd",),
         group="macos",
         platforms=MACOS,
@@ -62,7 +62,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "quarantine",
         ("macos.quarantine", "linux.origin"),
-        "analizator.artifacts.macos_quarantine",
+        "analizator.plugins.standard.macos_quarantine",
         ("scan_events_db", "scan_xattrs"),
         group="unix",
         platforms=UNIX,
@@ -71,7 +71,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "tcc",
         ("macos.tcc",),
-        "analizator.artifacts.macos_tcc",
+        "analizator.plugins.standard.macos_tcc",
         ("scan_tcc",),
         group="macos",
         platforms=MACOS,
@@ -82,7 +82,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "dsstore",
         ("macos.dsstore",),
-        "analizator.artifacts.macos_dsstore",
+        "analizator.plugins.standard.macos_dsstore",
         ("scan_dsstore",),
         group="macos",
         platforms=MACOS,
@@ -92,7 +92,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "macho",
         ("detect.macho",),
-        "analizator.detect.macho_scan",
+        "analizator.plugins.standard.macho_scan",
         ("scan_macho",),
         group="macos",
         platforms=MACOS,
@@ -104,7 +104,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "profiles",
         ("macos.profiles",),
-        "analizator.artifacts.macos_profiles",
+        "analizator.plugins.standard.macos_profiles",
         ("scan_profiles",),
         group="macos",
         platforms=MACOS,
@@ -114,7 +114,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "btm",
         ("macos.btm",),
-        "analizator.artifacts.macos_btm",
+        "analizator.plugins.standard.macos_btm",
         ("scan_btm",),
         group="macos",
         platforms=MACOS,
@@ -124,7 +124,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "system",
         ("macos.system",),
-        "analizator.artifacts.macos_system",
+        "analizator.plugins.standard.macos_system",
         ("scan_system",),
         group="macos",
         platforms=MACOS,
@@ -133,7 +133,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "fsevents",
         ("macos.fsevents",),
-        "analizator.artifacts.macos_fsevents",
+        "analizator.plugins.standard.macos_fsevents",
         ("scan_fsevents",),
         group="macos",
         platforms=MACOS,
@@ -142,7 +142,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "knowledgec",
         ("macos.knowledgec",),
-        "analizator.artifacts.macos_knowledgec",
+        "analizator.plugins.standard.macos_knowledgec",
         ("scan_knowledgec",),
         group="macos",
         platforms=MACOS,
@@ -152,7 +152,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "biome",
         ("macos.biome",),
-        "analizator.artifacts.macos_biome",
+        "analizator.plugins.standard.macos_biome",
         ("scan_biome",),
         group="macos",
         platforms=MACOS,
@@ -162,7 +162,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "unifiedlog",
         ("macos.unifiedlog",),
-        "analizator.artifacts.macos_unifiedlog",
+        "analizator.plugins.standard.macos_unifiedlog",
         ("scan_unifiedlog",),
         group="macos",
         platforms=MACOS,
@@ -171,7 +171,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "browsers",
         ("browser",),
-        "analizator.artifacts.browsers",
+        "analizator.plugins.standard.browsers",
         ("scan_browsers",),
         group="apps",
         help="skip browser history and downloads (Safari, Chromium family, Firefox)",
@@ -179,7 +179,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "messages",
         ("macos.messages",),
-        "analizator.artifacts.macos_messages",
+        "analizator.plugins.standard.macos_messages",
         ("scan_messages",),
         group="macos",
         platforms=MACOS,
@@ -188,7 +188,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "notes",
         ("macos.notes",),
-        "analizator.artifacts.macos_notes",
+        "analizator.plugins.standard.macos_notes",
         ("scan_notes",),
         group="macos",
         platforms=MACOS,
@@ -197,7 +197,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "keychain",
         ("macos.keychain",),
-        "analizator.artifacts.macos_keychain",
+        "analizator.plugins.standard.macos_keychain",
         ("scan_keychain",),
         group="macos",
         platforms=MACOS,
@@ -206,7 +206,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "spotlight",
         ("macos.spotlight",),
-        "analizator.artifacts.macos_spotlight",
+        "analizator.plugins.standard.macos_spotlight",
         ("scan_spotlight",),
         group="macos",
         platforms=MACOS,
@@ -215,7 +215,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "authlog",
         ("linux.auth", "macos.auth"),
-        "analizator.artifacts.unix_auth",
+        "analizator.plugins.standard.unix_auth",
         ("scan_authlog",),
         group="unix",
         platforms=UNIX,
@@ -224,7 +224,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "journal",
         ("linux.journal",),
-        "analizator.artifacts.linux_journal",
+        "analizator.plugins.standard.linux_journal",
         ("scan_journal",),
         group="linux",
         platforms=LINUX,
@@ -233,7 +233,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "shellhistory",
         ("unix.shell",),
-        "analizator.artifacts.unix_shell",
+        "analizator.plugins.standard.unix_shell",
         ("scan_shell",),
         strategy="shell",
         group="unix",
@@ -243,7 +243,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "cron",
         ("unix.cron",),
-        "analizator.artifacts.unix_shell",
+        "analizator.plugins.standard.unix_shell",
         ("scan_shell",),
         strategy="shell",
         group="unix",
@@ -253,7 +253,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "trash",
         ("macos.trash",),
-        "analizator.artifacts.macos_trash",
+        "analizator.plugins.standard.macos_trash",
         ("scan_trash",),
         strategy="trash",
         group="macos",
@@ -263,7 +263,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "mft",
         ("windows.mft",),
-        "analizator.artifacts.ntfs_mft",
+        "analizator.plugins.standard.ntfs_mft",
         ("scan_mft",),
         group="filesystems",
         filesystem="ntfs",
@@ -274,7 +274,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "usnjrnl",
         ("windows.usnjrnl",),
-        "analizator.artifacts.ntfs_usn",
+        "analizator.plugins.standard.ntfs_usn",
         ("scan_usnjrnl",),
         group="filesystems",
         filesystem="ntfs",
@@ -285,7 +285,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "logfile",
         ("windows.logfile",),
-        "analizator.artifacts.ntfs_logfile",
+        "analizator.plugins.standard.ntfs_logfile",
         ("scan_logfile",),
         group="filesystems",
         filesystem="ntfs",
@@ -296,7 +296,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "recyclebin",
         ("windows.recyclebin",),
-        "analizator.artifacts.windows_recyclebin",
+        "analizator.plugins.standard.windows_recyclebin",
         ("scan_recyclebin",),
         group="windows",
         platforms=WINDOWS,
@@ -305,7 +305,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "pagefile",
         ("windows.pagefile",),
-        "analizator.artifacts.windows_pagefile",
+        "analizator.plugins.standard.windows_pagefile",
         ("scan_pagefile",),
         group="windows",
         platforms=WINDOWS,
@@ -315,7 +315,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "ntfsindex",
         ("windows.ntfsindex",),
-        "analizator.artifacts.ntfs_indexes",
+        "analizator.plugins.standard.ntfs_indexes",
         ("scan_ntfsindex",),
         group="filesystems",
         filesystem="ntfs",
@@ -326,7 +326,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "webstorage",
         ("browser.webstorage",),
-        "analizator.artifacts.chromium_webstorage",
+        "analizator.plugins.standard.chromium_webstorage",
         ("scan_webstorage",),
         group="apps",
         help="skip Local/Session Storage and IndexedDB of Chromium browsers and Electron apps (LevelDB)",
@@ -334,7 +334,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "mail",
         ("mail.store",),
-        "analizator.artifacts.mail_stores",
+        "analizator.plugins.standard.mail_stores",
         ("scan_mail",),
         group="apps",
         help="skip finding mail stores (PST/OST, mbox, folders of .eml/.emlx/.msg) for the Mail tab",
@@ -342,7 +342,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "apfsmeta",
         ("macos.apfs",),
-        "analizator.artifacts.macos_apfsmeta",
+        "analizator.plugins.standard.macos_apfsmeta",
         ("scan_apfsmeta",),
         group="filesystems",
         filesystem="apfs",
@@ -351,7 +351,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "evtx",
         ("windows.evtx",),
-        "analizator.artifacts.windows_evtx",
+        "analizator.plugins.standard.windows_evtx",
         ("scan_evtx",),
         group="windows",
         platforms=WINDOWS,
@@ -361,7 +361,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "winactivity",
         ("windows.activity",),
-        "analizator.artifacts.windows_activity",
+        "analizator.plugins.standard.windows_activity",
         ("scan_activity",),
         group="windows",
         platforms=WINDOWS,
@@ -371,7 +371,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "syslog",
         ("linux.syslog", "macos.syslog"),
-        "analizator.artifacts.unix_syslog",
+        "analizator.plugins.standard.unix_syslog",
         ("scan_syslog",),
         group="unix",
         platforms=UNIX,
@@ -380,7 +380,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "logins",
         ("linux.logins",),
-        "analizator.artifacts.unix_logins",
+        "analizator.plugins.standard.unix_logins",
         ("scan_logins",),
         group="linux",
         platforms=LINUX,
@@ -389,7 +389,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "packages",
         ("linux.packages", "macos.packages"),
-        "analizator.artifacts.unix_packages",
+        "analizator.plugins.standard.unix_packages",
         ("scan_packages",),
         group="unix",
         platforms=UNIX,
@@ -398,7 +398,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "minidump",
         ("windows.minidump",),
-        "analizator.artifacts.windows_minidump",
+        "analizator.plugins.standard.windows_minidump",
         ("scan_minidump",),
         group="windows",
         platforms=WINDOWS,
@@ -408,7 +408,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "mysql",
         ("mysql",),
-        "analizator.artifacts.mysql",
+        "analizator.plugins.standard.mysql",
         ("scan_mysql",),
         group="apps",
         help="skip MySQL/MariaDB binary and text logs, server UUID and mysql.ibd account metadata",
@@ -416,7 +416,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "ransomware",
         ("detect.ransomware",),
-        "analizator.detect.ransomware",
+        "analizator.plugins.standard.ransomware",
         ("scan_ransomware",),
         help="skip ransomware impact heuristics (ransom notes and matching renamed files)",
     ),
@@ -465,7 +465,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "binids",
         (),
-        "analizator.artifacts.binary_ids",
+        "analizator.plugins.standard.binary_ids",
         ("scan_binids",),
         default=False,
         priority=True,
@@ -474,7 +474,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "clamav",
         ("detect.clamav",),
-        "analizator.detect.clamav_scan",
+        "analizator.plugins.standard.clamav_scan",
         ("scan_clamav",),
         strategy="clamav",
         default=False,
@@ -485,7 +485,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     DetectorSpec(
         "yara",
         ("detect.yara",),
-        "analizator.detect.yara_scan",
+        "analizator.plugins.standard.yara_scan",
         ("scan_yara",),
         strategy="yara",
         default=False,

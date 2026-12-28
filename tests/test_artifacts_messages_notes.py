@@ -2,9 +2,9 @@
 import gzip
 import sqlite3
 
-from analizator.artifacts.macos_messages import scan_messages, typedstream_text
-from analizator.artifacts.macos_notes import note_text, scan_notes
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_messages import scan_messages, typedstream_text
+from analizator.plugins.standard.macos_notes import note_text, scan_notes
 
 UNIX = 1_700_000_000
 COCOA = UNIX - 978_307_200

@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 
 from analizator.contracts.types import FileEntry
-from analizator.detect.yara_scan import MAX_MATCHES, _match
+from analizator.plugins.standard.yara_scan import MAX_MATCHES, _match
 
 
 class TestLocations(TestCase):

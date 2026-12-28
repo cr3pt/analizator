@@ -62,6 +62,9 @@ worker/tasks/fs.py: open_fs(image, size, volume) wybiera APFS albo pytsk3; param
 ## Wbudowane pluginy skanu
 
 Jedynym źródłem listy detektorów jest [rejestr wbudowanych pluginów](../src/analizator/plugins/registry.py).
+Implementacje parserów są w [`plugins/standard`](../src/analizator/plugins/standard/).
+W katalogach `artifacts` i `detect` pozostają współdzielone typy i narzędzia.
+Nie ma aliasów importu pod starymi ścieżkami parserów.
 Każdy wpis definiuje stały identyfikator etapu, źródło artefaktów (i ewentualne
 aliasy), opis oraz grupę, platformy i ewentualne wymaganie systemu plików.
 Można przypisać jeden plugin do kilku systemów. Przykładowo wspólny parser
@@ -81,7 +84,7 @@ ze sprawy ani z dowodu**. Rejestr podglądu plików jest oddzielny.
 nowy wbudowany plugin. Zestawy skanowania przechowują identyfikatory
 detektorów, nie importują kodu i nie zmieniają wymagań pluginu.
 
-## Artefakty macOS (src/analizator/artifacts, T-015a; uruchamiane w workerze)
+## Artefakty macOS (plugins/standard i pomocnicze artifacts, T-015a; uruchamiane w workerze)
 sqlite_mem.py: read_all(fs, path, size, limit=256 MiB) -> bytes; open_bytes(data) -> sqlite3.Connection (w pamieci, defensive, trusted_schema off, query_only); columns(con, table); text(v, limit); ArtifactDbError(ValueError).
 macos_quarantine.py: scan_events_db(fs, entries, errors) -> Artifact(module "macos.quarantine", kind "quarantine_event", source = sciezka bazy, ts z Cocoa); scan_xattrs(fs, entries, errors) -> kind "quarantine_xattr" {flags, agent, event_id, where_froms} (fs_type apfs/hfs); na ext2/3/4 kind "xdg_origin_xattr" modulu "linux.origin" {origin_url, referrer_url, email_from, email_subject} (T-031c); parse_quarantine(bytes), parse_where_froms(bytes).
 macos_tcc.py: scan_tcc(fs, entries, errors) -> Artifact("macos.tcc", "tcc_permission", sciezka TCC.db, last_modified) {service, client, decision (allowed|denied|unknown|limited), scope (system|user), severity (medium = wrazliwa usluga dla klienta spoza com.apple.), client_type, auth_reason, ...}.
@@ -102,7 +105,7 @@ gui/wizard_plan.py (bez Qt, T-040e): check_case(path, new)/check_examiner/check_
 gui/model.Session.open_partition(index, volume=0): domyslnie WorkerFs (worker na kazde zadanie); testy z FakeFs: commands_fs.USE_WORKER = False.
 Filtr dat (T-063, gui/datefilter.py bez Qt): parse_when(text, tz, ref_ns, end) -> ns|None (DD.MM.RRRR [GG:MM[:SS]], RRRR-MM-DD, DD/MM/RRRR; 48h/-48h/+2d/1d12h/30min/1w wzgledem ref; obraz|image = ref; DateError); make_rule(field any|created|modified|accessed|changed, op before|after|between, first, second, tz, ref_ns) -> DateRule|None; DateRule.hit(ns)/.files(row z mtime_ns/atime_ns/ctime_ns/btime_ns)/.timeline(row z ts_ns, macb: litera B/M/A/C); image_reference(path, acquired, tz) -> (ns, "acquisition"|"file created"|"file modified"). IsolatedImage.acquired() = acquiry_date z naglowka E01 (worker, op info). Session.reference(), Session.find(keep, limit) -> (wiersze, obciete). gui/datefilter_bar.DateFilterBar(tz_fn).rule()/apply()/clear()/set_values()/set_reference(ns, source)/tz_changed(), sygnal changed, .buttons. FilterTable.sort_column(key, desc), .sort_by {kolumna: klucz surowy}, .box; column_filter.sort_rows(rows, key, desc, by); FilterPopup.sort.
 
-## YARA (src/analizator/detect/yara_scan.py, T-017c)
+## YARA (src/analizator/plugins/standard/yara_scan.py, T-017c)
 compile_rules(path pliku lub katalogu *.yar/*.yara) -> (bajty skompilowanych regul, sha256 zrodel, liczba plikow); ValueError przy bledzie. scan_yara(fs, entries, rules: bytes, errors, max_size=64 MiB) -> Artifact("detect.yara", "yara_match") {rule, namespace, tags, meta, matches[<=20], severity (meta severity lub high)}.
 run_worker(..., files={nazwa: bajty}): pliki zapisywane w katalogu tymczasowym workera przed startem (nazwy: [A-Za-z0-9][A-Za-z0-9._-]{0,63}). Worker czyta reguly z $ANALIZATOR_WORKER_TMP/rules.yarc. fs.scan(detectors, sink, yara_rules=None). CLI scan --yara RULES; audyt scan_start: details.yara {path, sha256, files}.
 
@@ -111,7 +114,7 @@ macho.parse(read(off, n) -> bytes, file_size) -> list[Slice{offset, arch, filety
 codesign.parse_signature(bajty SuperBlob) -> CodeSignature{identifier, team_id, flags[adhoc, runtime, linker_signed, ...], hash_type, cd_version, platform, cms_size, signer_hint, entitlement_keys, risky_entitlements, entitlements_error, ticket}; SignatureError. Nic nie jest weryfikowane kryptograficznie.
 macho_scan.scan_macho(fs, entries, errors) -> Artifact("detect.macho", "macho_binary" {severity, reasons, size, slices[]} | "macho_malformed" {severity, error}). high: unsigned/adhoc/zly podpis w sciezce systemowej lub podejrzanej, albo disable-library-validation/allow-dyld-environment-variables w podejrzanej; medium: unsigned, zly podpis, ryzykowne entitlements, wykonywalny stos; info: tylko glowne pliki wykonywalne poza sciezkami systemowymi. Podpisane pliki systemowe sa pomijane. Glowny plik .app ma bundle_ticket (bilet w <app>/Contents/CodeResources, tylko obecnosc).
 
-## Profile konfiguracyjne i MDM (src/analizator/artifacts/macos_profiles.py, T-017d3)
+## Profile konfiguracyjne i MDM (src/analizator/plugins/standard/macos_profiles.py, T-017d3)
 classify(path) -> "profile" (*.mobileconfig, *.configprofile) | "store" (/var/db/ConfigurationProfiles/Store/*) | "dep" (Settings/.cloudConfig*) | "managed" (/Library/Managed Preferences/[user/]domena.plist) | None.
 scan_profiles(fs, entries, errors) -> Artifact("macos.profiles", "config_profile" {source, severity, cms_signed, payloads[{type, identifier, displayname, organization, uuid, details}], identifier, payloads_truncated?} | "managed_preferences" {user, domain, keys} | "mdm_enrollment_marker" {marker, size} | "profile_unparseable" {source, error}). Payloady wyszukiwane po kluczu PayloadType (limit 64 payloadow, 20000 wezlow, glebokosc 32). medium: com.apple.mdm, security.root (T1553.004), proxy/DNS/filtr tresci (T1557), VPN, PPPC/TCC, polityki rozszerzen.
 
@@ -136,7 +139,7 @@ CLI: analizator acquire-memory --out FILE.lime [--case C] [--json]; FILE.lime.js
 EwfWriter(path *.E01, media_size, sector=512, meta=EwfMeta{case_number, evidence_number, description, examiner, notes, version, platform, acquired_s}, segment_size, physical=False, level=1): write(bytes), finish(md5, sha1, bad_sectors) -> lista segmentow. segment_name(base, n).
 collect(source_dir, output.tar, progress=None) -> LogicalResult{source, output, manifest, files, bytes, skipped[], errors[], tar_sha256, manifest_sha256, started_ns, finished_ns, atime_unprotected} (acquire_logical.py, T-013d). CLI: analizator collect DIR --out FILE.tar [--case]; audyt collect_start / collect_done / collect_failed.
 
-## FSEvents (src/analizator/artifacts/macos_fsevents.py, T-016a)
+## FSEvents (src/analizator/plugins/standard/macos_fsevents.py, T-016a)
 gunzip(raw, limit=64 MiB); records(dane) -> {path, event_id, flags, flag_names, version, node_id?}; scan_fsevents(fs, entries, errors) -> Artifact("macos.fsevents", "fsevent", plik logu, mtime pliku, {... , time_source: "log_file_mtime"}); limit 1 000 000 rekordow na skan.
 scan_knowledgec(fs, entries, errors) -> Artifact("macos.knowledgec", "knowledgec_event", baza, ZSTARTDATE, {stream, value, value_int, value_double, start_ns, end_ns, duration_s, seconds_from_gmt, source_bundle, scope}) (T-016b; limit 1 000 000 wierszy na baze).
 run_worker(..., sandbox=True); WorkerFs(..., sandbox=True); sandbox_mode(platform, enabled=True) (T-012f3). Bootstrap pomija Landlock/seccomp tylko gdy supervisor ustawi ANALIZATOR_WORKER_UNSAFE_NO_SANDBOX=1.
@@ -218,13 +221,13 @@ tsk_alloc.unallocated_ranges(TskFileSystem) -> [(start, end)] bajtow; merge(), c
 Worker op "carve" (types, scope unallocated|all; scope all nie otwiera FS). WorkerFs.carve(types, scope, sink); InProcessFs.carve -> RuntimeError.
 CLI: `carve IMAGE --case C [--types jpeg,png,...] [--all] [--max-size] [--max-total] [--json]` -> <case>/carved/<czas>/NNNNNN.bin + manifest.json; artefakty `carved_file` (type, partition_offset, image_offset, hashe); audyt carve_start/done/failed.
 
-## systemd journal (src/analizator/artifacts/linux_journal*.py, T-031b)
+## systemd journal (src/analizator/plugins/standard/linux_journal*.py, T-031b)
 linux_journal_format: header(data) -> Header; Journal(data).entries() -> Iterator[Entry(seqnum, realtime_us, monotonic_us, boot_id, fields: dict[str, bytes])]; Journal.errors; decompress(flags, raw); JournalError.
 linux_journal: scan_journal(fs, entries, errors) (detektor `journal`); to_artifact(path, Entry) -> journal_entry | auth_event.
 unix_auth.classify(prog, msg) -> (kind, fields, attack, severity) | None.
 worker/tasks/fs.SIMPLE: tabela detektor -> (modul, funkcje fn(fs, walk, errors)).
 
-## Keychain (src/analizator/artifacts/macos_keychain.py, T-029a)
+## Keychain (src/analizator/plugins/standard/macos_keychain.py, T-029a)
 parse(data) -> Iterator[(klasa, {atrybut: wartosc})]; to_artifact(path, klasa, atrybuty) -> keychain_item (module macos.keychain); scan_keychain(fs, entries, errors) (detektor `keychain`); KeychainError. Dane testowe: tests/data/login.keychain (dtformats, Apache-2.0).
 
 ## Odblokowanie APFS (src/analizator/unlock.py, T-010c)
@@ -235,7 +238,7 @@ Szyfrowane DMG (T-008b3): imageio.encrypted_dmg: EncryptedDmgBlob(blob, password
 ## BitLocker (src/analizator/fs/bitlocker_*.py, T-058)
 bitlocker_meta: kind(head512) -> 'bitlocker'|'bitlocker-togo'|'bitlocker-vista'|None; read(src) -> Metadata{togo, sector_size, volume_guid, cipher, key_bits, created_ns, description, encrypted_size, fve_offsets, header_offset, header_size, protectors:[Protector{guid, kind, code, modified_ns, description}], crc_ok}.info() -> dict bez soli/kluczy; BitLockerError. bitlocker_keys: recovery_key(text) -> 16 B; parse_bek(bytes) -> (identifier, key); unlock(meta, kind 'password'|'recovery'|'bek'|None (clear key), secret (bek: hex), key_id=None) -> VolumeKeys{cipher, key, tweak_key, protector, protector_kind, validation ok|mismatch|absent}. bitlocker_volume: BitLockerVolume(src, meta, keys) = ImageSource odszyfrowanego woluminu. Worker fs: op `bitlocker` -> worker.fs/bitlocker_info; parametr key_id; secret_kind 'bek'; worker.fs/bitlocker_unlocked; scan -> fs.bitlocker/bitlocker_volume. WorkerFs(..., key_id=).bitlocker_info(), .bitlocker. unlock: --bek-file PATH, --key-id GUID, key_id(args), bek_hex(path). GUI (T-058f): jobs.Unlock(kind password|recovery|bek (secret = sciezka .BEK), secret, legal_basis, key_id=None).args()/env()/pair(); model.Session(image, tz, unlock, key_id=); gui/unlock_fields.UnlockFields(parent, form).set_protectors(text)/unlock(), protectors(text) -> [(typ, Identifier)]; wizard_plan.Plan.locked.
 
-## Spotlight (src/analizator/artifacts/macos_spotlight*.py, T-029b)
+## Spotlight (src/analizator/plugins/standard/macos_spotlight*.py, T-029b)
 macos_spotlight_format: Store(data) (types, values, lists, strings; record_pages(); items(errors) -> Iterator[Item(identifier, flags, item_identifier, parent_identifier, last_updated_us, attrs)]); varint(); decode_value(); SpotlightError.
 macos_spotlight: scan_spotlight(fs, entries, errors) (detektor `spotlight`, kind spotlight_item); paths(names) -> (id, sciezka); cocoa_ns(v); to_artifact(source, Item, path).
 

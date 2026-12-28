@@ -5,8 +5,8 @@ import struct
 
 import pytest
 
-from analizator.artifacts.macos_fsevents import FsEventsError, gunzip, records, scan_fsevents
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_fsevents import FsEventsError, gunzip, records, scan_fsevents
 
 LOG = "/System/Volumes/Data/.fseventsd/00000000001a2b3c"
 

@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from analizator.artifacts.mail_stores import scan_mail, sniff
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.mail_stores import scan_mail, sniff
 from analizator.preview import mbox
 from analizator.preview import run as prun
 from analizator.preview.plugin import NOLIST, Options

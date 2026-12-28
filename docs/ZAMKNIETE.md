@@ -4,9 +4,9 @@ Poniższe pozycje zamknięto 18 grudnia 2026 r. W [planie](PLAN.md) mają status
 
 ## T-035 — artefakty Windows
 
-Część pierwotnego zakresu zrealizowano w osobnych zadaniach. T-052b i T-052c obejmują rekordy NTFS `$MFT` i dziennik zmian `$UsnJrnl:$J`. T-056 obejmuje zdarzenia Windows EVTX. Zobacz [parser MFT](../src/analizator/artifacts/ntfs_mft.py), [parser USN](../src/analizator/artifacts/ntfs_usn.py) i [obsługę EVTX](../src/analizator/artifacts/windows_evtx.py).
+Część pierwotnego zakresu zrealizowano w osobnych zadaniach. T-052b i T-052c obejmują rekordy NTFS `$MFT` i dziennik zmian `$UsnJrnl:$J`. T-056 obejmuje zdarzenia Windows EVTX. Zobacz [parser MFT](../src/analizator/plugins/standard/ntfs_mft.py), [parser USN](../src/analizator/plugins/standard/ntfs_usn.py) i [obsługę EVTX](../src/analizator/plugins/standard/windows_evtx.py).
 
-Późniejsze prace rozszerzyły pokrycie. [Czytnik REGF](../src/analizator/artifacts/regf.py) obsługuje ule rejestru. [Skan aktywności](../src/analizator/artifacts/windows_activity.py) czyta Amcache (InventoryApplicationFile i wybrane Root/File), Shimcache i SRUM. Obejmuje też [Prefetch](../src/analizator/artifacts/windows_prefetch.py) oraz [LNK i wpisy Jump Lists](../src/analizator/artifacts/windows_links.py). [Zakres i ograniczenia interpretacji](WINDOWS.md) opisują znaczenie czasów i obsługiwane warianty.
+Późniejsze prace rozszerzyły pokrycie. [Czytnik REGF](../src/analizator/artifacts/regf.py) obsługuje ule rejestru. [Skan aktywności](../src/analizator/plugins/standard/windows_activity.py) czyta Amcache (InventoryApplicationFile i wybrane Root/File), Shimcache i SRUM. Obejmuje też [Prefetch](../src/analizator/artifacts/windows_prefetch.py) oraz [LNK i wpisy Jump Lists](../src/analizator/artifacts/windows_links.py). [Zakres i ograniczenia interpretacji](WINDOWS.md) opisują znaczenie czasów i obsługiwane warianty.
 
 Dostępne są również przeglądanie rekordów Windows, analiza Kosza, pliku stronicowania i minizrzutów oraz moduły NTFS dla metadanych, indeksów, `$LogFile` i `$Secure`. Szczegóły zawiera [wykaz formatów](FORMATY.md). Status T-035 pozostaje historyczny. Pełna walidacja usuniętych wpisów i `$I30` na obrazach referencyjnych jest nadal otwarta.
 

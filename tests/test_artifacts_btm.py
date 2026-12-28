@@ -8,10 +8,10 @@ import pytest
 from keyed_build import Obj, archive, bookmark
 
 from analizator.artifacts import bookmark as bm
-from analizator.artifacts.macos_btm import ListError, load, scan_btm
-from analizator.artifacts.macos_system import scan_system
 from analizator.artifacts.nskeyed import ArchiveError, decode
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_btm import ListError, load, scan_btm
+from analizator.plugins.standard.macos_system import scan_system
 from analizator.timeutil import from_cocoa
 
 BTM = "/private/var/db/com.apple.backgroundtaskmanagement/BackgroundItems-v8.btm"

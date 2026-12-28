@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "macos_
 binfmt = pytest.importorskip("binfmt")
 build = pytest.importorskip("build")
 
-from analizator.artifacts import (  # noqa: E402
+from analizator.detect import macho  # noqa: E402
+from analizator.plugins.standard import (  # noqa: E402
     browsers,
     macos_dsstore,
     macos_knowledgec,
@@ -20,7 +21,6 @@ from analizator.artifacts import (  # noqa: E402
     macos_quarantine,
     macos_tcc,
 )
-from analizator.detect import macho  # noqa: E402
 
 
 @pytest.fixture(scope="module")

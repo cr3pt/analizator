@@ -11,7 +11,8 @@ import zipfile
 import pytest
 
 from analizator.contracts.types import FileEntry
-from analizator.detect import clamav_lib, clamav_scan
+from analizator.detect import clamav_lib
+from analizator.plugins.standard import clamav_scan
 
 MARKER = b"ANALIZATOR-CLAMAV-TEST"
 NDB = f"Analizator.Test.Body:0:*:{MARKER.hex()}\n"

@@ -10,9 +10,9 @@ from analizator.commands_correlate import graph
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.detect.evtx_rules import load
 from analizator.detect.logons import correlate
-from analizator.detect.yara_scan import _match
 from analizator.gui.logon_model import Paths
 from analizator.memory.scan import OVERLAP, _yara
+from analizator.plugins.standard.yara_scan import _match
 
 # JPCERTCC/LogonTracer 638c1a4, logontracer.py EVENT_ID. 1102 is handled separately.
 EVENTS = (4624, 4625, 4662, 4768, 4769, 4776, 4672, 4720, 4726, 4728, 4729,

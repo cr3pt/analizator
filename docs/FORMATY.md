@@ -121,4 +121,4 @@ W oknie skanowania zaznacz potrzebne detektory. Tabela obejmuje detektory standa
 
 ## Podstawa wykazu
 
-Wykaz opracowano 19 grudnia 2026 r. na podstawie [czytników dysków](../src/analizator/imageio/__init__.py), [formatów RAM](../src/analizator/memory/formats.py), [rejestru podglądu](../src/analizator/preview/plugin.py), [sygnatur](../src/analizator/detect/signatures.py), [klasyfikacji dokumentów](../src/analizator/documents.py) i [listy detektorów](../src/analizator/commands_fs.py). Wyniki prób na konkretnych obrazach opisuje [walidacja](VALIDATION.md).
+Wykaz opracowano 19 grudnia 2026 r. na podstawie [czytników dysków](../src/analizator/imageio/__init__.py), [formatów RAM](../src/analizator/memory/formats.py), [rejestru podglądu](../src/analizator/preview/plugin.py), [sygnatur](../src/analizator/plugins/standard/signatures.py), [klasyfikacji dokumentów](../src/analizator/documents.py) i [listy detektorów](../src/analizator/commands_fs.py). Wyniki prób na konkretnych obrazach opisuje [walidacja](VALIDATION.md).

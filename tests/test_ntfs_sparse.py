@@ -1,8 +1,8 @@
 """Sparse NTFS streams must retain record positions and corruption diagnostics."""
 import pytest
 
-from analizator.artifacts import ntfs_usn
-from analizator.artifacts.ntfs_mft import iter_records
+from analizator.plugins.standard import ntfs_usn
+from analizator.plugins.standard.ntfs_mft import iter_records
 from tests.ntfs_build import record, usn_v2
 
 
