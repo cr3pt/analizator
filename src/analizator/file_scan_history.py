@@ -1,0 +1,296 @@
+"""Case-local file classification and actual dispatch state, independent of findings.
+
+Only the case writer should pass observations from validated scan protocol events.
+It owns the database transaction and must persist terminal observations no earlier
+than their corresponding checkpoint. This module never treats a run's completion
+as evidence that each previously assigned file was checked.
+"""
+import hashlib
+import json
+import re
+import sqlite3
+import struct
+import time
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from analizator.contracts.types import FileEntry
+
+State = Literal["assigned", "checked", "skipped", "failed"]
+RunStatus = Literal["running", "complete", "partial", "cancelled", "failed"]
+_TOKEN = re.compile(r"[a-z][a-z0-9_-]{0,63}", re.ASCII)
+_HASH = re.compile(r"[0-9a-f]{64}", re.ASCII)
+_STATES = frozenset({"assigned", "checked", "skipped", "failed"})
+_RUN_STATES = frozenset({"running", "complete", "partial", "cancelled", "failed"})
+_ORIGIN = frozenset({"partition", "volume", "snapshot", "shadow", "evidence_id", "path_key"})
+_BATCH = 256
+_MAX_PATH = 4096
+_MAX_DETECTORS = 128
+_MAX_PAGE = 1000
+_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS file_history_runs (
+        run_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, job_key TEXT NOT NULL,
+        detectors TEXT NOT NULL, origin TEXT NOT NULL, started_ns INTEGER NOT NULL,
+        status TEXT NOT NULL, finished_ns INTEGER
+    ) WITHOUT ROWID""",
+    "CREATE INDEX IF NOT EXISTS file_history_run_scope ON file_history_runs(source_id, started_ns)",
+    """CREATE TABLE IF NOT EXISTS file_history_classifications (
+        run_id TEXT PRIMARY KEY REFERENCES file_history_runs(run_id), policy INTEGER NOT NULL
+    ) WITHOUT ROWID""",
+    """CREATE TABLE IF NOT EXISTS file_history_files (
+        file_id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES file_history_runs(run_id),
+        identity BLOB NOT NULL, path BLOB NOT NULL, inode BLOB NOT NULL,
+        size INTEGER NOT NULL, allocated INTEGER NOT NULL, mtime_ns INTEGER,
+        file_type TEXT, UNIQUE(run_id, identity)
+    )""",
+    "CREATE INDEX IF NOT EXISTS file_history_by_path ON file_history_files(path, file_id DESC)",
+    """CREATE TABLE IF NOT EXISTS file_history_routes (
+        run_id TEXT NOT NULL, identity BLOB NOT NULL, detector TEXT NOT NULL,
+        state TEXT NOT NULL, reason TEXT, assigned_ns INTEGER, last_ns INTEGER NOT NULL,
+        PRIMARY KEY(run_id, identity, detector),
+        FOREIGN KEY(run_id, identity) REFERENCES file_history_files(run_id, identity)
+    ) WITHOUT ROWID""",
+)
+_UPSERT_FILE = """INSERT INTO file_history_files(run_id,identity,path,inode,size,allocated,mtime_ns,file_type)
+    VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(run_id,identity) DO UPDATE SET file_type=excluded.file_type
+    WHERE excluded.file_type IS NOT NULL AND file_history_files.file_type IS NULL"""
+_UPSERT_ROUTE = """INSERT INTO file_history_routes(run_id,identity,detector,state,reason,assigned_ns,last_ns)
+    VALUES (?,?,?,?,?,?,?) ON CONFLICT(run_id,identity,detector) DO UPDATE SET
+    state=excluded.state, reason=excluded.reason,
+    assigned_ns=coalesce(file_history_routes.assigned_ns, excluded.assigned_ns),
+    last_ns=excluded.last_ns
+    WHERE file_history_routes.state='assigned'
+       OR excluded.state IN ('checked','skipped','failed')"""
+
+
+@dataclass(frozen=True, slots=True)
+class Record:
+    entry: FileEntry
+    file_type: str | None = None
+    detector: str | None = None
+    state: State | None = None
+    reason: str | None = None
+
+
+def _token(value: object) -> bool:
+    return type(value) is str and _TOKEN.fullmatch(value) is not None
+
+
+def _path(path: str) -> bytes:
+    if type(path) is not str or not (1 < len(path) <= _MAX_PATH) or not path.startswith("/") or "\0" in path:
+        raise ValueError("invalid file history path")
+    # Windows and disk-image names can contain lone UTF-16 surrogates.
+    return path.encode("utf-8", "surrogatepass")
+
+
+def _run_id(run_id: str) -> None:
+    if type(run_id) is not str or not (1 <= len(run_id) <= 64) or not run_id.isascii() or not all(
+        c.isalnum() or c in "_-" for c in run_id
+    ):
+        raise ValueError("invalid file history run")
+
+
+def _scope(source_id: str) -> None:
+    if type(source_id) is not str or not _HASH.fullmatch(source_id):
+        raise ValueError("invalid file history source")
+
+
+def _origin(origin: dict[str, Any]) -> str:
+    if type(origin) is not dict or set(origin) - _ORIGIN:
+        raise ValueError("invalid file history origin")
+    for key, value in origin.items():
+        if value is None:
+            continue
+        if key == "path_key":
+            _scope(value)
+        elif key == "snapshot":
+            if type(value) is not str or not value or len(value) > 512 or "\0" in value:
+                raise ValueError("invalid file history snapshot")
+        elif type(value) is not int or not 0 <= value < 1 << 63:
+            raise ValueError("invalid file history origin ID")
+    return json.dumps(origin, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def begin(db: sqlite3.Connection, *, run_id: str, source_id: str, job_key: str,
+          detectors: Iterable[str], origin: dict[str, Any]) -> None:
+    """Register a new attempt; the caller owns the transaction."""
+    _run_id(run_id)
+    _scope(source_id)
+    if type(job_key) is not str or not 1 <= len(job_key) <= 128 or "\0" in job_key:
+        raise ValueError("invalid file history job key")
+    selected = []
+    for detector in detectors:
+        if len(selected) >= _MAX_DETECTORS or not _token(detector) or detector in selected:
+            raise ValueError("invalid file history detector selection")
+        selected.append(detector)
+    origin_json = _origin(origin)
+    # Do not use executescript(): it commits unrelated case/checkpoint writes.
+    for sql in _SCHEMA:
+        db.execute(sql)
+    db.execute("INSERT INTO file_history_runs VALUES (?,?,?,?,?,?,'running',NULL)",
+               (run_id, source_id, job_key, json.dumps(selected), origin_json, time.time_ns()))
+
+
+def finish(db: sqlite3.Connection, run_id: str, status: RunStatus) -> None:
+    _run_id(run_id)
+    if status not in _RUN_STATES or status == "running":
+        raise ValueError("invalid terminal history run state")
+    result = db.execute("UPDATE file_history_runs SET status=?, finished_ns=? WHERE run_id=? AND status='running'",
+                        (status, time.time_ns(), run_id))
+    if result.rowcount != 1:
+        raise ValueError("file history run is not active")
+
+
+def _identity(entry: FileEntry) -> tuple[bytes, bytes, bytes]:
+    path = _path(entry.path)
+    if (entry.kind != "file" or type(entry.allocated) is not bool
+            or type(entry.size) is not int or not 0 <= entry.size < 1 << 63
+            or type(entry.inode) is not int or not 0 <= entry.inode < 1 << 64
+            or (entry.mtime_ns is not None and
+                (type(entry.mtime_ns) is not int or not -(1 << 63) <= entry.mtime_ns < 1 << 63))):
+        raise ValueError("invalid file history metadata")
+    inode = struct.pack(">Q", entry.inode)
+    stamp = b"" if entry.mtime_ns is None else struct.pack(">q", entry.mtime_ns)
+    key = hashlib.sha256(inode + struct.pack(">Q??", entry.size, entry.allocated, bool(stamp)) + stamp + path).digest()
+    return key, path, inode
+
+
+def write(db: sqlite3.Connection, run_id: str, records: Iterable[Record]) -> None:
+    """Batch metadata only; classification can be unknown even when a route exists."""
+    _run_id(run_id)
+    lookup = db.execute("SELECT status,detectors FROM file_history_runs WHERE run_id=?", (run_id,)).fetchone()
+    if lookup is None or lookup[0] != "running":
+        raise ValueError("file history run is not active")
+    selected = frozenset(json.loads(lookup[1]))
+    files: list[tuple[Any, ...]] = []
+    routes: list[tuple[Any, ...]] = []
+    now = time.time_ns()
+
+    def flush() -> None:
+        db.executemany(_UPSERT_FILE, files)
+        if routes:
+            db.executemany(_UPSERT_ROUTE, routes)
+        files.clear()
+        routes.clear()
+
+    for record in records:
+        if not isinstance(record, Record) or (record.file_type is not None and not _token(record.file_type)):
+            raise ValueError("invalid file history classification")
+        entry = record.entry
+        key, path, inode = _identity(entry)
+        files.append((run_id, key, path, inode, entry.size, entry.allocated, entry.mtime_ns, record.file_type))
+        if record.detector is not None:
+            if (not _token(record.detector) or record.detector not in selected or record.state not in _STATES
+                    or (record.reason is not None and not _token(record.reason))):
+                raise ValueError("invalid file history route")
+            routes.append((run_id, key, record.detector, record.state, record.reason,
+                           now if record.state == "assigned" else None, now))
+        elif record.state is not None or record.reason is not None:
+            raise ValueError("state and reason require a file history detector")
+        if len(files) >= _BATCH:
+            flush()
+    if files:
+        flush()
+
+
+def file_history(db: sqlite3.Connection, *, source_id: str, path: str,
+                 limit: int = 100, before: int | None = None) -> list[dict[str, Any]]:
+    """Page newest file observations first; use last file_id as the next before."""
+    _scope(source_id)
+    path_blob = _path(path)
+    if (type(limit) is not int or not 1 <= limit <= _MAX_PAGE
+            or (before is not None and (type(before) is not int or not 0 < before <= (1 << 63) - 1))):
+        raise ValueError("invalid file history page")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='file_history_runs'").fetchone() is None:
+        return []  # Case predates the feature; absence is not evidence that the file was omitted.
+    page = db.execute("""SELECT f.file_id,f.run_id,f.identity,f.inode,f.size,f.allocated,f.mtime_ns,
+          f.file_type,r.job_key,r.detectors,r.origin,r.started_ns,r.status,r.finished_ns
+        FROM file_history_files f JOIN file_history_runs r USING(run_id)
+        WHERE r.source_id=? AND f.path=? AND f.file_id<?
+        ORDER BY f.file_id DESC LIMIT ?""",
+                      (source_id, path_blob, before if before is not None else (1 << 63) - 1, limit))
+    result = []
+    for file_id, run_id, key, inode, size, allocated, stamp, kind, job, detectors, origin, started, status, finished in page:
+        routes = [{"detector": detector, "state": state, "reason": reason, "assigned_ns": assigned, "last_ns": last}
+                  for detector, state, reason, assigned, last in db.execute(
+                      """SELECT detector,state,reason,assigned_ns,last_ns FROM file_history_routes
+                         WHERE run_id=? AND identity=? ORDER BY detector""", (run_id, key))]
+        result.append({"file_id": file_id, "run_id": run_id, "source_id": source_id, "path": path,
+                       "inode": int.from_bytes(inode, "big"), "size": size, "allocated": bool(allocated),
+                       "mtime_ns": stamp, "file_type": kind, "job_key": job, "detectors": json.loads(detectors),
+                       "origin": json.loads(origin), "started_ns": started, "status": status, "finished_ns": finished,
+                       "routes": routes})
+    return result
+
+
+def freeze_classification(db: sqlite3.Connection, run_id: str) -> None:
+    _run_id(run_id)
+    db.execute("INSERT OR REPLACE INTO file_history_classifications VALUES (?,1)", (run_id,))
+
+
+def latest_classification(db: sqlite3.Connection, source_id: str) -> str | None:
+    _scope(source_id)
+    row = db.execute("""SELECT r.run_id FROM file_history_classifications c
+        JOIN file_history_runs r USING(run_id) WHERE r.source_id=? AND c.policy=1
+        ORDER BY r.started_ns DESC LIMIT 1""", (source_id,)).fetchone()
+    return row[0] if row is not None else None
+
+
+def routed_files(db: sqlite3.Connection, run_id: str, *, source_id: str, job_key: str | None = None,
+                 limit: int = 32768) -> dict[str, tuple[FileEntry, ...]] | None:
+    """Load queues from one completed header pass, under one audited scan checkpoint."""
+    from analizator.plugins.standard.browsers import classified_candidate
+
+    _run_id(run_id)
+    _scope(source_id)
+    if db.execute("""SELECT 1 FROM file_history_runs r
+                     LEFT JOIN file_history_classifications c USING(run_id)
+                     WHERE r.run_id=? AND r.source_id=? AND (r.job_key=? OR c.policy=1)""",
+                  (run_id, source_id, job_key)).fetchone() is None:
+        raise ValueError("the saved header classification belongs to another scan")
+    rows = db.execute(
+        """SELECT path,inode,size,allocated,mtime_ns,file_type FROM file_history_files
+            WHERE run_id=?
+            AND (file_type IN ('evtx','minidump','unallocated_evtx','sqlite','bplist')
+                OR instr(lower(cast(path AS TEXT)), 'webcachev') > 0
+                OR instr(lower(cast(path AS TEXT)), 'history.plist') > 0
+                OR instr(lower(cast(path AS TEXT)), 'downloads.plist') > 0)
+            ORDER BY path,inode,size,allocated,mtime_ns""", (run_id,),
+    )
+    queues: dict[str, list[FileEntry]] = {"evtx": [], "minidump": [], "browsers": []}
+    for path, inode, size, allocated, stamp, kind in rows:
+        stage = "evtx" if kind == "unallocated_evtx" else kind
+        if stage in ("evtx", "minidump") and size < (4096 if stage == "evtx" else 32):
+            continue
+        entry = FileEntry(path.decode("utf-8", "surrogatepass"), int.from_bytes(inode, "big"),
+                          "file", size, bool(allocated), stamp)
+        if stage not in ("evtx", "minidump"):
+            if not classified_candidate(entry, kind or ""):
+                continue
+            stage = "browsers"
+        queues[stage].append(entry)
+        if len(queues[stage]) > limit:
+            return None
+    return {stage: tuple(items) for stage, items in queues.items()}
+
+
+def sources(db: sqlite3.Connection, path: str, *, origin: dict[str, Any] | None = None,
+            limit: int = 20) -> list[str]:
+    path_blob = _path(path)
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("invalid file history source limit")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='file_history_runs'").fetchone() is None:
+        return []
+    where = ""
+    params: list[Any] = [path_blob]
+    if origin is not None:
+        _origin(origin)
+        for key in ("path_key", "partition", "volume", "snapshot", "shadow"):
+            if key in origin:
+                where += " AND json_extract(r.origin, ?) IS ?"
+                params.extend((f"$.{key}", origin[key]))
+    params.append(limit)
+    return [row[0] for row in db.execute(
+        """SELECT r.source_id FROM file_history_files f JOIN file_history_runs r USING(run_id)
+           WHERE f.path=?""" + where + " GROUP BY r.source_id ORDER BY max(f.file_id) DESC LIMIT ?", params)]

@@ -285,11 +285,12 @@ def test_mixed_signatures_and_structural_lane_overlap_and_publish_in_order(monke
     assert sorted(previews) == ["/a", "/b"]
 
 
-@pytest.mark.parametrize("defer", [False, True])
-def test_cli_keeps_tail_stage_order_and_uses_same_scheduler_when_it_fits(tmp_path, monkeypatch, capsys, defer):
+@pytest.mark.parametrize("parallel", [False, True])
+def test_cli_finishes_signatures_before_independent_detectors(tmp_path, monkeypatch, capsys, parallel):
     from contextlib import nullcontext
 
     from analizator.contracts.types import Partition
+    from analizator.plugins.standard.yara_scan import Coverage
 
     image = tmp_path / "fake.dd"
     image.write_bytes(b"fixture")
@@ -297,76 +298,72 @@ def test_cli_keeps_tail_stage_order_and_uses_same_scheduler_when_it_fits(tmp_pat
     fs = WorkerFs(None, part)
     seen = []
 
-    def scan_first(_fs, groups, config, sink, begin, on_result, yara, clam, priority, **options):
-        assert groups == [["mft", "logfile"]]
-        assert not clam and priority is None
-        assert bool(yara) == defer and ("deferred" in options) == defer
-        assert {k: v.workers for k, v in config.items()} == {"signatures": 14, "groups": 1}
-        for name in ("signatures", "mft", "logfile"):
-            begin()({"phase": "complete", "name": name, "warnings": []})
-            seen.append(name)
-        if defer:
-            plan = options["deferred"]["yara"]
-            assert plan.workers <= sum(stage.workers for stage in config.values())
-            scan_yara(_fs, "yara", plan, sink, yara, None, begin(), priority)
-
-    def scan_yara(_fs, detector, config, sink, rules, clam, progress, priority, **_):
-        from analizator.plugins.standard.yara_scan import Coverage
-
-        assert detector == "yara" and rules and not clam
-        if not defer:
-            assert config.workers == 17
-        assert seen == ["signatures", "mft", "logfile"]
-        progress({"phase": "complete", "name": "yara", "warnings": [], "yara_coverage": Coverage().summary()})
-        seen.append("yara")
+    def scan_signatures(_fs, detector, config, sink, rules, clam, progress, priority, **options):
+        assert parallel and not seen and detector == "signatures"
+        assert not rules and not clam and priority is None and not options.get("header_routes")
+        seen.append("signatures")
+        progress({"phase": "complete", "name": "signatures", "warnings": []})
         return []
 
+    def scan_serial(_fs, detectors, sink, rules, clam, on_progress, cursor, **options):
+        assert not parallel and not seen and detectors == ["signatures"]
+        seen.append("signatures")
+        on_progress({"phase": "complete", "name": "signatures", "warnings": []})
+        return []
+
+    def scan_later(_fs, groups, config, sink, begin, on_result, yara, clam, priority, **options):
+        assert seen == ["signatures"]
+        assert groups == [["browsers"], ["mft", "logfile"]]
+        assert yara and not clam and priority is None
+        assert set(config) == {"groups", "yara"}
+        for name in ("browsers", "mft", "logfile", "yara"):
+            metadata = {"yara_coverage": Coverage().summary()} if name == "yara" else {}
+            begin()({"phase": "complete", "name": name, "warnings": [], **metadata})
+            seen.append(name)
+
     def mixed_plan(_, n, engines):
-        # Expose just one available structural lane in the first wave.
-        return ({"signatures": parallel_digests.Plan(14, 1 << 30), "groups": parallel_digests.Plan(1, 1 << 30)}
-                if n == 1 and engines == ["signatures"] else {})
+        assert seen == ["signatures"] and n == 2 and engines == ["yara"]
+        return {"yara": parallel_digests.Plan(12, 1 << 30), "groups": parallel_digests.Plan(2, 1 << 30)}
 
     monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((None, fs, part)))
     monkeypatch.setattr(commands_fs, "_yara", lambda _: (b"rules", "a" * 64, 1, "test"))
     monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [
         ("detect.signature", "signatures"), ("windows.mft", "mft"), ("windows.logfile", "logfile"),
+        ("browsers", "browsers"),
     ])
-    if not defer:
-        monkeypatch.setattr(WorkerFs, "deferred_tail_plans", lambda *_: {})
-    monkeypatch.setattr(WorkerFs, "scan_mixed", scan_first)
-    monkeypatch.setattr(WorkerFs, "scan_parallel", scan_yara)
+    monkeypatch.setattr(WorkerFs, "scan", scan_serial)
+    monkeypatch.setattr(WorkerFs, "scan_mixed", scan_later)
+    monkeypatch.setattr(WorkerFs, "scan_parallel", scan_signatures)
     monkeypatch.setattr(WorkerFs, "mixed_plan", mixed_plan)
-    monkeypatch.setattr(WorkerFs, "detector_plan", lambda *_: parallel_digests.Plan(17, 1 << 30))
+    monkeypatch.setattr(WorkerFs, "detector_plan", lambda *_: parallel_digests.Plan(14, 1 << 30) if parallel else None)
     monkeypatch.setattr(WorkerFs, "group_plan", lambda _: None)
     assert main(["scan", str(image), "--case", str(tmp_path / "case.noindex"), "--yara", "test", "--progress"]) == 0
-    assert seen == ["signatures", "mft", "logfile", "yara"]
+    assert seen == ["signatures", "browsers", "mft", "logfile", "yara"]
     err = capsys.readouterr().err
-    assert "SIGNATURES: priority scan with 14 workers" in err
-    assert ("YARA: scanning with 17 workers" in err) != defer
+    assert ("SIGNATURES: priority scan with 14 workers" in err) == parallel
 
 
-@pytest.mark.parametrize(("cpus", "signature_slots", "other_slots"), [(6, 4, 1), (12, 9, 2), (18, 14, 3), (33, 26, 6)])
-def test_signature_priority_scales_with_cpu_budget(cpus, signature_slots, other_slots):
+@pytest.mark.parametrize(("cpus", "slots"), [(1, 1), (2, 1), (6, 4), (12, 9), (18, 14), (33, 26)])
+def test_device_budget_leaves_twenty_percent_of_logical_cpus(cpus, slots):
     pd = parallel_digests
     gib = 1 << 30
-    configs = pd.together(15 * gib, cpus, 64 * gib, 6 * gib, 6 * gib, 40, ("signatures",))
-    assert configs["signatures"].workers == signature_slots
-    assert configs["groups"].workers == other_slots
-    assert sum(plan.workers for plan in configs.values()) == cpus - 1
-    assert sum(plan.workers * (plan.lane_bytes + pd.LANE_RESERVE
-                               + (pd.STRUCTURAL_RESERVE if name == "groups" else 0))
-               for name, plan in configs.items()) + pd.HOST_RESERVE <= 64 * gib * 4 // 5
+    assert pd.cpu_budget(cpus) == slots
+    selected = pd.choose(15 * gib, cpus, 64 * gib, 6 * gib, min_workers=2)
+    if slots == 1:
+        assert selected is None  # caller uses the single-worker path
+    else:
+        assert selected is not None and selected.workers == slots
+        assert slots * (selected.lane_bytes + pd.LANE_RESERVE) + pd.HOST_RESERVE <= 64 * gib * 4 // 5
+    assert not pd.together(15 * gib, cpus, 64 * gib, 6 * gib, 6 * gib, 40, ("signatures",))
 
 
-def test_signature_priority_respects_memory_before_starting_other_lanes():
+def test_device_budget_obeys_available_memory():
     pd = parallel_digests
     gib = 1 << 30
-    partial = pd.together(15 * gib, 18, 15 * gib, 6 * gib, 6 * gib, 40, ("signatures",))
-    assert partial["signatures"].workers == 14 and partial["groups"].workers == 1
-    assert not pd.together(15 * gib, 18, 12 * gib, 6 * gib, 6 * gib, 40, ("signatures",))
-    assert not pd.together(15 * gib, 4, 64 * gib, 6 * gib, 6 * gib, 40, ("signatures",))
-    assert not pd.together(15 * gib, 18, 64 * gib, 6 * gib, 6 * gib, 40, ("signatures", "clamav"))
-
+    reduced = pd.choose(15 * gib, 18, 4 * gib, 6 * gib, min_workers=2)
+    assert reduced is not None and reduced.workers < pd.cpu_budget(18)
+    assert reduced.workers * (reduced.lane_bytes + pd.LANE_RESERVE) + pd.HOST_RESERVE <= 4 * gib * 4 // 5
+    assert not pd.choose(15 * gib, 18, gib, 6 * gib, min_workers=2)
 
 
 def test_evtx_files_run_in_one_pool_and_checkpoint_resumes_without_replaying(tmp_path, monkeypatch, capsys):

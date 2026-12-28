@@ -9,7 +9,7 @@ get ATT&CK techniques and a severity; everything else is `info` for the timeline
 import re
 import struct
 from collections.abc import Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from analizator.artifacts.evtx_file import FILE_MAGIC, iter_file
 from analizator.contracts.types import Artifact, FileEntry
@@ -139,10 +139,22 @@ def is_evtx(e: FileEntry) -> bool:
     return e.kind == "file" and e.size >= 4096 and e.path.lower().endswith((".evtx", ".evt_"))
 
 
-def scan_evtx(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
+def scan_evtx(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str], *,
+              classified: bool = False, trace: Any = None) -> Iterator[Artifact]:
     for e in entries:
-        if is_evtx(e):
-            yield from scan_evtx_file(fs, e, errors)
+        named = is_evtx(e)
+        if named or (classified and e.allocated and e.size >= 4096):
+            if trace is not None:
+                trace.record(e, detector="evtx", state="assigned")
+            before = len(errors)
+            yield from scan_evtx_file(fs, e, errors, discovered=not named, discovery="standard_header")
+            if trace is not None:
+                # A successful open with no parser warning does not prove a
+                # named candidate had a valid header. Leave ambiguous cases assigned.
+                if len(errors) != before:
+                    trace.record(e, detector="evtx", state="failed", reason="parser_warning")
+                elif classified and not named:
+                    trace.record(e, detector="evtx", state="checked")
 
 
 def scan_evtx_file(fs: FileSystem, entry: FileEntry, errors: list[str], *,

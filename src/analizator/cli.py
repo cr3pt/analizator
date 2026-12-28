@@ -153,6 +153,14 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--progress", action="store_true", help="print progress lines on stderr (used by the GUI)")
     sc.set_defaults(func=commands_fs.cmd_scan)
 
+    fh = sub.add_parser("file-history", help="read saved classification and detector coverage for a file")
+    fh.add_argument("--case", required=True, metavar="DIR")
+    fh.add_argument("--path", required=True, help="exact path inside the evidence volume")
+    fh.add_argument("--source-id", help="restrict to an exact saved evidence scope")
+    fh.add_argument("--before", type=int, help="page before this file_id")
+    fh.add_argument("--limit", type=int, default=25, help="maximum results per source")
+    fh.set_defaults(func=commands_fs.cmd_file_history)
+
     tm = sub.add_parser("timeline", parents=[case, fsp], help="MACB + artifact timeline (CSV/JSON)")
     tm.add_argument("image")
     tm.add_argument("--format", choices=["csv", "json"], default="csv")

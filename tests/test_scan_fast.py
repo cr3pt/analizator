@@ -61,8 +61,8 @@ class FastScanTests(unittest.TestCase):
         entries = [FileEntry("/noext", 1, "file", 9), FileEntry("/test.jpg", 2, "file", 4),
                    FileEntry("/test.jpg:other.pdf", 2, "file", 3)]
         self.assertEqual(len(list(scan_signatures(fs, entries))), 2)
-        fs.read_inode.assert_called_once_with(2, 0, 64)
-        fs.read.assert_called_once_with("/test.jpg:other.pdf", 0, 64)
+        fs.read_inode.assert_called_once_with(2, 0, 4)
+        fs.read.assert_called_once_with("/test.jpg:other.pdf", 0, 3)
         fs.read_inode.side_effect = OSError()
         self.assertEqual(fs.read_header(entries[1], 64), b"ads")
 

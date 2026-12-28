@@ -355,6 +355,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
     severity: Counter[str] = Counter()
     line = ProgressLine(getattr(a, "progress", False))
     finalizing = False
+    file_history_buffer: Any = None
+    history_outcome = "failed"
     live = LiveHits()
     checklist = Checklist()
     checklist.plan(["open_source"])
@@ -368,7 +370,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
         with opened(a) as (img, fs, part):
             if isinstance(fs, WorkerFs):
                 fs.prepare_scan_catalog()
-            from analizator.scan_priority import HEADER_ROUTES, valid_header_routes
+            from analizator.scan_priority import valid_header_routes
             from analizator.worker.tasks.fs_scan import scan_steps
             from analizator.worker.tasks.scan_index import valid_cursor, valid_file_resume
 
@@ -429,6 +431,29 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     return _print_disk_summary(a, pending["result"], pending["warnings"])
             job.identify_disk_findings(source_id)
             run_id = str(uuid4())
+            from analizator import file_scan_history
+            from analizator.scan_history_trace import Buffer
+
+            with job.db:
+                file_scan_history.begin(job.db, run_id=run_id, source_id=source_id, job_key=job.key,
+                                        origin=scan_origin, detectors=[*dets, *(["hashes"] if hdb is not None else [])])
+            file_history_buffer = Buffer(job.db, run_id)
+            if isinstance(fs, WorkerFs):
+                fs.file_history_sink = file_history_buffer.add
+            fresh_header_run = not preliminary and not any(
+                n in job.state for n in ("cursor", "file_cursor", "file_cursors")
+            )
+            header_run = job.state.get("header_run")
+            reuse_header = (header_run is None and fresh_header_run and not deep and "signatures" not in dets
+                            and bool({"evtx", "minidump", "browsers"}.intersection(dets)))
+            if reuse_header:
+                header_run = file_scan_history.latest_classification(job.db, source_id)
+            if header_run is not None and isinstance(fs, WorkerFs):
+                saved_routes = file_scan_history.routed_files(job.db, header_run, source_id=source_id, job_key=job.key)
+                if saved_routes is None:
+                    raise ValueError("the saved header routing queue exceeds the current bound")
+                fs.type_routes = saved_routes
+
             counts.update(job.state.get("counts", {}))
             severity.update(job.state.get("severity", {}))
             errors.extend(job.state.get("warnings", []))
@@ -490,6 +515,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             def saved_state(warnings: list[str], **extra: Any) -> dict[str, Any]:
                 state = {"done": completed, "counts": counts, "severity": severity, "warnings": warnings,
                          "yara_coverage": yara_coverage, "fs_type": scan_fs_type, **hash_state, **extra}
+                if header_run is not None:
+                    state["header_run"] = header_run
                 if preliminary_info is not None:
                     state["preliminary"] = preliminary_info
                 if len(file_resumes) == 1:
@@ -533,6 +560,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
             def publish_lane(lane: int, **extra: Any) -> None:
                 nonlocal scan_fs_type
+                file_history_buffer.drain(force=True)
                 if fs.fs_type != "unknown":
                     scan_fs_type = fs.fs_type
                 counts.update(pending_counts.pop(lane, {}))
@@ -553,7 +581,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                  if name in ordered and "yara_coverage" in mark}
 
                 def on(d: dict[str, Any]) -> None:
-                    nonlocal last_saved, yara_coverage, cursor
+                    nonlocal last_saved, yara_coverage, cursor, header_run
+                    file_history_buffer.drain()
                     kind = d.get("phase")
                     if kind in ("signature_cursor", "file_cursor", "complete"):
                         warnings = d.get("warnings")
@@ -613,6 +642,17 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                             file_resumes.pop(name, None)
                             if name == "signatures":
                                 cursor, last_saved = None, 0
+                                if (fresh_header_run and not routed and not warnings and file_history_buffer.classified
+                                        and isinstance(fs, WorkerFs)):
+                                    file_history_buffer.drain(force=True)
+                                    routes = file_scan_history.routed_files(job.db, run_id, source_id=source_id,
+                                                                            job_key=job.key)
+                                    if routes is not None:
+                                        file_scan_history.freeze_classification(job.db, run_id)
+                                        header_run = run_id
+                                        fs.type_routes = routes
+                                    else:
+                                        errors.append("Header routing queue exceeded its bound; type-directed queues not used")
                         stage_warnings[name] = warnings
                         publish_lane(lane)
                         if kind == "complete":
@@ -686,10 +726,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     publish_lane(0, **({"cursor": cursor} if cursor is not None else {}))
                 checklist.mark("hashes", "done")
 
-            routed_run = False
-
             def run_detectors(phase: str | None, dets: list[str], *, streaming: bool = False) -> None:
-                nonlocal eta, metrics, tick, routed_run
+                nonlocal eta, metrics, tick
                 tick("detectors", force=True)
                 priority = (phase, packed) if phase is not None else None
 
@@ -703,11 +741,15 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 def accept_parallel(art: Artifact) -> None:
                     store(detected_by(art), preview_here=False)(art)
 
-                def serial(items: list[str], mark: list[Any] | None = None) -> None:
+                def serial(items: list[str], mark: list[Any] | None = None, *,
+                           header_routes: tuple[str, ...] = ()) -> None:
                     options: dict[str, Any] = {"streaming": True} if streaming else {}
                     if priority is not None:
                         options["priority"] = priority
                     steps = list(dict.fromkeys(scan_steps(items, phase)))
+                    if header_routes:
+                        options["header_routes"] = header_routes
+                        steps.extend(header_routes)
                     resumes = [file_resumes[name] for name in steps if name in file_resumes]
                     if len(resumes) > 1:
                         for unit in detector_units(items):
@@ -716,6 +758,12 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         return
                     if resumes:
                         options["file_resume"] = resumes[0]
+                    if (len(items) > 1 and isinstance(fs, WorkerFs) and fs.type_routes is not None
+                            and any(n in fs.type_routes for n in items)):
+                        for unit in detector_units(items):
+                            serial(unit, mark)
+                            mark = None
+                        return
                     errors.extend(fs.scan(items, accept, rules[0] if rules and "yara" in items else None,
                                           clam[0] if clam and "clamav" in items else None,
                                           on_progress=report(0, stages=steps), cursor=mark, **options))
@@ -763,46 +811,30 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     return report(0)
 
                 choose_mixed = getattr(fs, "mixed_plan", None)
-                # Reserve the main pool for headers. While it runs, start the next
-                # structural stages in the slots they can actually use.
-                signature_config = (choose_plan("signatures") if choose_plan and prefix[:1] == ["signatures"]
-                                    and not streaming and not cursor else None)
-                route_resume = file_resumes.get("signatures", {}).get("header_routes")
-                header_routes: tuple[str, ...] = ()
-                if phase is None and signature_config is not None and "signatures" in prefix:
-                    if route_resume:
-                        header_routes = tuple(route_resume)
-                    elif "signatures" not in file_resumes:
-                        header_routes = tuple(n for n in HEADER_ROUTES if n in prefix and n not in file_resumes)
-                if route_resume and not header_routes:
-                    raise ValueError("not enough workers to resume the shared header pass; results preserved")
-                if signature_config is not None:
-                    routed_run = bool(header_routes)
+                # Finish the shared header phase before starting any independent parser.
+                # A legacy signature cursor cannot cover outputs from newly paired parsers.
+                if prefix[:1] == ["signatures"]:
+                    signature_config = (choose_plan("signatures") if choose_plan and not streaming
+                                        and cursor is None else None)
+                    route_resume = file_resumes.get("signatures", {}).get("header_routes")
+                    # Continue an already checkpointed paired pass, but don't
+                    # analyze EVTX or minidumps during fresh classification.
+                    header_routes = tuple(route_resume or ())
                     prefix = [n for n in prefix[1:] if n not in header_routes]
-                    pair_options = {"header_routes": header_routes} if header_routes else {}
-                    units = detector_units(prefix)
-                    first = choose_mixed(len(units), ["signatures"]) if choose_mixed and units else {}
-                    if first:
-                        prefix = []
-                        n = first["signatures"].workers
-                        line.show(f"SIGNATURES: priority scan with {n} workers", force=True)
-                        options = parallel_options()
-                        plan_tail = getattr(fs, "deferred_tail_plans", None)
-                        deferred = plan_tail(first, tail) if tail and plan_tail else {}
-                        if deferred:
-                            options["deferred"] = deferred
-                            tail = [name for name in tail if name not in deferred]
-                        fs.scan_mixed(units, first, accept_parallel, begin_group, errors.extend,
-                                      rules[0] if "yara" in deferred and rules else None,
-                                      clam[0] if "clamav" in deferred and clam else None, priority,
-                                      **options, **pair_options, **observer)
+                    header_steps = [stage("signatures", phase), *header_routes]
+                    if signature_config is None:
+                        serial(["signatures"], cursor, header_routes=header_routes)
                     else:
-                        progress = begin_group()
+                        begin_group()
                         line.show(f"SIGNATURES: priority scan with {signature_config.workers} workers", force=True)
                         options = file_options("signatures")
+                        if header_routes:
+                            options["header_routes"] = header_routes
                         errors.extend(fs.scan_parallel("signatures", signature_config, accept_parallel,
-                                                       None, None, progress, priority, preview=preview,
-                                                       **options, **pair_options))
+                                                       None, None, report(0, stages=header_steps),
+                                                       priority, preview=preview, **options))
+                    if not set(header_steps).issubset(completed):
+                        raise ValueError("the signatures phase did not report completion")
                     if not prefix and not tail:
                         return
                 if len(prefix) == 1 and prefix[0] in SHARDABLE and choose_plan and not streaming and not cursor:
@@ -892,8 +924,6 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 try:
                     run_detectors(phase, dets)
                 except ScanResourceFailure as exc:
-                    if routed_run and "signatures" not in completed:
-                        raise ValueError(f"{exc}; shared header pass did not finish, saved results preserved") from exc
                     if isinstance(fs, WorkerFs):
                         fs._catalog = None
                     # Same evidence handles, rules, input key, case lock and sandbox.
@@ -964,6 +994,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             if pack is None:
                 checklist.mark("finalize", "active")
             final["timing"] = checklist.timing()
+            file_history_buffer.drain(force=True)
             job.publish(finalization=final)
             if completed:
                 checklist.mark(completed[-1], "done")
@@ -1000,16 +1031,41 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
         _audit_disk_done(case, a.image, final, replay=False)
         job.clear_finalization()
         checklist.mark("finalize", "done")
+        history_outcome = final["result"]["status"]
+    except KeyboardInterrupt:
+        history_outcome = "cancelled"
+        raise
     except Exception as exc:
         if not finalizing:
             case.audit.append(case.examiner, "scan_failed", a.image, details={"error": str(exc)[:300]})
         raise
     finally:
+        if file_history_buffer is not None:
+            with file_history_buffer.db:
+                file_history_buffer.drain(force=True)
+                file_scan_history.finish(file_history_buffer.db, run_id, history_outcome)
         line.close()
         if hdb is not None:
             hdb.close()
         case.close()
     return _print_disk_summary(a, final["result"], errors)
+
+
+def cmd_file_history(a: argparse.Namespace) -> int:
+    from analizator.casedb import CaseDB
+    from analizator.file_scan_history import file_history, sources
+
+    db = CaseDB(str(Path(a.case) / "case.db"), readonly=True)
+    try:
+        scopes = [a.source_id] if a.source_id is not None else sources(db._db, a.path)
+        if a.before is not None and len(scopes) != 1:
+            raise ValueError("--before requires one exact history source; use --source-id")
+        rows = [r for source in scopes for r in file_history(db._db, source_id=source, path=a.path,
+                                                              limit=a.limit, before=a.before)]
+    finally:
+        db.close()
+    print(json.dumps({"history": rows}, ensure_ascii=True, indent=2))
+    return 0
 
 
 def _sum_yara_coverage(first: dict[str, int | str], second: dict[str, int | str]) -> dict[str, int | str]:

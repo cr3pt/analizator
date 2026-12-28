@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from analizator.cli import main
+from analizator.contracts.types import FileEntry
 from analizator.plugins.standard import windows_pagefile as pf
 from analizator.preview import run as prun
 from analizator.preview.plugin import Options
@@ -56,6 +57,32 @@ def test_analyze_categories_pe_and_zero_pages():
     cmd = next(a for a in arts if a.kind == "pagefile_command")
     assert cmd.data["severity"] == "medium" and cmd.attack == ("T1059.001",)
     assert arts[0].kind == "pagefile_summary" and arts[0].data["pe_headers"] == 32
+
+
+def test_short_pagefile_scan_does_not_publish_a_summary(monkeypatch):
+    monkeypatch.setattr(pf, "CHUNK", pf.PAGE)
+    size = 3 * pf.PAGE
+    content = bytes(2 * pf.PAGE)
+
+    class ShortFs:
+        def stat(self, path):
+            if path != "/pagefile.sys":
+                raise FileNotFoundError(path)
+            return FileEntry(path, 1, "file", size)
+
+        def read(self, path, offset, length):
+            return content[offset:offset + length]
+
+    errors = []
+    assert list(pf.scan_pagefile(ShortFs(), iter(()), errors)) == []
+    assert len(errors) == 1
+    assert errors[0].startswith("/pagefile.sys: pagefile read at 0x1000: expected ")
+
+
+def test_partial_overlap_is_rejected(monkeypatch):
+    monkeypatch.setattr(pf, "CHUNK", pf.PAGE)
+    with pytest.raises(OSError, match="pagefile read at 0x0"):
+        pf.analyze(lambda _, n: b"\0" * (n - 1), 2 * pf.PAGE)
 
 
 def test_strings_across_chunks_and_odd_utf16(monkeypatch):

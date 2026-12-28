@@ -220,17 +220,48 @@ przyspieszenia: pozostała część jest ponownie wyliczana po sprawdzeniu
 dotychczasowego początku listy. Wybrane detektory ścieżek i metadanych
 systemowych nadal wykonują własne, wyspecjalizowane odczyty.
 
-W pełnym skanie równoległym, gdy Sygnatury oraz EVTX lub minidump są
-włączone i nie mają osobnych punktów wznowienia, ta sama pula czyta
-początek pliku raz. Poprawny EVTX albo minidump trafia od razu do właściwego
-parsera, również po zmianie nazwy lub bez rozszerzenia. Punkty wznowienia
-dotyczą wtedy całego wspólnego przebiegu. W razie braku wspólnej puli
-pozostają dotychczasowe niezależne tryby. Parsery tekstowych logów nadal
-potwierdzają znane układy i nie przypisują roli serwera na podstawie samego
-nagłówka systemu plików. **Niezgodne typy plików** pokazują na żywo i po
-zapisaniu rozbieżności rozszerzenia i treści oraz mylące nazwy. Osobna lista
-nie zastępuje YARA, ClamAV ani haszowania: włączone silniki nadal przeglądają
-plik w granicach swoich limitów i reguł pokrycia.
+W świeżym pełnym skanie **Sygnatury** kończą klasyfikację nagłówków,
+zanim ruszą pozostałe wybrane detektory. Równoległe pule wykorzystują do
+80% procesorów logicznych (co najmniej jeden proces); wspólny budżet RAM
+nadal zależy od dostępnej pamięci. We wstępnym skanie, jeśli został wybrany,
+najpierw działa haszowanie według NSRL. Po klasyfikacji EVTX i minidump
+czytają kolejki dopasowanych plików, także przemianowanych; przeglądarki
+dostają kandydatów z rozpoznanych profili i sprawdzają schemat SQLite.
+Brak dostępnej klasyfikacji przy starszym lub przerwanym skanie uruchamia
+dotychczasową ścieżkę, a wcześniejszy wspólny punkt wznowienia pozostaje
+obsługiwany. Nie wszystkie formaty mają jednoznaczny nagłówek:
+parsery tekstowych logów nadal potwierdzają znane układy i lokalizacje.
+
+**Niezgodne typy plików** pokazują na żywo i po zapisaniu rozbieżności
+rozszerzenia i treści oraz mylące nazwy. Osobna lista nie zastępuje YARA,
+ClamAV ani haszowania: włączone silniki nadal przeglądają plik w granicach
+własnych limitów i reguł pokrycia.
+
+### Historia skanowania pliku
+
+Z menu pliku wybierz **Historia skanowania pliku…**. Można też odczytać
+historię bez otwierania nośnika:
+
+```sh
+analizator file-history --case sprawa.noindex --path /Users/ik/Downloads/CV.rar
+```
+
+W `case.db` zapisujemy kolejne próby, metadane odczytanych wpisów,
+typ rozpoznany z nagłówka i zaobserwowane przekazania do detektorów.
+Dla obsługiwanych silników odróżniamy przydzielenie, sprawdzenie,
+pominięcie i błąd. Przydział ani brak trafienia nie potwierdzają
+sprawdzenia; przy starszej sprawie lub nieobsługiwanym etapie część
+historii może być nieznana. Sprawdzenie zewnętrznego archiwum przez
+ClamAV nie potwierdza pełnego pokrycia zawartości. Dane nie obejmują
+bajtów nagłówków ani treści. Po awarii niezakończony przebieg nie jest
+oznaczany jako ukończony. Ponowienie skanu zachowuje poprzednie próby. Skan tylko EVTX, minidump
+lub profili przeglądarek może wykorzystać wcześniejszy zakończony
+przebieg klasyfikacji tej samej wersji rozpoznawania i niezmienionego
+nośnika, partycji, woluminu i migawki.
+
+Limity historii SQLite (Safari, Firefox, Chromium) zachowują najnowsze
+rekordy i tworzą ostrzeżenie o częściowym wyniku. Starszy Safari plist
+i WebCache ESE raportują ograniczenie, ale zachowują kolejność źródłową.
 
 Najedź na tekst postępu skanu dysku, aby sprawdzić użycie CPU (100% na rdzeń),
 sumę RSS procesów, wpisy na sekundę i transfer obrazu pomiędzy procesami (IPC).
@@ -299,6 +330,10 @@ Wartość `partial` oznacza ostrzeżenia skanu, pominięte reguły lub brak dany
 potrzebnych do oceny reguł. Pole `missing_source_values` zawiera liczniki według
 ścieżek reguł EVTX. Jedno zdarzenie może mieć znaczenie dla kilku reguł.
 Skan dysku z ostrzeżeniami pokazuje w GUI „wyniki częściowe”.
+Za krótki odczyt nagłówka w etapie Sygnatury zgłasza ostrzeżenie zamiast
+uznawać plik za nierozpoznany. Za krótki odczyt `pagefile.sys` lub
+`swapfile.sys` przerywa analizę tego pliku bez publikowania jego podsumowania;
+pozostałe pliki i detektory nadal są przetwarzane.
 
 Domyślnie zakończony skan z ostrzeżeniami zachowuje kod wyjścia 0.
 Opcja `--fail-on-partial` w obu poleceniach zwraca w takim przypadku kod 4

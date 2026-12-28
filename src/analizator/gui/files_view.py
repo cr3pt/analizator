@@ -60,6 +60,7 @@ class FilesView(QSplitter):
     export_requested = Signal()  # context menu (T-064)
     hashlist_requested = Signal()
     file_sha256_requested = Signal(str, object)
+    file_history_requested = Signal(str)
     explain_files_requested = Signal(object)
     search_requested = Signal(str)
     vm_scan_requested = Signal(str)
@@ -356,6 +357,8 @@ class FilesView(QSplitter):
                                     pdf=guarded(lambda: self.archive_pdf_requested.emit(path)),
                                     documents=guarded(lambda: self.archive_documents_requested.emit(path)),
                                     vm=guarded(lambda: self.vm_scan_requested.emit(path)))
+        if ordinary:
+            source_actions.add(menu, "File scan history…", guarded(lambda: self.file_history_requested.emit(path)))
         selected = self.tree.selectedItems()
         records = [self._llm_record(entry) for entry in selected] if len(selected) <= 64 else []
         if ordinary:

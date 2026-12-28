@@ -29,7 +29,7 @@ def test_signature_batches_charge_only_prefix_and_resume_order(monkeypatch):
         def read_header(self, entry, length):
             assert entry.size == LARGE_FILE
             assert length == HEADER_LEN
-            return b"%PDF-1.6"
+            return b"%PDF-1.6".ljust(length, b"\0")
 
     expected = list(scan_signatures(Fs(), iter(entries)))
     assert len(expected) == len(entries)

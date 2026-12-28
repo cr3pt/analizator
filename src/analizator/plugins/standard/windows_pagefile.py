@@ -156,10 +156,11 @@ def analyze(read: Reader, size: int, start: int = 0, length: int | None = None) 
     pos = start
     while pos < end:
         want = min(CHUNK, end - pos)
-        data = read(pos, min(want + OVERLAP, size - pos))
-        if not data:
-            break
-        own = min(want, len(data))  # bytes of this chunk; the rest is overlap for the next one
+        request = min(want + OVERLAP, size - pos)
+        data = read(pos, request)
+        if len(data) != request:
+            raise OSError(f"pagefile read at {pos:#x}: expected {request} bytes, got {len(data)}")
+        own = want  # bytes of this chunk; the rest is overlap for the next one
         for p in range(0, own - PAGE + 1, PAGE):
             st.pages += 1
             page = data[p:p + PAGE]

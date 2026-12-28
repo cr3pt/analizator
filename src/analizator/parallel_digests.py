@@ -40,6 +40,11 @@ class Plan:
     lane_bytes: int
 
 
+def cpu_budget(cpus: int) -> int:
+    """Leave at least 20% of logical CPUs (and one CPU where possible) to the host."""
+    return max(1, min(cpus * 4 // 5, cpus - 1))
+
+
 def choose(size: int, cpus: int, available: int, worker_limit: int, *,
            minimum_lane: int = MIN_LANE_MEMORY, scratch_per_lane: int = 0,
            min_workers: int = 4) -> Plan | None:
@@ -47,7 +52,7 @@ def choose(size: int, cpus: int, available: int, worker_limit: int, *,
         return None
     budget = max(0, available) * 4 // 5 - HOST_RESERVE
     reserve = LANE_RESERVE + scratch_per_lane
-    workers = min(max(1, cpus - 1), max(0, budget) // (minimum_lane + reserve))
+    workers = min(cpu_budget(cpus), max(0, budget) // (minimum_lane + reserve))
     # On a single volume two workers did not improve throughput in the native comparison.
     if workers < max(2, min_workers):
         return None
@@ -69,22 +74,9 @@ def together(size: int, cpus: int, available: int, worker_limit: int, clam_limit
     if size < MIN_VOLUME or worker_limit < MIN_LANE_MEMORY:
         return {}
     budget = max(0, available) * 4 // 5 - HOST_RESERVE
-    cores = max(1, cpus - 1)
     if "signatures" in engines:
-        # Keep the header pass ahead of other file engines. Its reader is
-        # included in these slots, not added on top of them.
-        if engines != ("signatures",) or structural < 1:
-            return {}
-        lane_min = MIN_LANE_MEMORY + LANE_RESERVE
-        signatures = (4 * cores + 4) // 5  # ceil(80% of CPUs available to the scan)
-        groups = min(structural, cores - signatures,
-                     max(0, budget - signatures * lane_min) // (lane_min + STRUCTURAL_RESERVE))
-        if signatures < 2 or not groups:
-            return {}  # dedicated signature pool uses as many affordable slots as possible
-        spare = (budget - (signatures + groups) * lane_min - groups * STRUCTURAL_RESERVE) // (signatures + groups)
-        cap = min(worker_limit, MIN_LANE_MEMORY + spare)
-        return {"signatures": Plan(signatures, cap), "groups": Plan(groups, cap)}
-
+        return {}  # always planned separately, never alongside another detector
+    cores = cpu_budget(cpus)
     reservations = {"clamav": (clam_limit, clam_limit, LANE_RESERVE + (1 << 30), cores),
                     "yara": (MIN_LANE_MEMORY, worker_limit, LANE_RESERVE, cores)}
     reservations = {name: params for name, params in reservations.items() if name in engines}

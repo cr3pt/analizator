@@ -39,7 +39,7 @@ MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
-         "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed", "scan_catalog", "scan_header_routes",
+         "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed", "scan_catalog", "scan_header_routes", "scan_history", "scan_typed_routes",
          "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume", "archive_pdf", "file_identity", "scan_layout"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
@@ -100,12 +100,18 @@ def validate(params: Any) -> dict[str, Any]:
                 or type(p["detectors"]) is not list or not valid_file_resume(mark)
                 or mark["name"] not in scan_steps(p["detectors"], p.get("priority_phase"))[:1]):
             raise TaskParamsError("invalid file detector checkpoint")
+    if "scan_typed_routes" in p and (p["scan_typed_routes"] is not True or p["op"] != "scan"
+                                     or p["detectors"] not in (["evtx"], ["minidump"], ["browsers"])
+                                     or not (p.get("scan_feed") or p.get("scan_catalog"))):
+        raise TaskParamsError("typed routes require a single preselected parser input")
+    if "scan_history" in p and (p["scan_history"] is not True or p["op"] not in ("scan", "digests")):
+        raise TaskParamsError("file history is available only in scan or digest tasks")
     if "scan_header_routes" in p:
         from analizator.scan_priority import valid_header_routes
 
-        if (not valid_header_routes(p["scan_header_routes"]) or not p.get("scan_feed")
-                or p["detectors"] != ["signatures"]):
-            raise TaskParamsError("header routes require the isolated signatures file feed")
+        if (not valid_header_routes(p["scan_header_routes"]) or p["op"] != "scan"
+                or p["detectors"] != ["signatures"] or "cursor" in p or "priority_phase" in p):
+            raise TaskParamsError("header routes require a dedicated full signatures pass")
     if "scan_catalog" in p and (p["scan_catalog"] is not True or p["op"] != "scan"
                                 or p.get("scan_feed") or p.get("index_bytes") != 0
                                 or type(p["detectors"]) is not list or len(p["detectors"]) != 1
@@ -283,7 +289,8 @@ def export_entries(fs: Any, path: str, recursive: bool, include_ads: bool = Fals
 
 
 def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any = None, *,
-                     ch: Channel | None = None, activity: scan_activity.Activity | None = None) -> Iterator[Artifact]:
+                     ch: Channel | None = None, activity: scan_activity.Activity | None = None,
+                     trace: Any = None) -> Iterator[Artifact]:
     from analizator.detect.hashlist import digest_files
     from analizator.worker.tasks.fs_progress import NoTracker
 
@@ -305,6 +312,13 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
         entries = feed(ch, p["max_size"])
     else:
         entries = fs.walk(p["path"])
+    if trace is not None:
+        def inventory(source: Iterator[FileEntry]) -> Iterator[FileEntry]:
+            for entry in source:
+                trace.record(entry)
+                yield entry
+
+        entries = inventory(entries)
     if p.get("hash_checkpoint"):
         from analizator.worker.tasks.scan_index import signature_entries
 
@@ -330,6 +344,8 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
         skipped = []
     options = {"activity": activity} if activity is not None else {}
     for e, d in digest_files(fs, t.walk(entries), errors, p["max_size"], **options):
+        if trace is not None:
+            trace.record(e, detector="hashes", state="checked")
         yield Artifact("detect.hashlist", "file_digest", e.path, e.mtime_ns,
                        {"size": d.size, "md5": d.md5, "sha1": d.sha1, "sha256": d.sha256})
     errors.extend(skipped)
@@ -598,7 +614,13 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
     else:
         tracker = _tracker(ch) if p["progress"] else None
         activity = _activity(ch)
-        options = {"activity": activity} if activity is not None else {}
+        options: dict[str, Any] = {"activity": activity} if activity is not None else {}
+        trace = None
+        if p.get("scan_history"):
+            from analizator.scan_history_trace import KIND, Trace
+
+            trace = Trace(lambda d: ch.artifact(Artifact(META_MODULE, KIND, "/", None, d)))
+            options["trace"] = trace
         if p.get("scan_feed"):
             from analizator.worker.digest_batch import feed
 
@@ -617,6 +639,8 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
             for a in arts:
                 ch.artifact(a)
         finally:
+            if trace is not None:
+                trace.flush()
             if activity is not None:
                 arts.close()
                 activity.gate.close()

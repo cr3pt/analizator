@@ -1,7 +1,7 @@
 """Count actual walks and reads through the shared CLI feed."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from gzip import decompress
 from pathlib import Path
 from threading import Event
@@ -15,7 +15,7 @@ from analizator.cli import main
 from analizator.contracts.types import FileEntry, Partition
 from analizator.fsbackend import WorkerFs
 from analizator.scan_catalog import ScanCatalog
-from analizator.scan_resume import Checkpoint
+from analizator.scan_resume import checkpoint
 from analizator.worker.digest_batch import feed
 from analizator.worker.tasks import scan_index
 from analizator.worker.tasks.fs import validate
@@ -79,22 +79,24 @@ def test_catalog_overflow_falls_back_without_loss_or_duplication():
     assert c.overflow and not c.complete() and walks == 2 and one == two == entries
 
 
-@pytest.mark.parametrize("interrupt", [False, True])
-def test_cli_dispatches_renamed_dumps_and_evtx_from_one_header(tmp_path, monkeypatch, capsys, interrupt):
+@pytest.mark.parametrize("mode", ["serial", "parallel", "resource-retry"])
+def test_cli_resumes_legacy_shared_header_pass(tmp_path, monkeypatch, capsys, mode):
     source = tmp_path / "source.raw"
     source.write_bytes(b"fixture")
     path = tmp_path / "case"
     evtx = decompress((Path(__file__).parent / "data" / "evtx" / "system.evtx.gz").read_bytes())
     data = {
+        "/plain.txt": b"A" * 5000,
         "/archive.jpg": minidump(["C:\\Windows\\lsass.exe"], []),
         "/not-a-dump.dmp": b"N" * 200,
         "/log": evtx,
-        "/plain.txt": b"A" * 5000,
     }
     entries = [FileEntry(name, n, "file", len(body)) for n, (name, body) in enumerate(data.items(), 1)]
     part = Partition(0, 0, 15 << 30, "none", "")
     fs = WorkerFs(SimpleNamespace(info=lambda: SimpleNamespace(path=str(source))), part)
     counts = Counter()
+    parallel = mode != "serial"
+    fail_pool = mode == "resource-retry"
 
     def read(name, off, size):
         if off == 0:
@@ -110,15 +112,26 @@ def test_cli_dispatches_renamed_dumps_and_evtx_from_one_header(tmp_path, monkeyp
             return []
         assert params["scan_header_routes"] == ["evtx", "minidump"]
         p = validate({**params, "size": part.length, "progress": True})
-        channel = SimpleNamespace(read=lambda *_: wrap(None).get())
+        options = {}
+        if p.get("scan_feed"):
+            if fail_pool:
+                from analizator.fsbackend import ScanResourceFailure
+
+                raise ScanResourceFailure("synthetic resource limit")
+            channel = SimpleNamespace(read=lambda *_: wrap(None).get())
+            options["feed_entries"] = lambda done: feed(channel, None, done)
+        else:
+            assert not fail_pool or p.get("index_bytes") == 0
+            counts["walk"] += 1
         errors = []
-        for art in scan_artifacts(SimpleNamespace(read=read), p, errors, None, Tracker(on_progress),
-                                  feed_entries=lambda done: feed(channel, None, done)):
+        for art in scan_artifacts(SimpleNamespace(read=read, walk=lambda: iter(entries)), p, errors, None,
+                                  Tracker(on_progress), **options):
             on_artifact(art)
         return errors
 
     monkeypatch.setattr(WorkerFs, "_run", worker)
-    monkeypatch.setattr(WorkerFs, "detector_plan", lambda _, _det: parallel_digests.Plan(3, 1 << 30))
+    monkeypatch.setattr(WorkerFs, "detector_plan",
+                        lambda _, _det: parallel_digests.Plan(3, 1 << 30) if parallel else None)
     monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((fs._img, fs, part)))
     monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [
         ("detect.signature", "signatures"), ("windows.evtx", "evtx"), ("windows.minidump", "minidump"),
@@ -127,24 +140,22 @@ def test_cli_dispatches_renamed_dumps_and_evtx_from_one_header(tmp_path, monkeyp
     monkeypatch.setattr(scan_index, "SAVE_INTERVAL", 0)
 
     args = ["scan", str(source), "--case", str(path), "--progress", "--json"]
-    if interrupt:
-        original = Checkpoint.publish
+    @contextmanager
+    def legacy_job(*args, **kwargs):
+        with checkpoint(*args, **kwargs) as job:
+            assert not job.state
+            position = scan_index.FileCursor()
+            position.advance(entries[0])
+            job.state = {"done": [], "file_cursor": {"name": "signatures", "cursor": position.mark(),
+                                                    "header_routes": ["evtx", "minidump"]}}
+            job.publish(job.state)
+            yield job
 
-        def stop_after_commit(job, state=None, **kwargs):
-            original(job, state, **kwargs)
-            if state and (mark := state.get("file_cursor")) and mark.get("header_routes"):
-                assert mark["cursor"][0] == 1
-                raise KeyboardInterrupt
-
-        with monkeypatch.context() as interrupted:
-            interrupted.setattr(Checkpoint, "publish", stop_after_commit)
-            with pytest.raises(KeyboardInterrupt):
-                main(args)
-        counts.clear()
+    monkeypatch.setattr(commands_fs, "checkpoint", legacy_job)
     assert main(args) == 0, capsys.readouterr().err
-    assert counts["walk"] == 1
-    assert counts["/archive.jpg"] == (0 if interrupt else 1)
-    assert counts["/log"] == counts["/plain.txt"] == counts["/not-a-dump.dmp"] == 1
+    assert counts["walk"] == (2 if fail_pool else 1)
+    assert counts["/archive.jpg"] == counts["/log"] == counts["/not-a-dump.dmp"] == 1
+    assert counts["/plain.txt"] == 0
     db = CaseDB(path / "case.db")
     try:
         artifacts = list(db.artifacts())
@@ -152,3 +163,97 @@ def test_cli_dispatches_renamed_dumps_and_evtx_from_one_header(tmp_path, monkeyp
         db.close()
     assert [a["source_path"] for a in artifacts if a["kind"] == "minidump"] == ["/archive.jpg"]
     assert {a["source_path"] for a in artifacts if a["module"] == "windows.evtx"} == {"/log"}
+
+
+def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_path, monkeypatch, capsys):
+    import json
+
+    from analizator.scan_history_trace import Trace, unpack
+
+    source = tmp_path / "source.raw"
+    source.write_bytes(b"fixture")
+    case = tmp_path / "case"
+    data = {
+        "/archive.jpg": minidump(["C:\\Windows\\lsass.exe"], []),
+        "/log": decompress((Path(__file__).parent / "data" / "evtx" / "system.evtx.gz").read_bytes()),
+        "/none.txt": b"N" * 8000,
+    }
+    entries = [FileEntry(name, n, "file", len(body)) for n, (name, body) in enumerate(data.items(), 1)]
+    part = Partition(0, 0, 15 << 30, "none", "")
+    fs = WorkerFs(SimpleNamespace(info=lambda: SimpleNamespace(path=str(source))), part)
+    reads = Counter()
+    stages = []
+    completed_signature = Event()
+
+    def worker(lane, params, *, on_entry=None, on_artifact=None, on_progress=None, files=None, wrap=None, **_):
+        if params["op"] == "walk":
+            reads["walk"] += 1
+            for entry in entries:
+                on_entry(entry)
+            return []
+        name, = params["detectors"]
+        stages.append(name)
+        assert not params.get("scan_header_routes")
+        if name != "signatures":
+            assert completed_signature.is_set()
+            assert params.get("scan_typed_routes")
+        payload = validate({**params, "size": part.length, "progress": True, "scan_history": True})
+        channel = SimpleNamespace(read=lambda *_: wrap(None).get())
+        trace = Trace(lambda d: lane.file_history_sink(unpack(d, frozenset({name}))))
+        errors = []
+
+        def read(path, off, n):
+            if off == 0:
+                reads[name, path] += 1
+            return data[path][off:off + n]
+
+        def progress(update):
+            if name == "signatures" and update.get("phase") == "complete":
+                completed_signature.set()
+            on_progress(update)
+
+        for artifact in scan_artifacts(SimpleNamespace(read=read), payload, errors, None, Tracker(progress),
+                                       trace=trace, feed_entries=lambda done: feed(channel, None, done)):
+            on_artifact(artifact)
+        trace.flush()
+        return errors
+
+    monkeypatch.setattr(WorkerFs, "_run", worker)
+    monkeypatch.setattr(WorkerFs, "detector_plan", lambda _, _det: parallel_digests.Plan(3, 1 << 30))
+    monkeypatch.setattr(WorkerFs, "group_plan", lambda _: parallel_digests.Plan(4, 1 << 30))
+    monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((fs._img, fs, part)))
+    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [
+        ("detect.signature", "signatures"), ("windows.evtx", "evtx"), ("windows.minidump", "minidump"),
+    ])
+    args = ["scan", str(source), "--case", str(case), "--progress", "--json"]
+    assert main(args) == 0, capsys.readouterr().err
+    assert stages[0] == "signatures" and set(stages) == {"signatures", "evtx", "minidump"}
+    assert reads["walk"] == 1
+    assert reads["evtx", "/log"] > 0 and reads["minidump", "/archive.jpg"] > 0
+    assert reads["minidump", "/none.txt"] == reads["evtx", "/none.txt"] == 0
+    assert all(reads["signatures", name] == 1 for name in data)
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "complete" and report["artifacts"]["evtx"] > 0
+
+    def history(path):
+        assert main(["file-history", "--case", str(case), "--path", path]) == 0
+        return json.loads(capsys.readouterr().out)["history"]
+
+    untouched, = history("/none.txt")
+    assert untouched["file_type"] == "unknown"
+    assert {(route["detector"], route["state"]) for route in untouched["routes"]} == {("signatures", "checked")}
+    named, = history("/archive.jpg")
+    assert named["file_type"] == "minidump"
+    assert {route["detector"] for route in named["routes"]} == {"signatures", "minidump"}
+    renamed, = history("/log")
+    assert renamed["file_type"] == "evtx"
+    assert ("evtx", "checked") in {(route["detector"], route["state"]) for route in renamed["routes"]}
+
+    reads.clear()
+    stages.clear()
+    assert main([*args, "--no-signatures", "--no-minidump"]) == 0
+    capsys.readouterr()
+    assert stages == ["evtx"] and reads["walk"] == 0
+    previous_and_current = history("/log")
+    assert len(previous_and_current) == 2
+    assert {route["detector"] for route in previous_and_current[0]["routes"]} == {"evtx"}
