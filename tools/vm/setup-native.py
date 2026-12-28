@@ -9,7 +9,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
+from threading import Event, Thread
+from time import monotonic
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -92,6 +95,44 @@ def reuse(commit: str, verify, arch: str) -> bool:
     return True
 
 
+@contextmanager
+def stage(label: str, *, wait_limit: int | None = None, pulse: float = 15.0):
+    """Report host-side waiting without claiming the guest is making progress."""
+    started = monotonic()
+    stop = Event()
+    limit = f" (guest response limit: {wait_limit} s)" if wait_limit is not None else ""
+    print(f"VM: {label}{limit}", flush=True)
+
+    def report_wait() -> None:
+        while not stop.wait(pulse):
+            print(f"VM: {label}: still waiting ({int(monotonic() - started)} s elapsed)", flush=True)
+
+    thread = Thread(target=report_wait, daemon=True)
+    thread.start()
+    state = "stopped after"
+    try:
+        yield
+        state = "finished in"
+    finally:
+        stop.set()
+        thread.join(timeout=1)
+        print(f"VM: {label}: {state} {int(monotonic() - started)} s", flush=True)
+
+
+def smoke_tests(candidate: Path, checks: dict) -> None:
+    with stage("offline test 1/4: boot and verify PDF, YARA and ClamAV", wait_limit=host.TIMEOUT):
+        report = host.analyse(SMOKE_PDF, host.validate_root(candidate), diagnostics=True)
+        if error := checks["smoke_failure"](report):
+            raise ValueError(error)
+    for position, title, check in (
+        (2, "archive analysis", "smoke_archive"),
+        (3, "archive text preview", "smoke_text"),
+        (4, "Custom rules (two VM starts)", "smoke_custom"),
+    ):
+        with stage(f"offline test {position}/4: {title}", wait_limit=host.TIMEOUT * (2 if position == 4 else 1)):
+            checks[check](candidate)
+
+
 def setup(if_needed: bool) -> None:
     kind, arch = backend.current()
     checks = runpy.run_path(str(HERE / "verify-guest.py"))
@@ -139,7 +180,8 @@ def setup(if_needed: bool) -> None:
                             "--build-arg", f"BASE_IMAGE={image}", "--output", f"type=local,dest={built}",
                             "--file", str(source / "tools/vm/guest.Dockerfile"), str(source)],
                            check=True, cwd=work, timeout=3600)
-            check_appliance(verify, built, commit, arch)
+            with stage("verify downloaded appliance files and checksums"):
+                check_appliance(verify, built, commit, arch)
             if candidate.exists() or candidate.is_symlink():
                 raise ValueError("unexpected existing VM generation")
             built.rename(candidate)
@@ -150,21 +192,18 @@ def setup(if_needed: bool) -> None:
                 for name in (*checks["FILES"], "SHA256SUMS", "platform"):
                     (candidate / name).chmod(0o400)
             if kind == "apple":
-                subprocess.run([str(source / "tools/vm/build-macos.sh"), str(candidate)],
-                               check=True, timeout=180, cwd=source)
-                (candidate / "analizator-vm-runner").chmod(0o500)
-            report = host.analyse(SMOKE_PDF, host.validate_root(candidate), diagnostics=True)
-            if error := checks["smoke_failure"](report):
-                raise ValueError(error)
-            checks["smoke_archive"](candidate)
-            checks["smoke_text"](candidate)
-            checks["smoke_custom"](candidate)
-            pointer = work / "current"
-            pointer.write_text(build_id + "\n", encoding="ascii")
-            if os.name == "posix":
-                pointer.chmod(0o600)
-            os.replace(pointer, base / "current")
-            activated = True
+                with stage("compile and sign Apple Virtualization launcher"):
+                    subprocess.run([str(source / "tools/vm/build-macos.sh"), str(candidate)],
+                                   check=True, timeout=180, cwd=source)
+                    (candidate / "analizator-vm-runner").chmod(0o500)
+            smoke_tests(candidate, checks)
+            with stage("activate the verified generation"):
+                pointer = work / "current"
+                pointer.write_text(build_id + "\n", encoding="ascii")
+                if os.name == "posix":
+                    pointer.chmod(0o600)
+                os.replace(pointer, base / "current")
+                activated = True
         print(f"VM ready ({VM_HARDWARE[kind]}). Static PDF, YARA, ClamAV, archive static coverage, text preview and Custom rules passed.")
     finally:
         if created and not activated and candidate.is_dir() and not backend.is_link(candidate.lstat()):
