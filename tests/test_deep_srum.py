@@ -80,3 +80,16 @@ def test_recognized_srum_respects_cumulative_read_budget(monkeypatch):
     _, errors = detect(fs)
     assert errors and "read budget exhausted" in errors[-1]
     assert fs.bytes_read <= 1 << 20
+
+def test_named_srum_is_fallback_only_without_confirmed_activity_stage(monkeypatch):
+    fs = Evidence(fixture("SRUDB.dat"))
+    named = "/Windows/System32/sru/SRUDB.DAT"
+    data = fs.data
+    entry = FileEntry(named, 1, "file", len(data))
+    monkeypatch.setattr(fs, "read", lambda path, offset, length: data[offset:offset + length])
+    errors = []
+    assert list(scan_deep_formats(fs, [entry], errors, covered=frozenset({"winactivity"}))) == []
+    recovered = list(scan_deep_formats(fs, [entry], errors))
+    assert len(recovered) == 18_354
+    assert {row.source_path for row in recovered} == {named}
+    assert not errors

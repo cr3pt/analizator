@@ -83,9 +83,11 @@ def scan_journal(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]
                 return
 
 
-def scan_relocated_journal(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[Artifact]:
+def scan_relocated_journal(fs: FileSystem, entry: FileEntry, errors: list[str], *,
+                           include_standard: bool = False) -> Iterator[Artifact]:
     """Reuse the normal journal decoding and auth classification independently of the filename."""
-    if entry.kind != "file" or not entry.allocated or entry.size < 208 or JOURNAL.match(entry.path):
+    if (entry.kind != "file" or not entry.allocated or entry.size < 208
+            or (not include_standard and JOURNAL.match(entry.path))):
         return
     for i, artifact in enumerate(_journal_entries(fs, entry, errors, discovered=True)):
         if i >= MAX_EVENTS:

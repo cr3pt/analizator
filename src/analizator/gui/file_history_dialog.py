@@ -22,6 +22,18 @@ def rows_for(case: Path, target: Target, path: str) -> list[dict]:
     return sorted(rows, key=lambda row: row["file_id"], reverse=True)[:50]
 
 
+def _run_status(status: str) -> str:
+    # "running" is only the last persisted state. A killed CLI cannot
+    # write its terminal status, and another active scan may have the
+    # same title, evidence scope and settings. Do not infer liveness.
+    return tr({
+        "complete": "Completed",
+        "partial": "partial results",
+        "cancelled": "cancelled",
+        "failed": "failed",
+    }.get(status, "Scan end not confirmed"))
+
+
 def show(parent: QWidget, case: Path, target: Target, path: str) -> None:
     import sqlite3
 
@@ -31,7 +43,7 @@ def show(parent: QWidget, case: Path, target: Target, path: str) -> None:
         for row in rows:
             started = to_iso(row["started_ns"])
             file_type = row["file_type"] or "—"
-            lines.append(f"{started}  |  {tr('Run status')}: {row['status']}")
+            lines.append(f"{started}  |  {tr('Run status')}: {_run_status(row['status'])}")
             lines.append(f"{tr('Header type')}: {file_type}")
             for route in row["routes"]:
                 state = tr("Assigned, not confirmed") if route["state"] == "assigned" else route["state"]

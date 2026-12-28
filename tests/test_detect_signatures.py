@@ -105,7 +105,7 @@ def test_routed_header_short_read_is_not_a_negative(data):
     errors = []
     entries = [FileEntry(path, 1, "file", 4096)]
     assert list(scan_signatures(FakeFs({path: data}), entries, errors, evtx=True, minidumps=True)) == []
-    message = f"header read: expected 128 bytes, got {len(data)}"
+    message = f"header read: expected 512 bytes, got {len(data)}"
     assert errors == [f"{path}: {message}", f"{path}: minidump: {message}", f"evtx: {path}: {message}"]
 
 

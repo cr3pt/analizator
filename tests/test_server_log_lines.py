@@ -92,3 +92,21 @@ def test_log_reader_resolves_the_file_once_when_stream_read_is_available():
     assert list(log_lines.iter_lines(fs, entry, errors)) == [(1, "one"), (2, "two")]
     assert opened == [(entry.path, size, log_lines.READ_CHUNK)]
     assert not errors
+
+
+def test_archive_suffix_does_not_override_real_log_encoding():
+    for path, body in (("/access.log", gzip.compress(b"one\ntwo\n")),
+                       ("/access.log.1", bz2.compress(b"one\ntwo\n")),
+                       ("/access.log.gz", b"one\ntwo\n")):
+        opened = []
+
+        def tiny_chunks(name, *_, body=body, opened=opened):
+            opened.append(name)
+            for i in range(len(body)):
+                yield body[i:i + 1]
+
+        fs = SimpleNamespace(stream_chunks=tiny_chunks)
+        errors = []
+        entry = FileEntry(path, 1, "file", len(body))
+        assert list(log_lines.iter_lines(fs, entry, errors)) == [(1, "one"), (2, "two")]
+        assert opened == [path] and not errors

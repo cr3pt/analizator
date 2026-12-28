@@ -14,6 +14,7 @@ PL: dict[str, str] = {
     "Assigned, not confirmed": "Przydzielono, bez potwierdzenia",
     "Header type": "Typ po nagłówku",
     "Run status": "Stan przebiegu",
+    "Scan end not confirmed": "Nie potwierdzono zakończenia skanu",
     "File scan history error": "Błąd odczytu historii skanowania pliku",
     "SSH server logs": "Logi serwera SSH",
     "Sysmon event {}": "Zdarzenie Sysmon {}",
@@ -521,8 +522,8 @@ PL: dict[str, str] = {
     "Deep search: file formats": "DEEP SEARCH: rozpoznawanie formatów",
     "Deep search: browser history": "DEEP SEARCH: historia przeglądarek",
     "DEEP_SEARCH_NEEDS_STANDARD": "Przed DEEP SEARCH wykonaj standardowe skanowanie tego dowodu i woluminu.",
-    "DEEP_SEARCH_CONFIRM": "Poszukać przeniesionej historii przeglądarek, przemianowanych dzienników Windows "
-                           "i kopii rejestru? Program rozpozna formaty bez powtarzania standardowego skanu.",
+    "DEEP_SEARCH_CONFIRM": "Poszukać przeniesionych plików i uzupełnić analizę obsługiwanych formatów, "
+                           "jeśli zwykłego etapu nie potwierdzono? Program nie powtórzy całego standardowego skanu.",
     "RESCAN_CONFIRM": "Rozpocząć skan od początku dla {path}? Program wyzeruje postęp dla tych ustawień. "
                       "Poprzednie wyniki pozostaną. Identyczne trafienia, które można przypisać do tego samego źródła i rekordu, nie zostaną dodane drugi raz.",
     "VM: not configured": "VM: nieskonfigurowana",

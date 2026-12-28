@@ -33,15 +33,35 @@ class ScanRun:
         return [self.path, self.partition, self.volume, self.snapshot, self.shadow]
 
 
+DEEP_STANDARD = ("browsers", "evtx", "journal", "winactivity")
+
+
+def valid_deep_covered(value: object) -> bool:
+    return type(value) is list and value == [name for name in DEEP_STANDARD if name in value]
+
+
 def standard_for_scope(runs: tuple[ScanRun, ...], scope: tuple[Any, ...],
                        source_id: str | None = None) -> bool:
     """A finalized standard disk scan for this exact view, not a deep or memory scan."""
+    return any(run.detectors and run.disk_source() == list(scope)
+               and (source_id is None or run.source_id is None or run.source_id == source_id)
+               for run in runs)
+
+
+def deep_covered(runs: tuple[ScanRun, ...], scope: tuple[Any, ...], source_id: str) -> tuple[str, ...]:
+    """Only trusted, completed stages of the same fingerprint may exclude named sources.
+
+    History without a fingerprint or stage timing can qualify a user to start
+    DEEP SEARCH, but cannot prove enough to skip parsing any standard sources.
+    """
+    finished = set()
     for run in runs:
-        place = run.disk_source()
-        if place and tuple(place) == scope and run.detectors:
-            # Older verified audit records identify the scope but lack a source fingerprint.
-            return source_id is None or run.source_id is None or run.source_id == source_id
-    return False
+        if (run.disk_source() != list(scope) or run.source_id != source_id or run.status != "complete"
+                or run.warnings != 0 or run.timing is None):
+            continue
+        finished.update(name for name, state, _ in run.timing[1]
+                        if state in ("done", "reused") and name in run.detectors)
+    return tuple(name for name in DEEP_STANDARD if name in finished)
 
 
 def _integer(value: object, default: Any = None) -> Any:

@@ -146,35 +146,40 @@ def scan_evtx(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str], *
         if named or (classified and e.allocated and e.size >= 4096):
             if trace is not None:
                 trace.record(e, detector="evtx", state="assigned")
-            before = len(errors)
-            yield from scan_evtx_file(fs, e, errors, discovered=not named, discovery="standard_header")
-            if trace is not None:
-                # A successful open with no parser warning does not prove a
-                # named candidate had a valid header. Leave ambiguous cases assigned.
-                if len(errors) != before:
-                    trace.record(e, detector="evtx", state="failed", reason="parser_warning")
-                elif classified and not named:
-                    trace.record(e, detector="evtx", state="checked")
+            yield from scan_evtx_file(fs, e, errors, discovered=not named, discovery="standard_header",
+                                      trace=trace)
 
 
 def scan_evtx_file(fs: FileSystem, entry: FileEntry, errors: list[str], *,
                    discovered: bool = False, header: bytes = b"",
-                   discovery: str = "deep_signature") -> Iterator[Artifact]:
+                   discovery: str = "deep_signature", trace: Any = None) -> Iterator[Artifact]:
     """Read an EVTX entry already selected by extension or by a separate signature probe."""
+    before = len(errors), len(getattr(fs, "errors", ()))
+    head = header
+
     def read(off: int, n: int) -> bytes:
-        return header[:n] if off == 0 and n <= len(header) else bytes(fs.read(entry.path, off, n))
+        if off == 0 and n <= len(head):
+            return head[:n]
+        expected = min(n, max(0, entry.size - off))
+        data = bytes(fs.read(entry.path, off, expected))
+        if len(data) != expected:
+            raise OSError(f"short EVTX read at {off}: expected {expected}, got {len(data)}")
+        return data
 
     try:
-        if discovered:
-            head = read(0, 128)
-            # Strict file layout confirmation for extension-independent discovery.
-            if len(head) != 128 or not head.startswith(FILE_MAGIC):
+        head = read(0, 128)
+        if not head.startswith(FILE_MAGIC):
+            if trace is not None:
+                trace.record(entry, detector="evtx", state="skipped", reason="not_evtx_header")
+            if discovered:
                 raise ValueError("invalid EVTX file header")
-            header_size, _, major, chunk_offset, _ = struct.unpack_from("<I4H", head, 32)
-            if (header_size, major, chunk_offset) != (128, 3, 4096):
-                raise ValueError("unsupported EVTX file layout")
-        elif read(0, 8) != FILE_MAGIC:
             return
+        header_size, _, major, chunk_offset, _ = struct.unpack_from("<I4H", head, 32)
+        if (header_size, major, chunk_offset) != (128, 3, 4096):
+            if discovered:
+                raise ValueError("unsupported EVTX file layout")
+            # Retain recoverable named records, but do not claim clean coverage.
+            errors.append(f"evtx: {entry.path}: nonstandard file header; record coverage is partial"[:300])
         for i, ev in enumerate(iter_file(read, entry.size, errors, entry.path, with_offsets=True)):
             if i >= MAX_EVENTS:
                 errors.append(f"evtx: {entry.path}: more than {MAX_EVENTS} events, rest skipped")
@@ -187,5 +192,10 @@ def scan_evtx_file(fs: FileSystem, entry: FileEntry, errors: list[str], *,
                 ev["sysmon"] = context
             yield Artifact(MODULE, KIND, entry.path, ts,
                            {**ev, "severity": sev, "source_inode": entry.inode, **provenance}, attack)
-    except (OSError, ValueError, RuntimeError) as exc:
+    except (OSError, ValueError, RuntimeError, struct.error) as exc:
         errors.append(f"evtx: {entry.path}: {exc}"[:300])
+    if trace is not None:
+        if before == (len(errors), len(getattr(fs, "errors", ()))):
+            trace.record(entry, detector="evtx", state="checked")
+        else:
+            trace.record(entry, detector="evtx", state="failed", reason="parser_warning")

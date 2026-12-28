@@ -131,7 +131,16 @@ zapis standardowego skanu w zweryfikowanym audycie tej sprawy. Jeżeli ten
 zapis zawiera odcisk źródła, sprawdza też, czy źródło się nie zmieniło.
 
 DEEP SEARCH czyta nagłówki przydzielonych plików w jednym przebiegu, niezależnie
-od nazwy i rozszerzenia. Nie ponawia zwykłych detektorów. Rozpoznaje:
+od nazwy i rozszerzenia. Nie uruchamia całego standardowego zestawu ponownie.
+Dla obsługiwanych formatów analizuje też pliki w zwykłych lokalizacjach, jeżeli audyt
+nie potwierdza, że odpowiedni etap ukończono bez ostrzeżeń na tym samym źródle,
+partycji, woluminie i migawce. Szybki skan i skan częściowy same w sobie nie
+potwierdzają tego pokrycia. Starszy zapis bez odcisku źródła lub stanów etapów
+nie wyklucza plików. Pole `deep_standard_covered` wymienia etapy uznane za
+ukończone. Jeżeli plik jest ponownie sprawdzany po częściowym skanie, niektóre
+artefakty mogą się powtórzyć.
+
+DEEP SEARCH rozpoznaje:
 
 - **Bazy historii Chromium, Firefoksa i Safari poza typowymi profilami**:
   sprawdza schemat SQLite. Wyniki mają źródło `browser.deep_search`. Przy kopii
@@ -149,10 +158,11 @@ od nazwy i rozszerzenia. Nie ponawia zwykłych detektorów. Rozpoznaje:
   mapowania identyfikatorów i schemacie tabel użycia zasobów. Odczytuje
   wspierane rekordy ruchu sieciowego, aktywności aplikacji i połączeń jako
   `windows.activity`, z oznaczeniem `discovery: deep_signature`. Standardowy
-  `SRUDB.dat` nadal obsługuje zwykły skan. DEEP SEARCH pomija bazy ponad
-  512 MiB i ogranicza łączny odczyt na bazę do 512 MiB (8 MiB na rozpoznanie
+  `SRUDB.dat` może być odczytany przez DEEP SEARCH, jeśli brak potwierdzonego
+  etapu Aktywność Windows. DEEP SEARCH pomija bazy ponad 512 MiB i ogranicza
+  łączny odczyt na bazę do 512 MiB (8 MiB na rozpoznanie
   katalogu). Nie odtwarza dzienników ESE.
-- **Kopie rejestru REGF poza typowymi miejscami**: sprawdza pierwszy blok i
+- **Hivy rejestru REGF i ich kopie, także w typowych miejscach**: sprawdza pierwszy blok i
   klucz główny. Zapisuje ścieżkę, nazwę klucza głównego, jego czas modyfikacji
   i stan spójności nagłówka jako `windows.registry.deep_search`. Nie wyciąga
   wartości rejestru ani nie odtwarza dzienników transakcji.
@@ -383,3 +393,21 @@ Wybierz istniejący katalog i nową nazwę pliku. Zdarzenia zawierają czas UTC,
 odczytu, limity, próbkowane zużycie pamięci i wyniki procesów. Zrzut pomija surowe polecenia,
 ścieżki dowodów, treść plików i dane uwierzytelniające. Przed udostępnieniem sprawdź zawartość.
 Dziennik audytu sprawy jest prowadzony oddzielnie.
+
+### Co potwierdza historia detektora
+
+Prawidłowy nagłówek EVTX i poprawnie odczytany pusty dziennik mogą
+zakończyć się stanem **sprawdzono**, bez trafień. Podobnie prawidłowy,
+pusty schemat historii przeglądarki. Zwykła baza SQLite bez odpowiedniego
+schematu jest **pominięta**, a krótki odczyt lub ostrzeżenie parsera
+oznacza niepełne pokrycie, nie ujemny wynik. Wpis bez końcowego
+potwierdzenia nie dowodzi, że skan nadal pracuje.
+
+Wybrane parsery serwerowe korzystają z listy z ukończonej klasyfikacji;
+ścieżka jest wskazówką dla formatu tekstowego, nie potwierdzeniem treści.
+Gzip i bzip2 są rozpoznawane po bajtach, nie po rozszerzeniu.
+MySQL/MariaDB może otrzymać binlog po jego sygnaturze także po zmianie
+nazwy. Log bez potwierdzonych rekordów nie jest automatycznie uznawany
+za poprawnie przeanalizowany. Rozpoznanie plików dodaje TAR z nagłówkiem
+ustar i poprawną sumą kontrolną, ARJ oraz pusty ZIP; VM nadal osobno
+weryfikuje obsługiwany format przed analizą.

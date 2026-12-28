@@ -96,19 +96,19 @@ def _accounts(src: FsSource) -> Iterator[dict[str, Any]]:
 
 def _records(src: FsSource, path: str, errors: list[str]) -> Iterator[Artifact]:
     name = src.name.lower()
-    if name == "mysql.ibd":
+    if src.read(0, 4) == MAGIC:
+        warnings: list[str] = []
+        for event in events(src, warnings):
+            ts = event.pop("time_ns")
+            yield Artifact(MODULE, "binlog_" + event["op"].lower(), path, ts, event)
+        errors.extend(f"mysql: {path}: {msg}" for msg in warnings)
+    elif name == "mysql.ibd":
         for fields in _accounts(src):
             yield Artifact(MODULE, "account", path, None, fields)
     elif name == "auto.cnf":
         m = UUID.search(src.read(0, 65536).decode("utf-8", "replace"))
         if m:
             yield Artifact(MODULE, "server_uuid", path, None, {"server_uuid": m[1]})
-    elif src.read(0, 4) == MAGIC:
-        warnings: list[str] = []
-        for event in events(src, warnings):
-            ts = event.pop("time_ns")
-            yield Artifact(MODULE, "binlog_" + event["op"].lower(), path, ts, event)
-        errors.extend(f"mysql: {path}: {msg}" for msg in warnings)
     elif name.endswith((".log", ".err")):
         data = src.read(0, MAX_LOG)
         if src.size > len(data):
@@ -118,26 +118,52 @@ def _records(src: FsSource, path: str, errors: list[str]) -> Iterator[Artifact]:
             yield Artifact(MODULE, kind, path, ts, fields)
 
 
-def scan_mysql(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
+def _likely_log(path: str, name: str) -> bool:
+    return name.endswith((".log", ".err")) and (
+        "mysql" in path or "mariadb" in path or name in {"general.log", "slow.log", "slow-query.log"}
+        or name.endswith("-slow.log"))
+
+
+def is_mysql_file(e: FileEntry) -> bool:
+    if e.kind != "file" or not e.size:
+        return False
+    path = e.path.lower()
+    name = path.rsplit("/", 1)[-1]
+    return bool(_likely_log(path, name) or name.endswith(".err") or name in ("mysql.ibd", "auto.cnf")
+                or re.search(r"\.\d{6,}$", name) or name.endswith((".binlog", ".mysqlbin")))
+
+
+def scan_mysql(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str], *,
+                classified: bool = False, trace: Any = None) -> Iterator[Artifact]:
     for e in entries:
-        if e.kind != "file" or not e.size:
+        named = is_mysql_file(e)
+        if not named and (not classified or e.kind != "file" or not e.allocated or e.size < 4):
             continue
         path = e.path.lower()
         name = path.rsplit("/", 1)[-1]
-        log = name.endswith((".log", ".err")) and (
-            "mysql" in path or "mariadb" in path or name in {"general.log", "slow.log", "slow-query.log"}
-            or name.endswith("-slow.log"))
-        if not (log or name.endswith(".err") or name in ("mysql.ibd", "auto.cnf") or re.search(r"\.\d{6,}$", name)
-                or name.endswith((".binlog", ".mysqlbin"))):
-            continue
+        before = len(errors), len(getattr(fs, "errors", ()))
+        found = False
         try:
             src = FsSource(fs, e.path, e.size)
-            if name.endswith(".err") and not log and src.neighbor("auto.cnf") is None:
-                continue
+            if trace is not None:
+                trace.record(e, detector="mysql", state="assigned")
+            if name.endswith(".err") and not _likely_log(path, name) and src.neighbor("auto.cnf") is None:
+                if not classified or src.read(0, 4) != MAGIC:
+                    if trace is not None:
+                        trace.record(e, detector="mysql", state="skipped", reason="not_mysql_error_log")
+                    continue
             for i, art in enumerate(_records(src, e.path, errors)):
                 if i >= MAX_RECORDS:
                     errors.append(f"mysql: {e.path}: record limit reached")
                     break
+                found = True
                 yield art
         except (OSError, ValueError, RuntimeError, LookupError, TypeError, ArithmeticError) as exc:
             errors.append(f"mysql: {e.path}: {exc}"[:300])
+        if trace is not None:
+            if before != (len(errors), len(getattr(fs, "errors", ()))):
+                trace.record(e, detector="mysql", state="failed", reason="parser_warning")
+            elif found:
+                trace.record(e, detector="mysql", state="checked", reason="records_parsed")
+            else:
+                trace.record(e, detector="mysql", state="assigned", reason="no_confirmed_records")

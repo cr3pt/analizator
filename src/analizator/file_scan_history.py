@@ -28,6 +28,7 @@ _BATCH = 256
 _MAX_PATH = 4096
 _MAX_DETECTORS = 128
 _MAX_PAGE = 1000
+_CLASSIFICATION_POLICY = 2
 _SCHEMA = (
     """CREATE TABLE IF NOT EXISTS file_history_runs (
         run_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, job_key TEXT NOT NULL,
@@ -226,53 +227,67 @@ def file_history(db: sqlite3.Connection, *, source_id: str, path: str,
 
 def freeze_classification(db: sqlite3.Connection, run_id: str) -> None:
     _run_id(run_id)
-    db.execute("INSERT OR REPLACE INTO file_history_classifications VALUES (?,1)", (run_id,))
+    db.execute("INSERT OR REPLACE INTO file_history_classifications VALUES (?,?)", (run_id, _CLASSIFICATION_POLICY))
 
 
 def latest_classification(db: sqlite3.Connection, source_id: str) -> str | None:
     _scope(source_id)
     row = db.execute("""SELECT r.run_id FROM file_history_classifications c
-        JOIN file_history_runs r USING(run_id) WHERE r.source_id=? AND c.policy=1
-        ORDER BY r.started_ns DESC LIMIT 1""", (source_id,)).fetchone()
+        JOIN file_history_runs r USING(run_id) WHERE r.source_id=? AND c.policy=?
+        ORDER BY r.started_ns DESC LIMIT 1""", (source_id, _CLASSIFICATION_POLICY)).fetchone()
     return row[0] if row is not None else None
 
 
 def routed_files(db: sqlite3.Connection, run_id: str, *, source_id: str, job_key: str | None = None,
-                 limit: int = 32768) -> dict[str, tuple[FileEntry, ...]] | None:
+                 limit: int = 32768, server_stages: tuple[str, ...] = ()) -> dict[str, tuple[FileEntry, ...]] | None:
     """Load queues from one completed header pass, under one audited scan checkpoint."""
     from analizator.plugins.standard.browsers import classified_candidate
+    from analizator.plugins.standard.mysql import is_mysql_file
+    from analizator.server_coverage import TEXT_SERVER_STAGES
+    from analizator.worker.tasks.scan_index import candidate
+
+    if not set(server_stages) <= {"mysql", *TEXT_SERVER_STAGES}:
+        raise ValueError("invalid server routing stage")
+    server = {n: (is_mysql_file if n == "mysql" else candidate(n)) for n in server_stages}
 
     _run_id(run_id)
     _scope(source_id)
     if db.execute("""SELECT 1 FROM file_history_runs r
                      LEFT JOIN file_history_classifications c USING(run_id)
-                     WHERE r.run_id=? AND r.source_id=? AND (r.job_key=? OR c.policy=1)""",
-                  (run_id, source_id, job_key)).fetchone() is None:
+                     WHERE r.run_id=? AND r.source_id=? AND (r.job_key=? OR c.policy IN (1,?))""",
+                  (run_id, source_id, job_key, _CLASSIFICATION_POLICY)).fetchone() is None:
         raise ValueError("the saved header classification belongs to another scan")
     rows = db.execute(
         """SELECT path,inode,size,allocated,mtime_ns,file_type FROM file_history_files
             WHERE run_id=?
-            AND (file_type IN ('evtx','minidump','unallocated_evtx','sqlite','bplist')
+            AND (? OR file_type IN ('evtx','minidump','unallocated_evtx','sqlite','bplist')
                 OR instr(lower(cast(path AS TEXT)), 'webcachev') > 0
                 OR instr(lower(cast(path AS TEXT)), 'history.plist') > 0
                 OR instr(lower(cast(path AS TEXT)), 'downloads.plist') > 0)
-            ORDER BY path,inode,size,allocated,mtime_ns""", (run_id,),
+            ORDER BY path,inode,size,allocated,mtime_ns""", (run_id, bool(server)),
     )
-    queues: dict[str, list[FileEntry]] = {"evtx": [], "minidump": [], "browsers": []}
+    queues: dict[str, list[FileEntry]] = {"evtx": [], "minidump": [], "browsers": [],
+                                          **{n: [] for n in server}}
+
+    def add(stage: str, entry: FileEntry) -> bool:
+        queues[stage].append(entry)
+        return len(queues[stage]) <= limit
+
     for path, inode, size, allocated, stamp, kind in rows:
         stage = "evtx" if kind == "unallocated_evtx" else kind
-        if stage in ("evtx", "minidump") and size < (4096 if stage == "evtx" else 32):
-            continue
         entry = FileEntry(path.decode("utf-8", "surrogatepass"), int.from_bytes(inode, "big"),
                           "file", size, bool(allocated), stamp)
-        if stage not in ("evtx", "minidump"):
-            if not classified_candidate(entry, kind or ""):
-                continue
-            stage = "browsers"
-        queues[stage].append(entry)
-        if len(queues[stage]) > limit:
+        if stage in ("evtx", "minidump"):
+            if size >= (4096 if stage == "evtx" else 32) and not add(stage, entry):
+                return None
+        elif classified_candidate(entry, kind or "") and not add("browsers", entry):
             return None
+        for name, usable in server.items():
+            detected_binlog = name == "mysql" and kind == "mysql-binlog"
+            if (detected_binlog or usable(entry)) and not add(name, entry):
+                return None
     return {stage: tuple(items) for stage, items in queues.items()}
+
 
 
 def sources(db: sqlite3.Connection, path: str, *, origin: dict[str, Any] | None = None,

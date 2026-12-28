@@ -60,20 +60,20 @@ def _srum_tables(tables: list[Table], pages: Pages) -> list[Table]:
     return [t for t in tables if t is ids[0] or any(t is candidate for candidate in valid)]
 
 
-def is_renamed_srum_candidate(entry: FileEntry, header: bytes) -> bool:
+def is_renamed_srum_candidate(entry: FileEntry, header: bytes, *, include_standard: bool = False) -> bool:
     return (
         entry.kind == "file"
         and entry.allocated
         and 6 * 2048 <= entry.size <= MAX_FILE
-        and entry.path.replace("\\", "/").rsplit("/", 1)[-1].casefold() != "srudb.dat"
+        and (include_standard or entry.path.replace("\\", "/").rsplit("/", 1)[-1].casefold() != "srudb.dat")
         and header[4:12] == SIGNATURE + ESE_VERSION
     )
 
 
 def scan_renamed_srum(
-    fs: FileSystem, entry: FileEntry, header: bytes, errors: list[str]
+    fs: FileSystem, entry: FileEntry, header: bytes, errors: list[str], *, include_standard: bool = False,
 ) -> Iterator[Artifact]:
-    if not is_renamed_srum_candidate(entry, header):
+    if not is_renamed_srum_candidate(entry, header, include_standard=include_standard):
         return
     src = _BoundedSource(fs, entry.path, entry.size)
     try:

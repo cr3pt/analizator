@@ -11,7 +11,7 @@ SQLite snapshots include committed WAL frames when available.
 import plistlib
 import re
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -178,10 +178,12 @@ def firefox(con: sqlite3.Connection, path: str, user: str, profile: str, errors:
 def safari_downloads(data: bytes, path: str, user: str,
                      errors: list[str] | None = None) -> Iterator[Artifact]:
     root = plistlib.loads(data)
-    items = root.get("DownloadHistory", []) if isinstance(root, dict) else []
-    if errors is not None and isinstance(items, list) and len(items) > MAX_ROWS:
+    items = root.get("DownloadHistory") if isinstance(root, dict) else None
+    if not isinstance(items, list):
+        raise ArtifactDbError("unknown Safari download history plist")
+    if errors is not None and len(items) > MAX_ROWS:
         errors.append(f"{path}: Safari plist download history exceeds {MAX_ROWS}; results are partial")
-    for it in items[:MAX_ROWS] if isinstance(items, list) else []:
+    for it in items[:MAX_ROWS]:
         if not isinstance(it, dict):
             continue
         added = it.get("DownloadEntryDateAddedKey")
@@ -254,29 +256,41 @@ def scan_browsers(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
             continue
         if trace is not None:
             trace.record(e, detector="browsers", state="assigned")
-        before = len(errors)
-        produced = False
+        before = len(errors), len(getattr(fs, "errors", ()))
+        recognized = False
+
+        def outcome(is_history: bool) -> None:
+            nonlocal recognized
+            recognized = is_history
+
         try:
             if m is not None:
                 if e.size > MAX_PLIST:
                     raise ArtifactDbError(f"{e.size} bytes exceeds {MAX_PLIST}")
-                records = safari_downloads(read_all(fs, e.path, e.size), e.path, m["user"], errors)
+                yield from safari_downloads(read_all(fs, e.path, e.size), e.path, m["user"], errors)
+                recognized = True
+                records = iter(())
             elif known:
-                records = history(fs, e, errors)
+                records = history(fs, e, errors, outcome=outcome)
             else:
                 records = (replace(row, data={**row.data, "user": None, "profile": None,
                                              "discovery": "profile_sqlite_schema"})
-                           for row in history(fs, e, errors, deep=True))
-            for row in records:
-                produced = True
-                yield row
+                           for row in history(fs, e, errors, deep=True, outcome=outcome))
+            yield from records
         except (OSError, ArtifactDbError, sqlite3.Error, plistlib.InvalidFileException, ValueError) as exc:
             errors.append(f"{e.path}: {exc}")
         if trace is not None:
-            if len(errors) != before:
+            if before != (len(errors), len(getattr(fs, "errors", ()))):
                 trace.record(e, detector="browsers", state="failed", reason="parser_warning")
-            elif produced:
+            elif recognized:
                 trace.record(e, detector="browsers", state="checked")
+            else:
+                trace.record(e, detector="browsers", state="skipped", reason="not_browser_schema")
+
+
+def standard_candidate(entry: FileEntry) -> bool:
+    """A supported canonical browser location, before validating file format."""
+    return entry.kind == "file" and entry.allocated and (_db(entry) is not None or SAFARI_DL.match(entry.path) is not None)
 
 
 def deep_candidate(entry: FileEntry) -> bool:
@@ -327,7 +341,8 @@ def _deep_schema(con: sqlite3.Connection) -> str | None:
     return None
 
 
-def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool = False) -> Iterator[Artifact]:
+def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool = False,
+            outcome: Callable[[bool], None] | None = None) -> Iterator[Artifact]:
     """One selected history, even from a copied profile. Identify the schema in the worker."""
     from analizator.preview.sqlite_wal import apply_wal
 
@@ -338,11 +353,13 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool =
     profile = meta.get("profile") or path.rpartition("/")[0].rpartition("/")[2]
     if not deep and path.lower().endswith(("/webcachev01.dat", "/webcachev24.dat")):
         yield from webcache(fs, entry, user, errors)
+        if outcome is not None:
+            outcome(True)
         return
     data = read_all(fs, path, entry.size)
     if not deep and path.lower().endswith("/history.plist"):
         root = plistlib.loads(data)
-        items = root.get("WebHistoryDates", []) if isinstance(root, dict) else []
+        items = root.get("WebHistoryDates") if isinstance(root, dict) else None
         if not isinstance(items, list):
             raise ArtifactDbError("unknown history plist")
         if len(items) > MAX_ROWS:
@@ -354,6 +371,8 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool =
                 except (TypeError, ValueError, OverflowError):
                     date = 0
                 yield _visit(path, user, "safari", None, _ts(from_cocoa, date), item[""], item.get("title"), {})
+        if outcome is not None:
+            outcome(True)
         return
     if deep and not data.startswith(SQLITE_MAGIC):
         raise ArtifactDbError("SQLite header changed during read")
@@ -382,6 +401,8 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool =
     try:
         schema = _deep_schema(con) if deep else None
         if deep and schema is None:
+            if outcome is not None:
+                outcome(False)
             return  # ordinary SQLite database, not an error
         if schema == "firefox" or (not deep and columns(con, "moz_historyvisits")):
             yield from firefox(con, path, user, profile, errors)
@@ -393,6 +414,8 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool =
             raise ArtifactDbError("unrecognized browser history schema")
     finally:
         con.close()
+    if outcome is not None:
+        outcome(True)
 
 
 def webcache(fs: FileSystem, entry: FileEntry, user: str, errors: list[str]) -> Iterator[Artifact]:

@@ -1,5 +1,6 @@
 """File signature vs extension mismatch detection (ATT&CK T1036.008). Reads headers only."""
 import struct
+import zlib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -11,7 +12,7 @@ if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
     from analizator.scan_history_trace import Trace
 
-HEADER_LEN = 64
+HEADER_LEN = 512
 ATTACK_MASQ = "T1036.008"
 TEXT_EXTS = frozenset({"txt", "csv", "log", "md", "json", "xml", "html", "htm"})
 # Extensions used for many unrelated formats: no "unknown signature" finding for them.
@@ -47,6 +48,27 @@ def _java(h: bytes) -> bool:
     return len(h) >= 8 and struct.unpack_from(">I", h, 4)[0] >= 45
 
 
+def _tar_header(h: bytes) -> bool:
+    if len(h) < 512:
+        return False
+    checksum = h[148:156].strip(b" \x00")
+    if not checksum or any(byte not in b"01234567" for byte in checksum):
+        return False
+    return int(checksum, 8) == sum(h[:148]) + 8 * 32 + sum(h[156:512])
+
+
+def _arj_header(h: bytes) -> bool:
+    size = int.from_bytes(h[2:4], "little")
+    end = 4 + size
+    return (30 <= size <= 2600 and len(h) >= end + 4
+            and zlib.crc32(h[4:end]) == int.from_bytes(h[end:end + 4], "little"))
+
+
+def _empty_zip(h: bytes) -> bool:
+    # EOCD only (no central directory) is a valid zero-member archive.
+    return len(h) >= 22 and h[4:20] == bytes(16)
+
+
 _MACHO_EXTS = _e("dylib so bundle o kext")
 SIGNATURES: tuple[Signature, ...] = (
     Signature("pe", "executable", ((0, b"MZ"),), _e("exe dll sys scr ocx cpl efi drv mui"), False, _is_pe),
@@ -68,6 +90,9 @@ SIGNATURES: tuple[Signature, ...] = (
     Signature("rtf", "document", ((0, b"{\\rtf"),), _e("rtf")),
     Signature("ole2", "document", ((0, b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),), _e("doc xls ppt msi msg dot xlt pps")),
     Signature("zip", "archive", ((0, b"PK\x03\x04"),), _e("zip docx xlsx pptx jar war apk ipa odt ods odp epub xpi vsix whl egg kmz xlsm docm pptm")),
+    Signature("zip", "archive", ((0, b"PK\x05\x06"),), _e("zip"), False, _empty_zip),
+    Signature("tar", "archive", ((257, b"ustar"),), _e("tar"), False, _tar_header),
+    Signature("arj", "archive", ((0, b"\x60\xea"),), _e("arj"), False, _arj_header),
     Signature("rar", "archive", ((0, b"Rar!\x1a\x07"),), _e("rar")),
     Signature("7z", "archive", ((0, b"7z\xbc\xaf\x27\x1c"),), _e("7z")),
     Signature("gzip", "archive", ((0, b"\x1f\x8b"),), _e("gz tgz svgz")),
@@ -81,6 +106,7 @@ SIGNATURES: tuple[Signature, ...] = (
     Signature("bplist", "data", ((0, b"bplist0"),), _e("plist"), True),
     Signature("evtx", "windows", ((0, b"ElfFile\x00"),), _e("evtx evt_")),
     Signature("minidump", "windows", ((0, b"MDMP"),), _e("dmp mdmp"), True),
+    Signature("mysql-binlog", "database", ((0, b"\xfebin"),), _e("binlog mysqlbin"), True),
     Signature("registry", "windows", ((0, b"regf"),), _e("dat hve")),
     Signature("lnk", "windows", ((0, b"L\x00\x00\x00\x01\x14\x02\x00"),), _e("lnk")),
 )
@@ -194,7 +220,7 @@ def scan_signatures(
             continue
         try:
             with span(activity, "signatures", e.path):
-                n = 128 if evtx_candidate else HEADER_LEN if ext or trace is not None else 32
+                n = HEADER_LEN if ext or trace is not None else 128 if evtx_candidate else 32
                 n = min(n, e.size)
                 header = read_header(e, n) if read_header else fs.read(e.path, 0, n)
                 if len(header) != n:

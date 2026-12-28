@@ -384,9 +384,12 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             source = [a.image, [fingerprint(m) for m in members], part.index, part.offset, part.length,
                       getattr(a, "volume", 0), getattr(a, "snapshot", None), getattr(a, "shadow", None)]
             source_id = hashlib.sha256(json.dumps(source).encode()).hexdigest()
-            if deep and not case_scans.standard_for_scope(
-                    deep_runs, (a.image, part.index, *source[5:]), source_id):
-                raise ValueError("DEEP SEARCH requires a saved standard scan of the same unchanged evidence and volume")
+            covered_by_standard: tuple[str, ...] = ()
+            if deep:
+                scope_key = (a.image, part.index, *source[5:])
+                if not case_scans.standard_for_scope(deep_runs, scope_key, source_id):
+                    raise ValueError("DEEP SEARCH requires a saved standard scan of the same unchanged evidence and volume")
+                covered_by_standard = case_scans.deep_covered(deep_runs, scope_key, source_id)
             # Record the observed scan target and an unambiguous registration, not a byte verification.
             registrations = [ev["id"] for ev in case.db.list_evidence() if ev["path"] == a.image]
             evidence_id = registrations[0] if len(registrations) == 1 else None
@@ -406,9 +409,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             if skipped:
                 inputs.append(skipped)
             if deep:
-                # Earlier builds did not probe for relocated journal/SRUM files.
-                # Their saved file cursors cannot resume this expanded pass.
-                inputs.append("deep-formats-v2")
+                # A changed coverage filter can no longer resume from the old routing boundary.
+                inputs.append(["deep-formats-v3", list(covered_by_standard)])
             if preliminary:
                 inputs.append("nsrl-priority-v1")
             rescan = getattr(a, "rescan", False)
@@ -443,13 +445,26 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             fresh_header_run = not preliminary and not any(
                 n in job.state for n in ("cursor", "file_cursor", "file_cursors")
             )
+            from analizator.server_coverage import TEXT_SERVER_STAGES
+
+            # Never switch the walking order of a server stage whose earlier
+            # cursor came from the legacy filesystem enumeration.
+            known_cursors = job.state.get("file_cursors") or {}
+            if not isinstance(known_cursors, dict):
+                raise ValueError("invalid saved file detector cursors")
+            if isinstance(single := job.state.get("file_cursor"), dict) and isinstance(single.get("name"), str):
+                known_cursors = {**known_cursors, single["name"]: single}
+            server_stages = tuple(n for n in ("mysql", *TEXT_SERVER_STAGES) if n in dets and (
+                n not in known_cursors or (isinstance(known_cursors[n], dict)
+                                         and known_cursors[n].get("typed_server") is True)))
             header_run = job.state.get("header_run")
             reuse_header = (header_run is None and fresh_header_run and not deep and "signatures" not in dets
-                            and bool({"evtx", "minidump", "browsers"}.intersection(dets)))
+                            and bool({"evtx", "minidump", "browsers", *server_stages}.intersection(dets)))
             if reuse_header:
                 header_run = file_scan_history.latest_classification(job.db, source_id)
             if header_run is not None and isinstance(fs, WorkerFs):
-                saved_routes = file_scan_history.routed_files(job.db, header_run, source_id=source_id, job_key=job.key)
+                saved_routes = file_scan_history.routed_files(job.db, header_run, source_id=source_id, job_key=job.key,
+                                                               server_stages=server_stages)
                 if saved_routes is None:
                     raise ValueError("the saved header routing queue exceeds the current bound")
                 fs.type_routes = saved_routes
@@ -487,7 +502,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             case.audit.append(case.examiner, "scan_start", a.image, sha256=_evidence_sha(case, a.image),
                               details={"partition": part.index, "offset": part.offset, "resumed": list(completed),
                                        "run_id": run_id, "source_id": source_id,
-                                       **({"deep_search": True} if deep else {}),
+                                       **({"deep_search": True, "deep_standard_covered": list(covered_by_standard)} if deep else {}),
                                        "rescan": rescan, "signature_cursor": job.state.get("cursor"),
                                        "hash_cursor": job.state.get("hash_cursor"),
                                        "file_cursor": job.state.get("file_cursor"),
@@ -624,6 +639,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                 raise ValueError("unexpected file detector coverage")
                             if routed:
                                 mark["header_routes"] = routed
+                            if (name in server_stages and isinstance(fs, WorkerFs) and fs.type_routes is not None
+                                    and name in fs.type_routes):
+                                mark["typed_server"] = True
                             file_resumes[name] = mark
                         else:
                             if "yara_coverage" in d:
@@ -646,7 +664,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                         and isinstance(fs, WorkerFs)):
                                     file_history_buffer.drain(force=True)
                                     routes = file_scan_history.routed_files(job.db, run_id, source_id=source_id,
-                                                                            job_key=job.key)
+                                                                            job_key=job.key, server_stages=server_stages)
                                     if routes is not None:
                                         file_scan_history.freeze_classification(job.db, run_id)
                                         header_run = run_id
@@ -746,6 +764,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     options: dict[str, Any] = {"streaming": True} if streaming else {}
                     if priority is not None:
                         options["priority"] = priority
+                    if items == ["deep_formats"] and covered_by_standard:
+                        options["deep_covered"] = covered_by_standard
                     steps = list(dict.fromkeys(scan_steps(items, phase)))
                     if header_routes:
                         options["header_routes"] = header_routes
@@ -797,7 +817,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
                 def file_options(name: str) -> dict[str, Any]:
                     mark = file_resumes.get(stage(name, phase))
-                    return {"file_cursor": mark["cursor"]} if mark else {}
+                    return {**({"file_cursor": mark["cursor"]} if mark else {}),
+                            **({"deep_covered": covered_by_standard}
+                               if name == "deep_formats" and covered_by_standard else {})}
 
                 choose_plan = getattr(fs, "detector_plan", None)
                 choose_groups = getattr(fs, "group_plan", None)
@@ -979,7 +1001,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             fs_type = fs.fs_type if fs.fs_type != "unknown" else scan_fs_type
             coverage = {"known_files": known} if hdb is not None else {}
             if deep:
-                coverage["deep_search"] = True
+                coverage.update(deep_search=True, deep_standard_covered=list(covered_by_standard))
             if preliminary_info is not None:
                 coverage["preliminary_scan"] = {key: preliminary_info[key] for key in ("deferred", "limit_exceeded")}
             if yara_coverage is not None:
