@@ -5,9 +5,10 @@ from typing import Any
 from PySide6.QtCore import QSignalBlocker, QTimer
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QWidget
 
-from analizator.gui.finding_scope import MARKS, FindingScope
+from analizator.gui.finding_scope import MARKS, FindingScope, finding_stage
 from analizator.gui.i18n import tr
 from analizator.gui.incident import LEVELS
+from analizator.gui.scan_progress import stage_label
 from analizator.gui.tables import FilterTable
 
 
@@ -19,11 +20,15 @@ class FindingFilters(QWidget):
         self.on_live = on_live
         self.live_kinds: set[str] = set()
         self.saved_kinds: set[str] = set()
+        self.live_stages: set[str] = set()
+        self.saved_stages: set[str] = set()
         self.search_in = self._combo("Search all fields", "Finding text search scope")
         self.search_in.addItem(tr("Search paths"), "path")
         self.search_in.addItem(tr("Search finding details"), "details")
         self.severity = self._combo("Any severity", "Severity")
         self.kind = self._combo("Any artifact type", "Kind")
+        self.stage = self._combo("Any scan stage", "Scan stage or source")
+        self.stage.setToolTip(tr("Scan stage or source"))
         self.mark = self._combo("Any review mark", "Review marks")
         for value in LEVELS[:3] if only_alerts else LEVELS:
             self.severity.addItem(tr(value.title()), value)
@@ -35,7 +40,7 @@ class FindingFilters(QWidget):
         host.toolbar.removeWidget(host.filter)
         host.filter.setPlaceholderText(tr("Search findings by name, path or details"))
         bar.addWidget(host.filter, 1)
-        for combo in (self.search_in, self.severity, self.kind, self.mark):
+        for combo in (self.search_in, self.severity, self.kind, self.stage, self.mark):
             bar.addWidget(combo)
             combo.currentIndexChanged.connect(self._apply)
         clear = QPushButton(tr("Clear finding filters"))
@@ -66,35 +71,50 @@ class FindingFilters(QWidget):
 
     def _saved_rows(self) -> None:
         self.saved_kinds = self._kinds(self.host.all_rows)
-        self._load_kinds()
+        self.saved_stages = {stage for row in self.host.all_rows if (stage := finding_stage(row))}
+        self._load_choices()
 
     def append_live(self, rows: Iterable[dict[str, Any]]) -> None:
-        kinds = self._kinds(rows)
-        if kinds - self.live_kinds:
+        kinds, stages = set(), set()
+        for row in rows:
+            if isinstance(kind := row.get("kind"), str) and kind:
+                kinds.add(kind)
+            if stage := finding_stage(row):
+                stages.add(stage)
+        if kinds - self.live_kinds or stages - self.live_stages:
             self.live_kinds.update(kinds)
-            self._load_kinds()
+            self.live_stages.update(stages)
+            self._load_choices()
 
     def clear_live(self) -> None:
         self.live_kinds.clear()
-        self._load_kinds()
+        self.live_stages.clear()
+        self._load_choices()
 
-    def _load_kinds(self) -> None:
-        active = self.kind.currentData() or ""
-        values = self.saved_kinds | self.live_kinds | ({active} if active else set())
-        if self.kind.count() == len(values) + 1 and all(self.kind.itemData(i) in values
-                                                        for i in range(1, self.kind.count())):
+    def _load_choices(self) -> None:
+        self._load_combo(self.kind, self.saved_kinds | self.live_kinds, lambda kind: kind.replace("_", " "))
+        self._load_combo(self.stage, self.saved_stages | self.live_stages, stage_label)
+
+    @staticmethod
+    def _load_combo(combo: QComboBox, values: set[str], label: Callable[[str], str]) -> None:
+        active = combo.currentData() or ""
+        if active:
+            values.add(active)
+        if combo.count() == len(values) + 1 and all(combo.itemData(i) in values for i in range(1, combo.count())):
             return
-        with QSignalBlocker(self.kind):
-            while self.kind.count() > 1:
-                self.kind.removeItem(self.kind.count() - 1)
-            for value in sorted(values, key=str.casefold):
-                self.kind.addItem(value.replace("_", " "), value)
-            self.kind.setCurrentIndex(max(0, self.kind.findData(active)))
+        with QSignalBlocker(combo):
+            while combo.count() > 1:
+                combo.removeItem(combo.count() - 1)
+            for name, value in sorted(((label(value), value) for value in values),
+                                      key=lambda pair: (pair[0].casefold(), pair[1])):
+                combo.addItem(name, value)
+            combo.setCurrentIndex(max(0, combo.findData(active)))
 
     def _scope(self) -> FindingScope:
         return FindingScope(
             severity=str(self.severity.currentData() or ""),
             kind=str(self.kind.currentData() or ""),
+            stage=str(self.stage.currentData() or ""),
             mark=str(self.mark.currentData() or ""),
             search_in=str(self.search_in.currentData() or ""),
         )
@@ -128,13 +148,13 @@ class FindingFilters(QWidget):
             self.kind.setCurrentIndex(index)
 
     def reset(self) -> None:
-        for widget in (self.host.filter, self.search_in, self.severity, self.kind, self.mark):
+        for widget in (self.host.filter, self.search_in, self.severity, self.kind, self.stage, self.mark):
             with QSignalBlocker(widget):
                 if isinstance(widget, QComboBox):
                     widget.setCurrentIndex(0)
                 else:
                     widget.clear()
-        self._load_kinds()
+        self._load_choices()
         self._update_placeholder()
         self.host.finding_scope = FindingScope()
         self.host.clear_column_filters()

@@ -279,3 +279,56 @@ def test_click_live_kind_header_filters_exact_types_without_resetting_text(qtbot
     assert proxy.headerData(1, Qt.Orientation.Horizontal).endswith("▼")
     assert proxy.rowCount() == (3 if only_alerts else 4)
     assert table.filter.text() == "/desk/"
+
+
+def test_scan_stage_filters_saved_and_live_by_source_not_kind(qtbot, tmp_path):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    table = win.artifacts
+    table.set_rows([
+        {**row(1, "high", "match", "/desk/yara"), "module": "detect.yara"},
+        {**row(2, "high", "match", "/desk/av"), "module": "detect.clamav"},
+        {**row(3, "high", "extension_mismatch", "/desk/signature"), "module": "detect.signature"},
+        {**row(4, "high", "auth_event", "/desk/login"), "module": "linux.auth"},
+        {**row(5, "high", "match", "/desk/import"), "module": "import.example"},
+    ])
+    live = win.live_hits
+    live.start()
+    for i, (module, kind) in enumerate((
+        ("detect.yara", "match"), ("detect.clamav", "match"), ("macos.auth", "auth_event"),
+        ("windows.evtx", "evtx_event"),
+    ), 1):
+        event = hit(kind, f"/desk/live-{i}", "high", str(i))
+        event[4] = module
+        live.receive(event)
+    live.flush()
+    filters = live.filters[0]
+    proxy = live.panels[0].findChild(QTableView).model()
+    assert {filters.stage.itemData(i) for i in range(filters.stage.count())} == {
+        "", "yara", "clamav", "signatures", "authlog", "import.example", "evtx",
+    }
+    assert filters.stage.itemText(filters.stage.findData("yara")) == "YARA"
+    select(filters.stage, "authlog")
+    assert [r["id"] for r in table.model.rows] == [4]
+    assert proxy.rowCount() == 1
+    assert proxy.mapToSource(proxy.index(0, 0)).row() == 2
+
+    select(filters.stage, "yara")
+    select(filters.kind, "match")
+    assert proxy.rowCount() == 1 and proxy.mapToSource(proxy.index(0, 0)).row() == 0
+    assert [r["id"] for r in table.model.rows] == [1]
+    out = tmp_path / "out.noindex"
+    out.mkdir()
+    target = out / "filtered.json"
+    save_table(target, table, view="artifacts", display_tz=None, date=None)
+    payload = json.loads(target.read_text())
+    assert payload["row_count"] == 1
+    assert payload["filters"]["quick_findings"] == {"scan_stage": "yara", "kind": "match"}
+
+    live.receive("rollback")
+    assert proxy.rowCount() == 0
+    assert filters.stage.findData("evtx") < 0 and filters.stage.currentData() == "yara"
+    assert live.filters[1].stage.currentData() == ""
+    filters.reset()
+    assert len(table.model.rows) == 5 and filters.stage.currentData() == ""
+    live.stop()

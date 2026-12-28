@@ -251,10 +251,15 @@ i `--clamav`. W obu wywołaniach zachowaj tę samą partycję i widok.
 ### Filtrowanie artefaktów i alertów
 
 Nad tabelami **Artefakty** i **ALERTS** możesz połączyć wyszukiwanie tekstowe,
-**wagę**, **rodzaj artefaktu** oraz **oznaczenie**: *Ważne*, *Do eksportu*
+**wagę**, **rodzaj artefaktu**, **etap skanowania** oraz **oznaczenie**: *Ważne*, *Do eksportu*
 lub *Z notatką*. Pasek działa na wynikach zapisanych i na trafieniach na
 żywo w tej zakładce. Każda zakładka ma niezależne filtry. ALERTS nadal
 obejmuje tylko trafienia krytyczne, wysokie i średnie.
+
+Lista **Wszystkie etapy** pokazuje źródła dostępnych wyników, np. **Sygnatury
+plików**, **YARA**, **ClamAV**, **EVTX** i **Reguły EVTX**. To filtr źródła
+trafienia, a nie jego rodzaju. Jeśli wynik pochodzi spoza znanych etapów,
+lista pokazuje nazwę modułu źródłowego.
 
 Wybierz **Szukaj w ścieżkach** albo **Szukaj w szczegółach**, aby ograniczyć
 wyszukiwanie do tego pola. Wystarczy fragment z dowolnego miejsca, także
