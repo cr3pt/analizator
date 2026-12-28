@@ -1,6 +1,7 @@
 """DEEP SEARCH uses the verified standard-scan scope and the existing case output."""
 import json
 import sqlite3
+import struct
 from contextlib import closing, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,8 +12,11 @@ from analizator.casedb import CaseDB
 from analizator.cli import main
 from analizator.contracts.types import FileEntry, Partition
 from analizator.fsbackend import InProcessFs
-from analizator.plugins.standard.browsers import DEEP_MODULE, scan_deep_browsers
+from analizator.gui.finding_scope import finding_stage
+from analizator.plugins.standard.browsers import DEEP_MODULE
+from analizator.plugins.standard.deep_formats import REGISTRY_MODULE, scan_deep_formats
 from analizator.worker.tasks.scan_index import candidate
+from tests.test_multihost_case import EPOCH, fixture_evtx
 
 NORMAL = "/Users/demo/AppData/Local/Google/Chrome/User Data/Default/History"
 COPIED = "/misc/report.unknown"
@@ -21,6 +25,10 @@ SAFARI = "/copy/renamed.plist"
 UNRELATED = "/misc/history.sqlite"
 OFFICE = "/misc/logo.jpg"
 DELETED = "/misc/deleted.db"
+NORMAL_EVTX = "/backup/Security.evtx"
+RENAMED_EVTX = "/backup/office.dat"
+NORMAL_REGISTRY = "/Windows/System32/config/SOFTWARE"
+REGISTRY_BACKUP = "/backup/settings.bin"
 
 CHROMIUM = """
     CREATE TABLE urls (id INTEGER, url TEXT, title TEXT);
@@ -50,6 +58,20 @@ def database(sql):
         return con.serialize()
 
 
+def registry_backup(name=b"FixtureRoot"):
+    blob = bytearray(8192)
+    blob[:4] = b"regf"
+    struct.pack_into("<II", blob, 36, 32, 4096)
+    blob[4096:4100] = b"hbin"
+    struct.pack_into("<I", blob, 4104, 4096)
+    root = 4096 + 32
+    struct.pack_into("<i", blob, root, -96)
+    blob[root + 4:root + 8] = b"nk\x20\x00"
+    struct.pack_into("<H", blob, root + 4 + 72, len(name))
+    blob[root + 4 + 76:root + 4 + 76 + len(name)] = name
+    return bytes(blob)
+
+
 class Volume:
     fs_type = "ntfs"
 
@@ -60,6 +82,11 @@ class Volume:
             UNRELATED: database("CREATE TABLE downloads(id, target_path, start_time);"),
             OFFICE: b"not a database" * 100, DELETED: database(CHROMIUM),
         }
+        sample = bytearray(fixture_evtx("LAB", "Security", 1, [(EPOCH * 10**7, 4624, {"TargetUserName": "fixture"})]))
+        struct.pack_into("<I4H", sample, 32, 128, 1, 3, 4096, 1)
+        events = bytes(sample)
+        self.data.update({NORMAL_EVTX: events, RENAMED_EVTX: events, NORMAL_REGISTRY: registry_backup(),
+                          REGISTRY_BACKUP: registry_backup()})
         self.reads = []
 
     def walk(self):
@@ -74,17 +101,26 @@ class Volume:
 def test_magic_and_exact_schemas_not_names():
     vol = Volume()
     errors = []
-    hits = list(scan_deep_browsers(vol, vol.walk(), errors))
+    hits = list(scan_deep_formats(vol, vol.walk(), errors))
     assert not errors
-    assert {(h.source_path, h.kind, h.data["browser"]) for h in hits} == {
+    assert {(h.source_path, h.kind, h.data["browser"]) for h in hits if h.module == DEEP_MODULE} == {
         (COPIED, "browser_visit", "chromium"), (COPIED, "browser_download", "chromium"),
         (FIREFOX, "browser_visit", "firefox"), (SAFARI, "browser_visit", "safari"),
     }
-    assert all(h.module == DEEP_MODULE and h.data["profile"] is None and h.data["user"] is None for h in hits)
+    assert all(h.data["profile"] is None and h.data["user"] is None for h in hits if h.module == DEEP_MODULE)
+    event, = (h for h in hits if h.module == "windows.evtx")
+    assert event.source_path == RENAMED_EVTX and event.data["event_id"] == 4624
+    assert event.data["discovery"] == "deep_signature" and not event.data["recovered"]
+    hive, = (h for h in hits if h.module == REGISTRY_MODULE)
+    assert hive.kind == "registry_hive_copy" and hive.source_path == REGISTRY_BACKUP
+    assert hive.data["root_key"] == "FixtureRoot" and "values" not in hive.data
     assert [(offset, length) for path, offset, length in vol.reads if path == OFFICE] == [(0, 16)]
-    assert {NORMAL, DELETED}.isdisjoint(path for path, *_ in vol.reads)
-    test = candidate("deep_browsers")
-    assert {entry.path for entry in vol.walk() if test(entry)} == {COPIED, FIREFOX, SAFARI, UNRELATED, OFFICE}
+    assert DELETED not in {path for path, *_ in vol.reads}
+    for path in (NORMAL, NORMAL_EVTX, NORMAL_REGISTRY):
+        assert [(offset, length) for name, offset, length in vol.reads if name == path] == [(0, 16)]
+    test = candidate("deep_formats")
+    assert {entry.path for entry in vol.walk() if test(entry)} == vol.data.keys() - {DELETED}
+    assert [path for path, _, count in vol.reads if count == 16].count(OFFICE) == 1
 
 
 def test_deep_search_cli_requires_paired_standard_scan_and_preserves_existing_artifacts(tmp_path, monkeypatch, capsys):
@@ -97,27 +133,30 @@ def test_deep_search_cli_requires_paired_standard_scan_and_preserves_existing_ar
                         lambda _: nullcontext((object(), InProcessFs(vol), slot.part)))
     args = ["scan", str(img), "--case", str(folder), "--json", "--progress"]
     deep = ["--deep-search"]
-    standard = [f"--no-{name}" for _, name in commands_fs.SCAN_DETECTORS if name != "browsers"]
+    standard = [f"--no-{name}" for _, name in commands_fs.SCAN_DETECTORS if name not in {"browsers", "evtx"}]
 
     assert main(args + deep) != 0
     assert not folder.exists()
     assert main(args + standard) == 0
-    assert json.loads(capsys.readouterr().out)["artifacts"] == {"browsers": 2}
-    assert {path for path, *_ in vol.reads} == {NORMAL}
+    assert json.loads(capsys.readouterr().out)["artifacts"] == {"browsers": 2, "evtx": 1}
+    assert {path for path, *_ in vol.reads} == {NORMAL, NORMAL_EVTX}
     vol.reads.clear()
     slot.part = Partition(2, 0, 16384, "gpt", "")
     assert main(args + deep) != 0
     assert not vol.reads
     slot.part = Partition(0, 0, 16384, "none", "")
     assert main(args + deep) == 0
-    assert json.loads(capsys.readouterr().out)["artifacts"] == {"deep_browsers": 4}
+    assert json.loads(capsys.readouterr().out)["artifacts"] == {"deep_formats": 6}
     with closing(CaseDB(str(folder / "case.db"), readonly=True)) as db:
         rows = list(db.artifacts())
+        assert {r["source_path"] for r in db.iter_evtx()} == {NORMAL_EVTX, RENAMED_EVTX}
     assert sum(row["module"] == "browser" for row in rows) == 2
     assert sum(row["module"] == DEEP_MODULE for row in rows) == 4
     history, verified = read(folder)
     assert verified and [run.mode for run in history] == ["deep", "full"]
-    assert history[0].detectors == ("deep_browsers",)
+    assert history[0].detectors == ("deep_formats",)
+    assert finding_stage({"module": "windows.evtx"}) == "evtx"
+    assert finding_stage({"module": "windows.evtx", "_deep_evtx": True}) == "deep_formats"
     assert [r.mode for r in read(folder, latest_only=True)[0]] == ["full"]
     img.write_bytes(b"changed media")
     vol.reads.clear()
@@ -130,3 +169,13 @@ def test_deep_search_rejects_mixing_with_standard_flags(tmp_path):
     args = ["scan", str(tmp_path / "image"), "--case", str(folder)]
     assert main([*args, "--deep-search", "--preliminary", "--hashdb", "installed"]) != 0
     assert not Path(folder).exists()
+
+
+def test_deep_rejects_signatures_without_valid_file_structure():
+    vol = Volume()
+    vol.data = {"/damaged-log": b"ElfFile\x00" + bytes(8192),
+                "/damaged-hive": b"regf" + bytes(8192)}
+    warnings = []
+    assert list(scan_deep_formats(vol, vol.walk(), warnings)) == []
+    assert any("unsupported EVTX file layout" in w for w in warnings)
+    assert any("invalid first registry bin" in w for w in warnings)

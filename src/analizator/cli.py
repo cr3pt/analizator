@@ -131,7 +131,7 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("image")
     sc.add_argument("--hashdb", metavar="DB", help="hash database from hashdb-import, or 'installed' (NSRL from `rules update`)")
     sc.add_argument("--deep-search", action="store_true",
-                    help="after a standard scan: look for relocated browser SQLite histories by schema")
+                    help="after a standard scan: recognize relocated browser histories, EVTX and Windows registry copies")
     sc.add_argument("--preliminary", action="store_true",
                     help="match the hash database first; then scan unrecognized files before recognized files")
     from analizator.plugins.registry import CLI_SPECS

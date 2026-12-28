@@ -158,6 +158,7 @@ class LiveHitView:
         headers = ("Severity", "Kind", "Path", "Detail")
         self.model = RowsModel([*zip(COLUMNS, map(tr, headers), strict=True), ("review", tr("Review marks"))])
         self.pending: list[dict[str, Any]] = []
+        self.deep = False
         self.timer = QTimer(artifacts)
         self.timer.setSingleShot(True)
         self.timer.setInterval(80)
@@ -244,12 +245,14 @@ class LiveHitView:
         panel.hide()
         return panel
 
-    def start(self) -> None:
+    def start(self, *, deep: bool = False) -> None:
         self.stop()
+        self.deep = deep
         for panel in self.panels:
             panel.show()
 
     def stop(self) -> None:
+        self.deep = False
         self.timer.stop()
         self.pending.clear()
         self.model.set_rows([])
@@ -267,7 +270,8 @@ class LiveHitView:
                 bar.clear_live()
         elif isinstance(event, list):
             row = dict(zip(COLUMNS, map(printable, event[:4]), strict=True))
-            self.pending.append({**row, "module": printable(event[4]), "review_key": event[5], "detail": event[6]})
+            self.pending.append({**row, "module": printable(event[4]), "review_key": event[5], "detail": event[6],
+                                 "_deep_evtx": self.deep and event[4] == "windows.evtx"})
             if len(self.pending) >= 512:
                 self.flush()
             elif not self.timer.isActive():

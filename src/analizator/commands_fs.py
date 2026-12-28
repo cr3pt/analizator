@@ -372,7 +372,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             dets = [n for _, n in SCAN_DETECTORS if not getattr(a, f"no_{n}", False)] + (["yara"] if rules else []) \
                 + (["clamav"] if clam else [])
             if deep:
-                dets = ["deep_browsers"]
+                dets = ["deep_formats"]
             if not dets and hdb is None:
                 raise ValueError("no detectors enabled")
             members = img.handler().members if isinstance(img, IsolatedImage) else [a.image]
@@ -667,11 +667,15 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 tick("detectors", force=True)
                 priority = (phase, packed) if phase is not None else None
 
+                def detected_by(art: Artifact) -> str:
+                    # Deep formats reuses canonical EVTX records without marking the normal EVTX stage complete.
+                    return "deep_formats" if deep else SCAN_STAGE_BY_MODULE.get(art.module, art.module)
+
                 def accept(art: Artifact) -> None:
-                    store(SCAN_STAGE_BY_MODULE.get(art.module, art.module))(art)
+                    store(detected_by(art))(art)
 
                 def accept_parallel(art: Artifact) -> None:
-                    store(SCAN_STAGE_BY_MODULE.get(art.module, art.module), preview_here=False)(art)
+                    store(detected_by(art), preview_here=False)(art)
 
                 def serial(items: list[str], mark: list[Any] | None = None) -> None:
                     options: dict[str, Any] = {"streaming": True} if streaming else {}
@@ -700,7 +704,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     group_tick = _progress(line, shown_counts, group_eta, group_metrics)
 
                     def write(art: Artifact) -> None:
-                        store(SCAN_STAGE_BY_MODULE.get(art.module, art.module), preview_here=False, lane=lane)(art)
+                        store(detected_by(art), preview_here=False, lane=lane)(art)
 
                     def finish(warnings: list[str]) -> None:
                         if not set(steps).issubset(completed) or job.has_pending(lane):

@@ -211,12 +211,16 @@ def scan_deep_browsers(fs: FileSystem, entries: Iterable[FileEntry], errors: lis
                 raise ArtifactDbError("short file header")
             if prefix != SQLITE_MAGIC:
                 continue
-            for hit in history(fs, entry, errors, deep=True):
-                # The engine family is known, but a relocated database does not identify a user or profile.
-                yield replace(hit, module=DEEP_MODULE,
-                              data={**hit.data, "user": None, "profile": None, "discovery": "sqlite_schema"})
+            yield from deep_history(fs, entry, errors)
         except (OSError, ArtifactDbError, sqlite3.Error, ValueError) as exc:
             errors.append(f"{entry.path}: {exc}")
+
+
+def deep_history(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[Artifact]:
+    for hit in history(fs, entry, errors, deep=True):
+        # A relocated database does not identify a user or profile.
+        yield replace(hit, module=DEEP_MODULE,
+                      data={**hit.data, "user": None, "profile": None, "discovery": "sqlite_schema"})
 
 
 def _deep_schema(con: sqlite3.Connection) -> str | None:

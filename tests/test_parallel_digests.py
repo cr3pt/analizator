@@ -158,3 +158,33 @@ def test_worker_applies_production_size_gate_before_requesting_a_plan(monkeypatc
         assert short.mixed_plan(2, ["yara", "clamav"]) == {}
         assert exact.group_plan() is config
     assert requested == [MIN_VOLUME]
+
+
+def test_multiformat_detector_accepts_only_registered_result_modules():
+    entries = [FileEntry(f"/{n}", n, "file", 100) for n in range(3)]
+    allowed = ("browser.deep_search", "windows.evtx", "windows.registry.deep_search")
+
+    def walk(take):
+        for entry in entries:
+            take(entry)
+        return []
+
+    def make_engine(modules):
+        def scan(get, take, ack):
+            while batch := get():
+                for e in unpack(batch, None):
+                    take(Artifact(modules[e.inode], "sample", e.path))
+                ack({"warnings": [], "overflow": False})
+            return []
+        return scan
+
+    def go(engine):
+        found = []
+        run_ordered(workers=2, max_size=None, walk=walk, engine=engine, sink=found.append,
+                    progress=lambda _: None, module=allowed[0], allowed_modules=allowed,
+                    step="deep_formats", stream_results=True)
+        return found
+
+    assert [a.module for a in go(make_engine(allowed))] == list(allowed)
+    with pytest.raises(ValueError, match="outside its assigned scan batch"):
+        go(make_engine((allowed[0], "unexpected", allowed[2])))

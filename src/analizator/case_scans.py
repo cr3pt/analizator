@@ -58,7 +58,7 @@ def read(case: Path, *, latest_only: bool = False) -> tuple[tuple[ScanRun, ...],
     """Newest saved runs. No evidence access, and no completion guessed from artifacts."""
     from analizator.commands_fs import SCAN_DETECTORS
 
-    allowed = {name for _, name in SCAN_DETECTORS} | {"hashes", "yara", "clamav", "deep_browsers"}
+    allowed = {name for _, name in SCAN_DETECTORS} | {"hashes", "yara", "clamav", "deep_browsers", "deep_formats"}
     starts = {}
     latest: dict[tuple[Any, ...], tuple[str, str]] = {}
     finished_keys: deque[tuple[str, str] | None] = deque(maxlen=_MAX_RUNS)

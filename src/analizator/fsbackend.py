@@ -854,7 +854,7 @@ class WorkerFs:
         event("detector_workers", detector=detector, workers=config.workers, lane_bytes=config.lane_bytes)
         warnings = run_ordered(workers=config.workers, max_size=None, walk=walk, engine=scan, sink=sink,
                                progress=on_progress, module=module, step=step, preview=preview,
-                               engine_cursor=file_cursor, stream_results=detector in SHARDABLE,
+                               allowed_modules=spec.artifact_modules, engine_cursor=file_cursor, stream_results=detector in SHARDABLE,
                                discovery=(lambda: (max(visited, assigned), assigned)) if detector in SHARDABLE else None)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         details: dict[str, Any] = {}

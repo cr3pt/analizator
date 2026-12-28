@@ -6,6 +6,7 @@ from the evidence. Records recovered from chunk slack or undeclared chunks carry
 get ATT&CK techniques and a severity; everything else is `info` for the timeline and Sigma
 (detect/sigma_match.py maps channels and Sysmon/4688/4104 to Sigma log sources).
 """
+import struct
 from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING
 
@@ -36,21 +37,35 @@ def is_evtx(e: FileEntry) -> bool:
 
 def scan_evtx(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
     for e in entries:
-        if not is_evtx(e):
-            continue
+        if is_evtx(e):
+            yield from scan_evtx_file(fs, e, errors)
 
-        def read(off: int, n: int, path: str = e.path) -> bytes:
-            return bytes(fs.read(path, off, n))
 
-        try:
-            if read(0, 8) != FILE_MAGIC:
-                continue
-            for i, ev in enumerate(iter_file(read, e.size, errors, e.path, with_offsets=True)):
-                if i >= MAX_EVENTS:
-                    errors.append(f"evtx: {e.path}: more than {MAX_EVENTS} events, rest skipped")
-                    break
-                attack, sev = NOTABLE.get((str(ev["channel"]).lower(), ev["event_id"] or -1), ((), "info"))
-                ts = ev.pop("time_ns")
-                yield Artifact(MODULE, KIND, e.path, ts, {**ev, "severity": sev, "source_inode": e.inode}, attack)
-        except (OSError, ValueError, RuntimeError) as exc:
-            errors.append(f"evtx: {e.path}: {exc}"[:300])
+def scan_evtx_file(fs: FileSystem, entry: FileEntry, errors: list[str], *,
+                   discovered: bool = False) -> Iterator[Artifact]:
+    """Read an EVTX entry already selected by extension or by a separate signature probe."""
+    def read(off: int, n: int) -> bytes:
+        return bytes(fs.read(entry.path, off, n))
+
+    try:
+        if discovered:
+            head = read(0, 128)
+            # Strict file layout confirmation for extension-independent discovery.
+            if len(head) != 128 or not head.startswith(FILE_MAGIC):
+                raise ValueError("invalid EVTX file header")
+            header_size, _, major, chunk_offset, _ = struct.unpack_from("<I4H", head, 32)
+            if (header_size, major, chunk_offset) != (128, 3, 4096):
+                raise ValueError("unsupported EVTX file layout")
+        elif read(0, 8) != FILE_MAGIC:
+            return
+        for i, ev in enumerate(iter_file(read, entry.size, errors, entry.path, with_offsets=True)):
+            if i >= MAX_EVENTS:
+                errors.append(f"evtx: {entry.path}: more than {MAX_EVENTS} events, rest skipped")
+                break
+            attack, sev = NOTABLE.get((str(ev["channel"]).lower(), ev["event_id"] or -1), ((), "info"))
+            ts = ev.pop("time_ns")
+            provenance = {"discovery": "deep_signature"} if discovered else {}
+            yield Artifact(MODULE, KIND, entry.path, ts,
+                           {**ev, "severity": sev, "source_inode": entry.inode, **provenance}, attack)
+    except (OSError, ValueError, RuntimeError) as exc:
+        errors.append(f"evtx: {entry.path}: {exc}"[:300])
