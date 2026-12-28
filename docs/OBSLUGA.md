@@ -552,6 +552,9 @@ W panelu incydentu zaznacz datowany wpis i wybierz **Pokaż na osi czasu**. Jeś
 
 W trybie **Tylko artefakty sprawy** widać 613 z 614 wpisów. Jeden nie ma daty. Aby uwzględnić też czasy plików, otwórz wolumen i wybierz **Zbuduj oś czasu** lub wskaż istniejący eksport. W notatce zapisz ID, strefę czasową i podstawy wniosku.
 
+[Oś czasu MACB w praktyce](MACB.md) wyjaśnia znaczenie liter i pokazuje, jak
+sprawdzić, co zmieniło się na dysku wokół alertu.
+
 ### Czas w artefaktach i na osi
 
 Strefa wybrana w GUI oraz `timeline --tz` zmieniają wyłącznie widok pola `timestamp`.

@@ -32,6 +32,9 @@ odświeżeniu sprawy. Osobny licznik wskazuje, ile artefaktów nie miało daty. 
 kolumn pochodzenia, modułu, ważności i ATT&CK oraz filtra czasu. ID wskazuje rekord
 w sprawie, do którego można dodać notatkę lub tag.
 
+Zobacz [oś czasu MACB w praktyce](MACB.md): jak odczytać znaczniki
+plików i sprawdzić, co działo się wokół podejrzanego archiwum.
+
 ## Panel incydentu
 
 Liczniki obejmują całą sprawę, również artefakty bez daty. Kliknij poziom ważności,
