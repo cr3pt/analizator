@@ -11,6 +11,7 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QHBoxLayout,
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.artifacts.ntfs_badclus import is_badclus
+from analizator.gui import source_actions
 from analizator.gui.case_panel import label
 from analizator.gui.datefilter_bar import DateFilterBar
 from analizator.gui.file_tabs import ERRORS, FileTabs, mail_format
@@ -58,6 +60,7 @@ class FilesView(QSplitter):
     export_requested = Signal()  # context menu (T-064)
     hashlist_requested = Signal()
     file_sha256_requested = Signal(str, object)
+    explain_files_requested = Signal(object)
     search_requested = Signal(str)
     vm_scan_requested = Signal(str)
     archive_documents_requested = Signal(str)
@@ -71,7 +74,10 @@ class FilesView(QSplitter):
         self._expanded_sizes: list[int] | None = None
         self._expanded_results = (False, False)
         self.hidden: set[str] = set()  # known-good paths not shown (View > Hide known files)
+        self.analysis_ready = lambda: False
+        self.pdf_archive = lambda path: path.casefold().endswith((".zip", ".tar"))
         self.tree = QTreeWidget()
+        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tree.setObjectName("fileBrowserTree")
         self.tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.tree.setHeaderLabels([tr(h) for h in TREE_HEADERS])
@@ -298,49 +304,62 @@ class FilesView(QSplitter):
         item = self.tree.itemAt(pos)
         if item is None or item.data(0, PATH_ROLE) is None:
             return
-        self.tree.setCurrentItem(item)
+        from PySide6.QtCore import QItemSelectionModel
+
+        if not item.isSelected():
+            self.tree.setCurrentItem(item, 0, QItemSelectionModel.SelectionFlag.ClearAndSelect)
         menu = QMenu(self.tree)
-        menu.addAction(tr("Copy path"), lambda: QApplication.clipboard().setText(item.data(0, PATH_ROLE)))
+        path, session, fs = item.data(0, PATH_ROLE), self.session, self.session.fs
+        menu.addAction(tr("Copy path"), lambda: QApplication.clipboard().setText(path))
         column = self.tree.columnAt(pos.x())
         if column >= 0:
             menu.addAction(tr("Copy cell"), lambda: QApplication.clipboard().setText(self._tree_cell(item, column)))
-        menu.addAction(tr("Export..."), self.export_requested.emit)
-        menu.addAction(tr("Hash list..."), self.hashlist_requested.emit)
+        ordinary = bool(item.data(0, ARCHIVE_SOURCE_ROLE) and fs is not None)
         identity = item.data(0, FILE_IDENTITY_ROLE)
-        if identity is not None and self.session.fs is not None:
-            path, selected, backend = item.data(0, PATH_ROLE), self.session, self.session.fs
 
-            def copy_file_sha256() -> None:
-                if selected is self.session and backend is selected.fs:
-                    self.file_sha256_requested.emit(path, tuple(identity))
+        def guarded(action):
+            def run():
+                if session is self.session and fs is session.fs and self.analysis_ready():
+                    action()
+            return run
 
-            menu.addAction(tr("Copy SHA-256"), copy_file_sha256)
-        if item.data(0, ARCHIVE_SOURCE_ROLE):
-            path, session, fs = item.data(0, PATH_ROLE), self.session, self.session.fs
+        def current(signal):
+            self.tree.setCurrentItem(item)
+            signal.emit()
 
-            def inspect_archive() -> None:
-                if isinstance(path, str) and session is self.session and fs is session.fs:
-                    self.archive_pdf_requested.emit(path)
-
-            menu.addAction(tr("Inspect PDFs in this archive…"), inspect_archive)
-
-            def inspect_vm() -> None:
-                if isinstance(path, str) and session is self.session and fs is session.fs:
-                    self.vm_scan_requested.emit(path)
-
-            from analizator.vm.archive_scope import named_archive
-
-            if named_archive(path):
-                def inspect_documents() -> None:
-                    if session is self.session and fs is session.fs:
-                        self.archive_documents_requested.emit(path)
-
-                menu.addAction(tr("Inspect documents in this archive in VM…"), inspect_documents)
-            menu.addAction("Analizuj plik w VM…", inspect_vm)
+        ready = self.analysis_ready()
+        source_actions.file_actions(menu, path, ordinary=ordinary, ready=ready, pdf_archive=self.pdf_archive(path),
+                                    export=guarded(lambda: current(self.export_requested)),
+                                    hashes=guarded(lambda: current(self.hashlist_requested)),
+                                    sha256=guarded(lambda: self.file_sha256_requested.emit(path, tuple(identity)))
+                                    if identity is not None else None,
+                                    pdf=guarded(lambda: self.archive_pdf_requested.emit(path)),
+                                    documents=guarded(lambda: self.archive_documents_requested.emit(path)),
+                                    vm=guarded(lambda: self.vm_scan_requested.emit(path)))
+        selected = self.tree.selectedItems()
+        records = [self._llm_record(entry) for entry in selected] if len(selected) <= 64 else []
+        if ordinary:
+            menu.addSeparator()
+            source_actions.add(menu, "Explain where these files came from and what they do"
+                               if len(selected) > 1 else "Explain where this file came from and what it does",
+                               guarded(lambda: self.explain_files_requested.emit(records))
+                               if records and all(records) else None, ready=ready,
+                               reason="Available after a successful full scan." if not ready
+                               else "Select up to 64 available files.")
         try:
             menu.exec(self.tree.viewport().mapToGlobal(pos))
         finally:
             menu.deleteLater()
+
+    @staticmethod
+    def _llm_record(item: QTreeWidgetItem) -> dict[str, Any] | None:
+        identity = item.data(0, FILE_IDENTITY_ROLE)
+        if identity is None or not item.data(0, ARCHIVE_SOURCE_ROLE):
+            return None
+        inode, size = identity
+        times = {key: value for key, value in (item.data(0, TIMES_ROLE) or {}).items() if type(value) is int}
+        return {"path": item.data(0, PATH_ROLE),
+                "metadata": {"kind": "file", "allocated": True, "size": size, "inode": inode, **times}}
 
     def search(self) -> None:
         text = self.query.text()

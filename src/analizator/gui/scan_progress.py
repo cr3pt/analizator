@@ -26,6 +26,7 @@ from analizator.gui.case_panel import label
 from analizator.gui.current_files import CurrentFiles
 from analizator.gui.i18n import tr
 from analizator.gui.scan_health import REPORT_LATE, ScanHealth
+from analizator.scan_timing import StageTimes
 
 MAX_SCANS = 20
 MAX_STAGES = 80
@@ -84,6 +85,10 @@ def stage_label(name: str) -> str:
 
 
 
+def stage_duration(ms: int) -> str:
+    return tr("<1 s") if ms < 1000 else elapsed(ms // 1000)
+
+
 def _stage(text: str) -> str:
     """Coalesce changing file counts, percentages and ETAs into one stage."""
     core = text.partition(" | ")[0]
@@ -106,6 +111,7 @@ class Scan:
     queue_by_lane: dict[int, str] = field(default_factory=dict)
     discovery: dict[str, tuple[int, int, bool]] = field(default_factory=dict)
     stages: deque[tuple[int, str]] = field(default_factory=lambda: deque(maxlen=MAX_STAGES))
+    timing: StageTimes = field(default_factory=StageTimes)
 
     def seconds(self) -> int:
         return max(0, int((time.monotonic() if self.ended is None else self.ended) - self.started))
@@ -138,12 +144,14 @@ class Scan:
             self.queue_by_lane.clear()
             self.discovery.clear()
             self.checklist = dict(event["rows"])
+            self.timing.plan(self.checklist)
             self.process_slots.clear()
         elif (name := event.get("name")) in self.checklist:
             if "walked" in event:
                 self.discovery[name] = event["walked"], event["candidates"], event["enumerating"]
                 return
             self.checklist[name] = event["state"]
+            self.timing.mark(name, event["state"])
             if event["state"] != "active":
                 self.process_slots.pop(name, None)
                 self.discovery.pop(name, None)
@@ -356,8 +364,10 @@ class ScanProgressWindow(QDialog):
             self.health_status.setText(" · ".join(parts))
         else:
             self.health_status.clear()
+        _, measured = scan.timing.snapshot(end=None if scan.ended is None else int(scan.ended * 1_000_000_000))
+        durations = {name: stage_duration(ms) for name, _, ms in measured if ms is not None}
         self._show_checklist(scan.checklist_rows(), scan.process_slots, set(scan.queue_by_lane.values()), scan.discovery,
-                             failed=scan.status == "failed")
+                             durations=durations, failed=scan.status == "failed")
         snapshot = tuple(scan.stages)
         changed_scan = self._rendered is None or self._rendered[0] is not scan
         if changed_scan or (self._rendered is not None and self._rendered[1] != snapshot):
@@ -368,12 +378,14 @@ class ScanProgressWindow(QDialog):
             self._rendered = scan, snapshot
 
     def _show_checklist(self, rows: tuple[tuple[str, str], ...], slots: dict[str, int], waiting: set[str],
-                        discovery: dict[str, tuple[int, int, bool]], *, failed: bool) -> None:
+                        discovery: dict[str, tuple[int, int, bool]], *,
+                        durations: dict[str, str] | None = None, failed: bool) -> None:
         self.checklist.setVisible(bool(rows))
         self.checklist_title.setVisible(bool(rows))
         shown = tuple((name, state, slots.get(name) if state == "active" else None,
                        state in ("active", "processed") and name in waiting,
-                       discovery.get(name) if state == "active" else None) for name, state in rows)
+                       discovery.get(name) if state == "active" else None,
+                       (durations or {}).get(name)) for name, state in rows)
         snapshot = shown, failed
         if self._checklist_rendered == snapshot:
             return
@@ -386,10 +398,12 @@ class ScanProgressWindow(QDialog):
             self.checklist.clear()
             for _ in rows:
                 self.checklist.addItem("")
-        for i, (name, state, count, queued, found) in enumerate(shown):
+        for i, (name, state, count, queued, found, duration) in enumerate(shown):
             mark, status = _STATE_LABELS[state]
             item = self.checklist.item(i)
             text = f"{mark}  {stage_label(name)} · {tr(status)}"
+            if duration is not None:
+                text += f" · {duration}"
             if count == 1:
                 text += f" · {tr('1 process')}"
             elif count is not None:

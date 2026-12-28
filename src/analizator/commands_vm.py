@@ -66,7 +66,8 @@ def command(args) -> int:
     if folder is not None:
         history.start(folder, attempt, image=Path(args.image).name, path=path,
                       digest=hashlib.sha256(payload).hexdigest(), partition=partition.index,
-                      volume=args.volume, snapshot=args.snapshot, shadow=args.shadow)
+                      volume=args.volume, snapshot=args.snapshot, shadow=args.shadow,
+                      source_key=hashlib.sha256(args.image.encode("utf-8", "surrogatepass")).hexdigest())
     try:
         result = host.analyse(payload, root, documents=True) if documents else host.analyse(payload, root)
     except (OSError, RuntimeError, ValueError, KeyboardInterrupt) as exc:

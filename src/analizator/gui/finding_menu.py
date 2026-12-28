@@ -1,0 +1,213 @@
+"""Context actions tied to the selected saved results and verified disk scope."""
+import hashlib
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from PySide6.QtCore import QItemSelectionModel, Qt
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QMenu
+
+from analizator import case_scans
+from analizator.gui import source_actions
+from analizator.gui.export_flow import export_selected, hash_list
+from analizator.gui.file_tabs import ERRORS
+from analizator.gui.i18n import tr
+from analizator.gui.open_task import OpenCancelled, run_open
+from analizator.gui.tables import RAW_CELL, FilterTable
+from analizator.vm.archive_scope import named_archive
+
+if TYPE_CHECKING:
+    from analizator.gui.app import MainWindow
+    from analizator.gui.jobs import Target
+
+MAX_SELECTED = 64
+Scope = tuple[str, int, int, str | None, int | None]
+
+
+def path_key(path: str) -> str:
+    return hashlib.sha256(path.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+class FindingMenus:
+    def __init__(self, win: MainWindow) -> None:
+        self.win = win
+        self._stamp = None
+        self._scopes: set[Scope] = set()
+        self._indexed_rows: list[dict[str, Any]] | None = None
+        self._recognized_archives: dict[str, list[dict[str, Any]]] = {}
+        for table in (win.artifacts, win.ct.alerts):
+            table.view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+            table.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            table.view.customContextMenuRequested.connect(partial(self.menu, table))
+
+    @staticmethod
+    def scope(target: Target) -> Scope | None:
+        if target.partition is None:
+            return None
+        return target.image, target.partition, target.volume, target.snapshot, target.shadow
+
+    def _full_scopes(self) -> set[Scope]:
+        case = self.win.case
+        if case is None or self.win.scanning:
+            return set()
+        try:
+            audit = (case.dir / "audit.jsonl").stat()
+        except OSError:
+            self._stamp = None
+            self._scopes.clear()
+            return set()
+        stamp = case.dir, audit.st_dev, audit.st_ino, audit.st_size, audit.st_mtime_ns, audit.st_ctime_ns
+        if stamp != self._stamp:
+            runs, verified = case_scans.read(case.dir, latest_only=True)
+            self._scopes = {
+                (scan.path, scan.partition, scan.volume, scan.snapshot, scan.shadow)
+                for scan in runs if scan.mode == "full" and scan.status == "complete" and scan.partition is not None
+            } if verified else set()
+            self._stamp = stamp
+        return self._scopes
+
+    def files_ready(self) -> bool:
+        target = self.win._vm_open_target()
+        return target is not None and self.scope(target) in self._full_scopes()
+
+    def _is_pdf_archive(self, path: str) -> bool:
+        if path.casefold().endswith((".zip", ".tar")):
+            return True
+        rows = self.win.artifacts.all_rows
+        if rows is not self._indexed_rows:
+            self._indexed_rows = rows
+            self._recognized_archives.clear()
+            for row in rows:
+                if row.get("_archive_signature"):
+                    self._recognized_archives.setdefault(row["_source_path"], []).append(row)
+        target = self.win._vm_open_target()
+        return target is not None and any(self._result_scope(row) == self.scope(target)
+                                          for row in self._recognized_archives.get(path, ()))
+
+    def _result_scope(self, row: dict[str, Any]) -> Scope | None:
+        case = self.win.case
+        origin = row.get("_source_origin")
+        if case is None or type(origin) is not dict:
+            return None
+        ident, part, volume, snapshot, shadow = (origin.get(k) for k in
+                                                ("evidence_id", "partition", "volume", "snapshot", "shadow"))
+        if (type(ident) is not int or type(part) is not int or type(volume) is not int
+                or snapshot is not None and type(snapshot) is not str
+                or shadow is not None and type(shadow) is not int):
+            return None
+        try:
+            hit = next((e for e in case.evidence() if e.id == ident and path_key(e.path) == origin.get("path_key")), None)
+        except ERRORS:
+            return None
+        return (hit.path, part, volume, snapshot, shadow) if hit else None
+
+    def explainable(self, rows: list[dict[str, Any]]) -> bool:
+        scopes = self._full_scopes()
+        case = self.win.case
+        if not scopes or case is None or not 1 <= len(rows) <= MAX_SELECTED:
+            return False
+        for row in rows:
+            if type(row.get("id")) is not int or row["id"] <= 0:
+                return False
+            if row.get("_source_origin") is not None:
+                if self._result_scope(row) not in scopes:
+                    return False
+            else:
+                # A legacy row has no reliable link to a particular volume. Do not guess in mixed cases.
+                try:
+                    evidence = case.evidence()
+                except ERRORS:
+                    return False
+                if len(evidence) != 1 or len(scopes) != 1 or next(iter(scopes))[0] != evidence[0].path:
+                    return False
+        return True
+
+    def files(self, records: list[dict[str, Any]]) -> None:
+        target = self.win._vm_open_target()
+        case = self.win.case
+        if target is None or case is None or not records or not self.files_ready():
+            return
+        matches = [e for e in case.evidence() if e.path == target.image]
+        ident = matches[0].id if len(matches) == 1 else None
+        files = [{**record, "partition": target.partition, "volume": target.volume,
+                  "snapshot": target.snapshot, "shadow": target.shadow, "evidence_id": ident,
+                  "image_path_key": path_key(target.image)} for record in records]
+        self.win.assistant_dialog(("explain-files", {"files": files}))
+
+    def _source(self, row: dict[str, Any]) -> tuple[Target, str] | None:
+        target = self.win._vm_open_target()
+        path = row.get("_source_path")
+        if (target is None or not self.files_ready() or self._result_scope(row) != self.scope(target)
+                or not isinstance(path, str) or not path.startswith("/") or path == "/" or "\0" in path):
+            return None
+        return target, path
+
+    def _file_action(self, row: dict[str, Any], action: str) -> None:
+        source = self._source(row)
+        session = self.win.session
+        case = self.win.case
+        if source is None or session is None or case is None:
+            return
+        target, path = source
+        backend = session.fs
+        try:
+            if action in ("sha256", "export", "hashes"):
+                entry, _ = run_open(self.win, tr("Reading source metadata…"),
+                                    partial(backend.stat, path), self.win._log)
+                if (case is not self.win.case or session is not self.win.session or backend is not session.fs
+                        or self._source(row) != source or not entry.allocated or entry.kind not in ("file", "dir")
+                        or entry.path != path):
+                    return
+                if action == "sha256" and entry.kind == "file":
+                    self.win.copy_file_sha256(path, (entry.inode, entry.size))
+                elif action == "export":
+                    export_selected(self.win, selected=(target, path, entry.kind == "dir"))
+                elif action == "hashes":
+                    hash_list(self.win, selected=(target, path, entry.kind == "dir"))
+            elif action == "pdf" and self._is_pdf_archive(path):
+                self.win.inspect_image_archive(path)
+            elif action == "documents" and named_archive(path):
+                self.win.inspect_image_archive_documents(path)
+            elif action == "vm":
+                self.win.inspect_image_vm(path)
+        except OpenCancelled:
+            pass
+        except ERRORS as exc:
+            self.win._error(str(exc))
+
+    def menu(self, table: FilterTable, pos: Any) -> None:
+        view = table.view
+        clicked = view.indexAt(pos)
+        if not clicked.isValid():
+            return
+        selection = view.selectionModel()
+        if not selection.isRowSelected(clicked.row(), clicked.parent()):
+            selection.setCurrentIndex(clicked, QItemSelectionModel.SelectionFlag.ClearAndSelect
+                                      | QItemSelectionModel.SelectionFlag.Rows)
+        rows = [table.model.rows[index.row()] for index in sorted(selection.selectedRows(), key=lambda i: i.row())]
+        clicked_row = table.model.rows[clicked.row()]
+        menu = QMenu(view)
+        cell = str(clicked.data(RAW_CELL) or "")
+        path = clicked_row.get("_source_path", clicked_row.get("path", ""))
+        source_actions.add(menu, "Copy path", lambda: QApplication.clipboard().setText(path))
+        source_actions.add(menu, "Copy cell", lambda: QApplication.clipboard().setText(cell))
+        menu.addSeparator()
+        # Destructive-to-workflow or source-reading actions apply to the clicked row only.
+        # Bulk selection is used by Explain, never to export or open other files.
+        can_open = self._source(clicked_row) is not None
+        callbacks = {name: partial(self._file_action, clicked_row, name) if can_open else None
+                     for name in ("export", "hashes", "sha256", "pdf", "documents", "vm")}
+        source_actions.file_actions(menu, path, ordinary=True, ready=can_open, **callbacks,
+                                    pdf_archive=self._is_pdf_archive(path),
+                                    reason="Open the verified source and finish a full scan.")
+        source_actions.add(menu, "Explain alerts" if len(rows) > 1 else "Explain alert",
+                           partial(self._explain, self.win.case, rows),
+                           ready=self.explainable(rows),
+                           reason="Select up to 64 saved findings from a successful full scan.")
+        try:
+            menu.exec(view.viewport().mapToGlobal(pos))
+        finally:
+            menu.deleteLater()
+
+    def _explain(self, case, rows: list[dict[str, Any]]) -> None:
+        if case is self.win.case and self.explainable(rows):
+            self.win.assistant_dialog(("explain-selected", {"artifact_ids": [r["id"] for r in rows]}))

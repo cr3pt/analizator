@@ -312,6 +312,30 @@ każdy detektor może potrzebować osobnego odczytu zawartości. Tryb nie gwaran
 krótszego czasu od początku do końca. Przy wznowieniu Analizator sprawdza
 klasyfikację ponownie, lecz ukończone etapy detektorów pomija.
 
+### Menu kontekstowe wyników i lokalny LLM
+
+W zakładkach **Artefakty** i **ALERTS** kliknij wynik prawym przyciskiem,
+aby skopiować ścieżkę lub komórkę. Operacje na pliku (eksport, skróty,
+analiza w VM) wymagają otwartego właściwego nośnika, partycji i widoku.
+Jeśli starszy wynik nie ma zapisanego pochodzenia, program nie szuka pliku
+o tej samej nazwie na innym nośniku.
+
+Po ukończonym pełnym skanie bez błędów zaznacz do 64 pozycji i wybierz
+**Wyjaśnij alert** / **Wyjaśnij alerty** albo w zakładce **Pliki**
+**Wyjaśnij, skąd pochodzi i do czego służy ten plik**. Nowe skanowanie,
+przerwanie lub wynik częściowy blokują te operacje dla danego zakresu.
+Sprawdzanie PDF-ów jest oferowane dla plików ZIP/TAR, także gdy zapisany
+wynik skanu rozpoznał ZIP pod innym rozszerzeniem. Inne obsługiwane archiwa
+można sprawdzić przez analizę dokumentów w odłączonej VM.
+
+Przed każdym zapytaniem zatwierdź wybrane dane w oknie asystenta. Program
+łączy się tylko z lokalnym adresem LLM. Sam model nie otwiera plików;
+otrzymuje zebrane metadane i pasujące zapisane wyniki, w tym dostępne
+wyniki NSRL i VM, w granicach limitu kontekstu. Limit i niepewne źródło
+mogą wykluczyć część rekordów; odpowiedź wskazuje takie pominięcia.
+Treść zapytania i odpowiedź zostają w sprawie. Używaj zaufanego lokalnego
+serwera, który nie przekazuje danych dalej. Sugestie LLM nie są dowodem.
+
 ### Kolejność i równoległość skanowania dysku
 
 - **Szybki podgląd:** otwiera wybraną partycję do przeglądania bez uruchamiania

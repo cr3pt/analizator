@@ -87,6 +87,10 @@ class CaseView:
                 **_clock_columns(stamp, raw), **_basis_columns(*basis),
                 "evtx_record_status": _record_status_label(evtx_record_status(module, kind, info)),
                 "_scan_origin": info.get("scan_origin") if evtx else None,
+                "_source_origin": info.get("scan_origin"),
+                "_source_path": str(r["source_path"]),
+                "_archive_signature": (module, kind) == ("detect.signature", "extension_mismatch")
+                and info.get("category") == "archive" and info.get("detected") in ("zip", "tar"),
                 "_vm_candidate": {"origin": info.get("scan_origin"), "path": str(r["source_path"]),
                                   "sha256": info.get("sha256")}
                 if (module, kind) == ("detect.clamav", "clamav_match")

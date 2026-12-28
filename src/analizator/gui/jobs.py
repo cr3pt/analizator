@@ -351,6 +351,13 @@ def llm_job(case: str, task: str, examiner: str | None = None, question: str | N
     return Job(f"LLM {task}", tuple(args))
 
 
+def llm_selection_job(case: str, task: str, request_path: str, examiner: str, lang: str) -> Job:
+    if task not in ("explain-selected", "explain-files"):
+        raise ValueError("invalid LLM selection task")
+    return Job(f"LLM {task}", ("llm", task, *_case(case, examiner), "--json", "--lang", lang,
+                                "--selection-file", request_path, "--omit-notes"))
+
+
 def llm_config_job(url: str, model: str, timeout_s: float | None = None,
                    context_chars: int | None = None, reasoning: str | None = None,
                    api_key: str | None = None, clear_key: bool = False) -> Job:

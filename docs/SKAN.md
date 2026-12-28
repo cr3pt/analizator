@@ -42,6 +42,18 @@ Podczas otwierania partycji można anulować operację. Czasy etapów trafiają 
 odczytującego obraz, w tym ponowne odczyty. Dla E01 obejmuje dane skompresowane,
 więc jego wartość może się różnić od rozmiaru odczytanych danych logicznych.
 
+## Czas etapów skanu
+
+W oknie **Postęp skanów** przy etapie widać orientacyjny czas od jego rozpoczęcia.
+Po zakończeniu skanu dysku otwórz **Artefakty → Zapisane skany**, aby sprawdzić
+czas próby od rozpoczęcia otwierania dowodu do zapisu wyniku oraz czasy
+poszczególnych etapów zachowane w audycie sprawy.
+Dwa równoległe etapy mogą pracować jednocześnie, więc ich czasów nie należy sumować.
+Podsumowanie dotyczy jednej próby, również przy wznowieniu. Etapy już zapisane
+w poprzedniej próbie są oznaczone jako **Z punktu wznowienia**, bez przypisywania im
+zerowej długości. W starszych skanach i w próbach bez ukończonego wpisu audytu
+nie ma zapisanego podsumowania czasów.
+
 ## Gdy ClamAV nie jest gotowy
 
 Jeśli GUI nie może przygotować ClamAV przed skanem, wyświetla przyczynę.

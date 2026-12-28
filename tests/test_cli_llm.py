@@ -165,3 +165,20 @@ def test_context_consent_and_category_choices(url: str, case: str, capsys: pytes
     assert "/Library/LaunchDaemons/x.plist" in body
     assert verify(str(Path(case) / "audit.jsonl")).ok
     capsys.readouterr()
+
+
+def test_explain_selected_requires_consent_and_uses_only_saved_ids(
+        url: str, case: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    c = Case(case, "tester", True)
+    c.db.add_artifact(Artifact("test", "other", "/not-selected"))
+    c.close()
+    request = tmp_path / "selection.json"
+    request.write_text('{"artifact_ids":[1]}')
+    args = ["llm", "explain-selected", "--case", case, "--llm-url", url,
+            "--selection-file", str(request), "--json"]
+    assert main(args) == 1
+    assert not Srv.bodies
+    capsys.readouterr()
+    assert main([*args, "--send-case-context"]) == 0
+    assert json.loads(capsys.readouterr().out)["claims"][0]["refs"] == ["A1"]
+    assert "not-selected" not in json.dumps(Srv.bodies[-1])

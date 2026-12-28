@@ -62,7 +62,7 @@ def _specs(win: MainWindow) -> dict[str, list]:
                       ("correlate", "Correlate memory with disk", SP.SP_ArrowRight, None, win.memory.correlate), SEP,
                       ("rules", "Rules and databases...", SP.SP_BrowserReload, None, win.rules_dialog),
                       ("assistant", "LLM assistant...", SP.SP_MessageBoxQuestion, "Ctrl+L",
-                       win.assistant_dialog),
+                       lambda: win.assistant_dialog()),
                       ("llm_settings", "LLM settings...", SP.SP_FileDialogDetailedView, None,
                        win.llm_settings)],
         "A&nnotate": [("tag", "Tag...", SP.SP_FileDialogInfoView, None, lambda: ct.annotate("tag")),

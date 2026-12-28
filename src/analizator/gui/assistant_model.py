@@ -12,7 +12,7 @@ from typing import Any
 
 from analizator.gui.i18n import tr
 
-REF = re.compile(r"^[AN]\d{1,12}$")
+REF = re.compile(r"^[ANFV]\d{1,19}$")
 
 
 def parse_output(lines: list[str]) -> dict[str, Any]:

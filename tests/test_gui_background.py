@@ -320,7 +320,7 @@ def test_scan_health_reports_stall_but_does_not_stop_and_recovers(qapp):
         window._refresh()
         assert "No scan progress" in status.text.text()
         assert "Possible stall" in window.health_status.text()
-        assert "in order: 1" in window.health_status.text()
+        assert "space in the results queue: 1" in window.health_status.text()
         assert window.metrics.text() == "" and window.bar.maximum() == 0
         assert job.running
 

@@ -36,6 +36,7 @@ def test_right_click_copies_exact_allocated_stream_only(qtbot, monkeypatch):
     win.tabs.setCurrentWidget(win.files)
     win.show()
     win.session = win.files.session = session
+    win.files.analysis_ready = lambda: True
     win.files._populate(None, "/")
     offered = []
 
