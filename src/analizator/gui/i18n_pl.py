@@ -3,6 +3,13 @@
 from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
+    "General analysis": "Analiza ogólna",
+    "Apple (macOS)": "Apple (macOS)",
+    "Shared by Linux and macOS": "Wspólne dla Linuksa i macOS",
+    "File system metadata": "Metadane systemu plików",
+    "Applications": "Aplikacje",
+    "Show stages outside this volume's profile": "Pokaż etapy spoza profilu tego woluminu",
+    "Default profile: {platform} · {filesystem}": "Profil domyślny: {platform} · {filesystem}",
     "Detectors from another system": "Etapy przeznaczone dla innego systemu",
     "Selected volume: {platform} · {filesystem}": "Wybrany wolumin: {platform} · {filesystem}",
     "system not identified": "nie rozpoznano systemu",

@@ -59,6 +59,23 @@ Snapshoty (T-010d, wlasny parser): apfs_obj: fletcher64(block), checksum_ok(bloc
 ApfsFileSystem(src: ImageSource, offset, length, volume=0, password=None, lib=None): FileSystem (fs_type "apfs") + volume_name, added_time_ns(path). ApfsOpenError (brak wolumenu, zablokowany, blad kontenera). is_apfs(src, offset=0) (magia NXSB na offset+32). SourceFile(src, offset, length): plik tylko do odczytu dla libyal (read/seek/tell/get_offset/get_size). Wszystkie wpisy allocated=True (brak usunietych).
 worker/tasks/fs.py: open_fs(image, size, volume) wybiera APFS albo pytsk3; params maja `volume` (domyslnie 0). CLI ls/scan/timeline: `--volume N`; WorkerFs(..., volume=N).
 
+## Rejestr etapów skanu
+
+Detektory są osobnymi modułami, ale skan **nie wczytuje automatycznie plików
+z katalogu `plugins/`**. Dodanie etapu wymaga tej samej stabilnej nazwy
+w `commands_fs.SCAN_DETECTORS` (CLI i GUI), na liście dopuszczonych detektorów
+workera (`worker.tasks.fs.DETECTORS`) oraz w rejestrze wywołań
+(`worker.tasks.fs_scan.SIMPLE` lub osobna ścieżka dla silnika specjalnego).
+Profil w `scan_scope` określa temat i zgodność etapu; nie zmienia samodzielnie
+składu skanu CLI. Jeden etap może pasować do kilku systemów.
+Rejestr podglądu plików jest oddzielny i nie rejestruje detektorów skanu.
+
+Jeśli powstanie mechanizm instalowanych rozszerzeń, katalog zaakceptowanych
+rozszerzeń powinien należeć do instalacji programu, nie do analizowanej sprawy.
+Deklaracja powinna wskazywać stabilny identyfikator, temat, listę platform
+i rodzaj danych; kod powinien działać za tym samym ograniczonym interfejsem
+workera co wbudowane detektory.
+
 ## Artefakty macOS (src/analizator/artifacts, T-015a; uruchamiane w workerze)
 sqlite_mem.py: read_all(fs, path, size, limit=256 MiB) -> bytes; open_bytes(data) -> sqlite3.Connection (w pamieci, defensive, trusted_schema off, query_only); columns(con, table); text(v, limit); ArtifactDbError(ValueError).
 macos_quarantine.py: scan_events_db(fs, entries, errors) -> Artifact(module "macos.quarantine", kind "quarantine_event", source = sciezka bazy, ts z Cocoa); scan_xattrs(fs, entries, errors) -> kind "quarantine_xattr" {flags, agent, event_id, where_froms} (fs_type apfs/hfs); na ext2/3/4 kind "xdg_origin_xattr" modulu "linux.origin" {origin_url, referrer_url, email_from, email_subject} (T-031c); parse_quarantine(bytes), parse_where_froms(bytes).

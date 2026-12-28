@@ -51,6 +51,14 @@ Gdy systemu nie rozpoznano lub znaleziono ślady kilku systemów, program nie
 proponuje pomijania etapów na podstawie systemu operacyjnego. Nadal może
 wskazać etapy zależne od konkretnego systemu plików, np. MFT na APFS.
 
+W ustawieniach skanu etapy są pogrupowane tematycznie. Domyślna lista obejmuje
+rozpoznany system, wspólne detektory, metadane właściwego systemu plików oraz
+aplikacje takie jak przeglądarki, magazyny poczty i MySQL. Zgodność może obejmować
+więcej niż jeden system: detektor wspólny ma jeden przełącznik i jest uruchamiany
+tylko raz na daną fazę. Żeby ręcznie włączyć dodatkowe etapy, zaznacz
+**Pokaż etapy spoza profilu tego woluminu**. Przy nieznanym lub mieszanym systemie
+nie ukrywamy grup na podstawie systemu operacyjnego.
+
 Okno wymienia każdy zaznaczony niepasujący etap i jego przeznaczenie.
 **Tak, skanuj mimo to** zachowuje wybór, **Nie, pomiń wymienione etapy**
 pomija tylko pozycje z listy, a **Wróć do ustawień** nie rozpoczyna skanu.
@@ -75,8 +83,9 @@ nie ma zapisanego podsumowania czasów.
 
 Jeśli pełny skan lub skan wstępny zakończy się bez błędów, a niektóre
 detektory były wyłączone, Analizator zapyta, czy chcesz je uruchomić.
-Okno wymienia brakujące etapy. Po wybraniu **Tak** wystartują tylko te
-detektory, bez ponownego haszowania ani ponawiania YARA i ClamAV. Wyniki
+Okno grupuje brakujące etapy, także z innych systemów. Nie proponuje jednak
+odczytu metadanych NTFS na APFS ani APFS na NTFS. Po wybraniu **Tak** wystartują
+tylko wymienione detektory, bez ponownego haszowania ani ponawiania YARA i ClamAV. Wyniki
 pierwszego skanu pozostają w sprawie. Okno nie pojawia się po przerwaniu
 skanu, przy wynikach częściowych, po zmianie nośnika ani po samym
 uzupełnieniu. Jeżeli uzupełnienie zostanie przerwane, można wznowić je z

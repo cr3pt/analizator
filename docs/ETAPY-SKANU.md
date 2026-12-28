@@ -1,7 +1,8 @@
 # Co robi każdy etap skanu dysku?
 
 Nazwy poniżej odpowiadają wierszom w oknie **Postęp skanów**. Plan zależy od
-wybranego trybu, detektorów i baz. Mechanizmy analizy RAM, wyszukiwanie tekstu
+wybranego trybu, profilu woluminu, detektorów i baz. Nagłówki grup w „Postępie”
+pomagają czytać listę; nie zmieniają kolejności wykonania. Mechanizmy analizy RAM, wyszukiwanie tekstu
 oraz analiza wybranego pliku w VM nie są etapami tego skanu.
 
 ## macho
@@ -105,3 +106,13 @@ to pozostałych detektorów ani YARA i ClamAV.
   i **Rozpoznane pliki w tle**. To ten sam detektor na dwóch rozłącznych grupach
   wejściowych, po klasyfikacji NSRL, nie dwukrotny skan tego samego pliku.
 - Czasy etapów i ich zapis: [Czas etapów skanu](SKAN.md#czas-etapów-skanu).
+
+## Logi usług serwerowych
+
+Skan nie ma osobnych detektorów dla plików IIS W3C, Apache ani NGINX
+(access/error), ani dla Exchange Message Tracking, SMTP Protocol Logging
+i HTTP Proxy. `syslog` i `journal` odczytują wpisy danej usługi tylko wtedy,
+gdy zostały zapisane w obsługiwanym dzienniku ogólnym. EVTX potrafi odczytać
+zdarzenia usług zapisane w tym formacie. Reguła Sigma na zdarzenia Exchange
+nie oznacza obsługi rodzimych plików Exchange; katalogowanie poczty również
+nie jest analizą logów serwera.

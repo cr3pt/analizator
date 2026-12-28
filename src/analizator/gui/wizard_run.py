@@ -91,6 +91,7 @@ def _execute(win: MainWindow, plan: Plan, expected: tuple[int, int] | None = Non
                 return False
             plan.disabled, plan.hashdb, plan.yara = list(approved.disabled), approved.hashdb, approved.yara
             plan.clamav, plan.preliminary = approved.clamav, approved.preliminary
+            plan.detector_scope = getattr(win.files.session, "_scan_scope", None)
         case, session, target = win.case, win.session, win.target()
 
         def complete(code: int) -> None:
@@ -98,6 +99,8 @@ def _execute(win: MainWindow, plan: Plan, expected: tuple[int, int] | None = Non
                 _after_scan(win, plan, code)
 
         options = {"preliminary": True} if plan.preliminary else {}
+        if plan.detector_scope is not None:
+            options = {**options, "detector_scope": plan.detector_scope}
         return win.run_scan(plan.disabled, plan.hashdb, plan.yara, plan.clamav, then=complete, **options) == 0
     if plan.timeline and win.ct.build_timeline() != 0:
         return False

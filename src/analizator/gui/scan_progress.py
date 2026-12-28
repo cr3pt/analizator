@@ -26,6 +26,7 @@ from analizator.gui.case_panel import label
 from analizator.gui.current_files import CurrentFiles
 from analizator.gui.i18n import tr
 from analizator.gui.scan_health import REPORT_LATE, ScanHealth
+from analizator.scan_scope import GROUP_LABELS, detector_group
 from analizator.scan_timing import StageTimes
 
 MAX_SCANS = 20
@@ -174,7 +175,8 @@ class ScanProgressWindow(QDialog):
         self._running: dict[int, Scan] = {}
         self._file_jobs: dict[int, BackgroundJob] = {}
         self._rendered: tuple[Scan, tuple[tuple[int, str], ...]] | None = None
-        self._checklist_rendered: tuple[tuple[tuple[str, str, int | None, bool, tuple[int, int, bool] | None], ...], bool] | None = None
+        self._checklist_rendered: tuple[tuple, bool] | None = None
+        self._checklist_layout: tuple[tuple[str, bool], ...] = ()
         self._status_icons: dict[str, QIcon] = {}
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels([tr("Scan"), tr("Status"), tr("Elapsed")])
@@ -394,11 +396,34 @@ class ScanProgressWindow(QDialog):
             sum(state == "done" for _, state in rows), len(rows)))
         scroll = self.checklist.verticalScrollBar()
         position = scroll.value()
-        if self.checklist.count() != len(rows):
+        by_group: dict[str, list[str]] = {group: [] for group in GROUP_LABELS}
+        for name, _ in rows:
+            group = detector_group(name.removesuffix("_unrecognized").removesuffix("_recognized"))
+            by_group[group].append(name)
+        use_headers = sum(bool(names) for names in by_group.values()) > 1
+        ordered: list[tuple[str, bool]] = []
+        for group, names in by_group.items():
+            if names and use_headers:
+                ordered.append((group, True))
+            ordered.extend((name, False) for name in names)
+        layout = tuple(ordered)
+        if layout != self._checklist_layout:
             self.checklist.clear()
-            for _ in rows:
-                self.checklist.addItem("")
-        for i, (name, state, count, queued, found, duration) in enumerate(shown):
+            self._checklist_layout = layout
+            for name, header in layout:
+                self.checklist.addItem(tr(GROUP_LABELS[name]) if header else "")
+                if header:
+                    item = self.checklist.item(self.checklist.count() - 1)
+                    font = item.font()
+                    font.setBold(True)
+                    item.setFont(font)
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+        status_by_name = {name: (state, count, queued, found, duration)
+                          for name, state, count, queued, found, duration in shown}
+        for i, (name, header) in enumerate(layout):
+            if header:
+                continue
+            state, count, queued, found, duration = status_by_name[name]
             mark, status = _STATE_LABELS[state]
             item = self.checklist.item(i)
             text = f"{mark}  {stage_label(name)} · {tr(status)}"

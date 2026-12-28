@@ -6,10 +6,12 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QGridLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -21,6 +23,7 @@ from analizator.gui.rules_model import installed_scan_defaults
 from analizator.gui.scan_options import ScanOptions
 from analizator.rules.clamav import SYSTEM
 from analizator.rules.installed import KEYWORD
+from analizator.scan_scope import GROUP_LABELS, Scope, detector_group, outside_profile
 
 COLUMNS = 3
 
@@ -32,13 +35,41 @@ class ScanDialog(QDialog):
         info = QLabel(f"{tr('Scan')}: {target_label}")
         info.setTextFormat(Qt.TextFormat.PlainText)
         self.boxes: dict[str, QCheckBox] = {}
-        grid = QGridLayout()
-        for i, (name, text) in enumerate(detector_help().items()):
-            box = QCheckBox(name)
-            box.setChecked(True)
-            box.setToolTip(text or name)
-            self.boxes[name] = box
-            grid.addWidget(box, i // COLUMNS, i % COLUMNS)
+        self.scope: Scope | None = None
+        self.outside: frozenset[str] = frozenset()
+        self.other_systems = QCheckBox(tr("Show stages outside this volume's profile"))
+        self.other_systems.hide()
+        self.scope_summary = QLabel()
+        self.scope_summary.setTextFormat(Qt.TextFormat.PlainText)
+        self.scope_summary.setWordWrap(True)
+        self.scope_summary.hide()
+        self.other_systems.toggled.connect(self._show_profile)
+        self.groups: dict[str, QGroupBox] = {}
+        scope_pane = QWidget()
+        group_list = QVBoxLayout(scope_pane)
+        group_list.setContentsMargins(0, 0, 4, 0)
+        help_by_detector = detector_help()
+        for family, label in GROUP_LABELS.items():
+            box_group = QGroupBox(tr(label))
+            self.groups[family] = box_group
+            grid = QGridLayout(box_group)
+            names = [name for name in help_by_detector if detector_group(name) == family]
+            for i, name in enumerate(names):
+                box = QCheckBox(name)
+                box.setChecked(True)
+                box.setToolTip(help_by_detector[name] or name)
+                self.boxes[name] = box
+                grid.addWidget(box, i // COLUMNS, i % COLUMNS)
+            box_group.setVisible(bool(names))
+            group_list.addWidget(box_group)
+        # Keep detector flags in the original CLI order, independent of presentation.
+        self.boxes = {name: self.boxes[name] for name in help_by_detector}
+        group_list.addStretch()
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(scope_pane)
+        scroll.setMinimumHeight(190)
+        self.resize(690, 590)
         toggles = QHBoxLayout()
         for text, state in (("All", True), ("None", False)):
             btn = QPushButton(tr(text))
@@ -72,11 +103,41 @@ class ScanDialog(QDialog):
         self.previous_options.hide()
         lay.addWidget(self.previous_options)
         lay.addLayout(toggles)
-        lay.addLayout(grid)
+        lay.addWidget(self.scope_summary)
+        lay.addWidget(self.other_systems)
+        lay.addWidget(scroll, 1)
         for row in (hash_row, yara_row, clam_row):
             lay.addWidget(row)
         lay.addWidget(self.preliminary)
         lay.addWidget(buttons)
+
+    def configure_scope(self, scope: Scope | None, *, preserve: bool = False) -> None:
+        self.scope = scope
+        self.outside = outside_profile(scope, self.boxes)
+        if not preserve:
+            for name in self.outside:
+                self.boxes[name].setChecked(False)
+        reveal = preserve and any(self.boxes[name].isChecked() for name in self.outside)
+        self.other_systems.setChecked(reveal)
+        self.other_systems.setVisible(bool(self.outside))
+        self.scope_summary.setText(tr("Default profile: {platform} · {filesystem}").format(
+            platform={"windows": "Windows", "macos": "macOS", "linux": "Linux"}.get(
+                scope.platform, tr("system not identified")), filesystem=scope.fs_type.upper()) if scope else "")
+        self.scope_summary.setVisible(scope is not None)
+        self._show_profile()
+
+    def _available(self, name: str) -> bool:
+        return self.other_systems.isChecked() or name not in self.outside
+
+    def _show_profile(self) -> None:
+        present = set()
+        for name, box in self.boxes.items():
+            visible = self._available(name)
+            box.setVisible(visible)
+            if visible:
+                present.add(detector_group(name))
+        for family, box in self.groups.items():
+            box.setVisible(family in present)
 
     def current_options(self) -> ScanOptions:
         return ScanOptions(tuple(self.disabled()), self.hashdb_path(), self.yara_path(),
@@ -117,11 +178,12 @@ class ScanDialog(QDialog):
         return row, edit
 
     def set_all(self, state: bool) -> None:
-        for box in self.boxes.values():
-            box.setChecked(state)
+        for name, box in self.boxes.items():
+            if self._available(name):
+                box.setChecked(state)
 
     def disabled(self) -> list[str]:
-        return [n for n, b in self.boxes.items() if not b.isChecked()]
+        return [n for n, b in self.boxes.items() if not self._available(n) or not b.isChecked()]
 
     def preliminary_mode(self) -> bool:
         return bool(self.hashdb_path() and self.preliminary.isChecked())
