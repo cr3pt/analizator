@@ -140,12 +140,24 @@ od nazwy i rozszerzenia. Nie ponawia zwykłych detektorów. Rozpoznaje:
   z oznaczeniem `discovery: deep_signature`. Reguły EVTX możesz uruchomić
   osobno także na tych zdarzeniach. Znalezienie tej samej kopii w innej
   ścieżce nie świadczy o wystąpieniu kolejnego zdarzenia.
+- **Przeniesione dzienniki `systemd`**: rozpoznaje [format binarny dziennika](https://systemd.io/JOURNAL_FILE_FORMAT/)
+  poza standardowymi katalogami. Zdarzenia pozostają w źródle `linux.journal`,
+  razem z dotychczasową klasyfikacją m.in. logowań SSH i `sudo`. Limit na plik
+  wynosi 512 MiB i 500 tys. zdarzeń. Tekstowy eksport dziennika nie jest tym formatem.
+- **Przemianowane kopie SRUM**: odróżnia je od innych baz ESE po tabeli
+  mapowania identyfikatorów i schemacie tabel użycia zasobów. Odczytuje
+  wspierane rekordy ruchu sieciowego, aktywności aplikacji i połączeń jako
+  `windows.activity`, z oznaczeniem `discovery: deep_signature`. Standardowy
+  `SRUDB.dat` nadal obsługuje zwykły skan. DEEP SEARCH pomija bazy ponad
+  512 MiB i ogranicza łączny odczyt na bazę do 512 MiB (8 MiB na rozpoznanie
+  katalogu). Nie odtwarza dzienników ESE.
 - **Kopie rejestru REGF poza typowymi miejscami**: sprawdza pierwszy blok i
   klucz główny. Zapisuje ścieżkę, nazwę klucza głównego, jego czas modyfikacji
   i stan spójności nagłówka jako `windows.registry.deep_search`. Nie wyciąga
   wartości rejestru ani nie odtwarza dzienników transakcji.
 
-Microsoft opisuje [eksport dzienników](https://learn.microsoft.com/en-us/windows/win32/wes/saving-events-to-a-log-file)
+Microsoft dokumentuje [raporty z SRUM](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options#srumutil),
+[eksport dzienników](https://learn.microsoft.com/en-us/windows/win32/wes/saving-events-to-a-log-file)
 oraz [pliki i kopie rejestru](https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-files).
 
 To może wymagać wielu małych odczytów, ale nie jest powtórnym czytaniem

@@ -188,7 +188,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
     ),
     DetectorSpec(
         "deep_formats",
-        ("browser.deep_search", "windows.registry.deep_search", "windows.evtx"),
+        ("browser.deep_search", "windows.registry.deep_search", "windows.evtx", "linux.journal", "windows.activity"),
         "analizator.plugins.standard.deep_formats",
         ("scan_deep_formats",),
         group="apps",

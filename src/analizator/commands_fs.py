@@ -400,6 +400,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
             if skipped:
                 inputs.append(skipped)
+            if deep:
+                # Earlier builds did not probe for relocated journal/SRUM files.
+                # Their saved file cursors cannot resume this expanded pass.
+                inputs.append("deep-formats-v2")
             if preliminary:
                 inputs.append("nsrl-priority-v1")
             rescan = getattr(a, "rescan", False)

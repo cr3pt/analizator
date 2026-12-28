@@ -20,8 +20,11 @@ COMPRESSED_XZ, COMPRESSED_LZ4, COMPRESSED_ZSTD = 1, 2, 4  # object flags
 INCOMPAT_COMPACT = 16
 KNOWN_INCOMPAT = 1 | 2 | 4 | 8 | 16
 MAX_FIELD = 1 << 20
+MAX_ENTRY_BYTES = 8 << 20
 MAX_ITEMS = 4096
 CACHE = 65536
+CACHE_BYTES = 16 << 20
+MAX_WARNINGS = 20
 
 
 class JournalError(ValueError):
@@ -116,7 +119,15 @@ class Journal:
     def __init__(self, data: bytes) -> None:
         self.data, self.h = data, header(data)
         self._cache: OrderedDict[int, tuple[str, bytes]] = OrderedDict()
+        self._cache_bytes = 0
         self.errors: list[str] = []
+        self.suppressed_errors = 0
+
+    def _warn(self, text: str) -> None:
+        if len(self.errors) < MAX_WARNINGS:
+            self.errors.append(text)
+        else:
+            self.suppressed_errors += 1
 
     def _obj(self, off: int) -> tuple[int, int, int]:
         """(type, flags, size) of the object at `off`, validated against the file bounds."""
@@ -137,14 +148,26 @@ class Journal:
         start = 72 if self.h.compact else 64
         if otype != OBJ_DATA or size < start:
             raise JournalError(f"entry item {off} is not a DATA object")
-        payload = decompress(flags, self.data[off + start:off + size])
+        # No supported decoded field exceeds MAX_FIELD. Avoid an unnecessary
+        # large copy of an uncompressed field or a malformed compressed object.
+        compressed = flags & (COMPRESSED_XZ | COMPRESSED_LZ4 | COMPRESSED_ZSTD)
+        payload_limit = MAX_FIELD + (64 << 10) if compressed else MAX_FIELD
+        if compressed and size - start > payload_limit:
+            raise JournalError(f"compressed DATA object {off} exceeds input limit")
+        if not compressed and size - start > MAX_FIELD:
+            self._warn(f"DATA object {off} truncated to field limit")
+        payload = decompress(flags, self.data[off + start:off + min(size, start + payload_limit)])
         name, sep, value = payload.partition(b"=")
         if not sep or not name:
             raise JournalError(f"DATA object {off} has no field name")
         res = name[:64].decode("ascii", "replace"), value
-        self._cache[off] = res
-        if len(self._cache) > CACHE:
-            self._cache.popitem(last=False)
+        cost = len(res[0]) + len(value)
+        if cost <= CACHE_BYTES:
+            self._cache[off] = res
+            self._cache_bytes += cost
+            while self._cache and (len(self._cache) > CACHE or self._cache_bytes > CACHE_BYTES):
+                _, (old_name, old_value) = self._cache.popitem(last=False)
+                self._cache_bytes -= len(old_name) + len(old_value)
         return res
 
     def _entry(self, off: int, size: int) -> Entry:
@@ -153,14 +176,21 @@ class Journal:
         seq, rt, mono = struct.unpack_from("<QQQ", self.data, off + 16)
         e = Entry(seq, rt, mono, self.data[off + 40:off + 56].hex())
         step = 4 if self.h.compact else 16
+        field_bytes = 0
         for i in range(off + 64, off + min(size, 64 + MAX_ITEMS * step) - step + 1, step):
             item = struct.unpack_from("<I" if self.h.compact else "<Q", self.data, i)[0]
             try:
                 name, value = self.field(item)
             except JournalError as exc:
-                self.errors.append(str(exc))
+                self._warn(str(exc))
                 continue
-            e.fields.setdefault(name, value)
+            if name in e.fields:
+                continue
+            field_bytes += len(name) + len(value)
+            if field_bytes > MAX_ENTRY_BYTES:
+                self._warn(f"ENTRY at {off} truncated to byte limit")
+                break
+            e.fields[name] = value
         return e
 
     def entries(self) -> Iterator[Entry]:
@@ -171,7 +201,7 @@ class Journal:
                 otype, _, size = self._obj(off)
             except JournalError as exc:
                 if any(self.data[off:off + 16]):
-                    self.errors.append(f"stopped: {exc}")
+                    self._warn(f"stopped: {exc}")
                 return
             if otype == 0:
                 return

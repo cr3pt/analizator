@@ -88,7 +88,7 @@ class CaseView:
                 "evtx_record_status": _record_status_label(evtx_record_status(module, kind, info)),
                 "_scan_origin": info.get("scan_origin") if evtx else None,
                 "_source_origin": info.get("scan_origin"),
-                "_deep_evtx": evtx and info.get("discovery") == "deep_signature",
+                "_deep_signature": info.get("discovery") in ("deep_signature", "sqlite_schema"),
                 "_source_path": str(r["source_path"]),
                 "_archive_signature": (module, kind) == ("detect.signature", "extension_mismatch")
                 and info.get("category") == "archive" and info.get("detected") in ("zip", "tar"),

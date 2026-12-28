@@ -6,6 +6,8 @@ from contextlib import closing, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
+from journal_build import build
+
 from analizator import commands_fs
 from analizator.case_scans import read
 from analizator.casedb import CaseDB
@@ -29,6 +31,8 @@ NORMAL_EVTX = "/backup/Security.evtx"
 RENAMED_EVTX = "/backup/office.dat"
 NORMAL_REGISTRY = "/Windows/System32/config/SOFTWARE"
 REGISTRY_BACKUP = "/backup/settings.bin"
+NORMAL_JOURNAL = "/var/log/journal/host/system.journal"
+COPY_JOURNAL = "/archive/os-logs.dat"
 
 CHROMIUM = """
     CREATE TABLE urls (id INTEGER, url TEXT, title TEXT);
@@ -87,6 +91,9 @@ class Volume:
         events = bytes(sample)
         self.data.update({NORMAL_EVTX: events, RENAMED_EVTX: events, NORMAL_REGISTRY: registry_backup(),
                           REGISTRY_BACKUP: registry_backup()})
+        journal = build([(1_700_000_000_000_000, {"SYSLOG_IDENTIFIER": b"sshd",
+                          "MESSAGE": b"Accepted publickey for admin from 198.51.100.7 port 41000 ssh2"})], True, "zstd")
+        self.data.update({NORMAL_JOURNAL: journal, COPY_JOURNAL: journal})
         self.reads = []
 
     def walk(self):
@@ -111,12 +118,16 @@ def test_magic_and_exact_schemas_not_names():
     event, = (h for h in hits if h.module == "windows.evtx")
     assert event.source_path == RENAMED_EVTX and event.data["event_id"] == 4624
     assert event.data["discovery"] == "deep_signature" and not event.data["recovered"]
+    journal, = (h for h in hits if h.module == "linux.journal")
+    assert journal.source_path == COPY_JOURNAL and journal.kind == "auth_event"
+    assert journal.data["event"] == "ssh_login"
+    assert journal.data["discovery"] == "deep_signature" and journal.timestamp_ns == 1_700_000_000_000_000_000
     hive, = (h for h in hits if h.module == REGISTRY_MODULE)
     assert hive.kind == "registry_hive_copy" and hive.source_path == REGISTRY_BACKUP
     assert hive.data["root_key"] == "FixtureRoot" and "values" not in hive.data
     assert [(offset, length) for path, offset, length in vol.reads if path == OFFICE] == [(0, 16)]
     assert DELETED not in {path for path, *_ in vol.reads}
-    for path in (NORMAL, NORMAL_EVTX, NORMAL_REGISTRY):
+    for path in (NORMAL, NORMAL_EVTX, NORMAL_REGISTRY, NORMAL_JOURNAL):
         assert [(offset, length) for name, offset, length in vol.reads if name == path] == [(0, 16)]
     test = candidate("deep_formats")
     assert {entry.path for entry in vol.walk() if test(entry)} == vol.data.keys() - {DELETED}
@@ -133,20 +144,20 @@ def test_deep_search_cli_requires_paired_standard_scan_and_preserves_existing_ar
                         lambda _: nullcontext((object(), InProcessFs(vol), slot.part)))
     args = ["scan", str(img), "--case", str(folder), "--json", "--progress"]
     deep = ["--deep-search"]
-    standard = [f"--no-{name}" for _, name in commands_fs.SCAN_DETECTORS if name not in {"browsers", "evtx"}]
+    standard = [f"--no-{name}" for _, name in commands_fs.SCAN_DETECTORS if name not in {"browsers", "evtx", "journal"}]
 
     assert main(args + deep) != 0
     assert not folder.exists()
     assert main(args + standard) == 0
-    assert json.loads(capsys.readouterr().out)["artifacts"] == {"browsers": 2, "evtx": 1}
-    assert {path for path, *_ in vol.reads} == {NORMAL, NORMAL_EVTX}
+    assert json.loads(capsys.readouterr().out)["artifacts"] == {"browsers": 2, "evtx": 1, "journal": 1}
+    assert {path for path, *_ in vol.reads} == {NORMAL, NORMAL_EVTX, NORMAL_JOURNAL}
     vol.reads.clear()
     slot.part = Partition(2, 0, 16384, "gpt", "")
     assert main(args + deep) != 0
     assert not vol.reads
     slot.part = Partition(0, 0, 16384, "none", "")
     assert main(args + deep) == 0
-    assert json.loads(capsys.readouterr().out)["artifacts"] == {"deep_formats": 6}
+    assert json.loads(capsys.readouterr().out)["artifacts"] == {"deep_formats": 7}
     with closing(CaseDB(str(folder / "case.db"), readonly=True)) as db:
         rows = list(db.artifacts())
         assert {r["source_path"] for r in db.iter_evtx()} == {NORMAL_EVTX, RENAMED_EVTX}
@@ -156,7 +167,8 @@ def test_deep_search_cli_requires_paired_standard_scan_and_preserves_existing_ar
     assert verified and [run.mode for run in history] == ["deep", "full"]
     assert history[0].detectors == ("deep_formats",)
     assert finding_stage({"module": "windows.evtx"}) == "evtx"
-    assert finding_stage({"module": "windows.evtx", "_deep_evtx": True}) == "deep_formats"
+    assert finding_stage({"module": "windows.evtx", "_deep_signature": True}) == "deep_formats"
+    assert {row["source_path"] for row in rows if row["module"] == "linux.journal"} == {NORMAL_JOURNAL, COPY_JOURNAL}
     assert [r.mode for r in read(folder, latest_only=True)[0]] == ["full"]
     img.write_bytes(b"changed media")
     vol.reads.clear()
@@ -179,3 +191,13 @@ def test_deep_rejects_signatures_without_valid_file_structure():
     assert list(scan_deep_formats(vol, vol.walk(), warnings)) == []
     assert any("unsupported EVTX file layout" in w for w in warnings)
     assert any("invalid first registry bin" in w for w in warnings)
+
+
+def test_deep_journal_rejects_bad_layout():
+    vol = Volume()
+    broken = bytearray(vol.data[COPY_JOURNAL])
+    broken[16] = 9
+    vol.data = {COPY_JOURNAL: bytes(broken)}
+    warnings = []
+    assert list(scan_deep_formats(vol, vol.walk(), warnings)) == []
+    assert warnings == [f"{COPY_JOURNAL}: invalid systemd journal header layout"]
