@@ -499,7 +499,7 @@ PL: dict[str, str] = {
     "DEEP_SEARCH_CONFIRM": "Poszukać przeniesionej historii przeglądarek, przemianowanych dzienników Windows "
                            "i kopii rejestru? Program rozpozna formaty bez powtarzania standardowego skanu.",
     "RESCAN_CONFIRM": "Rozpocząć skan od początku dla {path}? Program wyzeruje postęp dla tych ustawień. "
-                      "Poprzednie wyniki pozostaną w sprawie i mogą się powtórzyć.",
+                      "Poprzednie wyniki pozostaną. Identyczne trafienia, które można przypisać do tego samego źródła i rekordu, nie zostaną dodane drugi raz.",
     "VM: not configured": "VM: nieskonfigurowana",
     "VM: unavailable": "VM: niedostępna",
     "VM: ready ({backend})": "VM: gotowa ({backend})",
