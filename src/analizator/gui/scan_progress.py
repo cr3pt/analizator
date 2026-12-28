@@ -76,10 +76,10 @@ _STAGE_LABELS = {
 }
 
 
-def _stage_label(name: str) -> str:
+def stage_label(name: str) -> str:
     for suffix, phase_label in (("_unrecognized", "Unrecognized files"), ("_recognized", "Recognized files in background")):
         if name.endswith(suffix):
-            return f"{_stage_label(name.removesuffix(suffix))} · {tr(phase_label)}"
+            return f"{stage_label(name.removesuffix(suffix))} · {tr(phase_label)}"
     return tr(_STAGE_LABELS[name]) if name in _STAGE_LABELS else name.replace("_", " ")
 
 
@@ -365,7 +365,7 @@ class ScanProgressWindow(QDialog):
         for i, (name, state) in enumerate(rows):
             mark, status = _STATE_LABELS[state]
             item = self.checklist.item(i)
-            item.setText(f"{mark}  {_stage_label(name)} · {tr(status)}")
+            item.setText(f"{mark}  {stage_label(name)} · {tr(status)}")
             color = _state_color(self, "failed" if failed and state == "interrupted" else state)
             item.setForeground(QBrush(color) if color.isValid() else QBrush())
         scroll.setValue(position)

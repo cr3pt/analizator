@@ -821,6 +821,8 @@ PL: dict[str, str] = {
     "Drafts without a saved result are kept here, even after cancellation.": "Szkice bez zapisanego wyniku zostają tutaj także po anulowaniu skanu.",
     "Wait for the scan to finish before exporting marked artifacts.": "Poczekaj na koniec skanu, aby wyeksportować oznaczone artefakty.",
     "Any severity": "Każda waga",
+    "Any scan stage": "Wszystkie etapy",
+    "Scan stage or source": "Etap skanowania lub źródło",
     "Any artifact type": "Wszystkie rodzaje",
     "Any review mark": "Wszystkie oznaczenia",
     "With a note": "Z notatką",

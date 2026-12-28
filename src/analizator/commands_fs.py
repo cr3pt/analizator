@@ -77,9 +77,12 @@ SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launch
                   ("windows.activity", "winactivity"),
                   ("linux.syslog", "syslog"), ("linux.logins", "logins"), ("linux.packages", "packages"),
                   ("windows.minidump", "minidump"), ("mysql", "mysql"), ("detect.ransomware", "ransomware"))
-_BY_MODULE = {**dict(SCAN_DETECTORS), "detect.yara": "yara", "detect.clamav": "clamav", "macos.auth": "authlog",
-              "linux.origin": "quarantine",
-              "macos.syslog": "syslog", "macos.packages": "packages"}
+SCAN_STAGE_BY_MODULE = {
+    **dict(SCAN_DETECTORS),
+    "detect.yara": "yara", "detect.clamav": "clamav", "detect.evtx_rules": "evtx_rules",
+    "macos.auth": "authlog", "linux.origin": "quarantine",
+    "macos.syslog": "syslog", "macos.packages": "packages",
+}
 
 
 def select_partition(img: Any, index: int | None, sandbox: bool = True) -> Partition:
@@ -611,10 +614,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 priority = (phase, packed) if phase is not None else None
 
                 def accept(art: Artifact) -> None:
-                    store(_BY_MODULE.get(art.module, art.module))(art)
+                    store(SCAN_STAGE_BY_MODULE.get(art.module, art.module))(art)
 
                 def accept_parallel(art: Artifact) -> None:
-                    store(_BY_MODULE.get(art.module, art.module), preview_here=False)(art)
+                    store(SCAN_STAGE_BY_MODULE.get(art.module, art.module), preview_here=False)(art)
 
                 def serial(items: list[str], mark: list[Any] | None = None) -> None:
                     options: dict[str, Any] = {"streaming": True} if streaming else {}
