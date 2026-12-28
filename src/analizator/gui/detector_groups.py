@@ -3,7 +3,19 @@ from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QScrollArea, QV
 
 from analizator.gui.i18n import tr
 from analizator.gui.jobs import detector_help
+from analizator.plugins.registry import BY_NAME
 from analizator.scan_scope import GROUP_LABELS, detector_group
+
+_PLATFORM_LABELS = {"windows": "Windows", "linux": "Linux", "macos": "macOS"}
+
+
+def _tooltip(name: str, help_text: str) -> str:
+    out = [help_text or name]
+    if spec := BY_NAME.get(name):
+        out.append(tr("Platforms: {systems}").format(systems=", ".join(_PLATFORM_LABELS[p] for p in spec.platforms)))
+        if spec.filesystem:
+            out.append(tr("Requires file system: {fs}").format(fs=spec.filesystem.upper()))
+    return "\n".join(out)
 
 
 def detector_controls(*, checked: bool = True) -> tuple[QScrollArea, dict[str, QCheckBox], dict[str, QGroupBox]]:
@@ -21,7 +33,7 @@ def detector_controls(*, checked: bool = True) -> tuple[QScrollArea, dict[str, Q
         for i, name in enumerate(names):
             box = QCheckBox(name)
             box.setChecked(checked)
-            box.setToolTip(help_by_detector[name] or name)
+            box.setToolTip(_tooltip(name, help_by_detector[name]))
             boxes[name] = box
             grid.addWidget(box, i // 3, i % 3)
         group.setVisible(bool(names))

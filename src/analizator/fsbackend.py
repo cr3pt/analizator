@@ -13,6 +13,7 @@ from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 from analizator.contracts.types import Artifact, FileEntry, Partition
+from analizator.plugins.registry import BY_NAME
 from analizator.worker.evidence import image_handler
 from analizator.worker.limits import Limits
 
@@ -593,12 +594,11 @@ class WorkerFs:
         return queued
 
     def detector_plan(self, detector: str) -> Plan | None:
-        from analizator.scan_priority import SHARDABLE, SPARSE_SHARDS
-
-        if detector in SPARSE_SHARDS:
-            config = self._parallel_plan(detector)
-            return replace(config, workers=min(2, config.workers)) if config is not None else None
-        return self._parallel_plan(detector) if detector in ("signatures", "yara", "clamav") or detector in SHARDABLE else None
+        spec = BY_NAME.get(detector)
+        if spec is None or spec.pool == "none":
+            return None
+        config = self._parallel_plan(detector)
+        return replace(config, workers=min(2, config.workers)) if config is not None and spec.pool == "sparse" else config
 
     def group_plan(self) -> Plan | None:
         return self._parallel_plan("groups")
@@ -756,10 +756,10 @@ class WorkerFs:
         from analizator.scan_priority import FILE_ENGINES, SHARDABLE, key, stage, unpack
         from analizator.worker.tasks.scan_index import candidate
 
-        module = {"signatures": "detect.signature", "yara": "detect.yara", "clamav": "detect.clamav",
-                  **SHARDABLE}.get(detector)
-        if module is None or (detector == "clamav") != (clamav is not None):
+        spec = BY_NAME.get(detector)
+        if spec is None or spec.pool == "none" or (spec.strategy == "clamav") != (clamav is not None):
             raise ValueError("invalid parallel detector")
+        module = spec.artifact_modules[0]
         phase, packed = priority if priority is not None and detector in FILE_ENGINES else (None, b"")
         keys = unpack(packed)
         include = candidate(detector)

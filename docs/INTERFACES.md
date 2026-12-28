@@ -59,23 +59,27 @@ Snapshoty (T-010d, wlasny parser): apfs_obj: fletcher64(block), checksum_ok(bloc
 ApfsFileSystem(src: ImageSource, offset, length, volume=0, password=None, lib=None): FileSystem (fs_type "apfs") + volume_name, added_time_ns(path). ApfsOpenError (brak wolumenu, zablokowany, blad kontenera). is_apfs(src, offset=0) (magia NXSB na offset+32). SourceFile(src, offset, length): plik tylko do odczytu dla libyal (read/seek/tell/get_offset/get_size). Wszystkie wpisy allocated=True (brak usunietych).
 worker/tasks/fs.py: open_fs(image, size, volume) wybiera APFS albo pytsk3; params maja `volume` (domyslnie 0). CLI ls/scan/timeline: `--volume N`; WorkerFs(..., volume=N).
 
-## Rejestr etapów skanu
+## Wbudowane pluginy skanu
 
-Detektory są osobnymi modułami, ale skan **nie wczytuje automatycznie plików
-z katalogu `plugins/`**. Dodanie etapu wymaga tej samej stabilnej nazwy
-w `commands_fs.SCAN_DETECTORS` (CLI i GUI), na liście dopuszczonych detektorów
-workera (`worker.tasks.fs.DETECTORS`) oraz w rejestrze wywołań
-(`worker.tasks.fs_scan.SIMPLE` lub osobna ścieżka dla silnika specjalnego).
-Profil w `scan_scope` określa temat i zgodność etapu; nie zmienia samodzielnie
-składu skanu CLI. Jeden etap może pasować do kilku systemów.
-Rejestr podglądu plików jest oddzielny i nie rejestruje detektorów skanu.
-[Przykład nieaktywnego detektora z manifestem](../plugins/README.md) pokazuje aktualny sposób integracji.
+Jedynym źródłem listy detektorów jest [rejestr wbudowanych pluginów](../src/analizator/plugins/registry.py).
+Każdy wpis definiuje stały identyfikator etapu, źródło artefaktów (i ewentualne
+aliasy), opis oraz grupę, platformy i ewentualne wymaganie systemu plików.
+Można przypisać jeden plugin do kilku systemów. Przykładowo wspólny parser
+logów Linuksa i macOS ma jeden identyfikator, a plugin czytający MFT wymaga
+NTFS, niezależnie od tego, jaki system był zainstalowany na woluminie.
 
-Jeśli powstanie mechanizm instalowanych rozszerzeń, katalog zaakceptowanych
-rozszerzeń powinien należeć do instalacji programu, nie do analizowanej sprawy.
-Deklaracja powinna wskazywać stabilny identyfikator, temat, listę platform
-i rodzaj danych; kod powinien działać za tym samym ograniczonym interfejsem
-workera co wbudowane detektory.
+Ten sam rejestr określa dopuszczenie w workerze, punkt wejścia, dostępność
+równoległości i udział w fazach skanu wstępnego z NSRL. Zwykłe parserowanie odbywa się w
+piaskownicy; rejestr nie uruchamia parsera przy otwieraniu menu. Etapy
+specjalne, np. uruchomienie ClamAV lub zastosowanie reguł do zapisanych
+zdarzeń EVTX, zachowują własny przebieg. **Otwórz dowód** i **Zapis wyniku
+skanu** są krokami koordynacji skanu, nie pluginami analizy plików.
+
+Program nadal **nie importuje plików z katalogu `plugins/` repozytorium,
+ze sprawy ani z dowodu**. Rejestr podglądu plików jest oddzielny.
+[Przykład nieaktywnego detektora](../plugins/README.md) pokazuje, jak dodać
+nowy wbudowany plugin. Zestawy skanowania przechowują identyfikatory
+detektorów, nie importują kodu i nie zmieniają wymagań pluginu.
 
 ## Artefakty macOS (src/analizator/artifacts, T-015a; uruchamiane w workerze)
 sqlite_mem.py: read_all(fs, path, size, limit=256 MiB) -> bytes; open_bytes(data) -> sqlite3.Connection (w pamieci, defensive, trusted_schema off, query_only); columns(con, table); text(v, limit); ArtifactDbError(ValueError).

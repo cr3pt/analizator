@@ -163,9 +163,12 @@ def test_parallel_detector_resume_validates_ordered_batches(tmp_path, monkeypatc
             from analizator.detect.signatures import scan_signatures
 
             expected = list(scan_signatures(SimpleNamespace(read=read), iter(entries)))
-            assert [(a["module"], a["kind"], a["source_path"], a["data"]) for a in rows] == [
-                (a.module, a.kind, a.source_path, a.data) for a in expected
-            ]
+            assert all(a["data"]["scan_origin"]["partition"] == part.index for a in rows)
+            sources = {a["data"]["scan_source"] for a in rows}
+            assert len(sources) == 1 and len(next(iter(sources))) == 64
+            assert [(a["module"], a["kind"], a["source_path"],
+                     {key: value for key, value in a["data"].items() if key not in ("scan_origin", "scan_source")})
+                    for a in rows] == [(a.module, a.kind, a.source_path, a.data) for a in expected]
 
 
 @pytest.mark.integration

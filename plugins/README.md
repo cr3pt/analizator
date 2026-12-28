@@ -32,13 +32,13 @@ To nie jest parser logów serwerowych.
    `fs` workera; nie otwieraj plików hosta, nie uruchamiaj próbek ani nie używaj
    sieci. Najpierw wybierz kandydatów bez odczytu zawartości, potem używaj
    ograniczonych odczytów i jawnie raportuj przekroczenie limitów.
-3. **Zarejestruj tę samą nazwę w aktualnym kodzie:** w
-   [konfiguracji CLI/GUI](../src/analizator/commands_fs.py) (`SCAN_DETECTORS`),
-   [liście dopuszczonych detektorów](../src/analizator/worker/tasks/fs.py)
-   (`DETECTORS`) i [rejestrze wywołań workera](../src/analizator/worker/tasks/fs_scan.py)
-   (`SIMPLE` dla zwykłego skanu). Ustaw grupę i zgodność w
-   [profilu skanu](../src/analizator/scan_scope.py). Dopiero wtedy detektor
-   będzie dostępny w programie.
+3. **Dodaj jeden wpis `DetectorSpec` do
+   [rejestru wbudowanych pluginów](../src/analizator/plugins/registry.py).**
+   Wskaż nazwę modułu parsera i funkcję wejściową, stabilny identyfikator i
+   źródło artefaktów. Dla zwykłego detektora wybierz tę samą strategię co
+   porównywalny detektor w rejestrze. Wybierz grupę, jedną lub więcej platform
+   i (tylko gdy jest niezbędny) konkretny system plików. Dopuszczenie
+   w CLI/GUI i workerze wynika z rejestru; nie dopisuj nazwy w trzech miejscach.
 4. **Sprawdź uruchomienie przez skan**, nie tylko bezpośrednio przez funkcję.
    Zweryfikuj, że detektor nie jest wykonywany dwa razy przez samo przypisanie
    do kilku profili. Jeśli później dodasz równoległość lub wznowienie wewnątrz

@@ -3,6 +3,8 @@
 from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
+    "Platforms: {systems}": "Systemy: {systems}",
+    "Requires file system: {fs}": "Wymagany system plików: {fs}",
     "Scan presets": "Zestawy skanowania",
     "Scan presets…": "Zestawy skanowania…",
     "Choose a scan preset": "Wybierz zestaw skanowania",
