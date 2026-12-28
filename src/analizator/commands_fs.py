@@ -551,6 +551,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                             checklist.mark(d["name"], "processed")
                         return
                     checklist.observe(-1, d, worker_only=False)
+                    if d.get("phase") == "discovery":
+                        return
                     eta.feed(d, base)
                     if line.lines or line.tty:
                         metrics.sample(d, eta)

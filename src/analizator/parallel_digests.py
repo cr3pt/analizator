@@ -155,6 +155,7 @@ def run_ordered(
     engine: Callable[[Callable[[], bytes], Callable[[Artifact], None], Callable[[dict[str, Any]], None]], list[str]] | None = None,
     engine_cursor: list[Any] | None = None,
     stream_results: bool = False,
+    discovery: Callable[[], tuple[int, int]] | None = None,
 ) -> list[str]:
     """Only the calling thread emits results. Nothing is counted before reading."""
     if workers < 2:
@@ -366,6 +367,8 @@ def run_ordered(
         next_seq = size = 0
         seen = cursor[0] if cursor else 0
         stream_head: BatchStream | None = None
+        last_discovery: tuple[int, int, bool] | None = None
+        next_discovery = 0.0
         try:
             if progress is not None:
                 progress({"phase": "plan", "steps": [step], "files": 0, "bytes": 0, "seconds": 0,
@@ -379,6 +382,17 @@ def run_ordered(
                     warnings.extend(errors[:MAX_WARNINGS])
                     if not stream_results and not ready.empty():
                         active.add(pool.submit(tracked, lambda: consume(producer)))
+                if discovery is not None and progress is not None:
+                    now = time.monotonic()
+                    walking = expected is None
+                    if now >= next_discovery or (last_discovery is not None and last_discovery[2] != walking):
+                        visited, candidates = discovery()
+                        sample = visited, candidates, walking
+                        if sample != last_discovery:
+                            progress({"phase": "discovery", "name": step, "walked": visited,
+                                      "candidates": candidates, "enumerating": walking})
+                            last_discovery = sample
+                        next_discovery = now + 1.0
                 done, active = wait(active, timeout=0, return_when=FIRST_COMPLETED)
                 for future in done:
                     errors = future.result()

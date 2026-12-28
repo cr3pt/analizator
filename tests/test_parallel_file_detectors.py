@@ -452,13 +452,20 @@ def test_evtx_files_run_in_one_pool_and_checkpoint_resumes_without_replaying(tmp
 
 
 
-def test_empty_streamed_stage_does_not_start_parser_workers():
+def test_sparse_walk_counts_examined_paths_without_starting_parser_workers():
     reports = []
+    visited = 0
 
     def unused(*_):
         pytest.fail("no candidate files, no parser should start")
 
-    assert parallel_digests.run_ordered(workers=8, max_size=None, walk=lambda _: [], engine=unused,
+    def walk(_route):
+        nonlocal visited
+        visited = 250000
+        return []
+
+    assert parallel_digests.run_ordered(workers=8, max_size=None, walk=walk, engine=unused,
                                         sink=unused, progress=reports.append, step="evtx",
-                                        stream_results=True) == []
-    assert reports[-1]["files"] == 0
+                                        stream_results=True, discovery=lambda: (visited, 0)) == []
+    assert reports[-1] == {"phase": "discovery", "name": "evtx", "walked": 250000,
+                           "candidates": 0, "enumerating": False}

@@ -723,6 +723,13 @@ wszystkich zdarzeń w pamięci na raz. Wznowienie może przejść z puli do
 jednego procesu bez ponownego odczytu zapisanych już plików. Detektory
 składające dane z całego woluminu, np. MFT i USN, pozostają niepodzielone.
 
+Samo wyszukiwanie plików wejściowych ma osobny licznik przejrzanych
+wpisów i kandydatów. Dlatego etap może wykazywać postęp mimo zera kandydatów
+i pustej listy **Skanowane teraz pliki**. Rzadkie detektory wybierające pliki
+po ścieżce (np. TCC) używają na ten etap do dwóch procesów, a nie całej
+puli. Pozostałe procesy mogą dostać następny etap. Silnik plikowy może
+uruchomić mniejszą pulę, jeżeli procesy lub RAM są chwilowo zajęte.
+
 Niezależne detektory strukturalne trafiają do kolejki w ustalonej
 kolejności. Po zwolnieniu miejsca scheduler uruchamia kolejny etap, jeśli
 mieści się on w budżecie CPU i RAM-u; nie czeka na zakończenie statycznie

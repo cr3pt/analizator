@@ -18,6 +18,9 @@ SHARDABLE: Final = {
     "btm": "macos.btm",
     "biome": "macos.biome",
 }
+# These path-selected artifacts usually have only a handful of inputs. A large
+# reservation just for discovering them stalls other stages without adding work.
+SPARSE_SHARDS: Final = frozenset({"tcc", "knowledgec", "dsstore", "profiles", "btm", "biome"})
 FEED_ENGINES: Final = frozenset(FILE_ENGINES) | SHARDABLE.keys()
 PHASES: Final = ("unrecognized", "recognized")
 FILE: Final = "scan-priority.bin"

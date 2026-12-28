@@ -1,6 +1,7 @@
 """Consume independent isolated detector groups in stable checkpoint order."""
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from queue import Empty, Full, Queue, SimpleQueue
 from threading import Lock
 from typing import Any
@@ -16,7 +17,15 @@ QUEUE_LIMIT = 4
 QUEUE_WARNING_POLLS = 10
 
 
-def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], ProgressSink],
+@dataclass(frozen=True)
+class ElasticGroup:
+    """A file stage can start with a smaller pool instead of blocking the queue."""
+
+    make: Callable[[int], Group]
+    minimum: int = 2
+
+
+def run(groups: Sequence[Group | ElasticGroup], sink: ArtifactSink, begin: Callable[[], ProgressSink],
         on_result: Callable[[list[str]], None], *, observe: Callable[[int, dict[str, Any]], None] | None = None,
         preview: Callable[[Artifact], Artifact | None] | None = None, preview_groups: int | None = None,
         preview_from: int = 0, capacity: Resources | None = None,
@@ -26,8 +35,11 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
         raise ValueError("parallel scan requires at least two groups")
     slots, memory = capacity or (len(groups), 0)
     weights = tuple(costs) if costs is not None else ((1, 0),) * len(groups)
-    if len(weights) != len(groups) or any(not 1 <= cores <= slots or not 0 <= size <= memory
-                                          for cores, size in weights):
+    if len(weights) != len(groups) or any(
+        not 1 <= cores <= slots or not 0 <= size <= memory
+        or (isinstance(job, ElasticGroup) and (not 1 <= job.minimum <= cores or size % cores))
+        for job, (cores, size) in zip(groups, weights, strict=True)
+    ):
         raise ValueError("detector job exceeds the scan budget")
     # Limit unpublished later jobs as well as running processes. Ordered commit
     # must not turn a slow first job into unbounded buffered results.
@@ -61,6 +73,8 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
                 return  # Only the supervisor can report pressure on its output queues.
             if observe is not None:
                 observe(index, p)  # UI only; authoritative completions still drain in checkpoint order.
+            if p.get("phase") == "discovery":
+                return  # discovery has no effect on ordered evidence results
             if p.get("phase") in ("plan", "count", "step"):
                 # Slow earlier groups must not stall others just to display progress bars.
                 with progress_lock:
@@ -84,6 +98,7 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
 
     with ThreadPoolExecutor(max_workers=min(slots, len(groups)), thread_name_prefix="disk-detector") as pool:
         futures: dict[int, Future[list[str]]] = {}
+        charged: dict[int, Resources] = {}
         finished: SimpleQueue[int] = SimpleQueue()
         next_job = used_slots = used_memory = 0
 
@@ -92,16 +107,28 @@ def run(groups: Sequence[Group], sink: ArtifactSink, begin: Callable[[], Progres
             while not finished.empty():
                 index = finished.get_nowait()
                 futures[index].result()  # a later failure stops all workers immediately
-                cores, size = weights[index]
+                cores, size = charged.pop(index)
                 used_slots -= cores
                 used_memory -= size
             while next_job < min(len(groups), draining + lookahead):
-                cores, size = weights[next_job]
-                if used_slots + cores > slots or used_memory + size > memory:
-                    break  # reserve the next stage's priority; do not jump ahead
                 i = next_job
-                future = pool.submit(produce, i, groups[i], channels[i])
+                cores, size = weights[i]
+                job = groups[i]
+                if isinstance(job, ElasticGroup):
+                    per_slot = size // cores
+                    cores = min(cores, slots - used_slots,
+                                (memory - used_memory) // per_slot if per_slot else slots)
+                    if cores < job.minimum:
+                        break
+                    size = per_slot * cores
+                    task = job.make(cores)
+                else:
+                    if used_slots + cores > slots or used_memory + size > memory:
+                        break  # do not jump ahead of the next stage
+                    task = job
+                future = pool.submit(produce, i, task, channels[i])
                 futures[i] = future
+                charged[i] = (cores, size)
                 future.add_done_callback(lambda _done, index=i: finished.put(index))
                 next_job += 1
                 used_slots += cores

@@ -24,6 +24,12 @@ def _valid_slots(value: Any) -> bool:
     return type(value) is int and 1 <= value <= MAX_PROCESS_SLOTS
 
 
+def _valid_discovery(event: dict[str, Any]) -> bool:
+    name, walked, candidates, enumerating = (event.get(k) for k in ("name", "walked", "candidates", "enumerating"))
+    return (type(name) is str and bool(_NAME.fullmatch(name)) and type(walked) is int
+            and type(candidates) is int and 0 <= candidates <= walked < 2**62 and type(enumerating) is bool)
+
+
 def decode(text: str) -> dict[str, Any] | None:
     if len(text) > MAX_MESSAGE:
         return None
@@ -43,6 +49,8 @@ def decode(text: str) -> dict[str, Any] | None:
             and type(event["lane"]) is int and 0 <= event["lane"] < MAX_STAGES
             and type(event["waiting"]) is bool
             and ("name" not in event or (event["waiting"] and valid_pair(event["name"], "active")))):
+        return event
+    if set(event) == {"name", "walked", "candidates", "enumerating"} and _valid_discovery(event):
         return event
     if set(event) == {"rows"}:
         rows = event["rows"]
@@ -67,6 +75,7 @@ class Checklist:
         self._lane_slots: dict[int, int] = {}
         self._lane_stage: dict[int, str] = {}
         self._active_slots: dict[str, int] = {}
+        self._walked: dict[str, int] = {}
         self._lock = Lock()
         self._counters: dict[int, tuple[int, int, int]] = {}
         self._last_work = float("-inf")
@@ -89,6 +98,7 @@ class Checklist:
             self._lane_slots.clear()
             self._lane_stage.clear()
             self._active_slots.clear()
+            self._walked.clear()
             self._counters.clear()
             self._last_work = float("-inf")
             self._emit({"rows": list(self._states.items())})
@@ -118,6 +128,9 @@ class Checklist:
         if not self.enabled:
             return
         with self._lock:
+            if update.get("phase") == "discovery":
+                self._discover(update)
+                return
             if update.get("phase") == "queue":
                 if worker_only:
                     waiting = update["waiting"]
@@ -149,3 +162,15 @@ class Checklist:
             elif worker_only and update.get("phase") == "complete" and type(update.get("name")) is str:
                 if update["name"] in self._lanes.get(lane, ()):
                     self._mark(update["name"], "processed")
+
+    def _discover(self, update: dict[str, Any]) -> None:
+        if not _valid_discovery(update) or self._states.get(update["name"]) != "active":
+            return
+        name, walked = update["name"], update["walked"]
+        if walked > self._walked.get(name, 0):
+            self._walked[name] = walked
+            now = time.monotonic()
+            if now - self._last_work >= PROGRESS_INTERVAL:
+                self._last_work = now
+                self._emit({"work": True})
+        self._emit({k: update[k] for k in ("name", "walked", "candidates", "enumerating")})
