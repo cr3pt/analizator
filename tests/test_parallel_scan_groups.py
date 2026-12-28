@@ -186,3 +186,58 @@ def test_later_worker_failure_interrupts_earlier_wait():
     with pytest.raises(ValueError, match="later worker failed"):
         run([first, later], lambda _: None, lambda: lambda _: None, lambda _: None)
     assert saw_cancel.is_set()
+
+
+
+def test_free_slot_starts_next_stage_while_first_is_still_running():
+    from threading import Event
+
+    started = Event()
+    later = Event()
+    drained = []
+
+    def headers(sink, _progress):
+        started.set()
+        assert later.wait(3)
+        sink(Artifact("detect.test", "match", "/headers"))
+        return ["headers"]
+
+    def short(sink, _progress):
+        assert started.wait(3)
+        sink(Artifact("detect.test", "match", "/short"))
+        return ["short"]
+
+    def following(sink, _progress):
+        sink(Artifact("detect.test", "match", "/following"))
+        later.set()
+        return ["following"]
+
+    run([headers, short, following], lambda art: drained.append(art.source_path),
+        lambda: lambda _: None, drained.extend, capacity=(4, 600), costs=[(3, 500), (1, 100), (1, 100)])
+    assert drained == ["/headers", "headers", "/short", "short", "/following", "following"]
+
+
+def test_memory_bound_preserves_priority_even_with_idle_cpu():
+    from threading import Event
+
+    allow_first_exit, second_begun = Event(), Event()
+    drained = []
+
+    def headers(_sink, _progress):
+        # The next stage needs more memory than remains, even with 3 idle slots.
+        assert not second_begun.wait(0.12)
+        allow_first_exit.set()
+        return ["headers"]
+
+    def big(_sink, _progress):
+        assert allow_first_exit.is_set()
+        second_begun.set()
+        return ["big"]
+
+    def small(_sink, _progress):
+        assert allow_first_exit.is_set()  # cannot jump ahead of the blocked stage
+        return ["small"]
+
+    run([headers, big, small], lambda _: None, lambda: lambda _: None, drained.extend,
+        capacity=(4, 400), costs=[(1, 300), (2, 200), (1, 100)])
+    assert drained == ["headers", "big", "small"]

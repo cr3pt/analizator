@@ -715,23 +715,26 @@ ClamAV może wybrać mniej procesów, ponieważ na każdy przypada osobna baza
 sygnatur i przestrzeń robocza w pamięci. Przy zbyt małym budżecie skan
 pozostaje seryjny.
 
-Pozostałe niezależne detektory dyskowe są przydzielane do równoległych
-grup na dużych woluminach. Każdy detektor, który potrzebuje całego
-woluminu, nadal widzi go w całości. Grupy nie wykonują osobnego zliczania
-tylko na potrzeby paska postępu. Następna faza czeka na wszystkie grupy,
-a wyniki trafiają do sprawy w dotychczasowej kolejności. Tryb wznowienia
-z zapisanego kursora sygnatur oraz awaryjny odczyt po wyczerpaniu pamięci
-zachowują dotychczasową ścieżkę seryjną.
+Niezależne detektory strukturalne trafiają do kolejki w ustalonej
+kolejności. Po zwolnieniu miejsca scheduler uruchamia kolejny etap, jeśli
+mieści się on w budżecie CPU i RAM-u; nie czeka na zakończenie statycznie
+przydzielonej grupy. Pojedynczy detektor strukturalny dalej widzi cały
+wolumin i nie jest dzielony na podzadania. Detektory nie zliczają plików
+osobno na potrzeby paska postępu. Wyniki i punkty wznowienia są zapisywane
+w dotychczasowej kolejności. Bufor wyników i liczba uruchomionych etapów
+wyprzedzających zapis są ograniczone. Tryb wznowienia z zapisanego kursora
+sygnatur oraz awaryjny odczyt po wyczerpaniu pamięci zachowują ścieżkę seryjną.
 
 Sygnatury plików mają na starcie pierwszeństwo. Pula otrzymuje co najmniej
 80% miejsc z limitu **liczba rdzeni minus jeden**, zaokrąglone w górę i
 liczone łącznie z procesem odczytującym drzewo plików (np. 14 z 17 przy
-18 rdzeniach). Wolne miejsca mogą równolegle obsłużyć pierwsze niezależne
-detektory strukturalne. Jeśli pamięci nie wystarcza na wspólną grupę,
-najpierw pracuje największa pula sygnatur, jaka mieści się w budżecie,
-albo jeden proces. Następna fala, w tym YARA i ClamAV, dostaje zwolnione
-miejsca po zakończeniu pierwszej. Podział nie oznacza rezerwacji 80% RAM-u
-dla samych sygnatur i nie zmienia kolejności zapisu wyników.
+18 rdzeniach). Na pozostałych miejscach startują kolejne etapy strukturalne.
+Gdy pula sygnatur zakończy pracę, jej miejsca stają się dostępne dla
+oczekujących detektorów w ramach wspólnego budżetu. Jeśli pamięci nie
+wystarcza na wspólną grupę, najpierw pracuje największa pula sygnatur, jaka
+mieści się w budżecie, albo jeden proces. YARA i ClamAV podlegają osobnemu
+planowi, z uwzględnieniem kosztu silnika w każdym procesie. Podział nie
+oznacza rezerwacji 80% RAM-u dla samych sygnatur.
 
 Na systemach z odczytem pozycyjnym (`pread`) niezależne żądania do zwykłego
 pliku RAW i kontenerów ze stałym zestawem deskryptorów nie czekają na jedną
