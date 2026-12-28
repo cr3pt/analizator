@@ -155,7 +155,7 @@ class MainWindow(QMainWindow):
         self.files.vm_scan_requested.connect(self.inspect_image_vm)
         self.files.vm_custom_requested.connect(self.inspect_image_vm_custom)
         self.files.archive_documents_requested.connect(self.inspect_image_archive_documents)
-        self.artifacts = FilterTable(ARTIFACT_COLUMNS)
+        self.artifacts = FilterTable(ARTIFACT_COLUMNS, split_header=True)
         self.artifacts.compact(("id", "module", "evtx_record_status", "attack", "tags", "timestamp_utc",
                                 "source_time", "source_time_utc", "source_zone_status"))
         export = QPushButton(tr("Export JSON"))

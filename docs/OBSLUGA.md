@@ -270,11 +270,13 @@ lista pokazuje nazwę modułu źródłowego.
 Wybierz **Szukaj w ścieżkach** albo **Szukaj w szczegółach**, aby ograniczyć
 wyszukiwanie do tego pola. Wystarczy fragment z dowolnego miejsca, także
 ze środka ścieżki; wielkość liter nie ma znaczenia.
-W tabeli **Trafienia na żywo** można też kliknąć nagłówek **Ścieżka** lub
-**Szczegóły** i wpisać fragment bezpośrednio tam. Nagłówek **Rodzaj**
-otwiera listę rodzajów odnotowanych w bieżących trafieniach tej zakładki.
-✓ oznacza aktywny filtr. Szczegóły oznaczają dane
-trafienia dostępne w tabeli lub w jej podglądzie, a nie zawartość pliku na obrazie.
+Kliknięcie nazwy kolumny w **Artefaktach** lub **ALERTS** sortuje
+rosnąco, a kolejne kliknięcie malejąco. **Waga** sortuje według poziomu
+ważności, nie alfabetu. Przycisk **▼** obok nazwy otwiera filtr; **✓** oznacza
+aktywny filtr. To rozróżnienie działa w tabelach zapisanych i na żywo.
+W **Trafieniach na żywo** trójkąt przy **Ścieżce** i **Szczegółach** pozwala
+wpisać fragment, a przy **Rodzaju** wybrać odnotowany rodzaj. Szczegóły
+oznaczają dane trafienia, a nie zawartość pliku na obrazie.
 
 **Wyczyść filtry** usuwa wyszukiwany tekst, szybkie filtry i filtry kolumn
 w tej zakładce. Zakres czasu ustawiony na osi czasu nadal może ograniczać

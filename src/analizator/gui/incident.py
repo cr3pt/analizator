@@ -49,6 +49,11 @@ def level(art: Row) -> str:
     return value if value in LEVELS else "other"
 
 
+def severity_sort_key(art: Row) -> int:
+    """Ascending severity runs from unspecified/info to critical."""
+    return len(LEVELS) - 1 - LEVELS.index(level(art))
+
+
 def finding_order(art: Row) -> tuple[int, bool, int, int]:
     return LEVELS.index(level(art)), art["ts_ns"] is None, -(art["ts_ns"] or 0), art["id"]
 
