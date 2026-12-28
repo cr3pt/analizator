@@ -1,31 +1,28 @@
 # FILE: src/analizator/gui/scan_dialog.py
 """Scan options: detector check boxes (from the CLI's --no-<name> options), hash DB, YARA (T-040b), ClamAV (T-046)."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
-    QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from analizator.gui import scan_presets
+from analizator.gui.detector_groups import detector_controls
 from analizator.gui.dialogs import pick_dir, pick_open
 from analizator.gui.i18n import tr
-from analizator.gui.jobs import detector_help
 from analizator.gui.rules_model import installed_scan_defaults
 from analizator.gui.scan_options import ScanOptions
 from analizator.rules.clamav import SYSTEM
 from analizator.rules.installed import KEYWORD
-from analizator.scan_scope import GROUP_LABELS, Scope, detector_group, outside_profile
-
-COLUMNS = 3
+from analizator.scan_scope import Scope, detector_group, outside_profile
 
 
 class ScanDialog(QDialog):
@@ -34,7 +31,6 @@ class ScanDialog(QDialog):
         self.setWindowTitle(tr("Scan"))
         info = QLabel(f"{tr('Scan')}: {target_label}")
         info.setTextFormat(Qt.TextFormat.PlainText)
-        self.boxes: dict[str, QCheckBox] = {}
         self.scope: Scope | None = None
         self.outside: frozenset[str] = frozenset()
         self.other_systems = QCheckBox(tr("Show stages outside this volume's profile"))
@@ -44,31 +40,19 @@ class ScanDialog(QDialog):
         self.scope_summary.setWordWrap(True)
         self.scope_summary.hide()
         self.other_systems.toggled.connect(self._show_profile)
-        self.groups: dict[str, QGroupBox] = {}
-        scope_pane = QWidget()
-        group_list = QVBoxLayout(scope_pane)
-        group_list.setContentsMargins(0, 0, 4, 0)
-        help_by_detector = detector_help()
-        for family, label in GROUP_LABELS.items():
-            box_group = QGroupBox(tr(label))
-            self.groups[family] = box_group
-            grid = QGridLayout(box_group)
-            names = [name for name in help_by_detector if detector_group(name) == family]
-            for i, name in enumerate(names):
-                box = QCheckBox(name)
-                box.setChecked(True)
-                box.setToolTip(help_by_detector[name] or name)
-                self.boxes[name] = box
-                grid.addWidget(box, i // COLUMNS, i % COLUMNS)
-            box_group.setVisible(bool(names))
-            group_list.addWidget(box_group)
-        # Keep detector flags in the original CLI order, independent of presentation.
-        self.boxes = {name: self.boxes[name] for name in help_by_detector}
-        group_list.addStretch()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(scope_pane)
-        scroll.setMinimumHeight(190)
+        scroll, self.boxes, self.groups = detector_controls()
+        self.preset_choice = QComboBox()
+        self.preset_choice.activated.connect(self._choose_preset)
+        self._applying_preset = False
+        for box in self.boxes.values():
+            box.toggled.connect(self._clear_preset)
+        self.other_systems.toggled.connect(self._clear_preset)
+        manage_presets = QPushButton(tr("Manage scan presets…"))
+        manage_presets.clicked.connect(self._manage_presets)
+        presets = QHBoxLayout()
+        presets.addWidget(self.preset_choice, 1)
+        presets.addWidget(manage_presets)
+        self._refresh_presets()
         self.resize(690, 590)
         toggles = QHBoxLayout()
         for text, state in (("All", True), ("None", False)):
@@ -102,6 +86,7 @@ class ScanDialog(QDialog):
         self.previous_options.setWordWrap(True)
         self.previous_options.hide()
         lay.addWidget(self.previous_options)
+        lay.addLayout(presets)
         lay.addLayout(toggles)
         lay.addWidget(self.scope_summary)
         lay.addWidget(self.other_systems)
@@ -111,8 +96,41 @@ class ScanDialog(QDialog):
         lay.addWidget(self.preliminary)
         lay.addWidget(buttons)
 
+    def _refresh_presets(self) -> None:
+        with QSignalBlocker(self.preset_choice):
+            self.preset_choice.clear()
+            self.preset_choice.addItem(tr("Choose a scan preset"), None)
+            for preset in scan_presets.load():
+                if scan_presets.suitable(preset, self.scope):
+                    self.preset_choice.addItem(preset.name, preset)
+        self.preset_choice.setEnabled(self.preset_choice.count() > 1)
+
+    def _choose_preset(self, index: int) -> None:
+        preset = self.preset_choice.itemData(index)
+        if not isinstance(preset, scan_presets.ScanPreset):
+            return  # placeholder is not an instruction to reset current settings
+        selected = set(preset.detectors)
+        self._applying_preset = True
+        try:
+            self.other_systems.setChecked(bool(self.outside & selected))
+            for name, box in self.boxes.items():
+                box.setChecked(name in selected)
+        finally:
+            self._applying_preset = False
+
+    def _clear_preset(self, *_args: object) -> None:
+        if not self._applying_preset:
+            self.preset_choice.setCurrentIndex(0)
+
+    def _manage_presets(self) -> None:
+        from analizator.gui.scan_preset_editor import show
+
+        show(self)
+        self._refresh_presets()
+
     def configure_scope(self, scope: Scope | None, *, preserve: bool = False) -> None:
         self.scope = scope
+        self._refresh_presets()
         self.outside = outside_profile(scope, self.boxes)
         if not preserve:
             for name in self.outside:

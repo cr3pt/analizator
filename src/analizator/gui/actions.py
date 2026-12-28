@@ -31,6 +31,8 @@ def settings() -> QSettings:
 
 def _specs(win: MainWindow) -> dict[str, list]:
     """menu title -> [(name, text, icon, shortcut, slot) or SEP]"""
+    from analizator.gui.scan_preset_editor import show as show_scan_presets
+
     ct = win.ct
     return {
         "&Case": [("wizard", "Open evidence...", SP.SP_DialogOpenButton, QKeySequence.StandardKey.Open,
@@ -44,6 +46,7 @@ def _specs(win: MainWindow) -> dict[str, list]:
                   ("examiner", "Examiner...", SP.SP_DirHomeIcon, None, win.set_examiner), SEP,
                   ("quit", "Quit", SP.SP_BrowserStop, QKeySequence.StandardKey.Quit, win.close)],
         "&Analysis": [("scan", "Scan...", SP.SP_FileDialogContentsView, "Ctrl+R", win.scan),
+                      ("scan_presets", "Scan presets…", SP.SP_FileDialogDetailedView, None, lambda: show_scan_presets(win)),
                       ("interesting", "Interesting files", SP.SP_FileDialogDetailedView, None, win.documents.show_files),
                       ("index", "Case index", SP.SP_DirOpenIcon, None, win.show_index),
                       ("malicious", "Malicious files", SP.SP_MessageBoxWarning, None,
