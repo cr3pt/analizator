@@ -11,6 +11,8 @@ MARKS = {"important": "Important", "export": "For export", "note": "With a note"
 
 def finding_stage(row: dict[str, Any]) -> str:
     module = row.get("module")
+    if module == "windows.evtx" and row.get("_deep_evtx") is True:
+        return "deep_formats"
     return SCAN_STAGE_BY_MODULE.get(module, module) if isinstance(module, str) else ""
 
 

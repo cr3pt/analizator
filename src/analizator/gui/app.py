@@ -1692,7 +1692,10 @@ class MainWindow(QMainWindow):
         self.scan_status.watch(bg)
         self.scan_progress.track(bg)
         if job.args[:1] == ("scan",):
-            self.live_hits.start()
+            if "--deep-search" in job.args:
+                self.live_hits.start(deep=True)
+            else:
+                self.live_hits.start()
 
             def show_hit(event: str | list[str]) -> None:
                 if self.scan_job is bg and self.case is not None and self.case.dir == self.scan_case:

@@ -433,7 +433,8 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         image = Window(container, *p["window"])
     else:
         # Small random header reads otherwise fetch 256 KiB per miss. Keep the same 32 MiB LRU.
-        if p["op"] == "index" or (p["op"] == "scan" and "signatures" in p["detectors"]):
+        header_passes = {"signatures", "deep_formats", "deep_browsers"}
+        if p["op"] == "index" or (p["op"] == "scan" and header_passes.intersection(p["detectors"])):
             image = RemoteImage(ch, p["size"], window=64 << 10, cache_windows=512)
         else:
             image = RemoteImage(ch, p["size"])

@@ -35,8 +35,8 @@ EN = {
     "BADCLUS_LOGICAL_SIZE": "This NTFS system stream spans the logical volume. Its size does not measure bad clusters or errors reading the image.",
     "CORRELATION_NOTE": "A shared value is a lead. Check the host, time and sources across the case.",
     "DEEP_SEARCH_NEEDS_STANDARD": "Run a standard scan of this evidence and volume before starting DEEP SEARCH.",
-    "DEEP_SEARCH_CONFIRM": "Look for browser history databases outside typical profiles? This reads file headers "
-                           "and analyses matching SQLite databases without repeating the standard scan.",
+    "DEEP_SEARCH_CONFIRM": "Look for relocated browser histories, renamed Windows event logs and registry copies? "
+                           "This analyses matching file formats without repeating the standard scan.",
     "RESCAN_CONFIRM": "Scan {path} from the beginning? This resets saved progress for these settings. "
                       "Previous results will remain in the case and may appear twice.",
     "CORRELATE_HINT": "Open the disk image and partition of the same system in Files, then link the memory dump "

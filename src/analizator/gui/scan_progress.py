@@ -72,6 +72,7 @@ _STAGE_LABELS = {
     "finalize": "Save scan result",
     "signatures": "File signatures",
     "deep_browsers": "Deep search: browser history",
+    "deep_formats": "Deep search: file formats",
     "clamav": "ClamAV",
     "yara": "YARA",
     "ransomware": "Ransomware",

@@ -156,6 +156,7 @@ def run_ordered(
     engine_cursor: list[Any] | None = None,
     stream_results: bool = False,
     discovery: Callable[[], tuple[int, int]] | None = None,
+    allowed_modules: tuple[str, ...] | None = None,
 ) -> list[str]:
     """Only the calling thread emits results. Nothing is counted before reading."""
     if workers < 2:
@@ -166,6 +167,7 @@ def run_ordered(
         raise ValueError("hash checkpoints require digest progress")
     if (engine is None) == (digest is None) or (engine is not None and (max_size is not None or progress is None)):
         raise ValueError("invalid digest or detector worker")
+    permitted_modules = frozenset((module,) if allowed_modules is None else allowed_modules)
     header_bytes = None
     if engine is not None and module == "detect.signature":
         from analizator.plugins.standard.signatures import HEADER_LEN
@@ -309,7 +311,7 @@ def run_ordered(
 
         def accept(a: Artifact) -> None:
             nonlocal index, result_bytes
-            if seq < 0 or completed is not None or a.module != module or a.source_path not in paths:
+            if seq < 0 or completed is not None or a.module not in permitted_modules or a.source_path not in paths:
                 raise ValueError("result outside its assigned scan batch")
             if max_size is None:
                 if preview is not None:

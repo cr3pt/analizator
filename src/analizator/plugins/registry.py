@@ -187,6 +187,16 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
         candidate="deep_candidate",
     ),
     DetectorSpec(
+        "deep_formats",
+        ("browser.deep_search", "windows.registry.deep_search", "windows.evtx"),
+        "analizator.plugins.standard.deep_formats",
+        ("scan_deep_formats",),
+        group="apps",
+        default=False,
+        pool="files",
+        candidate="is_deep_file",
+    ),
+    DetectorSpec(
         "messages",
         ("macos.messages",),
         "analizator.plugins.standard.macos_messages",

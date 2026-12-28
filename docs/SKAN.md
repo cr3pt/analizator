@@ -129,19 +129,29 @@ W terminalu uruchom `analizator scan --case sprawa.noindex obraz.E01 --partition
 zapis standardowego skanu w zweryfikowanym audycie tej sprawy. Jeżeli ten
 zapis zawiera odcisk źródła, sprawdza też, czy źródło się nie zmieniło.
 
-Pierwszy etap DEEP SEARCH szuka baz SQLite z historią Chromium, Firefoksa i
-Safari poza typowymi profilami. Nazwa i rozszerzenie pliku nie decydują o
-wykryciu. Skan czyta nagłówki przydzielonych plików, a po rozpoznaniu SQLite
-sprawdza schemat. Nie powtarza zwykłych detektorów ani logów z typowych
-lokalizacji obsługiwanych przez `browsers`. Wyniki pojawiają się w **Artefaktach**
-ze źródłem `browser.deep_search`. Przy przeniesionej bazie program nie
-przypisuje na podstawie ścieżki użytkownika ani profilu.
+DEEP SEARCH czyta nagłówki przydzielonych plików w jednym przebiegu, niezależnie
+od nazwy i rozszerzenia. Nie ponawia zwykłych detektorów. Rozpoznaje:
+
+- **Bazy historii Chromium, Firefoksa i Safari poza typowymi profilami**:
+  sprawdza schemat SQLite. Wyniki mają źródło `browser.deep_search`. Przy kopii
+  program nie zgaduje użytkownika ani profilu na podstawie ścieżki.
+- **Przemianowane dzienniki EVTX**: potwierdza nagłówek i odczytuje zdarzenia
+  tym samym parserem co zwykły etap EVTX. Zapisuje je jako `windows.evtx`
+  z oznaczeniem `discovery: deep_signature`. Reguły EVTX możesz uruchomić
+  osobno także na tych zdarzeniach. Znalezienie tej samej kopii w innej
+  ścieżce nie świadczy o wystąpieniu kolejnego zdarzenia.
+- **Kopie rejestru REGF poza typowymi miejscami**: sprawdza pierwszy blok i
+  klucz główny. Zapisuje ścieżkę, nazwę klucza głównego, jego czas modyfikacji
+  i stan spójności nagłówka jako `windows.registry.deep_search`. Nie wyciąga
+  wartości rejestru ani nie odtwarza dzienników transakcji.
+
+Microsoft opisuje [eksport dzienników](https://learn.microsoft.com/en-us/windows/win32/wes/saving-events-to-a-log-file)
+oraz [pliki i kopie rejestru](https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-files).
 
 To może wymagać wielu małych odczytów, ale nie jest powtórnym czytaniem
-treści całego dysku. Obowiązują limity parsera: baza do 256 MiB, powiązany
-plik WAL do 64 MiB i ograniczenie liczby rekordów. Ten etap nie rozpakowuje
-archiwów, nie analizuje nieprzydzielonego miejsca i nie szuka formatów
-innych niż SQLite.
+treści całego dysku. Obowiązują limity parserów, m.in. dla SQLite: baza do
+256 MiB i powiązany WAL do 64 MiB. DEEP SEARCH nie rozpakowuje archiwów ani
+nie analizuje nieprzydzielonego miejsca.
 
 ## Uzupełnienie skanu
 
