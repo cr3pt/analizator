@@ -103,6 +103,7 @@ class Scan:
     stage_key: str = ""
     checklist: dict[str, str] = field(default_factory=dict)
     process_slots: dict[str, int] = field(default_factory=dict)
+    queue_by_lane: dict[int, str] = field(default_factory=dict)
     stages: deque[tuple[int, str]] = field(default_factory=lambda: deque(maxlen=MAX_STAGES))
 
     def seconds(self) -> int:
@@ -127,7 +128,13 @@ class Scan:
     def observe_checklist(self, event: dict) -> None:
         if self.ended is not None:
             return
-        if "rows" in event:
+        if "lane" in event:
+            if event["waiting"] and (name := event.get("name")) in self.checklist:
+                self.queue_by_lane[event["lane"]] = name
+            else:
+                self.queue_by_lane.pop(event["lane"], None)
+        elif "rows" in event:
+            self.queue_by_lane.clear()
             self.checklist = dict(event["rows"])
             self.process_slots.clear()
         elif (name := event.get("name")) in self.checklist:
@@ -153,7 +160,7 @@ class ScanProgressWindow(QDialog):
         self._running: dict[int, Scan] = {}
         self._file_jobs: dict[int, BackgroundJob] = {}
         self._rendered: tuple[Scan, tuple[tuple[int, str], ...]] | None = None
-        self._checklist_rendered: tuple[tuple[tuple[str, str, int | None], ...], bool] | None = None
+        self._checklist_rendered: tuple[tuple[tuple[str, str, int | None, bool], ...], bool] | None = None
         self._status_icons: dict[str, QIcon] = {}
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels([tr("Scan"), tr("Status"), tr("Elapsed")])
@@ -343,7 +350,8 @@ class ScanProgressWindow(QDialog):
             self.health_status.setText(" · ".join(parts))
         else:
             self.health_status.clear()
-        self._show_checklist(scan.checklist_rows(), scan.process_slots, failed=scan.status == "failed")
+        self._show_checklist(scan.checklist_rows(), scan.process_slots, set(scan.queue_by_lane.values()),
+                             failed=scan.status == "failed")
         snapshot = tuple(scan.stages)
         changed_scan = self._rendered is None or self._rendered[0] is not scan
         if changed_scan or (self._rendered is not None and self._rendered[1] != snapshot):
@@ -353,10 +361,12 @@ class ScanProgressWindow(QDialog):
             scroll.setValue(scroll.maximum() if follow else position)
             self._rendered = scan, snapshot
 
-    def _show_checklist(self, rows: tuple[tuple[str, str], ...], slots: dict[str, int], *, failed: bool) -> None:
+    def _show_checklist(self, rows: tuple[tuple[str, str], ...], slots: dict[str, int], waiting: set[str], *,
+                        failed: bool) -> None:
         self.checklist.setVisible(bool(rows))
         self.checklist_title.setVisible(bool(rows))
-        shown = tuple((name, state, slots.get(name) if state == "active" else None) for name, state in rows)
+        shown = tuple((name, state, slots.get(name) if state == "active" else None,
+                       state in ("active", "processed") and name in waiting) for name, state in rows)
         snapshot = shown, failed
         if self._checklist_rendered == snapshot:
             return
@@ -369,7 +379,7 @@ class ScanProgressWindow(QDialog):
             self.checklist.clear()
             for _ in rows:
                 self.checklist.addItem("")
-        for i, (name, state, count) in enumerate(shown):
+        for i, (name, state, count, queued) in enumerate(shown):
             mark, status = _STATE_LABELS[state]
             item = self.checklist.item(i)
             text = f"{mark}  {stage_label(name)} · {tr(status)}"
@@ -377,6 +387,8 @@ class ScanProgressWindow(QDialog):
                 text += f" · {tr('1 process')}"
             elif count is not None:
                 text += f" · {tr('pool: up to {} processes').format(count)}"
+            if queued:
+                text += f" · {tr('waiting for space in the results queue')}"
             item.setText(text)
             color = _state_color(self, "failed" if failed and state == "interrupted" else state)
             item.setForeground(QBrush(color) if color.isValid() else QBrush())

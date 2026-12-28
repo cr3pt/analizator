@@ -262,6 +262,14 @@ def test_checklist_marks_only_completed_steps_and_survives_window_close(qapp, no
         assert [dialog.checklist.item(i).text()[0] for i in range(dialog.checklist.count())] == ["✓", "▶", "○"]
         assert "pool: up to 8 processes" in dialog.checklist.item(1).text()
         assert "process" not in dialog.checklist.item(0).text()
+        win.scan_job.checklist.emit({"lane": 1, "waiting": True, "name": "clamav"})
+        dialog._refresh()
+        reason = "waiting for space in the results queue"
+        assert reason in dialog.checklist.item(1).text()
+        assert reason not in dialog.checklist.item(2).text()
+        win.scan_job.checklist.emit({"lane": 1, "waiting": False})
+        dialog._refresh()
+        assert reason not in dialog.checklist.item(1).text()
         completed, active, waiting = (dialog.checklist.item(i).foreground() for i in range(3))
         assert completed.color().blue() > completed.color().green()
         assert active.color().green() > active.color().blue()
