@@ -139,6 +139,13 @@ class ApfsFileSystem:
             raise FileNotFoundError(path)
         return e
 
+    def direct_children(self, path: str) -> Iterator[FileEntry]:
+        directory = self._get(path)
+        base = path.rstrip("/")
+        for i in range(directory.get_number_of_sub_file_entries()):
+            child = directory.get_sub_file_entry(i)
+            yield self._entry(f"{base}/{child.get_name()}", child)
+
     def walk(self, path: str = "/") -> Iterator[FileEntry]:
         stack = [(self._get(path), "/" + path.strip("/"), 0)]
         seen: set[int] = set()

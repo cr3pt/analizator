@@ -70,6 +70,10 @@ SIMPLE: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
+# Fixed-path analyzers do not consume the recursive listing at all.
+NO_RECURSIVE_COUNT = frozenset({"tcc", "mft", "usnjrnl", "logfile", "pagefile", "ntfsindex"})
+
+
 def scan_steps(dets: list[str], phase: str | None = None) -> list[str]:
     """One name per walk of the scan, in scan order (a detector with two functions walks twice)."""
     steps = [stage(name, phase) for name, (_, funcs) in SIMPLE.items() if name in dets for _ in funcs]
@@ -102,7 +106,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         keys = unpack(priority_data)
     steps = scan_steps(dets, phase)
     index = ScanIndex(fs, p.get("index_bytes", MAX_INDEX) if len(steps) > 1 or tracker else 0)
-    count_first = phase is None and selected is None and feed_entries is None and not p.get("scan_no_precount")
+    count_first = (phase is None and selected is None and feed_entries is None
+                   and not p.get("scan_no_precount") and not NO_RECURSIVE_COUNT.issuperset(dets))
     t.plan(index, steps, count_first=count_first)
 
     def content_entries(coverage: Any = None, *, prioritize: bool = True) -> Iterator[FileEntry]:
@@ -163,8 +168,14 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
             for fn in funcs:
                 # Report the active detector before its first import. A native
                 # dependency can terminate the process before any file is read.
-                entries = (content_entries(prioritize=name in FILE_ENGINES)
-                           if name in FEED_ENGINES else t.walk(index.walk()))
+                if (name == "tcc" and selected is None and feed_entries is None
+                        and (p.get("file_resume") or {}).get("name") != "tcc" and index.entries is None):
+                    from analizator.artifacts.macos_tcc import candidate_entries
+
+                    entries = t.walk(candidate_entries(fs, index.walk))
+                else:
+                    entries = (content_entries(prioritize=name in FILE_ENGINES)
+                               if name in FEED_ENGINES else t.walk(index.walk()))
                 if mod is None:
                     mod = importlib.import_module(module)
                 if name == "signatures" and p.get("cursor") is not None:

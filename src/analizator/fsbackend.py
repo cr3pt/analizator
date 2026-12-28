@@ -485,9 +485,9 @@ class WorkerFs:
         if file_resume is not None:
             params["file_resume"] = file_resume
         wrap = None
-        if read_lock is not None:
+        if (read_lock is not None or streaming) and cursor is None:
             params["scan_no_precount"] = True
-
+        if read_lock is not None:
             def wrap(source: Any) -> Any:
                 return FeedHandler(source, read_lock)
 
@@ -698,9 +698,12 @@ class WorkerFs:
         walker = lane()
 
         def walk(consume: EntrySink) -> list[str]:
+            targeted = detector == "tcc" and file_cursor is None
+
             def route(e: FileEntry) -> None:
                 nonlocal visited, assigned
-                visited += 1
+                if not targeted:
+                    visited += 1
                 if not include(e):
                     return
                 matched = bool(keys and e.allocated and e.size and key(e.path) in keys)
@@ -708,8 +711,16 @@ class WorkerFs:
                     assigned += 1
                     consume(e)
 
-            return walker._run({"op": "walk", "path": "/", "recursive": True}, on_entry=route,
-                               wrap=lambda source: FeedHandler(source, read_lock))
+            def examined(d: dict[str, Any]) -> None:
+                nonlocal visited
+                from analizator.scan_eta import check
+
+                if (event := check(d)) is not None and event["phase"] == "count":
+                    visited = max(visited, event["files"])
+
+            op = "tcc_candidates" if targeted else "walk"
+            return walker._run({"op": op, "path": "/", "recursive": True}, on_entry=route,
+                               on_progress=examined if targeted else None, wrap=lambda source: FeedHandler(source, read_lock))
 
         def scan(get: Callable[[], bytes], consume: ArtifactSink, acknowledge: ProgressSink) -> list[str]:
             completed = False
@@ -761,7 +772,7 @@ class WorkerFs:
         warnings = run_ordered(workers=config.workers, max_size=None, walk=walk, engine=scan, sink=sink,
                                progress=on_progress, module=module, step=step, preview=preview,
                                engine_cursor=file_cursor, stream_results=detector in SHARDABLE,
-                               discovery=(lambda: (visited, assigned)) if detector in SHARDABLE else None)
+                               discovery=(lambda: (max(visited, assigned), assigned)) if detector in SHARDABLE else None)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         details: dict[str, Any] = {}
         if detector == "yara":
