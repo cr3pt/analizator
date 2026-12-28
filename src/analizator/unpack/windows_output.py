@@ -143,8 +143,11 @@ def _open_drive(anchor: str) -> int:
     return h
 
 
-def _open_relative(parent: int, name: str, *, directory: bool, create: bool, read: bool = False) -> int:
+def _open_relative(parent: int, name: str, *, directory: bool, create: bool, read: bool = False,
+                   exclusive: bool = False) -> int:
     _component(name)
+    if exclusive and not (directory and create):
+        raise ValueError("exclusive opens require a new directory")
     if read and (directory or create):
         raise ValueError("read opens an existing file only")
     raw = name.encode("utf-16-le")
@@ -160,7 +163,8 @@ def _open_relative(parent: int, name: str, *, directory: bool, create: bool, rea
     access = _READ_ATTRIBUTES | _SYNC
     access |= _TRAVERSE if directory else _READ_DATA if read else _WRITE_DATA | _WRITE_ATTRIBUTES | _DELETE
     share = _SHARE_RW if directory else 1 if read else 0  # permit other readers; exclude writers and deletes
-    disposition = (_FILE_OPEN_IF if create else _FILE_OPEN) if directory else _FILE_OPEN if read else _FILE_CREATE
+    disposition = (_FILE_CREATE if exclusive else _FILE_OPEN_IF if create else _FILE_OPEN) if directory else (
+        _FILE_OPEN if read else _FILE_CREATE)
     _check_status(_native()[1].NtCreateFile(
         ctypes.byref(handle), access, ctypes.byref(attrs), ctypes.byref(status),
         None, 0, share, disposition, options, None, 0,
@@ -181,6 +185,17 @@ def pin_output(path: str) -> Iterator[int]:
             stack.callback(_close, handle)
             _check_directory(handle)
         yield handle
+
+
+@contextmanager
+def reserve_directory(root: int, name: str) -> Iterator[int]:
+    """Create one missing child directory exclusively, pinning it without sharing delete."""
+    handle = _open_relative(root, name, directory=True, create=True, exclusive=True)
+    try:
+        _check_directory(handle)
+        yield handle
+    finally:
+        _close(handle)
 
 
 @contextmanager

@@ -25,9 +25,9 @@ class EwfIncompleteSetError(ValueError):
 
 def _terminal_section(blob: Blob, fmt: str = "e01") -> str:
     """Recognize a terminal descriptor, without claiming integrity or guessing missing names."""
-    if fmt == "ex01":
+    if fmt in ("ex01", "lx01"):
         offset = blob.size - 64
-        if offset < 32 or blob.pread(8, 0) != EWF2:
+        if offset < 32 or blob.pread(8, 0) != (EWF2 if fmt == "ex01" else LOGICAL[1]):
             return "unknown"
         desc = blob.pread(64, offset)
         if len(desc) != 64 or zlib.adler32(desc[:60]) != int.from_bytes(desc[60:], "little"):
@@ -38,7 +38,7 @@ def _terminal_section(blob: Blob, fmt: str = "e01") -> str:
             return "unknown"
         return {0x0D: "next", 0x0F: "done"}.get(kind, "unknown")
     offset = blob.size - 76
-    if offset < 13 or blob.pread(8, 0) != EWF1:
+    if offset < 13 or blob.pread(8, 0) != (LOGICAL[0] if fmt == "l01" else EWF1):
         return "unknown"
     desc = blob.pread(76, offset)
     if (len(desc) != 76 or int.from_bytes(desc[16:24], "little") != offset

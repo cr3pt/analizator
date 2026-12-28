@@ -18,6 +18,7 @@ from analizator import (
     commands_fs,
     commands_handoff,
     commands_llm,
+    commands_logical_ewf,
     commands_memory,
     commands_recover,
     commands_report,
@@ -72,6 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
     h.set_defaults(func=commands.cmd_hash)
 
     evidence.register(sub)
+    commands_logical_ewf.register(sub)
 
     aq = sub.add_parser("acquire", parents=[case], help="RAW image of a device or file (read-only source)")
     aq.add_argument("source", help="block device (Linux /dev/sdX, macOS /dev/rdiskN) or file")

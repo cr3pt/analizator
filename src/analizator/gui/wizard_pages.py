@@ -107,7 +107,8 @@ class CasePage(Page):
         self.vault_setup = QWidget()
         vault_layout = QVBoxLayout(self.vault_setup)
         vault_layout.setContentsMargins(0, 0, 0, 0)
-        setup = "CASE_VAULT_SETUP" if sys.platform == "darwin" else "CASE_VAULT_SETUP_LINUX"
+        setup = {"darwin": "CASE_VAULT_SETUP", "linux": "CASE_VAULT_SETUP_LINUX",
+                 "win32": "CASE_VAULT_SETUP_WINDOWS"}.get(sys.platform, "CASE_VAULT_SETUP")
         vault_layout.addWidget(plain(tr(setup)))
         if sys.platform == "darwin":
             disk_utility = QPushButton(tr("Open Disk Utility"))

@@ -182,6 +182,21 @@ PL: dict[str, str] = {
     "CASE_VAULT_SETUP_LINUX": ("W systemie otwórz i zamontuj wolumin ext4 bezpośrednio na urządzeniu LUKS2. "
                                "Powyżej wybierz główny katalog tego woluminu. "
                                "Hasło wpisz podczas odblokowania w systemie, nie w Analizatorze."),
+    "CASE_VAULT_SETUP_WINDOWS": ("W systemie Windows odblokuj w pełni zaszyfrowany dysk NTFS z BitLockerem. "
+                                 "Wybierz główny katalog dysku, np. E:\\, nie podkatalog ani plik kontenera. "
+                                 "Windows może poprosić administratora o zgodę na odczyt stanu zabezpieczeń. "
+                                 "Nie uruchamiaj Analizatora jako administrator."),
+    "Choose the root of a local NTFS drive, not a mapped folder.":
+        "Wybierz główny katalog lokalnego dysku NTFS, nie mapowany folder.",
+    "Choose a fully encrypted, unlocked NTFS drive with BitLocker protection on.":
+        "Wybierz w pełni zaszyfrowany, odblokowany dysk NTFS z włączoną ochroną BitLocker.",
+    "Invalid Windows volume identity.": "Nieprawidłowy identyfikator woluminu Windows.",
+    "Cannot locate Windows system PowerShell.": "Nie można odnaleźć systemowego PowerShella.",
+    "Cannot verify BitLocker protection with Windows.": "Windows nie potwierdził ochrony BitLocker.",
+    "BitLocker verification was cancelled.": "Anulowano weryfikację BitLockera.",
+    "BitLocker verification did not finish in time.": "Weryfikacja BitLockera przekroczyła limit czasu.",
+    "For a protected Windows case, add an existing image rather than acquiring a drive here.":
+        "Do chronionej sprawy na Windows dodaj istniejący obraz zamiast tworzyć obraz dysku w tym kreatorze.",
     "Choose the root of the unlocked encrypted volume.": "Wybierz główny katalog odblokowanego woluminu.",
     "Choose the root of a writable ext4 volume on an unlocked LUKS2 device.":
         "Wybierz główny katalog zapisywalnego woluminu ext4 na odblokowanym urządzeniu LUKS2.",
@@ -223,6 +238,11 @@ PL: dict[str, str] = {
     "Checks that matched": "Spełnione warunki",
     "Not verified by this correlation": "Czego korelacja nie weryfikuje",
     "No recorded explanation for this result.": "Nie zapisano wyjaśnienia dla tego wyniku.",
+    "Readable stream": "Czytelny strumień",
+    "Empty stream": "Pusty strumień",
+    "Node without a confirmed stream": "Wpis bez potwierdzonego strumienia",
+    "Stream unavailable": "Strumień niedostępny",
+    "Hash selected stream": "Oblicz sumy wybranego strumienia",
     "Compare saved AD1 hashes...": "Porównaj zapisane sumy AD1...",
     "Compare with hash database": "Porównaj z bazą sum",
     "Next match": "Następne trafienie",

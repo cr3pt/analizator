@@ -14,6 +14,10 @@ EN = {
                          "Open the image in Finder, then select the mounted volume above. "
                          "Enter the passphrase only in macOS and do not save it in Keychain if you require manual unlock. "
                          "Existing evidence and files written elsewhere are not protected by this image."),
+    "CASE_VAULT_SETUP_WINDOWS": ("In Windows, unlock an already fully encrypted NTFS BitLocker drive. "
+                                 "Select its drive root, for example E:\\, not a folder or container file. "
+                                 "Windows may request administrator consent for the read-only status check. "
+                                 "Do not run Analizator as administrator."),
     "OPEN_container": "Opening container",
     "OPEN_volume": "Checking volume",
     "OPEN_metadata": "Reading BitLocker metadata",
