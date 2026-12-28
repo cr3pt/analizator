@@ -44,6 +44,8 @@ więc jego wartość może się różnić od rozmiaru odczytanych danych logiczn
 
 ## Czas etapów skanu
 
+[Opis każdego etapu i liczników w oknie Postęp](ETAPY-SKANU.md).
+
 W oknie **Postęp skanów** przy etapie widać orientacyjny czas od jego rozpoczęcia.
 Po zakończeniu skanu dysku otwórz **Artefakty → Zapisane skany**, aby sprawdzić
 czas próby od rozpoczęcia otwierania dowodu do zapisu wyniku oraz czasy

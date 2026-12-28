@@ -1,0 +1,107 @@
+# Co robi każdy etap skanu dysku?
+
+Nazwy poniżej odpowiadają wierszom w oknie **Postęp skanów**. Plan zależy od
+wybranego trybu, detektorów i baz. Mechanizmy analizy RAM, wyszukiwanie tekstu
+oraz analiza wybranego pliku w VM nie są etapami tego skanu.
+
+## macho
+
+`macho` szuka programów i bibliotek w formacie **Mach-O** (macOS, a także inne
+platformy Apple). Nie wybiera ich po rozszerzeniu: odczytuje pierwsze **8 bajtów**
+przydzielonych zwykłych plików o rozmiarze co najmniej 28 bajtów. Dlatego ten etap
+może przejść dużą część drzewa nawet na woluminie NTFS z Windowsem. **Kandydaci**
+to pliki przekazane do sprawdzenia, nie rozpoznane binaria i nie alerty.
+
+Gdy nagłówek pasuje, parser odczytuje strukturę binarium i zapisuje m.in.
+architekturę (również poszczególne warianty binarium uniwersalnego), typ pliku,
+biblioteki, ścieżki ich wyszukiwania oraz dane osadzonego podpisu.
+Wskazuje m.in. nieobecny lub uszkodzony podpis, podpis ad hoc, ryzykowne
+uprawnienia, brak Hardened Runtime i oznaczenie wykonywalnego stosu.
+Poziom alertu zależy również od położenia pliku. Zwykłe informacyjne
+trafienia w ścieżkach systemowych są pomijane.
+
+To analiza statyczna. Analizator **nie uruchamia pliku, nie weryfikuje zaufania
+do podpisu ani ważności poświadczenia notaryzacji**. Brak podpisu lub ryzykowne
+uprawnienie to wskazówka do sprawdzenia, nie dowód złośliwości.
+Dla typowego obrazu Windows, gdy nie szukasz plików z platform Apple,
+możesz wyłączyć sam detektor `macho` (w CLI: `--no-macho`). Nie wyłącza
+to pozostałych detektorów ani YARA i ClamAV.
+
+## Otwarcie, detekcja ogólna i zapis
+
+| Etap | Co robi |
+|---|---|
+| Otwórz dowód (`open_source`) | Otwiera obraz do odczytu i ustala wybraną partycję oraz widok. Nie jest to liczenie sumy kontrolnej całego obrazu przy rejestracji dowodu. |
+| Sygnatury plików (`signatures`) | Porównuje typ rozpoznany z nagłówka z rozszerzeniem. Wskazuje też mylące nazwy, np. dokument z końcowym rozszerzeniem wykonywalnym, lub skrót LNK nazwany jak sąsiedni katalog. Nie jest to skan antywirusowy. |
+| Ransomware (`ransomware`) | Szuka śladów skutków ataku, np. notatek z żądaniem okupu oraz grup plików ze zmienionymi rozszerzeniami. Nie potwierdza zaszyfrowania ani rodziny malware. |
+| ClamAV (`clamav`) | Sprawdza zawartość plików silnikiem ClamAV z wybranymi sygnaturami. Brak trafienia nie potwierdza bezpieczeństwa; ostrzeżenia wskazują m.in. przekroczone limity. |
+| YARA (`yara`) | Dopasowuje wybrany zestaw reguł do zawartości pliku. Trafienie oznacza spełnienie reguły, nie automatyczny werdykt „złośliwy”. |
+| Hasze i baza referencyjna (`hashes`) | Liczy skróty kwalifikujących się plików i porównuje je z wybraną bazą, np. NSRL. Zgodność potwierdza dopasowanie do wpisu, nie gwarantuje bezpieczeństwa. |
+| Reguły EVTX (`evtx_rules`) | Sprawdza zapisane w sprawie zdarzenia EVTX według wybranego zestawu reguł. To osobny etap po wydobyciu zdarzeń, nie powtórny odczyt każdego pliku EVTX. |
+| Zapis wyniku skanu (`finalize`) | Domyka wynik i zapisuje podsumowanie w audycie sprawy. Ukończone niezależne etapy mogą zapisać trafienia i punkty wznowienia wcześniej. |
+
+## macOS i platformy Apple
+
+| Etap | Co robi |
+|---|---|
+| `launchd` | Odczytuje konfigurację LaunchAgents i LaunchDaemons, w tym uruchamiany program, argumenty i przesłanki automatycznego startu. |
+| `quarantine` | Odczytuje ślady pochodzenia pobranych plików z bazy kwarantanny i atrybutów macOS. Obejmuje też atrybuty źródła i odsyłacza na obsługiwanych systemach plików Linuksa. |
+| `tcc` | Odczytuje przyznane i odrzucone uprawnienia prywatności z systemowych i użytkowych baz TCC. Pozwala sprawdzić, która aplikacja otrzymała dostęp do danej usługi. |
+| `dsstore` | Czyta nazwy zachowane przez Finder w `.DS_Store`. Nazwa nieobecna obecnie w katalogu może wskazywać plik przeniesiony lub usunięty. |
+| `macho` | Analizuje programy i biblioteki Apple. Szczegóły: [macho](#macho). |
+| `profiles` | Inwentaryzuje profile konfiguracyjne i zarządzane preferencje. Wskazuje obecność podpisu profilu, nie potwierdza jego ważności. |
+| `btm` | Odczytuje pozycje logowania i działania w tle oraz obsługiwane listy ostatnich elementów macOS. |
+| `system` | Czyta historię instalacji i wybrane ustawienia, m.in. automatyczne logowanie, polecenia przy logowaniu i wylogowaniu, zaporę aplikacyjną oraz konfigurację Time Machine. |
+| `fsevents` | Odczytuje ścieżki i flagi zmian z `.fseventsd`. Te rekordy nie mają własnego czasu: znacznik artefaktu pochodzi z czasu modyfikacji pliku dziennika. |
+| `knowledgec` | Odczytuje zdarzenia CoreDuet z `knowledgeC.db`, np. użycie aplikacji, fokus okna i stan blokady. |
+| `biome` | Odczytuje obsługiwane strumienie SEGB, znaczniki czasu i dostępne ciągi znaków. Nie interpretuje wszystkich pól każdego strumienia. |
+| `unifiedlog` | Czyta dzienniki `.tracev3`; gdy ma potrzebne dane pomocnicze, odtwarza komunikaty i czas zdarzenia. |
+| `messages` | Odczytuje historię iMessage i SMS, dane rozmówców oraz powiązania z załącznikami z `chat.db`. |
+| `notes` | Odczytuje obsługiwane rekordy Apple Notes: tytuł, daty i dostępny tekst notatki. |
+| `keychain` | Odczytuje metadane klasycznych plików pęku kluczy, np. nazwę konta, usługę i daty. Nie odszyfrowuje haseł ani nie analizuje `keychain-2.db`. |
+| `spotlight` | Odczytuje metadane z indeksu Spotlight, m.in. nazwy, odtworzone ścieżki i zachowane daty. Indeks nie jest pełnym wykazem zawartości woluminu. |
+| `apfsmeta` | Wykazuje klony APFS, pliki rzadkie i firmlinki łączące ścieżki z różnych woluminów. Jest to analiza metadanych, nie zawartości wszystkich plików. |
+| `trash` | Czyta kosz macOS. Jeśli zachowały się dane funkcji „Odłóż”, pokazuje pierwotną ścieżkę elementu. |
+
+## Windows i NTFS
+
+| Etap | Co robi |
+|---|---|
+| MFT (`mft`) | Czyta główną tabelę plików NTFS. Odtwarza dostępne nazwy i ścieżki usuniętych rekordów oraz wskazuje rozbieżności czasów, które warto wyjaśnić. Nie odzyskuje automatycznie zawartości. |
+| Dziennik USN (`usnjrnl`) | Odczytuje dziennik zmian NTFS, m.in. nazwy, identyfikatory i przyczyny zmian. Brak wpisu nie wyklucza zdarzenia: dziennik ma ograniczoną retencję. |
+| Dziennik transakcji NTFS (`logfile`) | Odczytuje dostępne strony `$LogFile`, operacje na strukturach NTFS i zachowane nazwy. Nie każda operacja ma możliwy do ustalenia czas. |
+| `recyclebin` | Odczytuje metadane kosza Windows: pierwotną ścieżkę, czas usunięcia, rozmiar i obecność odpowiadającego pliku z treścią. |
+| `pagefile` | Szuka wybranych ciągów znaków i nagłówków PE w `pagefile.sys` i `swapfile.sys`. Sam plik stronicowania nie pozwala przypisać każdego trafienia do procesu. |
+| `ntfsindex` | Czyta indeksy NTFS dotyczące m.in. identyfikatorów obiektów, punktów ponownej analizy, limitów i zabezpieczeń. Zachowane resztki nieaktywnych wpisów są oznaczane osobno. |
+| `winactivity` | Odczytuje m.in. Prefetch, Shimcache, Amcache, SRUM, skróty LNK i listy skoków. Nie każdy z tych artefaktów jest dowodem uruchomienia programu. |
+| EVTX (`evtx`) | Odczytuje zdarzenia z dzienników Windows. Wskazuje znane typy zdarzeń i rozróżnia zapisane zdarzenia aktywne od odzyskanych. |
+| `minidump` | Odczytuje metadane znalezionych zrzutów procesów MDMP, np. listę modułów; zwraca uwagę na możliwe zrzuty LSASS. Nie jest to pełna analiza pamięci RAM. |
+
+## Linux, dzienniki i dane aplikacji
+
+| Etap | Co robi |
+|---|---|
+| `authlog` | Wyodrębnia zdarzenia uwierzytelniania z logów tekstowych, m.in. SSH, sudo i su. |
+| `journal` | Odczytuje binarne dzienniki systemd, klasyfikując także rozpoznane zdarzenia uwierzytelniania. |
+| `syslog` | Odczytuje ogólne logi tekstowe, m.in. wpisy kernela, usług, zapory i crona. Nie zastępuje `authlog`. |
+| `logins` | Odczytuje `utmp`, `wtmp`, `btmp` i `lastlog` Linuksa, m.in. sesje, nieudane logowania i czas ostatniego logowania. |
+| `packages` | Odczytuje logi instalacji, aktualizacji i usuwania pakietów (m.in. dpkg, APT, Yum, DNF oraz log instalatora macOS). |
+| `shellhistory` | Odczytuje historię poleceń Bash i Zsh. Gdy oba detektory są włączone, łączy w jednym etapie także `cron`. Wpis w historii nie potwierdza powodzenia polecenia. |
+| `cron` | Odczytuje zaplanowane zadania systemu i użytkowników. Jest osobnym wierszem, gdy `shellhistory` jest wyłączony. |
+| `browsers` | Odczytuje historię odwiedzin i pobrań z obsługiwanych profili Safari, Chromium i Firefox. |
+| `webstorage` | Czyta Local Storage, Session Storage i IndexedDB przeglądarek Chromium oraz aplikacji Electron. Może ujawnić nadpisane wpisy zachowane w logach LevelDB. |
+| `mail` | Rozpoznaje i kataloguje magazyny poczty, np. PST, OST, OLM, mbox i katalogi pojedynczych wiadomości. Właściwy odczyt wiadomości następuje w podglądzie, na żądanie. |
+| `mysql` | Czyta obsługiwane logi i inne ślady MySQL/MariaDB, m.in. binlogi oraz zdarzenia serwera. Nie wykonuje zapisanych instrukcji SQL. |
+
+## Jak czytać postęp
+
+- **W toku · pula: do N procesów** to przydział dla etapu, nie pomiar zajętych
+  w danej chwili rdzeni. **Przejrzane wpisy**, **kandydaci** i **artefakty**
+  to trzy różne liczniki. Etap może robić postęp, nie zapisując nowego trafienia.
+- Etap może wypisać zero trafień, bo na woluminie nie ma odpowiednich struktur.
+  Nie jest to wynik „bezpieczny”. Zależne etapy nadal czekają na dane wejściowe,
+  a niezależne mogą nakładać się w granicach wspólnego budżetu CPU i RAM.
+- W skanie wstępnym niektóre etapy pojawiają się dwukrotnie: **Pliki nierozpoznane**
+  i **Rozpoznane pliki w tle**. To ten sam detektor na dwóch rozłącznych grupach
+  wejściowych, po klasyfikacji NSRL, nie dwukrotny skan tego samego pliku.
+- Czasy etapów i ich zapis: [Czas etapów skanu](SKAN.md#czas-etapów-skanu).

@@ -16,6 +16,7 @@
 | Powiązać logowania Windows i przejrzeć alerty | [Korelacja i plan detekcji](DETEKCJA.md) |
 | Otworzyć VDI, VMDK, VHD lub VHDX | [Dyski maszyn wirtualnych](SKAN.md#dyski-maszyn-wirtualnych) |
 | Dokończyć przerwany skan lub zacząć od nowa | [Wznawianie i Rescan](SKAN.md#wznawianie-skanu-dysku-i-pamięci) |
+| Sprawdzić, co robi `macho` lub inny wiersz w Postępie | [Etapy skanowania dysku](ETAPY-SKANU.md) |
 | Zapisać log po błędzie | [Diagnostyka GUI i CLI](SKAN.md#diagnostyka) |
 | Powiązać zdarzenia i przejrzeć pliki | [Analiza wyników](WYNIKI.md) |
 | Sprawdzić, co zmieniło się na dysku wokół alertu | [Oś czasu MACB w praktyce](MACB.md) |
