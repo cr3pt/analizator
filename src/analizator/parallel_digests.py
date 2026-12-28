@@ -11,6 +11,7 @@ from typing import Any
 
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.known import digests_from
+from analizator.scan_catalog import MAX_CATALOG
 from analizator.scan_resources import available_memory
 from analizator.worker.digest_batch import CONTROL_FILE, MAX_BATCH_BYTES, pack
 from analizator.worker.open_progress import OpenProgress, current_progress
@@ -19,7 +20,7 @@ MIN_VOLUME = 1 << 30
 MIN_LANE_MEMORY = 768 << 20
 BATCH_ENTRIES = 48
 BATCH_DATA = 8 << 20
-HOST_RESERVE = 32 << 20
+HOST_RESERVE = (32 << 20) + MAX_CATALOG
 LANE_RESERVE = 16 << 20
 STRUCTURAL_RESERVE = 64 << 20
 MAX_WARNINGS = 1000

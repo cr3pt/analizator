@@ -192,7 +192,7 @@ class MainWindow(QMainWindow):
         self.files.analysis_ready = self.finding_menus.files_ready
         self.files.pdf_archive = self.finding_menus._is_pdf_archive
         self.files.explain_files_requested.connect(self.finding_menus.files)
-        self.live_hits = LiveHitView(self.artifacts, self.ct.alerts, self.review_hit)
+        self.live_hits = LiveHitView(self.artifacts, self.ct.alerts, self.review_hit, file_types=self.ct.file_types)
         self.review_windows: dict[tuple[Path, str], LiveReviewDialog] = {}
         self.documents = Documents(self)
         self.mail = MailTab(self)  # tab shown only when mail stores are found (T-055c)
@@ -646,6 +646,11 @@ class MainWindow(QMainWindow):
             self.artifacts.set_rows([])
             self._error(str(exc))
         self.ct.alerts.refresh(self.artifacts.all_rows)
+        self.ct.file_types.refresh(self.artifacts.all_rows)
+        title = tr("File type discrepancies")
+        if count := len(self.ct.file_types.all_rows):
+            title += f" ({count})"
+        self.tabs.setTabText(self.tabs.indexOf(self.ct.file_types), title)
         self.vm_history.refresh(self.case.dir if self.case else None, self.tz)
         index = self.tabs.indexOf(self.ct.alerts)
         count = len(self.ct.alerts.all_rows)

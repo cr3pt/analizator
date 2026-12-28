@@ -21,7 +21,7 @@ from analizator.gui.case_panel import label
 from analizator.gui.casedata import matches
 from analizator.gui.finding_filters import FindingFilters
 from analizator.gui.finding_header import FindingHeader
-from analizator.gui.finding_scope import MARKS, FindingScope, alert_eligible
+from analizator.gui.finding_scope import MARKS, FindingScope, alert_eligible, file_type_eligible
 from analizator.gui.i18n import tr
 from analizator.gui.incident import severity_sort_key
 from analizator.gui.tables import FilterTable, RowsModel
@@ -100,10 +100,10 @@ def _header_filter_menu(header: QHeaderView, column: int, filters: FindingFilter
 
 
 class LiveFilter(QSortFilterProxyModel):
-    def __init__(self, source: RowsModel, only_alerts: bool, parent: QWidget) -> None:
+    def __init__(self, source: RowsModel, eligible: Callable[[dict[str, Any]], bool] | None, parent: QWidget) -> None:
         super().__init__(parent)
         self.source = source
-        self.only_alerts = only_alerts
+        self.eligible = eligible
         self.scope = FindingScope()
         self.text = ""
         self.search_columns = self.scope.text_columns((*COLUMNS, "module", "detail", "review"))
@@ -112,7 +112,7 @@ class LiveFilter(QSortFilterProxyModel):
 
     def filterAcceptsRow(self, source_row: int, parent: QModelIndex) -> bool:  # noqa: N802
         row = self.source.rows[source_row]
-        return ((not self.only_alerts or alert_eligible(row)) and self.scope.accepts(row)
+        return ((self.eligible is None or self.eligible(row)) and self.scope.accepts(row)
                 and (not self.text or matches(row, self.text, self.search_columns)))
 
     def headerData(self, section: int, orientation: Qt.Orientation,  # noqa: N802
@@ -153,7 +153,8 @@ class LiveFilter(QSortFilterProxyModel):
 
 
 class LiveHitView:
-    def __init__(self, artifacts: FilterTable, alerts: FilterTable, open_hit: Callable[[dict[str, Any]], None]) -> None:
+    def __init__(self, artifacts: FilterTable, alerts: FilterTable, open_hit: Callable[[dict[str, Any]], None],
+                 *, file_types: FilterTable | None = None) -> None:
         self.open_hit = open_hit
         headers = ("Severity", "Kind", "Path", "Detail")
         self.model = RowsModel([*zip(COLUMNS, map(tr, headers), strict=True), ("review", tr("Review marks"))])
@@ -164,9 +165,12 @@ class LiveHitView:
         self.timer.setInterval(80)
         self.timer.timeout.connect(self.flush)
         self.filters: list[FindingFilters] = []
-        self.panels = [self._pane(artifacts, False), self._pane(alerts, True)]
+        self.eligibility: list[Callable[[dict[str, Any]], bool] | None] = []
+        self.panels = [self._pane(artifacts), self._pane(alerts, alert_eligible)]
+        if file_types is not None:
+            self.panels.append(self._pane(file_types, file_type_eligible))
 
-    def _pane(self, host: FilterTable, only_alerts: bool) -> QWidget:
+    def _pane(self, host: FilterTable, eligible: Callable[[dict[str, Any]], bool] | None = None) -> QWidget:
         panel = QWidget(host)
         box = QVBoxLayout(panel)
         box.setContentsMargins(0, 0, 0, 0)
@@ -180,7 +184,7 @@ class LiveHitView:
         view = QTableView(panel)
         header = FindingHeader(view, _HEADER_FILTERS.__contains__)
         view.setHorizontalHeader(header)
-        model = LiveFilter(self.model, only_alerts, view)
+        model = LiveFilter(self.model, eligible, view)
         view.setModel(model)
 
         def open_hit(index: QModelIndex) -> None:
@@ -203,20 +207,20 @@ class LiveHitView:
 
         def update_count(*_args: object) -> None:
             count = model.rowCount()
-            visible = self.model.rowCount() if not only_alerts else eligible_count
+            visible = self.model.rowCount() if eligible is None else eligible_count
             heading.setText(tr("Live findings: {} of {} (preview; saved results below)").format(count, visible))
 
         eligible_count = 0
 
         def added(_parent: QModelIndex, first: int, last: int) -> None:
             nonlocal eligible_count
-            if only_alerts:
-                eligible_count += sum(alert_eligible(self.model.rows[i]) for i in range(first, last + 1))
+            if eligible is not None:
+                eligible_count += sum(eligible(self.model.rows[i]) for i in range(first, last + 1))
             update_count()
 
         def reset() -> None:
             nonlocal eligible_count
-            eligible_count = (sum(map(alert_eligible, self.model.rows)) if only_alerts else 0)
+            eligible_count = sum(map(eligible, self.model.rows)) if eligible is not None else 0
             update_count()
 
         self.model.rowsInserted.connect(added)
@@ -238,8 +242,9 @@ class LiveHitView:
         box.addWidget(view)
         host.box.insertWidget(0, panel, 1)
         host.box.setStretchFactor(host.view, 1)
-        bar = FindingFilters(host, only_alerts, model.update_scope)
+        bar = FindingFilters(host, eligible is alert_eligible, model.update_scope)
         self.filters.append(bar)
+        self.eligibility.append(eligible)
         header.sectionClicked.connect(model.toggle_sort)
         header.filter_clicked.connect(lambda column: _header_filter_menu(header, column, bar))
         panel.hide()
@@ -289,6 +294,6 @@ class LiveHitView:
     def flush(self) -> None:
         if self.pending:
             self.model.append_rows(self.pending)
-            self.filters[0].append_live(self.pending)
-            self.filters[1].append_live(row for row in self.pending if alert_eligible(row))
+            for bar, eligible in zip(self.filters, self.eligibility, strict=True):
+                bar.append_live(self.pending if eligible is None else filter(eligible, self.pending))
             self.pending.clear()

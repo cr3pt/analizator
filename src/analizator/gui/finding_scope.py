@@ -44,3 +44,10 @@ class FindingScope:
 
 def alert_eligible(row: dict[str, Any]) -> bool:
     return level(row) in LEVELS[:3]
+
+
+FILE_TYPE_KINDS = frozenset({"extension_mismatch", "disguised_executable_name"})
+
+
+def file_type_eligible(row: dict[str, Any]) -> bool:
+    return row.get("module") == "detect.signature" and row.get("kind") in FILE_TYPE_KINDS

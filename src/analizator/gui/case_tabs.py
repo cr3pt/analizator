@@ -18,6 +18,7 @@ from analizator.gui.casedata import evtx_scan_origin, load_timeline, registered_
 from analizator.gui.dashboard import Dashboard
 from analizator.gui.datefilter_bar import DateFilterBar
 from analizator.gui.dialogs import ask_text, message, pick_save
+from analizator.gui.file_type_findings import FileTypeFindings
 from analizator.gui.files_view import ERRORS
 from analizator.gui.filtered_export import save_table
 from analizator.gui.i18n import tr
@@ -50,6 +51,8 @@ class CaseTabs:
                                "source_time", "source_time_utc", "source_zone_status"))
         self.alerts = Alerts()
         self.alerts.opener = lambda row, _key: self.win.open_row(self.alerts, row, "detail", preview=False)
+        self.file_types = FileTypeFindings()
+        self.file_types.opener = lambda row, _key: self.win.open_row(self.file_types, row, "detail", preview=False)
         self.dashboard = Dashboard()
         self.dashboard.locate.connect(self.locate_event)
         self.logons = Logons(win)
@@ -95,6 +98,7 @@ class CaseTabs:
         tabs.tabBar().setExpanding(False)
         sections = (
             (self.alerts, "ALERTS", "Review individual findings that need attention"),
+            (self.file_types, "File type discrepancies", "Review files with content or names that contradict their extensions"),
             (self.timeline, "Timeline", "Sort evidence and artifacts by recorded time"),
             (self.annotations, "Notes && tags", "Review notes, tags and bookmarks in this case"),
             (self.dashboard, "Incident overview", "See findings by severity, category and source"),
@@ -261,7 +265,7 @@ class CaseTabs:
         if current is self.relations:
             item = self.relations.members.selected()
             return ("artifact", str(item["id"])) if item else None
-        if current is self.dashboard or current is self.alerts:
+        if current in (self.dashboard, self.alerts, self.file_types):
             item = current.selected()
             return ("artifact", str(item["id"])) if item else None
         if current is self.timeline or current is self.win.artifacts:

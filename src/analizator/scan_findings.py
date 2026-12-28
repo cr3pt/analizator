@@ -22,6 +22,9 @@ def finding_key(module: str, kind: str, path: str, stamp: int | None, data: dict
     elif (module, kind) == ("detect.clamav", "clamav_match"):
         if not isinstance(data.get("signature"), str) or not data["signature"]:
             return None
+    elif (module, kind) == ("windows.minidump", "minidump"):
+        # A minidump parser emits one record for an allocated file in the scope.
+        pass
     elif (module, kind) == ("windows.evtx", "evtx_event"):
         if (type(data.get("record_offset")) is not int or data["record_offset"] < 0
                 or type(data.get("source_inode")) is not int):
@@ -29,7 +32,11 @@ def finding_key(module: str, kind: str, path: str, stamp: int | None, data: dict
     else:
         # Without a known stable location/identity, two equal rows can be separate evidence.
         return None
-    payload = (module, kind, path, stamp, {k: v for k, v in data.items() if k not in _COORDINATOR}, attack)
+    omitted = _COORDINATOR
+    if module == "windows.evtx" and data.get("discovery") in ("deep_signature", "standard_header"):
+        # The same immutable record may be discovered by a different pass.
+        omitted += ("discovery",)
+    payload = (module, kind, path, stamp, {k: v for k, v in data.items() if k not in omitted}, attack)
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).digest()
 
 
@@ -42,14 +49,16 @@ def prepare(db: sqlite3.Connection, scope: str) -> None:
                    "AFTER DELETE ON artifacts BEGIN DELETE FROM scan_finding_scopes; END")
         # A previous release may already have published attributed findings for this source.
         # Do not change their IDs, deduplicate history, or guess provenance for older rows.
-        if not db.execute("INSERT OR IGNORE INTO scan_finding_scopes VALUES (?)", (scope,)).rowcount:
+        versioned = f"v2:{scope}"
+        if not db.execute("INSERT OR IGNORE INTO scan_finding_scopes VALUES (?)", (versioned,)).rowcount:
             return
+        db.execute("DELETE FROM scan_finding_scopes WHERE scope=?", (scope,))
         db.execute("DELETE FROM scan_finding_keys WHERE scope=?", (scope,))
 
         def existing():
             for module, kind, path, stamp, data, attack in db.execute(
                 "SELECT module,kind,source_path,timestamp_ns,data,attack FROM artifacts "
-                "WHERE module IN ('detect.signature','detect.yara','detect.clamav','windows.evtx') "
+                "WHERE module IN ('detect.signature','detect.yara','detect.clamav','windows.evtx','windows.minidump') "
                 "AND CASE WHEN json_valid(data) THEN json_extract(data, '$.scan_source') END = ?", (scope,)
             ):
                 try:

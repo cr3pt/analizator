@@ -27,7 +27,7 @@ class ReviewableHit(Artifact):
 _DETAIL_KEYS = ("title", "rule", "signature", "event_id", "record_id", "channel", "computer",
                 "description", "target", "target_path", "local_base_path", "relative_path", "working_dir",
                 "target_created_ns", "target_modified_ns", "target_accessed_ns", "target_size_low32",
-                "network_share", "extension", "detected",
+                "network_share", "extension", "detected", "looks_like",
                 "arguments", "reason", "usn", "file_reference", "parent_reference", "flags",
                 "size", "sha256", "mtime_ns", "btime_ns", "offset", "label")
 

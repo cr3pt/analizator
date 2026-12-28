@@ -34,7 +34,7 @@ class FindingMenus:
         self._scopes: set[Scope] = set()
         self._indexed_rows: list[dict[str, Any]] | None = None
         self._recognized_archives: dict[str, list[dict[str, Any]]] = {}
-        for table in (win.artifacts, win.ct.alerts):
+        for table in (win.artifacts, win.ct.alerts, win.ct.file_types):
             table.view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
             table.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             table.view.customContextMenuRequested.connect(partial(self.menu, table))
@@ -72,6 +72,12 @@ class FindingMenus:
     def _is_pdf_archive(self, path: str) -> bool:
         if path.casefold().endswith((".zip", ".tar")):
             return True
+        return self._recognized_archive(path, ("zip", "tar"))
+
+    def _is_documents_archive(self, path: str) -> bool:
+        return named_archive(path) or self._recognized_archive(path, ("zip", "tar", "gzip", "7z", "rar", "arj"))
+
+    def _recognized_archive(self, path: str, formats: tuple[str, ...]) -> bool:
         rows = self.win.artifacts.all_rows
         if rows is not self._indexed_rows:
             self._indexed_rows = rows
@@ -80,7 +86,8 @@ class FindingMenus:
                 if row.get("_archive_signature"):
                     self._recognized_archives.setdefault(row["_source_path"], []).append(row)
         target = self.win._vm_open_target()
-        return target is not None and any(self._result_scope(row) == self.scope(target)
+        return target is not None and any(row["_archive_signature"] in formats
+                                          and self._result_scope(row) == self.scope(target)
                                           for row in self._recognized_archives.get(path, ()))
 
     def _result_scope(self, row: dict[str, Any]) -> Scope | None:
@@ -165,7 +172,7 @@ class FindingMenus:
                     hash_list(self.win, selected=(target, path, entry.kind == "dir"))
             elif action == "pdf" and self._is_pdf_archive(path):
                 self.win.inspect_image_archive(path)
-            elif action == "documents" and named_archive(path):
+            elif action == "documents" and self._is_documents_archive(path):
                 self.win.inspect_image_archive_documents(path)
             elif action == "vm":
                 self.win.inspect_image_vm(path)
@@ -197,7 +204,7 @@ class FindingMenus:
         callbacks = {name: partial(self._file_action, clicked_row, name) if can_open else None
                      for name in ("export", "hashes", "sha256", "pdf", "documents", "vm")}
         source_actions.file_actions(menu, path, ordinary=True, ready=can_open, **callbacks,
-                                    pdf_archive=self._is_pdf_archive(path),
+                                    pdf_archive=self._is_pdf_archive(path), documents_archive=self._is_documents_archive(path),
                                     reason="Open the verified source and finish a full scan.")
         source_actions.add(menu, "Explain alerts" if len(rows) > 1 else "Explain alert",
                            partial(self._explain, self.win.case, rows),

@@ -157,6 +157,15 @@ def test_pdf_menu_supports_verified_zip_disguised_with_another_extension(qtbot, 
     win.artifacts.set_rows(win.case.artifacts())
     assert win.finding_menus._is_pdf_archive("/renamed.rar")
     assert not win.finding_menus._is_pdf_archive("/wrong.bin")
+    with closing(Case(str(folder), "test", False)) as case:
+        case.db.add_artifact(Artifact("detect.signature", "extension_mismatch", "/renamed.jpg", data={
+            "detected": "rar", "category": "archive", "scan_origin": {"evidence_id": 1, "partition": 2,
+                "volume": 0, "snapshot": None, "shadow": None, "path_key": path_key(image)}
+        }))
+    win.artifacts.set_rows(win.case.artifacts())
+    assert win.finding_menus._is_documents_archive("/renamed.jpg")
+    assert not win.finding_menus._is_pdf_archive("/renamed.jpg")
+    assert not win.finding_menus._is_documents_archive("/wrong.bin")
 
 
 def test_custom_vm_menu_requires_completed_scope_and_one_file(qtbot, monkeypatch, tmp_path):

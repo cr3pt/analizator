@@ -73,6 +73,7 @@ class Checklist:
         self._states: dict[str, str] = {}
         self._times = StageTimes()
         self._lanes: dict[int, tuple[str, ...]] = {}
+        self._lane_routes: dict[int, tuple[str, ...]] = {}
         self._lane_slots: dict[int, int] = {}
         self._lane_stage: dict[int, str] = {}
         self._active_slots: dict[str, int] = {}
@@ -97,6 +98,7 @@ class Checklist:
             self._times.plan(self._states)
             self._lanes.clear()
             self._lane_slots.clear()
+            self._lane_routes.clear()
             self._lane_stage.clear()
             self._active_slots.clear()
             self._walked.clear()
@@ -153,7 +155,11 @@ class Checklist:
                         self._last_work = now
                     self._counters[lane] = sample
             if event is not None and event["phase"] == "plan":
+                from analizator.scan_priority import valid_header_routes
+
                 self._lanes[lane] = tuple(event["steps"])
+                routes = event.get("header_routes")
+                self._lane_routes[lane] = tuple(routes) if valid_header_routes(routes) else ()
                 self._lane_stage.pop(lane, None)
                 slots = event.get("process_slots", 1)
                 self._lane_slots[lane] = slots if _valid_slots(slots) else 1
@@ -163,6 +169,9 @@ class Checklist:
                 if 0 <= step < len(steps):
                     self._lane_stage[lane] = steps[step]
                     self._mark(steps[step], "active", self._lane_slots.get(lane))
+                    if steps[step] == "signatures":
+                        for route in self._lane_routes.get(lane, ()):
+                            self._mark(route, "active")  # not another process pool
             elif worker_only and update.get("phase") == "complete" and type(update.get("name")) is str:
                 if update["name"] in self._lanes.get(lane, ()):
                     self._mark(update["name"], "processed")

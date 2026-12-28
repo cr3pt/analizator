@@ -20,8 +20,6 @@ def command(args) -> int:
             or "\0" in path or len(path) > 4096 or any(p in (".", "..") for p in path.split("/"))):
         raise ValueError("VM analysis requires an exact file path and sandboxed evidence reading")
     documents = getattr(args, "archive_documents", False)
-    if documents and not archive_scope.named_archive(path):
-        raise ValueError("select a TAR, GZ, ZIP, 7z, RAR or ARJ archive")
     expected = args.expect_sha256
     if expected is not None and not protocol.DIGEST.fullmatch(expected):
         raise ValueError("invalid expected sample SHA-256")

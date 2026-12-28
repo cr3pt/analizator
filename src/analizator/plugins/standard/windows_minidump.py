@@ -14,11 +14,11 @@ MODULE = "windows.minidump"
 SHOWN_MODULES = 64
 
 
-def minidump_artifact(fs: FileSystem, e: FileEntry) -> Artifact:
+def minidump_artifact(fs: FileSystem, e: FileEntry, *, header: bytes = b"") -> Artifact:
     def read(offset: int, n: int) -> bytes:
         if offset < 0 or offset + n > e.size:
             raise DumpFormatError(f"minidump ends before {offset + n:#x}")
-        data = fs.read(e.path, offset, n)
+        data = header[:n] if offset == 0 and n <= len(header) else fs.read(e.path, offset, n)
         if len(data) != n:
             raise DumpFormatError(f"short read at {offset:#x}")
         return data
@@ -33,13 +33,22 @@ def minidump_artifact(fs: FileSystem, e: FileEntry) -> Artifact:
                     ("T1003.001",) if lsass else ())
 
 
+def classify(fs: FileSystem, e: FileEntry, header: bytes, errors: list[str]) -> Iterator[Artifact]:
+    if len(header) >= 4 and header.startswith(MAGIC):
+        try:
+            yield minidump_artifact(fs, e, header=header)
+        except (OSError, DumpFormatError, ValueError, struct.error) as exc:
+            errors.append(f"{e.path}: minidump: {exc}")
+
+
 def scan_minidump(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
+    read_header = getattr(fs, "read_header", None)
     for e in entries:
         if e.kind != "file" or not e.allocated or e.size < 32:
             continue
         try:
-            if fs.read(e.path, 0, 4) != MAGIC:
-                continue
-            yield minidump_artifact(fs, e)
-        except (OSError, DumpFormatError, ValueError, struct.error) as exc:
+            head = read_header(e, 32) if read_header else fs.read(e.path, 0, 32)
+        except (OSError, ValueError, struct.error) as exc:
             errors.append(f"{e.path}: minidump: {exc}")
+            continue
+        yield from classify(fs, e, head, errors)

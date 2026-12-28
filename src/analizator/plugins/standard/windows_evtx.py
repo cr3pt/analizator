@@ -42,10 +42,11 @@ def scan_evtx(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -
 
 
 def scan_evtx_file(fs: FileSystem, entry: FileEntry, errors: list[str], *,
-                   discovered: bool = False) -> Iterator[Artifact]:
+                   discovered: bool = False, header: bytes = b"",
+                   discovery: str = "deep_signature") -> Iterator[Artifact]:
     """Read an EVTX entry already selected by extension or by a separate signature probe."""
     def read(off: int, n: int) -> bytes:
-        return bytes(fs.read(entry.path, off, n))
+        return header[:n] if off == 0 and n <= len(header) else bytes(fs.read(entry.path, off, n))
 
     try:
         if discovered:
@@ -64,7 +65,7 @@ def scan_evtx_file(fs: FileSystem, entry: FileEntry, errors: list[str], *,
                 break
             attack, sev = NOTABLE.get((str(ev["channel"]).lower(), ev["event_id"] or -1), ((), "info"))
             ts = ev.pop("time_ns")
-            provenance = {"discovery": "deep_signature"} if discovered else {}
+            provenance = {"discovery": discovery} if discovered else {}
             yield Artifact(MODULE, KIND, entry.path, ts,
                            {**ev, "severity": sev, "source_inode": entry.inode, **provenance}, attack)
     except (OSError, ValueError, RuntimeError) as exc:

@@ -39,7 +39,7 @@ MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
-         "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed",
+         "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed", "scan_catalog", "scan_header_routes",
          "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume", "archive_pdf", "file_identity", "scan_layout"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
@@ -100,6 +100,17 @@ def validate(params: Any) -> dict[str, Any]:
                 or type(p["detectors"]) is not list or not valid_file_resume(mark)
                 or mark["name"] not in scan_steps(p["detectors"], p.get("priority_phase"))[:1]):
             raise TaskParamsError("invalid file detector checkpoint")
+    if "scan_header_routes" in p:
+        from analizator.scan_priority import valid_header_routes
+
+        if (not valid_header_routes(p["scan_header_routes"]) or not p.get("scan_feed")
+                or p["detectors"] != ["signatures"]):
+            raise TaskParamsError("header routes require the isolated signatures file feed")
+    if "scan_catalog" in p and (p["scan_catalog"] is not True or p["op"] != "scan"
+                                or p.get("scan_feed") or p.get("index_bytes") != 0
+                                or type(p["detectors"]) is not list or len(p["detectors"]) != 1
+                                or p["detectors"][0] == "tcc"):
+        raise TaskParamsError("scan_catalog requires a single scan stage without another input source")
     if "scan_feed" in p:
         from analizator.scan_priority import FEED_ENGINES
 
@@ -593,6 +604,11 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
 
             arts = scan_artifacts(fs, p, errors, tracker=tracker,
                                   feed_entries=lambda done: feed(ch, None, done), **options)
+        elif p.get("scan_catalog"):
+            from analizator.worker.digest_batch import feed
+
+            arts = scan_artifacts(fs, p, errors, tracker=tracker,
+                                  catalog_entries=lambda: feed(ch, None, catalog=True), **options)
         elif p["op"] == "scan":
             arts = scan_artifacts(fs, p, errors, tracker=tracker, **options)
         else:

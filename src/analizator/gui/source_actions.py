@@ -22,6 +22,7 @@ def file_actions(menu: QMenu, path: str, *, ordinary: bool, ready: bool,
                  export: Callable[[], object] | None, hashes: Callable[[], object] | None,
                  sha256: Callable[[], object] | None, pdf: Callable[[], object] | None,
                  documents: Callable[[], object] | None, vm: Callable[[], object] | None, pdf_archive: bool,
+                 documents_archive: bool = False,
                  reason: str = "Available after a successful full scan.") -> None:
     add(menu, "Export...", export, ready=ready, reason=reason)
     add(menu, "Hash list...", hashes, ready=ready, reason=reason)
@@ -29,6 +30,6 @@ def file_actions(menu: QMenu, path: str, *, ordinary: bool, ready: bool,
         add(menu, "Copy SHA-256", sha256, ready=ready, reason=reason)
         if pdf_archive:
             add(menu, "Inspect PDFs in this archive…", pdf, ready=ready, reason=reason)
-        if named_archive(path):
+        if documents_archive or named_archive(path):
             add(menu, "Inspect documents in this archive in VM…", documents, ready=ready, reason=reason)
         add(menu, "Analyze file in VM…", vm, ready=ready, reason=reason)
