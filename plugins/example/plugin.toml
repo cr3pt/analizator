@@ -1,0 +1,17 @@
+# Przykładowy format opisu. Analizator obecnie nie czyta tego pliku.
+schema = 1
+example_only = true
+enabled = false
+
+# Jeden etap i jedno źródło, niezależnie od liczby obsługiwanych systemów.
+id = "example_log"
+module = "example.log"
+name = "Przykładowy detektor logu"
+description = "Rozpoznaje fikcyjny plik ćwiczeniowy i zwraca jego metadane."
+
+# Temat w ustawieniach skanu oraz lista zgodnych platform.
+group = "apps"
+platforms = ["windows", "linux", "macos"]
+
+# Funkcja w tym katalogu. Zobacz sygnaturę i limity w detector.py.
+entrypoint = "detector:scan"
