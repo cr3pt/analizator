@@ -142,7 +142,7 @@ class ScanEta:
         if not self.steps:
             return f"counting files: {self.counted}"
         i = min(max(self.cur, 0), len(self.steps) - 1)
-        if not self.estimate:
+        if not self.estimate or not self.files:
             return f"{self.steps[i]} · {self.cur_files} entries"
         left = self.remaining() or 0.0
         done = self.clock() - self.start

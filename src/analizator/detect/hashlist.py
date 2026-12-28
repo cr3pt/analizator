@@ -37,6 +37,18 @@ CREATE TABLE IF NOT EXISTS entries (
 """
 
 
+# Fixed three indexed probes in one statement. The ordinal preserves the
+# previous algorithm order, even when a caller supplies duplicate digests.
+_LOOKUP_DIGESTS = """
+WITH requested(ord, hash) AS (VALUES (0, ?), (1, ?), (2, ?))
+SELECT r.hash, e.list, l.disposition, e.label
+FROM requested r
+CROSS JOIN entries e ON e.hash = r.hash
+CROSS JOIN lists l ON l.name = e.list
+ORDER BY r.ord, e.list
+"""
+
+
 @dataclass(frozen=True, slots=True)
 class Match:
     list: str
@@ -206,7 +218,11 @@ them into the query is inert.
             yield Match(n, d, algo, lb)
 
     def lookup_digests(self, d: Digests) -> list[Match]:
-        return [m for h in (d.sha256, d.sha1, d.md5) for m in self.lookup(h)]
+        hashes = tuple(normalize(h) for h in (d.sha256, d.sha1, d.md5))
+        if not any(hashes):
+            return []
+        return [Match(n, disposition, _ALGO_BY_LEN[len(h) * 2], label)
+                for h, n, disposition, label in self._db.execute(_LOOKUP_DIGESTS, hashes)]
 
 
 _RANK = {"bad": 0, "info": 1, "good": 2}

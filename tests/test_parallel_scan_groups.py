@@ -3,15 +3,24 @@ from threading import Barrier
 import pytest
 
 from analizator.contracts.types import Artifact
-from analizator.parallel_scan_groups import divide, run
+from analizator.parallel_scan_groups import detector_units, run
 from analizator.worker.tasks.fs_scan import scan_steps
 
 
 def test_parallel_groups_keep_checkpoint_order_and_shell_pair():
     detectors = ["yara", "evtx", "system", "cron", "signatures", "shellhistory", "mft", "trash"]
-    lanes = divide(detectors, 3)
+    lanes = detector_units(detectors)
     assert [step for lane in lanes for step in scan_steps(lane)] == scan_steps(detectors)
     assert any("shellhistory" in lane and "cron" in lane for lane in lanes)
+
+
+def test_ntfs_units_do_not_duplicate_the_path_map_or_move_stages():
+    dets = ["signatures", "usnjrnl", "logfile", "mft", "recyclebin", "pagefile", "ntfsindex", "evtx"]
+    units = detector_units(dets)
+    assert units == [["signatures"], ["mft", "usnjrnl", "logfile"], ["recyclebin"], ["pagefile"],
+                     ["ntfsindex"], ["evtx"]]
+    assert [step for unit in units for step in scan_steps(unit)] == scan_steps(dets)
+    assert detector_units(["usnjrnl", "logfile", "ntfsindex"]) == [["usnjrnl", "logfile", "ntfsindex"]]
 
 
 def test_group_producer_starts_without_separate_count():

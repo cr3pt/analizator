@@ -282,7 +282,8 @@ def test_mixed_signatures_and_structural_lane_overlap_and_publish_in_order(monke
     assert sorted(previews) == ["/a", "/b"]
 
 
-def test_cli_runs_signatures_before_releasing_slots_to_tail(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("defer", [False, True])
+def test_cli_keeps_tail_stage_order_and_uses_same_scheduler_when_it_fits(tmp_path, monkeypatch, capsys, defer):
     from contextlib import nullcontext
 
     from analizator.contracts.types import Partition
@@ -294,17 +295,24 @@ def test_cli_runs_signatures_before_releasing_slots_to_tail(tmp_path, monkeypatc
     seen = []
 
     def scan_first(_fs, groups, config, sink, begin, on_result, yara, clam, priority, **options):
-        assert groups == [["mft"], ["logfile"]]
-        assert not yara and not clam and priority is None and not options
+        assert groups == [["mft", "logfile"]]
+        assert not clam and priority is None
+        assert bool(yara) == defer and ("deferred" in options) == defer
         assert {k: v.workers for k, v in config.items()} == {"signatures": 14, "groups": 1}
         for name in ("signatures", "mft", "logfile"):
             begin()({"phase": "complete", "name": name, "warnings": []})
             seen.append(name)
+        if defer:
+            plan = options["deferred"]["yara"]
+            assert plan.workers <= sum(stage.workers for stage in config.values())
+            scan_yara(_fs, "yara", plan, sink, yara, None, begin(), priority)
 
     def scan_yara(_fs, detector, config, sink, rules, clam, progress, priority, **_):
         from analizator.detect.yara_scan import Coverage
 
-        assert detector == "yara" and config.workers == 17 and rules and not clam
+        assert detector == "yara" and rules and not clam
+        if not defer:
+            assert config.workers == 17
         assert seen == ["signatures", "mft", "logfile"]
         progress({"phase": "complete", "name": "yara", "warnings": [], "yara_coverage": Coverage().summary()})
         seen.append("yara")
@@ -313,13 +321,15 @@ def test_cli_runs_signatures_before_releasing_slots_to_tail(tmp_path, monkeypatc
     def mixed_plan(_, n, engines):
         # Expose just one available structural lane in the first wave.
         return ({"signatures": parallel_digests.Plan(14, 1 << 30), "groups": parallel_digests.Plan(1, 1 << 30)}
-                if n == 2 and engines == ["signatures"] else {})
+                if n == 1 and engines == ["signatures"] else {})
 
     monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((None, fs, part)))
     monkeypatch.setattr(commands_fs, "_yara", lambda _: (b"rules", "a" * 64, 1, "test"))
     monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [
         ("detect.signature", "signatures"), ("windows.mft", "mft"), ("windows.logfile", "logfile"),
     ])
+    if not defer:
+        monkeypatch.setattr(WorkerFs, "deferred_tail_plans", lambda *_: {})
     monkeypatch.setattr(WorkerFs, "scan_mixed", scan_first)
     monkeypatch.setattr(WorkerFs, "scan_parallel", scan_yara)
     monkeypatch.setattr(WorkerFs, "mixed_plan", mixed_plan)
@@ -328,7 +338,8 @@ def test_cli_runs_signatures_before_releasing_slots_to_tail(tmp_path, monkeypatc
     assert main(["scan", str(image), "--case", str(tmp_path / "case.noindex"), "--yara", "test", "--progress"]) == 0
     assert seen == ["signatures", "mft", "logfile", "yara"]
     err = capsys.readouterr().err
-    assert err.index("SIGNATURES: priority scan with 14 workers") < err.index("YARA: scanning with 17 workers")
+    assert "SIGNATURES: priority scan with 14 workers" in err
+    assert ("YARA: scanning with 17 workers" in err) != defer
 
 
 @pytest.mark.parametrize(("cpus", "signature_slots", "other_slots"), [(6, 4, 1), (12, 9, 2), (18, 14, 3), (33, 26, 6)])
@@ -469,3 +480,43 @@ def test_sparse_walk_counts_examined_paths_without_starting_parser_workers():
                                         stream_results=True, discovery=lambda: (visited, 0)) == []
     assert reports[-1] == {"phase": "discovery", "name": "evtx", "walked": 250000,
                            "candidates": 0, "enumerating": False}
+
+
+
+def test_tail_pool_reuses_slots_while_structural_stage_is_still_running(monkeypatch):
+    from threading import Event
+
+    from analizator.contracts.types import Partition
+
+    fs = WorkerFs(None, Partition(0, 0, 15 << 30, "none", ""))
+    structural_started, yara_started = Event(), Event()
+    published = []
+    pd = parallel_digests
+    first = {"signatures": pd.Plan(3, 1 << 30), "groups": pd.Plan(1, 1 << 30)}
+
+    def pool(_fs, name, plan, sink, rules, clam, progress, priority, **options):
+        if name == "signatures":
+            assert plan.workers == 3 and not rules
+            assert structural_started.wait(3)
+        else:
+            assert name == "yara" and plan.workers == 3 and rules == b"rules"
+            assert structural_started.is_set()
+            yara_started.set()
+        progress({"phase": "complete", "name": name, "warnings": []})
+        return []
+
+    def structural(_fs, names, sink, *, on_progress, read_lock, **options):
+        assert names == ["pagefile"]
+        structural_started.set()
+        assert yara_started.wait(3)
+        on_progress({"phase": "complete", "name": "pagefile", "warnings": []})
+        return []
+
+    monkeypatch.setattr(WorkerFs, "scan_parallel", pool)
+    monkeypatch.setattr(WorkerFs, "scan", structural)
+    assert fs.deferred_tail_plans(first, ["clamav", "yara"]) == {}  # preserve next-stage priority
+    deferred = fs.deferred_tail_plans(first, ["yara"])
+    fs.scan_mixed([["pagefile"]], first, lambda _: None,
+                  lambda: lambda msg: published.append(msg["name"]), lambda _: None,
+                  b"rules", None, None, deferred=deferred)
+    assert published == ["signatures", "pagefile", "yara"]

@@ -485,7 +485,9 @@ class WorkerFs:
         if file_resume is not None:
             params["file_resume"] = file_resume
         wrap = None
-        if (read_lock is not None or streaming) and cursor is None:
+        if cursor is None:
+            # First useful detector may populate the metadata index. Don't
+            # delay the scan just to estimate the number of files.
             params["scan_no_precount"] = True
         if read_lock is not None:
             def wrap(source: Any) -> Any:
@@ -544,6 +546,30 @@ class WorkerFs:
                             self._limits.memory_bytes, CLAMAV_MEMORY, structural, tuple(engines))
         except (ImportError, OSError):
             return {}
+
+    @staticmethod
+    def _scan_cost(name: str, plan: Plan) -> tuple[int, int]:
+        from analizator.parallel_digests import LANE_RESERVE, STRUCTURAL_RESERVE
+
+        reserve = LANE_RESERVE + {"groups": STRUCTURAL_RESERVE, "clamav": 1 << 30}.get(name, 0)
+        return plan.workers, plan.workers * (plan.lane_bytes + reserve)
+
+    def deferred_tail_plans(self, current: dict[str, Plan], tail: list[str]) -> dict[str, Plan]:
+        """Only queue the prefix of the tail that can fit in the already reserved budget."""
+        from analizator.parallel_digests import MIN_LANE_MEMORY, Plan
+
+        limits = [self._scan_cost(name, config) for name, config in current.items()]
+        slots, ram = sum(x for x, _ in limits), sum(y for _, y in limits)
+        queued: dict[str, Plan] = {}
+        for name in tail:
+            lane = CLAMAV_MEMORY if name == "clamav" else max(
+                MIN_LANE_MEMORY, min(self._limits.memory_bytes, current["signatures"].lane_bytes))
+            _, per_slot = self._scan_cost(name, Plan(1, lane))
+            count = min(slots, ram // per_slot)
+            if count < 2:
+                break  # leave this and later stages to their independent planning
+            queued[name] = Plan(count, lane)
+        return queued
 
     def detector_plan(self, detector: str) -> Plan | None:
         from analizator.scan_priority import SHARDABLE, SPARSE_SHARDS
@@ -618,9 +644,9 @@ class WorkerFs:
                    yara_rules: bytes | None, clamav: dict[str, Any] | None, priority: tuple[str, bytes] | None, *,
                    observe: Callable[[int, dict[str, Any]], None] | None = None,
                     preview: Callable[[Artifact], Artifact | None] | None = None,
-                   file_resume: dict[str, Any] | None = None) -> None:
-        from analizator.parallel_digests import LANE_RESERVE, STRUCTURAL_RESERVE
-        from analizator.parallel_scan_groups import run
+                   file_resume: dict[str, Any] | None = None,
+                   deferred: dict[str, Plan] | None = None) -> None:
+        from analizator.parallel_scan_groups import ElasticGroup, run
         from analizator.scan_priority import stage
 
         read_lock = Lock()
@@ -631,35 +657,39 @@ class WorkerFs:
             return WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox,
                             unlock=self._unlock, snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
 
-        def engine(name: str, fs: WorkerFs) -> Callable[[ArtifactSink, ProgressSink], list[str]]:
+        def engine(name: str, fs: WorkerFs, config: Plan) -> Group:
             def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
                 options = {"file_cursor": file_resume["cursor"]} if file_resume and file_resume["name"] == stage(name, phase) else {}
-                return fs.scan_parallel(name, configs[name], write, yara_rules if name == "yara" else None,
+                return fs.scan_parallel(name, config, write, yara_rules if name == "yara" else None,
                                         clamav if name == "clamav" else None, progress, priority,
                                         read_lock=read_lock, preview=preview, **options)
             return execute
 
-        front = [(name, lane()) for name in ("signatures",) if name in configs]
-        tail = [(name, lane()) for name in ("clamav", "yara") if name in configs]
+        front = [(name, lane(), configs[name]) for name in ("signatures",) if name in configs]
+        tail = [(name, lane(), configs[name]) for name in ("clamav", "yara") if name in configs]
         group_lanes = [lane(configs["groups"]) for _ in groups]
         jobs = [fs._stage_task(names, configs["groups"], priority, read_lock, file_resume)
                 for names, fs in zip(groups, group_lanes, strict=True)]
-        tasks = [engine(name, fs) for name, fs in front]
+        tasks: list[Group | ElasticGroup] = [engine(name, fs, config) for name, fs, config in front]
         tasks += [task for task, _ in jobs]
-        tasks += [engine(name, fs) for name, fs in tail]
-        def cost(name: str, workers: int) -> tuple[int, int]:
-            extra = {"groups": STRUCTURAL_RESERVE, "clamav": 1 << 30}.get(name, 0)
-            return workers, workers * (configs[name].lane_bytes + LANE_RESERVE + extra)
+        tasks += [engine(name, fs, config) for name, fs, config in tail]
+        costs = [self._scan_cost(name, config) for name, _, config in front]
+        costs += [self._scan_cost("groups", replace(configs["groups"], workers=slots)) for _, slots in jobs]
+        costs += [self._scan_cost(name, config) for name, _, config in tail]
 
-        costs = [cost(name, configs[name].workers) for name, _ in front]
-        costs += [cost("groups", slots) for _, slots in jobs]
-        costs += [cost(name, configs[name].workers) for name, _ in tail]
-        budget = [cost(name, config.workers) for name, config in configs.items()]
+        def queued(name: str, fs: WorkerFs, plan: Plan) -> ElasticGroup:
+            return ElasticGroup(lambda slots: engine(name, fs, replace(plan, workers=slots)))
+
+        final_lane = tail[-1][1] if tail else group_lanes[-1] if group_lanes else front[-1][1]
+        for name, config in (deferred or {}).items():
+            final_lane = lane()
+            tasks.append(queued(name, final_lane, config))
+            costs.append(self._scan_cost(name, config))
+        budget = [self._scan_cost(name, config) for name, config in configs.items()]
         capacity = sum(slots for slots, _ in budget), sum(size for _, size in budget)
         run(tasks, sink, begin, on_result, observe=observe, preview=preview,
             preview_groups=len(front) + len(groups), preview_from=len(front), capacity=capacity, costs=costs)
-        fs = tail[-1][1] if tail else group_lanes[-1] if group_lanes else front[-1][1]
-        self.fs_type, self.bitlocker = fs.fs_type, fs.bitlocker
+        self.fs_type, self.bitlocker = final_lane.fs_type, final_lane.bitlocker
 
     def scan_parallel(self, detector: str, config: Plan, sink: ArtifactSink,
                       yara_rules: bytes | None, clamav: dict[str, Any] | None,
