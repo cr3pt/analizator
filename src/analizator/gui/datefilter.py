@@ -14,6 +14,8 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from analizator.timeutil import parse_rfc3339_ns
+
 NS = 1_000_000_000
 OPS = ("before", "after", "between")
 # file rows: one ns key per field; "any" matches when one of them does
@@ -55,7 +57,9 @@ def parse_relative(text: str) -> int | None:
 
 def parse_when(text: str, tz: str | None = None, ref_ns: int | None = None,
                end: bool = False) -> int | None:
-    """One bound in ns; end=True moves a literal to the last ns of its day/minute/second."""
+    """One bound in ns. RFC 3339 with an offset is exact for either endpoint."""
+    if (exact := parse_rfc3339_ns(text.strip())) is not None:
+        return exact
     text = " ".join(text.strip().replace("T", " ").split())
     if not text:
         return None

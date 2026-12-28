@@ -27,6 +27,8 @@ from analizator.gui.logon_view import Logons
 from analizator.gui.relations_view import Relations
 from analizator.gui.report_preview import review_report
 from analizator.gui.tables import FilterTable
+from analizator.gui.time_window import TimeWindow, TimeWindowBar, finding_time
+from analizator.timeutil import to_iso
 
 if TYPE_CHECKING:
     from analizator.gui.app import MainWindow
@@ -63,6 +65,11 @@ class CaseTabs:
         self.dashboard.opener = lambda row, key: self.win.open_row(self.dashboard, row, key)
         self.dates = DateFilterBar(lambda: self.win.tz)  # T-063c: also narrows the artifacts
         self.dates.changed.connect(self._range_changed)
+        self.time_window: TimeWindow | None = None
+        self.time_bars = [TimeWindowBar(self.resize_time_window, self.clear_time_window, table)
+                          for table in (self.win.artifacts, self.alerts, self.file_types)]
+        for table, bar in zip((self.win.artifacts, self.alerts, self.file_types), self.time_bars, strict=True):
+            table.box.insertWidget(0, bar)
         self.timeline.box.insertWidget(0, self.dates)
         self.tz_box = QComboBox()
         self.tz_box.setEditable(True)
@@ -163,10 +170,42 @@ class CaseTabs:
         self.refresh()
         return True
 
+    def narrow_to_time(self, stamp: int) -> None:
+        self._set_time_window(TimeWindow(stamp))
+
+    def resize_time_window(self, before: int, after: int) -> None:
+        if self.time_window is not None:
+            self._set_time_window(TimeWindow(self.time_window.anchor_ns, before, after))
+
+    def clear_time_window(self) -> None:
+        if self.time_window is not None:
+            self.dates.clear()
+
+    def _set_time_window(self, window: TimeWindow) -> None:
+        if window == self.time_window:
+            return
+        self.time_window = window
+        rule = window.rule()
+        assert rule.start is not None and rule.stop is not None
+        # The existing date filter gets explicit UTC bounds and retains the
+        # exact nanoseconds even when the display timezone changes.
+        self.dates.set_values("any", "between", to_iso(rule.start), to_iso(rule.stop))
+        self.dates.apply()
+
     def _range_changed(self) -> None:
         rule = self.dates.rule()
         self.range_pred = None if rule is None else rule.timeline
-        self.win.artifacts.predicate = None if rule is None else (lambda row: rule.hit(row.get("ts_ns")))
+        if self.time_window is not None and rule != self.time_window.rule():
+            self.time_window = None
+        for bar in self.time_bars:
+            bar.set_window(self.time_window)
+        anchored = self.time_window is not None
+        self.win.artifacts.predicate = (None if rule is None else
+                                        lambda row: rule.hit(finding_time(row) if anchored else row.get("ts_ns")))
+        # Preserve the existing timeline-only control's scope unless a
+        # finding explicitly originated the shared time window.
+        for table in (self.alerts, self.file_types):
+            table.predicate = (lambda row: rule.hit(finding_time(row))) if rule is not None and anchored else None
         self.logons.refresh()
         self._apply_predicates()
 
@@ -183,7 +222,8 @@ class CaseTabs:
 
         self.timeline.predicate = keep if rng is not None or hidden else None
         self.timeline.apply()
-        self.win.artifacts.apply()
+        for table in (self.win.artifacts, self.alerts, self.file_types):
+            table.apply()
 
     # -- refresh ------------------------------------------------------------------------------
     def refresh(self) -> None:

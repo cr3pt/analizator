@@ -413,3 +413,47 @@ def test_sleep_assertion_failure_leaves_scan_running(qapp, monkeypatch):
     assert seen == ["Could not prevent sleep. The scan is still running."]
     wait(job)
     assert job.code == 0
+
+
+def test_reopening_progress_selects_evtx_started_while_window_was_closed(qapp, noindex_dir, monkeypatch):
+    win = MainWindow()
+    try:
+        # Keep the real MainWindow/BackgroundJob wiring and drive the process
+        # signals deterministically without depending on storage or EVTX speed.
+        monkeypatch.setattr(BackgroundJob, "start", lambda _job: None)
+        monkeypatch.setattr(win, "_choose_scan_previews", lambda **_kwargs: False)
+        monkeypatch.setattr(BackgroundJob, "cancel", lambda job: job._done(runner.CANCELLED))
+        assert win.new_case(str(noindex_dir))
+        win.run_background(jobs.Job("Scan chall.001", ("scan",)))
+        full = win.scan_job
+        full.checklist.emit({"rows": [["signatures", "active"], ["evtx", "pending"]]})
+        win.show_scan_progress()
+        dialog = win.scan_progress
+        assert dialog.table.currentRow() == 0
+        win.cancel_background()
+        assert full.code == runner.CANCELLED
+        dialog.close()
+
+        win.run_background(jobs.Job("Scan chall.001", ("scan", "--no-signatures")))
+        evtx = win.scan_job
+        evtx.checklist.emit({"rows": [["evtx", "active"], ["finalize", "pending"]]})
+        evtx.progress.emit("11493 artifacts (evtx · 126 entries)")
+        assert "evtx · 126 entries" in win.scan_status.text.text()
+
+        # The View menu must also select the new scan on first reopening.
+        view = next(a.menu() for a in win.menuBar().actions() if a.text() == "&View")
+        next(a for a in view.actions() if a.text() == "Scan progress").trigger()
+        assert dialog.table.rowCount() == 2 and dialog.table.currentRow() == 0
+        assert dialog.table.item(0, 1).text() == "Running"
+        assert dialog.table.item(1, 1).text() == "cancelled"
+        assert "evtx · 126 entries" in dialog.summary.text()
+        assert any("EVTX · Running" in dialog.checklist.item(i).text() for i in range(dialog.checklist.count()))
+
+        dialog.table.selectRow(1)
+        assert dialog.summary.text() == "cancelled"
+        win.scan_status.progress_btn.click()
+        assert dialog.table.currentRow() == 0 and "evtx · 126 entries" in dialog.summary.text()
+        assert evtx.running
+        win.cancel_background()
+    finally:
+        win.close()

@@ -216,7 +216,7 @@ class MainWindow(QMainWindow):
         self.scan_progress.pin_requested.connect(self._toggle_scan_progress_pin)
         self.scan_progress.close_pinned_requested.connect(self._close_pinned_scan_progress)
         self.scan_status.cancel_requested.connect(self.cancel_background)
-        self.scan_status.progress_btn.clicked.connect(self.show_scan_progress)
+        self.scan_status.progress_btn.clicked.connect(lambda: self.show_scan_progress(focus_active=True))
         self.scan_status.show_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.artifacts))
         self.statusBar().addPermanentWidget(self.scan_status)
         self.statusBar().addPermanentWidget(label(tr("STATUS_READONLY"), "muted", wrap=False))
@@ -379,6 +379,7 @@ class MainWindow(QMainWindow):
             return False
         view_state.save(self)
         if self.case is None or self.case.dir.resolve() != view.dir.resolve():
+            self.ct.clear_time_window()
             self._session_recovery.clear()
             self.scan_status.clear_details()
             if self.key_file is None or self.key_file.directory != view.dir.resolve():
@@ -1576,17 +1577,19 @@ class MainWindow(QMainWindow):
         if self._scan_progress_pinned:
             self._set_scan_progress_pinned(False)
 
-    def show_scan_progress(self) -> None:
+    def show_scan_progress(self, *, focus_active: bool = False) -> None:
         can_pin = self.case_panel_action.isEnabled()
         if self._scan_progress_pinned and not can_pin:
             self._set_scan_progress_pinned(False)
         self.scan_progress.pin_btn.setEnabled(can_pin)
         if not self._scan_progress_pinned:
             self.scan_progress.open_window()
-            return
-        self._set_case_panel(True)
-        self.panel.scan_progress_area.show()
-        self.scan_progress.show()
+        else:
+            self._set_case_panel(True)
+            self.panel.scan_progress_area.show()
+            self.scan_progress.show()
+        if focus_active:
+            self.scan_progress.select_running(self.scan_status.job)
 
     def _toggle_scan_progress_pin(self) -> None:
         self._set_scan_progress_pinned(not self._scan_progress_pinned)
