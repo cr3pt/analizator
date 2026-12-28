@@ -97,7 +97,8 @@ def analyse(data, engine, scanner=None, *, documents=False):
 
             scope = f"#{locator}" if locator else "sample"
             document = inspect_windows(blob, name) if blob and kind == "other" else None
-            if document is None and documents and depth and kind not in ("pdf", "pe", "elf"):
+            if (document is None and depth and kind not in ("pdf", "pe", "elf")
+                    and (documents or name.casefold().endswith(".ps1"))):
                 from analizator.worker.tasks.vm_documents import inspect_document
 
                 document = inspect_document(blob, name) if blob else None

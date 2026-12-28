@@ -30,12 +30,15 @@ def smoke_archive(root: Path) -> None:
     with ZipFile(buf, "w") as archive:
         archive.writestr("plain.txt", b"unclassified text")
         archive.writestr("fixture.pdf .cmd", b"powershell.exe -Help\r\n")
+        archive.writestr("fixture.ps1", b"Invoke-WebRequest -Uri 'https://example.test/fixture'")
     report = host.analyse(buf.getvalue(), root)
     states = [row["engines"]["static"] for row in report.get("members", [])]
     hits = report["engines"]["static"]["findings"]
-    if (states != ["read_only", "complete"]
+    if (states != ["read_only", "complete", "complete"]
             or not any("document-like name" in hit for hit in hits)
-            or not any("#2 CMD/BAT: line 1: PowerShell" in hit for hit in hits)):
+            or not any("#2 CMD/BAT: line 1: PowerShell" in hit for hit in hits)
+            or not any("#3 PS1: line 1: PowerShell network request/download" in hit
+                       and "https://example.test/fixture" in hit for hit in hits)):
         raise ValueError("offline VM smoke test did not confirm archive static coverage")
 
 
