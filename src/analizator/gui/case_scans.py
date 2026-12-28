@@ -10,7 +10,7 @@ from analizator.gui.i18n import tr
 from analizator.gui.scan_progress import stage_duration, stage_label
 from analizator.timeutil import to_iso
 
-_MODES = {"full": "Full scan", "preliminary": "Preliminary scan", "memory": "Memory scan"}
+_MODES = {"full": "Full scan", "preliminary": "Preliminary scan", "memory": "Memory scan", "deep": "DEEP SEARCH"}
 
 
 def summary(run: ScanRun, tz: str | None) -> str:

@@ -25,7 +25,7 @@ def scan_parameter_blocks(audit: list[dict[str, Any]], verified_count: int, tz: 
                           max_rows: int) -> list[tuple[Any, ...]]:
     # Match the main scan implementation's detector names without accepting arbitrary text.
     from analizator.commands_fs import SCAN_DETECTORS
-    allowed_names = {name for _, name in SCAN_DETECTORS} | {"hashes", "yara", "clamav"}
+    allowed_names = {name for _, name in SCAN_DETECTORS} | {"hashes", "yara", "clamav", "deep_browsers"}
     rows = []
     for event in audit[:verified_count]:
         if event.get("action") != "scan_start":

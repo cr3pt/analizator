@@ -71,6 +71,7 @@ _STAGE_LABELS = {
     "evtx_rules": "EVTX rules",
     "finalize": "Save scan result",
     "signatures": "File signatures",
+    "deep_browsers": "Deep search: browser history",
     "clamav": "ClamAV",
     "yara": "YARA",
     "ransomware": "Ransomware",

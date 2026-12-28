@@ -12,11 +12,13 @@ import plistlib
 import re
 import sqlite3
 from collections.abc import Iterable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
 from analizator.artifacts.sqlite_mem import (
     MAX_DB,
+    SQLITE_MAGIC,
     ArtifactDbError,
     columns,
     open_bytes,
@@ -28,6 +30,7 @@ from analizator.contracts.types import Artifact, FileEntry
 from analizator.timeutil import from_cocoa, from_filetime, from_unix_us, from_webkit_us
 
 MODULE = "browser"
+DEEP_MODULE = "browser.deep_search"
 MAX_ROWS = 500_000
 MAX_PLIST = 32 << 20
 _USER = r"(?P<user>/Users/[^/]+|/home/[^/]+|/root)"
@@ -189,7 +192,51 @@ def scan_browsers(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
             errors.append(f"{e.path}: {exc}")
 
 
-def history(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[Artifact]:
+def deep_candidate(entry: FileEntry) -> bool:
+    """Only allocated non-profile files large enough to have a SQLite database header."""
+    return (entry.kind == "file" and entry.allocated and entry.size >= 100
+            and _db(entry) is None and SAFARI_DL.match(entry.path) is None)
+
+
+def scan_deep_browsers(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
+    """Probe the magic, then parse only SQLite files with a supported browser schema."""
+    read_header = getattr(fs, "read_header", None)
+    for entry in entries:
+        if not deep_candidate(entry):
+            continue
+        try:
+            prefix = (read_header(entry, len(SQLITE_MAGIC)) if read_header is not None
+                      else fs.read(entry.path, 0, len(SQLITE_MAGIC)))
+            if len(prefix) != len(SQLITE_MAGIC):
+                raise ArtifactDbError("short file header")
+            if prefix != SQLITE_MAGIC:
+                continue
+            for hit in history(fs, entry, errors, deep=True):
+                # The engine family is known, but a relocated database does not identify a user or profile.
+                yield replace(hit, module=DEEP_MODULE,
+                              data={**hit.data, "user": None, "profile": None, "discovery": "sqlite_schema"})
+        except (OSError, ArtifactDbError, sqlite3.Error, ValueError) as exc:
+            errors.append(f"{entry.path}: {exc}")
+
+
+def _deep_schema(con: sqlite3.Connection) -> str | None:
+    tables = {r["name"]: r["type"] for r in con.execute("PRAGMA main.table_list")}
+
+    def has(table: str, *fields: str) -> bool:
+        return tables.get(table) == "table" and set(fields) <= columns(con, table)
+
+    if has("moz_places", "id", "url") and has("moz_historyvisits", "place_id", "visit_date"):
+        return "firefox"
+    if has("history_items", "id", "url") and has("history_visits", "history_item", "visit_time"):
+        return "safari"
+    if has("urls", "id", "url") and has("visits", "url", "visit_time") and all(
+            tables.get(name, "table") == "table" for name in ("downloads", "downloads_url_chains")):
+        return "chromium"
+    # A generic "downloads" table alone does not identify a browser database.
+    return None
+
+
+def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool = False) -> Iterator[Artifact]:
     """One selected history, even from a copied profile. Identify the schema in the worker."""
     from analizator.preview.sqlite_wal import apply_wal
 
@@ -198,11 +245,11 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[Art
     meta = hit[1] if hit else {}
     user = meta.get("user", "")
     profile = meta.get("profile") or path.rpartition("/")[0].rpartition("/")[2]
-    if path.lower().endswith(("/webcachev01.dat", "/webcachev24.dat")):
+    if not deep and path.lower().endswith(("/webcachev01.dat", "/webcachev24.dat")):
         yield from webcache(fs, entry, user, errors)
         return
     data = read_all(fs, path, entry.size)
-    if path.lower().endswith("/history.plist"):
+    if not deep and path.lower().endswith("/history.plist"):
         root = plistlib.loads(data)
         items = root.get("WebHistoryDates", []) if isinstance(root, dict) else []
         if not isinstance(items, list):
@@ -215,7 +262,9 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[Art
                     date = 0
                 yield _visit(path, user, "safari", None, _ts(from_cocoa, date), item[""], item.get("title"), {})
         return
-    if data[18:20] == b"\x02\x02" and data.startswith(b"SQLite format 3\x00"):
+    if deep and not data.startswith(SQLITE_MAGIC):
+        raise ArtifactDbError("SQLite header changed during read")
+    if data[18:20] == b"\x02\x02" and data.startswith(SQLITE_MAGIC):
         try:
             wal = fs.stat(path + "-wal")
         except (OSError, AttributeError):
@@ -238,11 +287,14 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[Art
         data = data[:18] + b"\x01\x01" + data[20:]
     con = open_bytes(data)
     try:
-        if columns(con, "moz_historyvisits"):
+        schema = _deep_schema(con) if deep else None
+        if deep and schema is None:
+            return  # ordinary SQLite database, not an error
+        if schema == "firefox" or (not deep and columns(con, "moz_historyvisits")):
             yield from firefox(con, path, user, profile)
-        elif columns(con, "history_visits"):
+        elif schema == "safari" or (not deep and columns(con, "history_visits")):
             yield from safari(con, path, user)
-        elif columns(con, "visits") or columns(con, "downloads"):
+        elif schema == "chromium" or (not deep and (columns(con, "visits") or columns(con, "downloads"))):
             yield from chromium(con, path, user, _browser_name(meta.get("browser", "chromium")), profile)
         else:
             raise ArtifactDbError("unrecognized browser history schema")

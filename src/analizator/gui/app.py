@@ -311,6 +311,7 @@ class MainWindow(QMainWindow):
         disk_open = self.session is not None and self.files.session is self.session
         pending = None if disk_open else self._saved_disk_item()
         self.actions_by_name["scan"].setEnabled(can_rescan and (disk_open or pending is not None))
+        self.actions_by_name["deep_search"].setEnabled(can_rescan and not logical and (disk_open or pending is not None))
         self.panel.open_saved.setVisible(pending is not None)
         self.panel.open_saved.setEnabled(can_rescan)
         if pending is None:
@@ -1172,6 +1173,24 @@ class MainWindow(QMainWindow):
     @property
     def scanning(self) -> bool:
         return getattr(self, "scan_job", None) is not None and self.scan_job.running  # type: ignore[union-attr]
+
+    def deep_search(self) -> None:
+        if self.case is None or self.scanning:
+            return
+        target = self.target()
+        if target is None or self.files.session is not self.session:
+            if not self.open_saved_evidence() or (target := self.target()) is None:
+                return
+        case, session = self.case, self.files.session
+        self._read_saved_scans()
+        scope = (target.image, target.partition or 0, target.volume, target.snapshot, target.shadow)
+        if not self.saved_scans_verified or not case_scans.standard_for_scope(self.saved_scans, scope):
+            self._error(tr("DEEP_SEARCH_NEEDS_STANDARD"))
+            return
+        if not ask_yes(self, "DEEP SEARCH", tr("DEEP_SEARCH_CONFIRM")):
+            return
+        if self.case is case and self.files.session is session and self.target() == target and not self.scanning:
+            self.run_background(jobs.deep_search_job(str(case.dir), target, self.examiner, self.tz))
 
     def run_scan(self, disabled: list[str], hashdb: str | None = None, yara: str | None = None,
                  clamav: str | None = None, then: Callable[[int], object] | None = None,
