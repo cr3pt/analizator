@@ -95,6 +95,7 @@ PL: dict[str, str] = {
     "Could not retain previews:": "Nie udało się zachować podglądów:",
     "Close file preview": "Zamknij podgląd pliku",
     "Show file preview": "Pokaż podgląd pliku",
+    "Close scan progress": "Zamknij postęp skanów",
     "Active scans": "Aktywne skanowania",
     "No active scans.": "Brak aktywnych skanowań.",
     "Pinned scan progress": "Przypięty postęp skanu",

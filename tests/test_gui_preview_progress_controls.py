@@ -62,15 +62,24 @@ def test_pin_progress_below_evidence_and_unpin_without_losing_state(qtbot, monke
     assert area.y() > win.panel.locations.y()
     assert progress.table.rowCount() == 1
     assert "signatures" in progress._running[id(bg)].checklist
-    progress.buttons.button(QDialogButtonBox.StandardButton.Close).click()
-    assert not progress.isVisible() and area.isHidden() and bg.running
     win.case_fold.click()
     assert win.case_dock.isHidden()
     win.show_scan_progress()
     assert win.case_dock.isVisible() and progress.isVisible()
-    qtbot.keyClick(progress.pin_btn, Qt.Key.Key_Escape)
-    assert area.isHidden() and bg.running
+    assert progress.close_pinned_btn.isVisible()
+    qtbot.mouseClick(progress.close_pinned_btn, Qt.MouseButton.LeftButton)
+    assert not progress.isVisible() and area.isHidden() and bg.running
+    assert area.widget() is None
     win.show_scan_progress()
+    assert progress.isVisible() and progress.isWindow()
+    assert not progress.close_pinned_btn.isVisible()
+    progress.pin_btn.click()
+    assert not progress.isWindow() and area.widget() is progress
+    qtbot.keyClick(progress.pin_btn, Qt.Key.Key_Escape)
+    assert area.isHidden() and area.widget() is None and bg.running
+    win.show_scan_progress()
+    assert progress.isVisible() and progress.isWindow()
+    progress.pin_btn.click()
     progress.pin_btn.click()
     assert progress.isVisible() and progress.isWindow() and area.widget() is None
     bg.checklist.emit({"name": "signatures", "state": "done"})
@@ -96,7 +105,7 @@ def test_pinned_progress_is_accessible_when_no_evidence_panel(qtbot):
     assert win.panel.scan_progress_area.widget() is None
 
 
-def test_active_scans_remain_under_evidence_with_progress_closed(qtbot, monkeypatch, tmp_path):
+def test_active_scans_appear_only_in_pinned_progress(qtbot, monkeypatch, tmp_path):
     win = MainWindow()
     qtbot.addWidget(win)
     monkeypatch.setattr(runner, "IN_PROCESS", True)
@@ -104,38 +113,36 @@ def test_active_scans_remain_under_evidence_with_progress_closed(qtbot, monkeypa
     win.resize(1200, 800)
     win.show()
     progress = win.scan_progress
-    panel = win.panel
-    assert panel.active_scans_empty.isVisible()
-    assert progress.isHidden() and panel.active_scans.isHidden()
-    assert not win._active_scan_timer.isActive()
+    area = win.panel.scan_progress_area
+    assert progress.isHidden() and area.isHidden()
 
-    maintenance = BackgroundJob(win, jobs.Job("Not a scan", ("correlate",)))
-    progress.track(maintenance)
-    assert panel.active_scans.isHidden()
-
+    finished = BackgroundJob(win, jobs.Job("Old scan", ("scan",)))
+    progress.track(finished)
+    progress.end(finished, "done")
     disk = BackgroundJob(win, jobs.Job("Disk <sample>", ("scan",)))
-    memory = BackgroundJob(win, jobs.Job("Memory sample", ("memory", "scan")))
     progress.track(disk)
-    progress.track(memory)
-    assert panel.active_scans.isVisible() and panel.active_scans.y() > panel.locations.y()
-    assert panel.active_scans_empty.isHidden() and progress.isHidden()
-    assert win._active_scan_timer.isActive()
-    assert panel.active_scans.count() == 2
-
+    win.scan_status.watch(disk)
     disk.progress.emit("File signatures (40% ETA ~12 s)")
-    qtbot.waitUntil(lambda: "40%" in panel.active_scans.item(1).text(), timeout=2500)
-    assert panel.active_scans.item(1).text().startswith("Disk <sample>\n40%")
-    assert "&lt;sample&gt;" in panel.active_scans.item(1).toolTip()
-    assert panel.active_scans.sizeHintForRow(1) > panel.active_scans.fontMetrics().height()
+    assert progress.isHidden() and area.isHidden()
 
-    win.show_scan_progress()
-    progress.pin_btn.click()
+    qtbot.mouseClick(win.scan_status.progress_btn, Qt.MouseButton.LeftButton)
+    assert progress.isWindow() and progress.active_summary.isHidden()
+    qtbot.mouseClick(progress.pin_btn, Qt.MouseButton.LeftButton)
+    assert area.isVisible() and progress.active_summary.isVisible()
+    assert area.y() > win.panel.locations.y()
+    assert progress.active_summary.text().startswith("Disk <sample>\n40%")
+    progress.table.selectRow(1)
+    assert progress.table.item(1, 0).text() == "Old scan"
+    disk.progress.emit("File signatures (60% ETA ~8 s)")
+    qtbot.waitUntil(lambda: "60%" in progress.active_summary.text(), timeout=2500)
+    assert "Old scan" not in progress.active_summary.text()
+
     progress.buttons.button(QDialogButtonBox.StandardButton.Close).click()
-    assert not progress.isVisible() and panel.active_scans.isVisible()
-    progress.end(memory, "cancelled")
-    assert panel.active_scans.count() == 1
+    assert area.isHidden() and disk.running
+    qtbot.mouseClick(win.scan_status.progress_btn, Qt.MouseButton.LeftButton)
+    assert progress.isVisible() and progress.isWindow()
+    qtbot.mouseClick(progress.pin_btn, Qt.MouseButton.LeftButton)
+    assert "60%" in progress.active_summary.text()
     progress.end(disk, "done")
-    assert panel.active_scans_empty.isVisible() and panel.active_scans.isHidden()
-    assert not win._active_scan_timer.isActive()
-    win.show_scan_progress()
+    assert progress.active_summary.text() == tr("No active scans.")
     assert progress.table.rowCount() == 2
