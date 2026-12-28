@@ -144,6 +144,35 @@ kończy pomocnika. Testuj też brak sieci i zapis w gościu tylko do RAM.
 Na Ubuntu i Windows nie ma przełączenia do emulacji programowej (TCG),
 jeżeli sprzętowy akcelerator nie działa.
 
+### Docker i zapora hosta
+
+**Docker buduje obraz; nie izoluje próbek.** Buildx może używać sieci do
+pobrania obrazu bazowego, pakietów i sygnatur. Instalator wybiera lokalny
+silnik, nie publikuje portów i nie przekazuje Dockerowi dowodów. Próbki
+trafiają dopiero do oddzielnej VM: Apple Virtualization startuje bez
+urządzenia sieciowego, a QEMU/KVM i QEMU/WHPX z `-nic none`. To brak
+karty sieciowej, a nie reguła UFW, ma odcinać gościa. Jeśli VM nie działa,
+Analizator nie zastępuje jej kontenerem ani analizą na hoście.
+
+Na hoście linuksowym sam wynik `ufw status` (w tym domyślne blokowanie
+ruchu przychodzącego) nie potwierdza, że porty opublikowane przez Dockera
+są niedostępne. Jak opisuje
+[Docker: filtrowanie pakietów i UFW](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw),
+ruch przekierowany do kontenera może ominąć łańcuchy `INPUT` i `OUTPUT`
+używane przez UFW. Nie publikuj portów, jeśli są zbędne. Jeżeli inne
+usługi na tym hoście wymagają dostępu, ogranicz adres nasłuchu i ruch
+przekazywany zgodnie z backendem: [iptables: `DOCKER-USER`](https://docs.docker.com/engine/network/firewall-iptables/)
+albo [nftables: własne reguły przekazywania](https://docs.docker.com/engine/network/firewall-nftables/).
+Nie wyłączaj reguł zarządzanych przez Dockera jako sposobu na izolację.
+
+Przy odbiorze środowiska sprawdź, czy kontenery nie publikują zbędnych
+portów. Dostęp do już wystawionych usług zweryfikuj z innego zaufanego
+urządzenia (IPv4 oraz IPv6, jeśli włączony), nie tylko z localhost.
+Osobno potwierdź na nieszkodliwym teście, że gość analityczny nie ma karty
+sieciowej ani dostępu do sieci. Reguły dla Docker Engine na Linuksie
+nie są instrukcją konfiguracji zapory macOS lub Windows. Instalator
+Analizatora nie modyfikuje zapory ani konfiguracji demona.
+
 ### Podgląd tekstowy wpisu archiwum
 
 W raporcie **VM → Zawartość archiwum** kliknij prawym przyciskiem wpis i wybierz **Pokaż jako tekst**.

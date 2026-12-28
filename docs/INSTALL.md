@@ -199,3 +199,5 @@ Budowa wymaga lokalnego Dockera oraz osobno zainstalowanych narzędzi
 wirtualizacji. Na macOS polecamy OrbStack jako lokalny silnik Dockera. Można pominąć krok przez `--without-vm` lub `-WithoutVm`;
 bez sprawdzonej VM tryb izolowany jest niedostępny, bez powrotu do hosta.
 [Instrukcja, wymagania i granice obecnego prototypu](VM.md).
+Docker służy wyłącznie do budowy obrazu. Na Linuksie sam UFW nie wystarcza
+do oceny dostępności portów Dockera. Zobacz [Docker i zapora hosta](VM.md#docker-i-zapora-hosta).
