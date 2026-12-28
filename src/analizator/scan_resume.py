@@ -49,6 +49,10 @@ def checkpoint(case: Any, kind: str, inputs: Any, *, rescan: bool = False) -> It
                     at = f"hashes, file {mark[0]}"
                 elif type(file) is dict and valid_file_resume({key: file.get(key) for key in ("name", "cursor")}):
                     at = f"{file['name']}, file {file['cursor'][0]}"
+                elif type(files := job.state.get("file_cursors")) is dict:
+                    at = ", ".join(f"{name}, file {item['cursor'][0]}" for name, item in files.items()
+                                   if type(item) is dict and item.get("name") == name
+                                   and valid_file_resume({key: item.get(key) for key in ("name", "cursor")}))
                 elif valid_cursor(legacy):
                     at = f"signatures, entry {legacy[0]}"
             print(f"Resuming {kind} scan at {at}", file=sys.stderr)
@@ -62,7 +66,8 @@ class Checkpoint:
 
     def __init__(self, db: sqlite3.Connection, key: str) -> None:
         self.db, self.key = db, key
-        db.execute("CREATE TEMP TABLE pending AS SELECT * FROM artifacts WHERE 0")
+        db.execute("CREATE TEMP TABLE pending AS SELECT *, 0 AS lane FROM artifacts WHERE 0")
+        db.execute("CREATE INDEX pending_lane ON pending(lane)")
         row = db.execute("SELECT value FROM case_meta WHERE key=?", (key,)).fetchone()
         self.state = json.loads(row[0]) if row else {}
         db.execute("CREATE TABLE IF NOT EXISTS scan_tally (job TEXT, kind TEXT, value TEXT, "
@@ -79,12 +84,12 @@ class Checkpoint:
             self.state = json.loads(row[0]) if row else {}
         self.changes.clear()
 
-    def stage(self, art: Artifact) -> None:
+    def stage(self, art: Artifact, *, lane: int = 0) -> None:
         art = art.normalized_time()
-        self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?,?)",
+        self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?,?,?)",
                         (art.module, art.kind, art.source_path, art.timestamp_ns,
                          json.dumps(art.data, sort_keys=True), json.dumps(list(art.attack)),
-                         getattr(art, "review_key", None)))
+                         getattr(art, "review_key", None), lane))
 
     def memory_input(self) -> bytes:
         rows = self.db.execute("SELECT kind,value,n,phys FROM scan_tally WHERE job=? ORDER BY rowid", (self.key,))
@@ -134,11 +139,15 @@ class Checkpoint:
         with self.db:
             self.db.execute("DELETE FROM case_meta WHERE key=?", (self.finalization_key,))
 
+    def has_pending(self, lane: int) -> bool:
+        return self.db.execute("SELECT 1 FROM pending WHERE lane=? LIMIT 1", (lane,)).fetchone() is not None
+
     def publish(self, state: dict[str, Any] | None = None, *,
-                finalization: dict[str, Any] | None = None) -> None:
+                finalization: dict[str, Any] | None = None, lane: int = 0) -> None:
         with self.db:
-            self.db.execute("INSERT INTO artifacts SELECT * FROM pending ORDER BY rowid")
-            self.db.execute("DELETE FROM pending")
+            self.db.execute("INSERT INTO artifacts SELECT id,module,kind,source_path,timestamp_ns,data,attack,review_key "
+                            "FROM pending WHERE lane=? ORDER BY rowid", (lane,))
+            self.db.execute("DELETE FROM pending WHERE lane=?", (lane,))
             if finalization is not None:
                 self._save_finalization(finalization)
             if state is None:

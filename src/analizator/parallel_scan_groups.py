@@ -1,9 +1,9 @@
-"""Consume independent isolated detector groups in stable checkpoint order."""
+"""Schedule independent isolated detector groups under one resource budget."""
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from queue import Empty, Full, Queue, SimpleQueue
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 
 from analizator.contracts.types import Artifact
@@ -12,6 +12,7 @@ from analizator.worker.open_progress import OpenProgress, current_progress
 ArtifactSink = Callable[[Artifact], None]
 ProgressSink = Callable[[dict[str, Any]], None]
 Group = Callable[[ArtifactSink, ProgressSink], list[str]]
+Consumer = tuple[ArtifactSink, ProgressSink, Callable[[list[str]], None]]
 Resources = tuple[int, int]  # process slots, reserved bytes
 QUEUE_LIMIT = 4
 QUEUE_WARNING_POLLS = 10
@@ -29,8 +30,9 @@ def run(groups: Sequence[Group | ElasticGroup], sink: ArtifactSink, begin: Calla
         on_result: Callable[[list[str]], None], *, observe: Callable[[int, dict[str, Any]], None] | None = None,
         preview: Callable[[Artifact], Artifact | None] | None = None, preview_groups: int | None = None,
         preview_from: int = 0, capacity: Resources | None = None,
-        costs: Sequence[Resources] | None = None) -> None:
-    """Finish output in scan order; cancel siblings on error; leave case writes with the caller."""
+        costs: Sequence[Resources] | None = None,
+        ready: Callable[[int], Consumer] | None = None) -> None:
+    """Drain on the caller thread; a stage-aware consumer can commit independently."""
     if len(groups) < 2:
         raise ValueError("parallel scan requires at least two groups")
     slots, memory = capacity or (len(groups), 0)
@@ -50,6 +52,7 @@ def run(groups: Sequence[Group | ElasticGroup], sink: ArtifactSink, begin: Calla
     pending: dict[int, dict[str, Any]] = {}
     plans: dict[int, dict[str, Any]] = {}
     progress_lock = Lock()
+    wake = Event()
 
     def produce(index: int, task: Group, channel: Queue[tuple[str, Any]]) -> list[str]:
         def emit(kind: str, data: Any) -> None:
@@ -58,6 +61,8 @@ def run(groups: Sequence[Group | ElasticGroup], sink: ArtifactSink, begin: Calla
                 while not control.cancelled():
                     try:
                         channel.put((kind, data), timeout=0.1)
+                        if ready is not None:
+                            wake.set()
                         return
                     except Full:
                         waits += 1
@@ -72,9 +77,9 @@ def run(groups: Sequence[Group | ElasticGroup], sink: ArtifactSink, begin: Calla
             if p.get("phase") == "queue":
                 return  # Only the supervisor can report pressure on its output queues.
             if observe is not None:
-                observe(index, p)  # UI only; authoritative completions still drain in checkpoint order.
+                observe(index, p)  # UI only; authoritative completions go through the caller.
             if p.get("phase") == "discovery":
-                return  # discovery has no effect on ordered evidence results
+                return  # discovery changes no evidence results
             if p.get("phase") in ("plan", "count", "step"):
                 # Slow earlier groups must not stall others just to display progress bars.
                 with progress_lock:
@@ -102,11 +107,16 @@ def run(groups: Sequence[Group | ElasticGroup], sink: ArtifactSink, begin: Calla
         finished: SimpleQueue[int] = SimpleQueue()
         next_job = used_slots = used_memory = 0
 
+        def notify_done(index: int) -> None:
+            finished.put(index)
+            wake.set()
+
         def schedule(draining: int) -> None:
             nonlocal next_job, used_slots, used_memory
             while not finished.empty():
                 index = finished.get_nowait()
-                futures[index].result()  # a later failure stops all workers immediately
+                if ready is None:
+                    futures[index].result()  # ordered callers fail immediately
                 cores, size = charged.pop(index)
                 used_slots -= cores
                 used_memory -= size
@@ -129,12 +139,60 @@ def run(groups: Sequence[Group | ElasticGroup], sink: ArtifactSink, begin: Calla
                 future = pool.submit(produce, i, task, channels[i])
                 futures[i] = future
                 charged[i] = (cores, size)
-                future.add_done_callback(lambda _done, index=i: finished.put(index))
+                future.add_done_callback(lambda _done, index=i: notify_done(index))
                 next_job += 1
                 used_slots += cores
                 used_memory += size
 
+        def drain_ready(make: Callable[[int], Consumer]) -> None:
+            active: dict[int, Consumer] = {}
+            admitted = retired = 0
+            while retired < len(groups):
+                if control.cancelled():
+                    raise RuntimeError("detector groups cancelled")
+                wake.clear()
+                schedule(retired)
+                while admitted < next_job:
+                    active[admitted] = make(admitted)
+                    admitted += 1
+                worked = False
+                failure: BaseException | None = None
+                for i, (write, progress, result) in list(active.items()):
+                    with progress_lock:
+                        plan = plans.pop(i, None)
+                        latest = pending.pop(i, None)
+                    if plan is not None:
+                        progress(plan)
+                    if latest is not None:
+                        progress(latest)
+                    # Keep the queues fair even if an earlier stage is producing a lot of data.
+                    for _ in range(QUEUE_LIMIT):
+                        try:
+                            kind, payload = channels[i].get_nowait()
+                        except Empty:
+                            break
+                        worked = True
+                        (write if kind == "artifact" else progress)(payload)
+                    if futures[i].done() and channels[i].empty():
+                        with progress_lock:
+                            if i in plans or i in pending:
+                                continue
+                        if (exc := futures[i].exception()) is not None:
+                            failure = failure or exc
+                        else:
+                            result(futures[i].result())
+                        del active[i]
+                        retired += 1
+                        worked = True
+                if failure is not None:
+                    raise failure
+                if not worked:
+                    wake.wait(0.05)
+
         try:
+            if ready is not None:
+                drain_ready(ready)
+                return
             for i, channel in enumerate(channels):
                 progress = begin()
                 while not control.cancelled():
@@ -173,7 +231,7 @@ _MFT_CONTEXT = frozenset({"mft", "usnjrnl", "logfile", "ntfsindex"})
 
 
 def detector_units(detectors: list[str]) -> list[list[str]]:
-    """Preserve checkpoint order and keep consecutive users of one MFT path map together."""
+    """Preserve scan plan order and keep consecutive users of one MFT path map together."""
     from analizator.worker.tasks.fs_scan import scan_steps
 
     units: list[list[str]] = []

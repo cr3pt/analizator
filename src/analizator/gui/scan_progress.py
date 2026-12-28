@@ -345,7 +345,7 @@ class ScanProgressWindow(QDialog):
             if health.children is not None:
                 parts.append(tr("Child processes: {n}").format(n=health.children))
             if health.waiting:
-                parts.append(tr("Groups waiting to save results in order: {n}").format(n=len(health.waiting)))
+                parts.append(tr("Groups waiting for space in the results queue: {n}").format(n=len(health.waiting)))
             reason = {
                 "busy": "Processes use CPU, but no new scan progress was reported.",
                 "idle": "Possible stall or I/O wait. The scan was not stopped.",

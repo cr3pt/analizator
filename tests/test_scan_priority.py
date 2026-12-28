@@ -26,8 +26,10 @@ def test_preliminary_scan_finishes_unknown_files_before_revisiting_only_known(tm
     image.write_bytes(b"synthetic volume")
     case = tmp_path / "case.noindex"
     db = tmp_path / "nsrl.db"
-    known, unknown, disputed = "/known.txt", "/unknown.txt", "/conflicting.txt"
-    bodies = {known: b"benign marker one", unknown: b"benign marker two", disputed: b"benign marker three"}
+    # The EVTX parser is stubbed, but its real candidate filter runs before the stub.
+    known, unknown, disputed = "/known.evtx", "/unknown.evtx", "/conflicting.evtx"
+    bodies = {path: f"benign marker {i}".encode().ljust(4096, b"\0")
+              for i, path in enumerate((known, unknown, disputed))}
     hits = {p: hashlib.sha256(data).hexdigest() for p, data in bodies.items()}
     with closing(HashDB(str(db))) as hashes:
         hashes.import_lines("nsrl", "good", [hits[known], hits[disputed]])
