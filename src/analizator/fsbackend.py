@@ -290,7 +290,10 @@ class WorkerFs:
                                 detector = steps[step]
                         event("progress", phase=report["phase"], detector=detector, entries=report["files"],
                               size=report.get("bytes"), served=getattr(handler, "bytes_served", 0))
-                    on_progress({**a.data, "served": getattr(handler, "bytes_served", 0)})
+                    # Only the parent scheduler may report pool size.
+                    update = {**a.data, "served": getattr(handler, "bytes_served", 0)}
+                    update.pop("process_slots", None)
+                    on_progress(update)
                 elif a.kind == meta_kind and on_artifact is not None:
                     on_artifact(a)
             elif on_artifact is not None and meta_kind is None:

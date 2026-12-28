@@ -334,7 +334,8 @@ def run_ordered(
         seen = cursor[0] if cursor else 0
         try:
             if progress is not None:
-                progress({"phase": "plan", "steps": [step], "files": 0, "bytes": 0, "seconds": 0})
+                progress({"phase": "plan", "steps": [step], "files": 0, "bytes": 0, "seconds": 0,
+                          "process_slots": workers})
                 progress({"phase": "step", "step": 0, "files": seen, "bytes": 0})
             while active or expected is None or next_seq < expected:
                 if control.cancelled():

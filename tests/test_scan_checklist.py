@@ -28,7 +28,7 @@ def test_checklist_uses_only_valid_stage_events(monkeypatch, capsys):
     first = _events(capsys.readouterr().err)
     assert first == [
         {"rows": [["hashes", "done"], ["ransomware", "pending"], ["yara_recognized", "skipped"]]},
-        {"name": "ransomware", "state": "active"},
+        {"name": "ransomware", "state": "active", "process_slots": 1},
         {"name": "ransomware", "state": "processed"},
         {"name": "ransomware", "state": "done"},
     ]
@@ -36,6 +36,10 @@ def test_checklist_uses_only_valid_stage_events(monkeypatch, capsys):
     assert _events(capsys.readouterr().err) == [{"rows": [["hashes", "done"], ["ransomware", "pending"]]}]
     for text in ('{"name":"bad path","state":"done"}', '{"name":"hashes","state":"forged"}',
                  '{"rows":[["hashes","done"],["hashes","pending"]]}', '{"name":"hashes","state":[]}',
+                 '{"name":"hashes","state":"active","process_slots":true}',
+                 '{"name":"hashes","state":"active","process_slots":0}',
+                 '{"name":"hashes","state":"active","process_slots":4097}',
+                 '{"name":"hashes","state":"done","process_slots":2}',
                  "[" * 5000):
         assert decode(text) is None
 
@@ -109,7 +113,7 @@ def test_scan_cli_publishes_actual_checklist_for_a_synthetic_case(tmp_path, monk
         assert {"name": "signatures_recognized", "state": "done"} not in events
     else:
         assert {"rows": [["open_source", "done"], ["ransomware", "pending"], ["finalize", "pending"]]} in events
-    assert {"name": "ransomware", "state": "active"} in events
+    assert {"name": "ransomware", "state": "active", "process_slots": 1} in events
     assert {"name": "ransomware", "state": "done"} in events
     assert events[-1] == {"name": "finalize", "state": "done"}
 
@@ -154,3 +158,33 @@ def test_health_counts_only_new_work_and_reports_full_later_queue(monkeypatch, c
     assert _events(capsys.readouterr().err) == [{"lane": 1, "waiting": True}, {"lane": 1, "waiting": False}]
     assert decode('{"work":1}') is None
     assert decode('{"lane":999,"waiting":true}') is None
+
+
+def test_worker_allocation_updates_an_active_stage_and_is_reset_on_replan(monkeypatch, capsys):
+    monkeypatch.setenv(CHANNEL, PREFIX)
+    checklist = Checklist()
+    names = ["hashes", "yara_recognized", "evtx"]
+    checklist.plan(names)
+    checklist.mark("hashes", "active")
+    step = {"phase": "step", "step": 0, "files": 0, "bytes": 0}
+
+    def plan(lane, name, **extra):
+        checklist.observe(lane, {"phase": "plan", "steps": [name], "files": 0, "bytes": 0, "seconds": 0, **extra})
+        checklist.observe(lane, step)
+        checklist.observe(lane, step)
+
+    plan(-1, "hashes", process_slots=8)
+    plan(0, "yara_recognized", process_slots=5)
+    plan(1, "evtx")
+    active = [event for event in _events(capsys.readouterr().err) if event.get("state") == "active"]
+    assert active == [
+        {"name": "hashes", "state": "active"},
+        {"name": "hashes", "state": "active", "process_slots": 8},
+        {"name": "yara_recognized", "state": "active", "process_slots": 5},
+        {"name": "evtx", "state": "active", "process_slots": 1},
+    ]
+    checklist.plan(names)
+    plan(0, "yara_recognized")  # resource retry falls back to one process
+    assert _events(capsys.readouterr().err)[-1] == {
+        "name": "yara_recognized", "state": "active", "process_slots": 1,
+    }

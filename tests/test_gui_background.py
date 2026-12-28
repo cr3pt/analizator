@@ -242,6 +242,7 @@ def test_checklist_marks_only_completed_steps_and_survives_window_close(qapp, no
                 sys.executable, "-c",
                 "import os,time; prefix=os.environ['ANALIZATOR_SCAN_CHECKLIST']; "
                 """print(prefix+'{"rows":[["signatures","done"],["clamav","active"],["yara","pending"]]}',flush=True); """
+                """print(prefix+'{"name":"clamav","state":"active","process_slots":8}',flush=True); """
                 """print('steps-'+'0'*32+':{"name":"yara","state":"done"}',flush=True); """
                 "time.sleep(30)",
             ]
@@ -254,11 +255,13 @@ def test_checklist_marks_only_completed_steps_and_survives_window_close(qapp, no
         dialog.setPalette(theme.palette(dark))
         win.show_scan_progress()
         deadline = time.monotonic() + 8
-        while not dialog._history[0].checklist and time.monotonic() < deadline:
+        while not dialog._history[0].process_slots and time.monotonic() < deadline:
             QCoreApplication.processEvents()
             time.sleep(0.01)
         dialog._refresh()
         assert [dialog.checklist.item(i).text()[0] for i in range(dialog.checklist.count())] == ["✓", "▶", "○"]
+        assert "pool: up to 8 processes" in dialog.checklist.item(1).text()
+        assert "process" not in dialog.checklist.item(0).text()
         completed, active, waiting = (dialog.checklist.item(i).foreground() for i in range(3))
         assert completed.color().blue() > completed.color().green()
         assert active.color().green() > active.color().blue()
@@ -278,6 +281,7 @@ def test_checklist_marks_only_completed_steps_and_survives_window_close(qapp, no
         win.show_scan_progress()
         assert [dialog.checklist.item(i).text()[0] for i in range(dialog.checklist.count())] == ["✓", "!", "○"]
         assert "Not run" in dialog.checklist.item(2).text()
+        assert "processes" not in dialog.checklist.item(1).text()
         assert dialog.checklist.item(1).foreground().style() == Qt.BrushStyle.NoBrush
     finally:
         win.close()

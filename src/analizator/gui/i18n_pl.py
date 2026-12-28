@@ -837,6 +837,8 @@ PL: dict[str, str] = {
     "Search findings by name, path or details": "Szukaj w wynikach: nazwa, ścieżka, szczegóły",
     "Clear finding filters": "Wyczyść filtry",
     "Live findings: {} of {} (preview; saved results below)": "Trafienia na żywo: {} z {} (zapisane wyniki poniżej)",
+    "1 process": "1 proces",
+    "pool: up to {} processes": "pula: do {} procesów",
     "Scan stages": "Etapy skanowania",
     "Elapsed": "Czas",
     "Running": "W toku",

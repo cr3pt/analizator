@@ -809,7 +809,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
         if pack is not None:
             from analizator.commands_windows import apply_rules
 
-            checklist.mark("evtx_rules", "active")
+            checklist.mark("evtx_rules", "active", process_slots=1)
             applied = (apply_rules(case, pack, a.evtx_rules, on_hit=live.hit) if live.prefix
                        else apply_rules(case, pack, a.evtx_rules))
             checklist.mark("evtx_rules", "done")

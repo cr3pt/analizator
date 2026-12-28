@@ -102,6 +102,7 @@ class Scan:
     current: str = ""
     stage_key: str = ""
     checklist: dict[str, str] = field(default_factory=dict)
+    process_slots: dict[str, int] = field(default_factory=dict)
     stages: deque[tuple[int, str]] = field(default_factory=lambda: deque(maxlen=MAX_STAGES))
 
     def seconds(self) -> int:
@@ -128,8 +129,13 @@ class Scan:
             return
         if "rows" in event:
             self.checklist = dict(event["rows"])
-        elif event.get("name") in self.checklist:
-            self.checklist[event["name"]] = event["state"]
+            self.process_slots.clear()
+        elif (name := event.get("name")) in self.checklist:
+            self.checklist[name] = event["state"]
+            if event["state"] != "active":
+                self.process_slots.pop(name, None)
+            elif "process_slots" in event:
+                self.process_slots[name] = event["process_slots"]
 
     def checklist_rows(self) -> tuple[tuple[str, str], ...]:
         if self.ended is None:
@@ -147,7 +153,7 @@ class ScanProgressWindow(QDialog):
         self._running: dict[int, Scan] = {}
         self._file_jobs: dict[int, BackgroundJob] = {}
         self._rendered: tuple[Scan, tuple[tuple[int, str], ...]] | None = None
-        self._checklist_rendered: tuple[tuple[tuple[str, str], ...], bool] | None = None
+        self._checklist_rendered: tuple[tuple[tuple[str, str, int | None], ...], bool] | None = None
         self._status_icons: dict[str, QIcon] = {}
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels([tr("Scan"), tr("Status"), tr("Elapsed")])
@@ -337,7 +343,7 @@ class ScanProgressWindow(QDialog):
             self.health_status.setText(" · ".join(parts))
         else:
             self.health_status.clear()
-        self._show_checklist(scan.checklist_rows(), failed=scan.status == "failed")
+        self._show_checklist(scan.checklist_rows(), scan.process_slots, failed=scan.status == "failed")
         snapshot = tuple(scan.stages)
         changed_scan = self._rendered is None or self._rendered[0] is not scan
         if changed_scan or (self._rendered is not None and self._rendered[1] != snapshot):
@@ -347,10 +353,11 @@ class ScanProgressWindow(QDialog):
             scroll.setValue(scroll.maximum() if follow else position)
             self._rendered = scan, snapshot
 
-    def _show_checklist(self, rows: tuple[tuple[str, str], ...], *, failed: bool) -> None:
+    def _show_checklist(self, rows: tuple[tuple[str, str], ...], slots: dict[str, int], *, failed: bool) -> None:
         self.checklist.setVisible(bool(rows))
         self.checklist_title.setVisible(bool(rows))
-        snapshot = rows, failed
+        shown = tuple((name, state, slots.get(name) if state == "active" else None) for name, state in rows)
+        snapshot = shown, failed
         if self._checklist_rendered == snapshot:
             return
         self._checklist_rendered = snapshot
@@ -362,10 +369,15 @@ class ScanProgressWindow(QDialog):
             self.checklist.clear()
             for _ in rows:
                 self.checklist.addItem("")
-        for i, (name, state) in enumerate(rows):
+        for i, (name, state, count) in enumerate(shown):
             mark, status = _STATE_LABELS[state]
             item = self.checklist.item(i)
-            item.setText(f"{mark}  {stage_label(name)} · {tr(status)}")
+            text = f"{mark}  {stage_label(name)} · {tr(status)}"
+            if count == 1:
+                text += f" · {tr('1 process')}"
+            elif count is not None:
+                text += f" · {tr('pool: up to {} processes').format(count)}"
+            item.setText(text)
             color = _state_color(self, "failed" if failed and state == "interrupted" else state)
             item.setForeground(QBrush(color) if color.isValid() else QBrush())
         scroll.setValue(position)

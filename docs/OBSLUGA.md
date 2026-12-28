@@ -143,7 +143,11 @@ Dla skanów dysku okno pokazuje listę zaplanowanych etapów. Ptaszek oznacza uk
 przy równoległym skanie ukończona praca może chwilowo czekać na zapis wyników w ustalonej kolejności.
 Etapy w toku są zielone, ukończone niebieskie, a przerwane z powodu błędu
 czerwone. Oczekujące, pominięte i ręcznie przerwane etapy zachowują zwykły
-kolor. Każdy stan ma też symbol i opis. Zamknięcie okna nie zatrzymuje skanu.
+kolor. Każdy stan ma też symbol i opis. Przy aktywnym detektorze liczba
+procesów dotyczy jego własnej pracy, nie całego skanu. **1 proces** oznacza
+brak podziału pracy tego etapu; **pula: do N procesów** oznacza przydział,
+wliczając proces odczytujący listę plików, a nie chwilową zajętość CPU.
+Zamknięcie okna nie zatrzymuje skanu.
 Wznowienie korzysta z zachowanych etapów, a nie z liczby plików z ostatniego komunikatu.
 
 Nadzór skanu pokazuje, ile czasu minęło od ostatniego postępu, ile procesów
