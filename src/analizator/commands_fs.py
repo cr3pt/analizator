@@ -33,6 +33,7 @@ from analizator.known import (  # noqa: F401 - digests_from re-exported
     record_hashes_resumable,
 )
 from analizator.parallel_scan_groups import Consumer
+from analizator.plugins.registry import CLI_SPECS, STAGE_BY_MODULE
 from analizator.private_output import private_opener
 from analizator.progress_line import ProgressLine
 from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, use_lease, yara_rules
@@ -60,30 +61,9 @@ def default_fs_factory(img: Any, part: Partition) -> Any:
 FS_FACTORY: Callable[[Any, Partition], Any] = default_fs_factory
 # Parsers run in the sandboxed worker (T-012f). Tests with fake filesystems switch this off.
 USE_WORKER = True
-# (artifact module, detector name); every detector has a --no-<name> scan option
-SCAN_DETECTORS = (("detect.signature", "signatures"), ("detect.launchd", "launchd"),
-                  ("macos.quarantine", "quarantine"), ("macos.tcc", "tcc"), ("macos.dsstore", "dsstore"),
-                  ("detect.macho", "macho"), ("macos.profiles", "profiles"), ("macos.btm", "btm"),
-                  ("macos.system", "system"), ("macos.fsevents", "fsevents"),
-                  ("macos.knowledgec", "knowledgec"), ("macos.biome", "biome"),
-                  ("macos.unifiedlog", "unifiedlog"), ("browser", "browsers"),
-                  ("macos.messages", "messages"), ("macos.notes", "notes"), ("macos.keychain", "keychain"),
-                  ("macos.spotlight", "spotlight"),
-                  ("linux.auth", "authlog"), ("linux.journal", "journal"),
-                  ("unix.shell", "shellhistory"), ("unix.cron", "cron"),
-                  ("macos.trash", "trash"), ("windows.mft", "mft"), ("windows.usnjrnl", "usnjrnl"),
-                  ("windows.logfile", "logfile"), ("windows.recyclebin", "recyclebin"),
-                  ("windows.pagefile", "pagefile"), ("windows.ntfsindex", "ntfsindex"),
-                  ("browser.webstorage", "webstorage"), ("mail.store", "mail"), ("macos.apfs", "apfsmeta"), ("windows.evtx", "evtx"),
-                  ("windows.activity", "winactivity"),
-                  ("linux.syslog", "syslog"), ("linux.logins", "logins"), ("linux.packages", "packages"),
-                  ("windows.minidump", "minidump"), ("mysql", "mysql"), ("detect.ransomware", "ransomware"))
-SCAN_STAGE_BY_MODULE = {
-    **dict(SCAN_DETECTORS),
-    "detect.yara": "yara", "detect.clamav": "clamav", "detect.evtx_rules": "evtx_rules",
-    "macos.auth": "authlog", "linux.origin": "quarantine",
-    "macos.syslog": "syslog", "macos.packages": "packages",
-}
+# Projections of the built-in registry. Keep these names for callers/tests.
+SCAN_DETECTORS = tuple((spec.artifact_modules[0], spec.id) for spec in CLI_SPECS)
+SCAN_STAGE_BY_MODULE = STAGE_BY_MODULE
 
 
 def select_partition(img: Any, index: int | None, sandbox: bool = True) -> Partition:

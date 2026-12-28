@@ -132,61 +132,11 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--hashdb", metavar="DB", help="hash database from hashdb-import, or 'installed' (NSRL from `rules update`)")
     sc.add_argument("--preliminary", action="store_true",
                     help="match the hash database first; then scan unrecognized files before recognized files")
-    sc.add_argument("--no-signatures", action="store_true")
-    sc.add_argument("--no-launchd", action="store_true")
-    sc.add_argument("--no-quarantine", action="store_true", help="skip quarantine xattrs and events DB")
-    sc.add_argument("--no-tcc", action="store_true", help="skip TCC.db privacy permissions")
-    sc.add_argument("--no-dsstore", action="store_true", help="skip Finder .DS_Store file names")
-    sc.add_argument("--no-macho", action="store_true", help="skip Mach-O code-signing checks")
-    sc.add_argument("--no-profiles", action="store_true", help="skip configuration profiles / MDM")
-    sc.add_argument("--no-btm", action="store_true", help="skip login/background items and Recent Items")
-    sc.add_argument("--no-system", action="store_true", help="skip install history and loginwindow/firewall")
-    sc.add_argument("--no-fsevents", action="store_true", help="skip .fseventsd records (can be millions)")
-    sc.add_argument("--no-knowledgec", action="store_true", help="skip knowledgeC.db usage events")
-    sc.add_argument("--no-biome", action="store_true", help="skip Biome (SEGB) stream records")
-    sc.add_argument("--no-unifiedlog", action="store_true",
-                    help="skip Unified Logs (.tracev3; up to 500k events per scan)")
-    sc.add_argument("--no-browsers", action="store_true",
-                    help="skip browser history and downloads (Safari, Chromium family, Firefox)")
-    sc.add_argument("--no-messages", action="store_true", help="skip iMessage/SMS (chat.db)")
-    sc.add_argument("--no-notes", action="store_true", help="skip Apple Notes (NoteStore.sqlite)")
-    sc.add_argument("--no-keychain", action="store_true", help="skip keychain item metadata (never secrets)")
-    sc.add_argument("--no-spotlight", action="store_true", help="skip Spotlight store.db (can be millions of items)")
-    sc.add_argument("--no-authlog", action="store_true", help="skip auth.log/secure and macOS system.log (ssh, sudo, su)")
-    sc.add_argument("--no-journal", action="store_true", help="skip systemd journal files")
-    sc.add_argument("--no-shellhistory", action="store_true", help="skip bash/zsh history")
-    sc.add_argument("--no-cron", action="store_true", help="skip crontabs")
-    sc.add_argument("--no-trash", action="store_true", help="skip Trash items and Put Back locations")
-    sc.add_argument("--no-mft", action="store_true",
-                    help="skip NTFS $MFT (volume summary, deleted records, timestomping)")
-    sc.add_argument("--no-usnjrnl", action="store_true", help="skip NTFS USN journal $UsnJrnl:$J (can be millions)")
-    sc.add_argument("--no-logfile", action="store_true", help="skip NTFS $LogFile (file names in log records)")
-    sc.add_argument("--no-recyclebin", action="store_true", help="skip Windows Recycle Bin $I files")
-    sc.add_argument("--no-pagefile", action="store_true",
-                    help="skip pagefile.sys/swapfile.sys strings and PE headers (reads the whole file)")
-    sc.add_argument("--no-ntfsindex", action="store_true",
-                    help="skip NTFS view indexes ($ObjId, $Reparse, $Quota, $Secure:$SII/$SDH) and their slack")
-    sc.add_argument("--no-webstorage", action="store_true",
-                    help="skip Local/Session Storage and IndexedDB of Chromium browsers and Electron apps (LevelDB)")
-    sc.add_argument("--no-mail", action="store_true",
-                    help="skip finding mail stores (PST/OST, mbox, folders of .eml/.emlx/.msg) for the Mail tab")
-    sc.add_argument("--no-apfsmeta", action="store_true",
-                    help="skip APFS clones, sparse files and firmlinks (own parser over the volume's file-system tree)")
-    sc.add_argument("--no-mysql", action="store_true",
-                    help="skip MySQL/MariaDB binary and text logs, server UUID and mysql.ibd account metadata")
-    sc.add_argument("--no-winactivity", action="store_true", help="skip Shimcache, Amcache and SRUM")
+    from analizator.plugins.registry import CLI_SPECS
+
+    for plugin in CLI_SPECS:
+        sc.add_argument(f"--no-{plugin.id}", action="store_true", help=plugin.help)
     sc.add_argument("--evtx-rules", metavar="PACK", help="apply builtin or a rules path to case EVTX after scan")
-    sc.add_argument("--no-evtx", action="store_true",
-                    help="skip Windows Event Logs (*.evtx: every record, also recovered ones; can be millions)")
-    sc.add_argument("--no-syslog", action="store_true",
-                    help="skip syslog/messages/kern.log/daemon.log/cron/mail and macOS system.log lines (every line)")
-    sc.add_argument("--no-logins", action="store_true", help="skip wtmp/btmp/utmp login records and lastlog")
-    sc.add_argument("--no-packages", action="store_true",
-                    help="skip dpkg, apt history, yum/dnf and macOS install.log package events")
-    sc.add_argument("--no-minidump", action="store_true",
-                    help="skip process minidumps (MDMP: WER, procdump, LSASS dumps = T1003.001)")
-    sc.add_argument("--no-ransomware", action="store_true",
-                    help="skip ransomware impact heuristics (ransom notes and matching renamed files)")
     sc.add_argument("--yara", metavar="RULES", help="YARA rules file or directory (*.yar, *.yara; needs yara-x), or 'installed[:SOURCE]' "
                          "(compiled by `rules update`)")
     sc.add_argument("--clamav", metavar="DB", help="scan file contents with ClamAV (host's libclamav, in the "

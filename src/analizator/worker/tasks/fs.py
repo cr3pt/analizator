@@ -19,6 +19,7 @@ from typing import Any, BinaryIO
 
 from analizator import __version__, scan_activity
 from analizator.contracts.types import Artifact, FileEntry, Partition
+from analizator.plugins.registry import WORKER_IDS
 from analizator.worker.client import Channel, RemoteImage
 from analizator.worker.tasks.fs_bitlocker import valid_key_id
 from analizator.worker.tasks.fs_carve import run_carve
@@ -31,12 +32,7 @@ OPS = frozenset({"windows_records", "probe", "index", "history", "browse", "walk
                  "snapshots", "bitlocker", "export", "dump", "serve", "tcc_candidates",
                  "shadows", "archive_pdf", "file_sha256"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
-DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
-                       "system", "fsevents", "knowledgec", "biome", "unifiedlog", "browsers", "messages",
-                       "notes", "keychain", "spotlight", "authlog", "journal", "shellhistory", "cron", "trash", "yara",
-                       "clamav", "mft", "usnjrnl", "logfile", "recyclebin", "pagefile", "ntfsindex", "webstorage",
-                       "mail", "apfsmeta", "winactivity", "evtx", "syslog", "logins",
-                       "packages", "mysql", "binids", "minidump", "ransomware"})
+DETECTORS = WORKER_IDS
 MAX_HITS = 100_000
 META_MODULE = "worker.fs"
 MAX_NAME = 1024

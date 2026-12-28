@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from analizator.contracts.protocols import FileSystem
+from analizator.plugins.registry import ALL_PLATFORMS, BY_NAME
 
 WINDOWS: Final = "windows"
 MACOS: Final = "macos"
@@ -12,15 +13,6 @@ UNKNOWN: Final = "unknown"
 MIXED: Final = "mixed"
 PLATFORMS = frozenset({WINDOWS, MACOS, LINUX, UNKNOWN, MIXED})
 
-_NAMES = {
-    "macos": frozenset({"launchd", "tcc", "dsstore", "macho", "profiles", "btm", "system", "fsevents",
-                       "knowledgec", "biome", "unifiedlog", "messages", "notes", "keychain", "spotlight", "trash"}),
-    "windows": frozenset({"recyclebin", "pagefile", "winactivity", "evtx", "minidump"}),
-    "linux": frozenset({"journal", "logins"}),
-    "unix": frozenset({"quarantine", "authlog", "syslog", "shellhistory", "cron", "packages"}),
-    "ntfs": frozenset({"mft", "usnjrnl", "logfile", "ntfsindex"}),
-    "apfs": frozenset({"apfsmeta"}),
-}
 _KNOWN_FS = frozenset({"ntfs", "apfs", "hfs", "ext", "ext2", "ext3", "ext4", "fat", "fat12", "fat16", "fat32",
                        "exfat", "ufs", "btrfs", "xfs", "iso9660"})
 
@@ -58,15 +50,16 @@ def detect(fs: FileSystem) -> str:
 
 def mismatches(scope: Scope, selected: Iterable[str]) -> list[tuple[str, str]]:
     """One reason per selected stage, no filesystem-to-OS guess or mixed-system exclusions."""
-    flags = set()
-    for family in ("ntfs", "apfs"):
-        if scope.fs_type in _KNOWN_FS and scope.fs_type != family:
-            flags.add(family)
-    if scope.platform in (WINDOWS, MACOS, LINUX):
-        flags.update({WINDOWS, MACOS, LINUX} - {scope.platform})
-    if scope.platform == WINDOWS:
-        flags.add("unix")
-    return [(name, family) for name in selected for family in _NAMES if family in flags and name in _NAMES[family]]
+    found: list[tuple[str, str]] = []
+    for name in selected:
+        spec = BY_NAME.get(name)
+        if spec is None:
+            continue
+        if spec.filesystem and scope.fs_type in _KNOWN_FS and scope.fs_type != spec.filesystem:
+            found.append((name, spec.filesystem))
+        elif scope.platform in ALL_PLATFORMS and scope.platform not in spec.platforms:
+            found.append((name, spec.group))
+    return found
 
 
 GROUP_LABELS = {
@@ -78,22 +71,13 @@ GROUP_LABELS = {
     "filesystems": "File system metadata",
     "apps": "Applications",
 }
-_APPS = frozenset({"browsers", "webstorage", "mail", "mysql"})
 
 
 def detector_group(name: str) -> str:
     """Group each scheduled stage once; platform eligibility is a separate concern."""
     name = name.removesuffix("_unrecognized").removesuffix("_recognized")
-    if name in _APPS:
-        return "apps"
-    if name in _NAMES["ntfs"] or name in _NAMES["apfs"]:
-        return "filesystems"
-    if name == "evtx_rules":
-        return "windows"
-    for family in ("windows", "macos", "linux", "unix"):
-        if name in _NAMES[family]:
-            return family
-    return "common"
+    spec = BY_NAME.get(name)
+    return spec.group if spec is not None else "common"
 
 
 def outside_profile(scope: Scope | None, names: Iterable[str]) -> frozenset[str]:

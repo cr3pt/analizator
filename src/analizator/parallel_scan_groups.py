@@ -7,6 +7,7 @@ from threading import Event, Lock
 from typing import Any
 
 from analizator.contracts.types import Artifact
+from analizator.plugins.registry import BUILTINS
 from analizator.worker.open_progress import OpenProgress, current_progress
 
 ArtifactSink = Callable[[Artifact], None]
@@ -227,7 +228,7 @@ def run(groups: Sequence[Group | ElasticGroup], sink: ArtifactSink, begin: Calla
             control.cancel()
 
 
-_MFT_CONTEXT = frozenset({"mft", "usnjrnl", "logfile", "ntfsindex"})
+_MFT_CONTEXT = frozenset(spec.id for spec in BUILTINS if spec.mft_context)
 
 
 def detector_units(detectors: list[str]) -> list[list[str]]:
