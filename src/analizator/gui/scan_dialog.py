@@ -100,9 +100,9 @@ class ScanDialog(QDialog):
         with QSignalBlocker(self.preset_choice):
             self.preset_choice.clear()
             self.preset_choice.addItem(tr("Choose a scan preset"), None)
-            for preset in scan_presets.load():
+            for preset in [*scan_presets.builtin_presets(self.scope), *scan_presets.load()]:
                 if scan_presets.suitable(preset, self.scope):
-                    self.preset_choice.addItem(preset.name, preset)
+                    self.preset_choice.addItem(scan_presets.display_name(preset), preset)
         self.preset_choice.setEnabled(self.preset_choice.count() > 1)
 
     def _choose_preset(self, index: int) -> None:

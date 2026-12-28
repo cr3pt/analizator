@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from PySide6.QtCore import QSettings
 
 from analizator.gui import actions
+from analizator.gui.i18n import tr
 from analizator.gui.jobs import detector_help
-from analizator.scan_scope import Scope
+from analizator.scan_scope import Scope, outside_profile
 
 SETTINGS_KEY = "scan-presets/v1"
 PLATFORMS = ("windows", "linux", "macos")
@@ -23,6 +24,66 @@ class ScanPreset:
     platforms: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class BuiltinScanPreset(ScanPreset):
+    """Runtime-only selection, labelled separately from user records."""
+
+
+# Common Windows server evidence: file signatures, incident impact, event logs,
+# application execution traces and NTFS metadata where applicable.
+_WINDOWS_SERVER = ("signatures", "ransomware", "evtx", "winactivity", "mft", "usnjrnl", "logfile", "ntfsindex")
+_LINUX_SERVER = ("signatures", "ransomware", "journal", "authlog", "syslog", "logins", "shellhistory", "cron")
+
+_BUILTINS = (
+    BuiltinScanPreset("Windows DFIR", (
+        "signatures", "ransomware", "winactivity", "evtx", "mft", "usnjrnl", "logfile",
+        "ntfsindex", "recyclebin", "minidump", "browsers", "webstorage",
+    ), ("windows",)),
+    BuiltinScanPreset("macOS DFIR", (
+        "signatures", "ransomware", "launchd", "quarantine", "tcc", "macho", "profiles",
+        "btm", "system", "fsevents", "unifiedlog", "apfsmeta", "trash", "browsers", "authlog",
+    ), ("macos",)),
+    BuiltinScanPreset("Linux DFIR", (
+        "signatures", "ransomware", "quarantine", "journal", "authlog", "syslog", "logins",
+        "shellhistory", "cron", "packages", "browsers",
+    ), ("linux",)),
+    BuiltinScanPreset("Windows IIS Server", (*_WINDOWS_SERVER, "iis"), ("windows",)),
+    BuiltinScanPreset("Windows Exchange Server", (*_WINDOWS_SERVER, "exchange", "iis", "mail"), ("windows",)),
+    # Uses event logs and host traces; there is no directory database parser.
+    BuiltinScanPreset("Windows AD Server", _WINDOWS_SERVER, ("windows",)),
+    BuiltinScanPreset("Linux web server", (*_LINUX_SERVER, "apache", "nginx"), ("linux",)),
+    BuiltinScanPreset("Linux database server (MySQL/MariaDB)", (*_LINUX_SERVER, "mysql"), ("linux",)),
+    BuiltinScanPreset("Server logs", (
+        "iis", "exchange", "apache", "nginx", "mysql", "evtx", "authlog", "syslog", "journal",
+    )),
+    BuiltinScanPreset("Quick triage scan", ("signatures", "ransomware")),
+)
+_SERVER_PORTABLE = frozenset({"apache", "nginx", "mysql"})
+
+
+def builtin_presets(scope: Scope | None = None, *, catalog_view: bool = False) -> list[BuiltinScanPreset]:
+    """List read-only presets, scoped for the selected volume unless managing the catalog."""
+    result = []
+    for preset in _BUILTINS:
+        if not catalog_view and not suitable(preset, scope):
+            continue
+        selected = preset.detectors
+        if not catalog_view:
+            outside = outside_profile(scope, selected)
+            selected = tuple(name for name in selected if name not in outside)
+            if preset.name == "Server logs" and (scope is None or scope.platform not in PLATFORMS):
+                selected = tuple(name for name in selected if name in _SERVER_PORTABLE)
+        if selected:
+            result.append(BuiltinScanPreset(tr(preset.name), selected, preset.platforms))
+    return result
+
+
+def display_name(preset: ScanPreset) -> str:
+    if isinstance(preset, BuiltinScanPreset):
+        return tr("{name} (built-in)").format(name=preset.name)
+    return preset.name
+
+
 def validated(presets: list[ScanPreset]) -> list[ScanPreset]:
     """Return canonical selections; reject invalid data before modifying preferences."""
     if len(presets) > MAX_PRESETS:
@@ -33,7 +94,7 @@ def validated(presets: list[ScanPreset]) -> list[ScanPreset]:
     out = []
     seen = set()
     for preset in presets:
-        if not isinstance(preset, ScanPreset) or not isinstance(preset.name, str):
+        if type(preset) is not ScanPreset or not isinstance(preset.name, str):
             raise ValueError("Invalid scan preset.")
         # Control, bidi formatting and line separators have no place in GUI names.
         if any(unicodedata.category(char).startswith("C") or char in "\u2028\u2029" for char in preset.name):

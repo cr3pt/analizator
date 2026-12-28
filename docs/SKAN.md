@@ -65,6 +65,32 @@ pomija tylko pozycje z listy, a **Wróć do ustawień** nie rozpoczyna skanu.
 YARA, ClamAV, NSRL i inne etapy niezależne od platformy pozostają bez zmian.
 Wznowienie z identycznymi ustawieniami nie wymaga ponownego potwierdzenia.
 
+## Wbudowane zestawy skanowania
+
+W kreatorze i ustawieniach skanu możesz wybrać gotowy zestaw dla
+rozpoznanego systemu lub roli serwera. Wybór zaznacza detektory, ale nie
+uruchamia skanu i nie zmienia ustawień NSRL, YARA, ClamAV ani trybu
+pełnego/wstępnego. W zarządzaniu zestawami możesz skopiować gotowy zestaw
+i edytować kopię. Własne zestawy i ustawienia zapisanych skanów pozostają bez zmian.
+
+| Zestaw | Co wyróżnia ten zestaw |
+|---|---|
+| Windows DFIR | EVTX, ślady uruchamiania programów, metadane NTFS, kosz, zrzuty awarii i ślady przeglądarek. Sygnatury plików oznaczają m.in. nazwy typu `CV.pdf .cmd` niezależnie od ClamAV. |
+| macOS DFIR | Elementy autostartu, kwarantanna, TCC, Mach-O, profile, FSEvents, dziennik systemowy i metadane APFS. |
+| Linux DFIR | Journal, logi uwierzytelniania i systemowe, logowania, historia powłoki, cron oraz ślady pakietów i przeglądarek. |
+| Windows: serwer IIS | Logi WWW IIS (W3C), EVTX, ślady uruchamiania programów, metadane NTFS i wykrywanie skutków ransomware. |
+| Windows: serwer Exchange | Logi Exchange (Message Tracking, SMTP i wspierane logi HTTP Proxy) oraz IIS. Szuka też lokalnych magazynów poczty; nie czyta bazy EDB. |
+| Windows: kontroler domeny AD | Dzienniki EVTX i artefakty hosta, w tym ślady uruchamiania programów i NTFS. Nie analizuje bazy `NTDS.dit` ani struktury zasad GPO i nie włącza dodatkowego pakietu reguł EVTX. |
+| Linux: serwer WWW | Logi Apache i NGINX oraz artefakty logowania, dzienników i powłoki. |
+| Linux: serwer baz danych (MySQL/MariaDB) | Logi i wspierane metadane MySQL/MariaDB oraz artefakty Linuksa. Nie obejmuje innych silników bazodanowych. |
+| Logi serwerowe | Etapy serwerowe dopasowane do systemu. Na nierozpoznanym lub mieszanym woluminie ten zestaw wybiera tylko wspólne parsery Apache, NGINX i MySQL/MariaDB. |
+| Szybkie skanowanie | Sygnatury plików i ślady skutków ransomware. To skan, nie podgląd dowodu bez skanowania. |
+
+Etapy wymagające konkretnego systemu plików, np. MFT na NTFS, nie są
+automatycznie dołączane na niezgodnym woluminie. Sygnatury plików sprawdzają
+nazwy widoczne na woluminie. Aby sprawdzić wpisy wewnątrz archiwum, wybierz
+na nim **Analizuj plik w VM…**. [Szczegóły etapów i obsługiwanych logów](ETAPY-SKANU.md).
+
 ## Własne zestawy skanowania
 
 Otwórz **Analiza → Zestawy skanowania…**, wybierz **Nowy zestaw**, podaj nazwę

@@ -6,6 +6,7 @@ from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QWidget
 
 from analizator.gui import actions, scan_presets
+from analizator.gui.i18n import language, set_language
 from analizator.gui.scan_dialog import ScanDialog
 from analizator.gui.scan_preset_editor import PresetEditor, PresetsDialog
 from analizator.gui.scan_presets import ScanPreset
@@ -38,9 +39,12 @@ def test_create_edit_and_find_uses_of_detector(qtbot):
     assert current.name == "Serwer WWW" and current.platforms == ("linux",)
     assert set(current.detectors) == {"syslog", "browsers"}
     manager.membership.setCurrentIndex(manager.membership.findData("syslog"))
-    assert manager.list.count() == 1
+    def names():
+        return [manager.list.item(index).text() for index in range(manager.list.count())]
+
+    assert "Serwer WWW" in names()
     manager.membership.setCurrentIndex(manager.membership.findData("evtx"))
-    assert manager.list.count() == 0
+    assert "Serwer WWW" not in names()
 
     def change():
         dialog = QApplication.activeModalWidget()
@@ -81,3 +85,97 @@ def test_preset_does_not_apply_until_chosen_does_not_change_engines(qtbot):
         "test.db", "signatures.yar", "my-signatures", True)
     dialog.boxes["signatures"].setChecked(True)
     assert dialog.preset_choice.currentIndex() == 0
+
+
+WINDOWS_PRESETS = {"Windows DFIR", "Windows IIS Server", "Windows Exchange Server", "Windows AD Server"}
+LINUX_PRESETS = {"Linux DFIR", "Linux web server", "Linux database server (MySQL/MariaDB)"}
+MACOS_PRESETS = {"macOS DFIR"}
+
+
+@pytest.mark.parametrize(("scope", "platform_presets", "server"), [
+    (Scope("windows", "ntfs"), WINDOWS_PRESETS, {"iis", "exchange", "apache", "nginx", "mysql", "evtx"}),
+    (Scope("linux", "ext4"), LINUX_PRESETS, {"apache", "nginx", "mysql", "authlog", "syslog", "journal"}),
+    (Scope("macos", "apfs"), MACOS_PRESETS, {"apache", "nginx", "mysql", "authlog", "syslog"}),
+    (Scope("mixed", "unknown"), WINDOWS_PRESETS | LINUX_PRESETS | MACOS_PRESETS, {"apache", "nginx", "mysql"}),
+    (Scope("unknown", "unknown"), WINDOWS_PRESETS | LINUX_PRESETS | MACOS_PRESETS, {"apache", "nginx", "mysql"}),
+])
+def test_builtin_presets_are_scope_safe_and_explicit(qtbot, scope, platform_presets, server):
+    dialog = ScanDialog(None, "/test.img")
+    qtbot.addWidget(dialog)
+    dialog.configure_scope(scope)
+    before = dialog.current_options()
+    assert dialog.preset_choice.currentIndex() == 0
+    assert {dialog.preset_choice.itemData(index).name for index in range(1, dialog.preset_choice.count())} == (
+        {"Server logs", "Quick triage scan"} | platform_presets
+    )
+    for caption, expected in (("Quick triage scan", {"signatures", "ransomware"}), ("Server logs", server)):
+        index = dialog.preset_choice.findText(f"{caption} (built-in)")
+        dialog.preset_choice.setCurrentIndex(index)
+        dialog.preset_choice.activated.emit(index)
+        assert not dialog.other_systems.isChecked()
+        assert set(dialog.boxes) - set(dialog.disabled()) == expected
+        after = dialog.current_options()
+        assert (after.hashdb, after.yara, after.clamav, after.preliminary) == (
+            before.hashdb, before.yara, before.clamav, before.preliminary)
+    assert scan_presets.load() == []
+
+
+def test_builtin_language_read_only_and_copy_keeps_user_records(qtbot):
+    lang = language()
+    set_language("pl")
+    try:
+        # A new built-in with an existing user name is displayed separately and does not replace it.
+        personal = ScanPreset("Logi serwerowe", ("browsers",))
+        scan_presets.save([personal])
+        owner = QWidget()
+        qtbot.addWidget(owner)
+        manager = PresetsDialog(owner)
+        qtbot.addWidget(manager)
+        for index in range(manager.list.count()):
+            if manager.list.item(index).text() == "Logi serwerowe (wbudowany)":
+                manager.list.setCurrentRow(index)
+                break
+        assert manager.copy.isEnabled() and not manager.edit.isEnabled() and not manager.remove.isEnabled()
+        assert "IIS" in manager.details.toPlainText()
+
+        def create_copy():
+            dialog = QApplication.activeModalWidget()
+            assert isinstance(dialog, PresetEditor)
+            assert dialog.name.text() == "Logi serwerowe – kopia"
+            assert dialog.detectors["apache"].isChecked()
+            dialog.buttons.button(QDialogButtonBox.StandardButton.Save).click()
+
+        QTimer.singleShot(0, create_copy)
+        manager._copy()
+        assert scan_presets.load()[0] == personal
+        assert scan_presets.load()[1].name == "Logi serwerowe – kopia"
+        assert manager.edit.isEnabled()
+    finally:
+        set_language(lang)
+
+
+@pytest.mark.parametrize(("caption", "scope", "required", "excluded"), [
+    ("Windows IIS Server", Scope("windows", "ntfs"), {"iis", "evtx", "mft", "winactivity"}, {"exchange", "journal"}),
+    ("Windows Exchange Server", Scope("windows", "ntfs"),
+     {"exchange", "iis", "mail", "evtx", "mft", "winactivity"}, {"apache", "journal"}),
+    ("Windows AD Server", Scope("windows", "ntfs"),
+     {"evtx", "mft", "usnjrnl", "winactivity"}, {"iis", "exchange", "evtx_rules", "journal"}),
+    ("Windows AD Server", Scope("windows", "exfat"),
+     {"evtx", "winactivity"}, {"mft", "usnjrnl", "logfile", "ntfsindex"}),
+    ("Linux web server", Scope("linux", "ext4"),
+     {"apache", "nginx", "authlog", "journal", "cron"}, {"iis", "exchange", "mysql", "mft"}),
+    ("Linux database server (MySQL/MariaDB)", Scope("linux", "ext4"),
+     {"mysql", "authlog", "journal", "cron"}, {"iis", "exchange", "apache", "nginx", "evtx"}),
+])
+def test_role_selection_membership(qtbot, caption, scope, required, excluded):
+    dialog = ScanDialog(None, "role.img")
+    qtbot.addWidget(dialog)
+    dialog.configure_scope(scope)
+    index = dialog.preset_choice.findText(f"{caption} (built-in)")
+    assert index > 0
+    dialog.preset_choice.setCurrentIndex(index)
+    dialog.preset_choice.activated.emit(index)
+    selected = set(dialog.boxes) - set(dialog.disabled())
+    assert required | {"signatures", "ransomware"} <= selected
+    assert not selected & excluded
+    assert not dialog.other_systems.isChecked()
