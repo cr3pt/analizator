@@ -240,6 +240,12 @@ def artifact_summary(module: str, kind: str, data: dict[str, Any]) -> str:
     if (module, kind) == ("windows.evtx", "evtx_event") and type(data.get("event_id")) is int:
         values = [tr("Windows event {}").format(data["event_id"]), data.get("channel"), data.get("computer"),
                   _record_status_label(evtx_record_status(module, kind, data))]
+    elif module in ("server.iis", "server.apache", "server.nginx", "server.exchange"):
+        values = [data.get(key) for key in ("method", "request_path", "uri_stem", "server_level",
+                                            "code", "event_id", "direction", "proxy_protocol")]
+        for key in ("status", "http_status"):
+            if type(code := data.get(key)) is int and 100 <= code <= 599:
+                values.append(f"HTTP {code}")
     else:
         values = [data.get(key) for key in ("title", "original_path", "rule", "signature", "url", "label", "command", "event", "message")]
     fields = [printable(value[:128]).strip() for value in values if isinstance(value, str) and value.strip()]

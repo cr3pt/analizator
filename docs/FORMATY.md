@@ -94,6 +94,7 @@ W oknie skanowania zaznacz potrzebne detektory. Tabela obejmuje detektory standa
 | Ślady ransomware | `ransomware` | Łączy wskazówki, takie jak nazwa i treść notatki z żądaniem okupu oraz nietypowe rozszerzenia pobliskich plików. Wynik nie dowodzi zaszyfrowania ani nie identyfikuje sprawcy. |
 | Przeglądarki | `browsers`, `webstorage` | Historia i pobrania Safari, Chromium i Firefoksa. W profilach Chromium i aplikacjach Electron także Local Storage, Session Storage i IndexedDB w LevelDB. |
 | Poczta | `mail` | Magazyny PST, OST, PAB, OLM, mbox i foldery EML, EMLX, MSG. Treść wiadomości program odczytuje na żądanie. |
+| Logi usług WWW i Exchange | `iis`, `apache`, `nginx`, `exchange` | IIS W3C, Apache/NGINX access i error, Exchange Message Tracking, SMTP i HTTP Proxy. [Zakres i ograniczenia](ETAPY-SKANU.md#usługi-serwerowe). |
 | MySQL i MariaDB | `mysql` | Pliki danych, konfiguracja, logi tekstowe i zdarzenia binlogów. [Przykład analizy](OBSLUGA.md#mysql-i-mariadb). |
 | macOS, uruchamianie i instalacje | `launchd`, `btm`, `profiles`, `system` | LaunchAgents i LaunchDaemons, zadania w tle, ostatnie elementy SFL2/SFL3, profile MDM, historia instalacji, preferencje i dane Time Machine. |
 | macOS, bezpieczeństwo | `quarantine`, `tcc`, `macho`, `keychain` | Pochodzenie pobrań, uprawnienia aplikacji, nagłówki i podpisy Mach-O oraz metadane pęku kluczy bez odczytu haseł. |

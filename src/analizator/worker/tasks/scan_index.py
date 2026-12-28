@@ -3,9 +3,11 @@ import hashlib
 import sys
 import time
 from collections.abc import Callable, Iterator
+from importlib import import_module
 from typing import Any
 
 from analizator.contracts.types import FileEntry
+from analizator.plugins.registry import BY_NAME
 
 MAX_INDEX = 384 << 20
 SAVE_INTERVAL = 15.0
@@ -61,6 +63,8 @@ def signature_entries(entries: Iterator[FileEntry], cursor: list[Any] | None,
 
 def candidate(name: str) -> Callable[[FileEntry], bool]:
     """Filter only entries a file-local parser always ignores; shared by both execution paths."""
+    if (spec := BY_NAME.get(name)) is not None and spec.candidate:
+        return getattr(import_module(spec.parser_module), spec.candidate)
     if name == "evtx":
         from analizator.artifacts.windows_evtx import is_evtx
 

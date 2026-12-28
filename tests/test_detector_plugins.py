@@ -14,13 +14,13 @@ CLI_ORDER = """
     signatures launchd quarantine tcc dsstore macho profiles btm system fsevents knowledgec biome unifiedlog
     browsers messages notes keychain spotlight authlog journal shellhistory cron trash mft usnjrnl logfile
     recyclebin pagefile ntfsindex webstorage mail apfsmeta evtx winactivity syslog logins packages minidump
-    mysql ransomware
+    mysql ransomware iis apache nginx exchange
 """.split()
 WORKER_ORDER = """
     signatures launchd quarantine quarantine tcc dsstore macho profiles btm system fsevents knowledgec
     biome unifiedlog browsers messages notes keychain spotlight authlog journal mft usnjrnl logfile recyclebin
     pagefile ntfsindex webstorage mail apfsmeta winactivity evtx syslog logins packages minidump mysql ransomware
-    binids shellhistory trash clamav yara
+    iis apache nginx exchange binids shellhistory trash clamav yara
 """.split()
 
 

@@ -36,6 +36,7 @@ class DetectorSpec:
     activity: bool = False
     mft_context: bool = False
     worker_before: str | None = None
+    candidate: str | None = None
 
 
 # Historical CLI/checkpoint identities and order. The worker's simple pass runs
@@ -418,6 +419,48 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
         "analizator.detect.ransomware",
         ("scan_ransomware",),
         help="skip ransomware impact heuristics (ransom notes and matching renamed files)",
+    ),
+    DetectorSpec(
+        "iis",
+        ("server.iis",),
+        "analizator.plugins.standard.iis_logs",
+        ("scan",),
+        group="apps",
+        platforms=WINDOWS,
+        help="skip Microsoft IIS W3C site logs",
+        pool="sparse",
+        candidate="is_iis_log",
+    ),
+    DetectorSpec(
+        "apache",
+        ("server.apache",),
+        "analizator.plugins.standard.web_logs",
+        ("scan_apache",),
+        group="apps",
+        help="skip Apache HTTP Server logs",
+        pool="sparse",
+        candidate="is_apache_log",
+    ),
+    DetectorSpec(
+        "nginx",
+        ("server.nginx",),
+        "analizator.plugins.standard.web_logs",
+        ("scan_nginx",),
+        group="apps",
+        help="skip NGINX logs",
+        pool="sparse",
+        candidate="is_nginx_log",
+    ),
+    DetectorSpec(
+        "exchange",
+        ("server.exchange",),
+        "analizator.plugins.standard.exchange_logs",
+        ("scan",),
+        group="apps",
+        platforms=WINDOWS,
+        help="skip Microsoft Exchange Server logs",
+        pool="sparse",
+        candidate="is_exchange_log",
     ),
     DetectorSpec(
         "binids",
