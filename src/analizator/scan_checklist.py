@@ -39,8 +39,10 @@ def decode(text: str) -> dict[str, Any] | None:
 
     if event == {"work": True} and type(event["work"]) is bool:
         return event
-    if (set(event) == {"lane", "waiting"} and type(event["lane"]) is int
-            and 0 <= event["lane"] < MAX_STAGES and type(event["waiting"]) is bool):
+    if (set(event) in ({"lane", "waiting"}, {"lane", "waiting", "name"})
+            and type(event["lane"]) is int and 0 <= event["lane"] < MAX_STAGES
+            and type(event["waiting"]) is bool
+            and ("name" not in event or (event["waiting"] and valid_pair(event["name"], "active")))):
         return event
     if set(event) == {"rows"}:
         rows = event["rows"]
@@ -63,6 +65,7 @@ class Checklist:
         self._states: dict[str, str] = {}
         self._lanes: dict[int, tuple[str, ...]] = {}
         self._lane_slots: dict[int, int] = {}
+        self._lane_stage: dict[int, str] = {}
         self._active_slots: dict[str, int] = {}
         self._lock = Lock()
         self._counters: dict[int, tuple[int, int, int]] = {}
@@ -84,6 +87,7 @@ class Checklist:
                             for name in names}
             self._lanes.clear()
             self._lane_slots.clear()
+            self._lane_stage.clear()
             self._active_slots.clear()
             self._counters.clear()
             self._last_work = float("-inf")
@@ -116,7 +120,10 @@ class Checklist:
         with self._lock:
             if update.get("phase") == "queue":
                 if worker_only:
-                    self._emit({"lane": lane, "waiting": update["waiting"]})
+                    waiting = update["waiting"]
+                    name = self._lane_stage.get(lane)
+                    self._emit({"lane": lane, "waiting": waiting,
+                                **({"name": name} if waiting and name in self._states else {})})
                 return
             event = check(update)
             if event is not None and event["phase"] in ("step", "count"):
@@ -130,12 +137,14 @@ class Checklist:
                     self._counters[lane] = sample
             if event is not None and event["phase"] == "plan":
                 self._lanes[lane] = tuple(event["steps"])
+                self._lane_stage.pop(lane, None)
                 slots = event.get("process_slots", 1)
                 self._lane_slots[lane] = slots if _valid_slots(slots) else 1
                 self._counters.pop(lane, None)
             elif event is not None and event["phase"] == "step":
                 steps, step = self._lanes.get(lane, ()), event["step"]
                 if 0 <= step < len(steps):
+                    self._lane_stage[lane] = steps[step]
                     self._mark(steps[step], "active", self._lane_slots.get(lane))
             elif worker_only and update.get("phase") == "complete" and type(update.get("name")) is str:
                 if update["name"] in self._lanes.get(lane, ()):

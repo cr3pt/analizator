@@ -143,7 +143,12 @@ def test_health_counts_only_new_work_and_reports_full_later_queue(monkeypatch, c
         assert blocked.wait(2)
         return []
 
+    health.plan(["signatures", "evtx"])
+    capsys.readouterr()
+
     def later(sink, progress):
+        progress({"phase": "plan", "steps": ["evtx"], "files": 4, "bytes": 42, "seconds": 0.1})
+        progress({"phase": "step", "step": 0, "files": 0, "bytes": 0})
         progress({"phase": "queue", "waiting": False})  # spoofed worker message, ignored
         for _ in range(QUEUE_LIMIT + 1):
             sink(Artifact("detect.test", "match", "/sample"))
@@ -155,9 +160,15 @@ def test_health_counts_only_new_work_and_reports_full_later_queue(monkeypatch, c
             blocked.set()
 
     run([first, later], lambda _: None, lambda: lambda _: None, lambda _: None, observe=observe)
-    assert _events(capsys.readouterr().err) == [{"lane": 1, "waiting": True}, {"lane": 1, "waiting": False}]
+    assert _events(capsys.readouterr().err) == [
+        {"name": "evtx", "state": "active", "process_slots": 1},
+        {"lane": 1, "waiting": True, "name": "evtx"},
+        {"lane": 1, "waiting": False},
+    ]
     assert decode('{"work":1}') is None
     assert decode('{"lane":999,"waiting":true}') is None
+    assert decode('{"lane":1,"waiting":true,"name":"/not/a/stage"}') is None
+    assert decode('{"lane":1,"waiting":false,"name":"evtx"}') is None
 
 
 def test_worker_allocation_updates_an_active_stage_and_is_reset_on_replan(monkeypatch, capsys):

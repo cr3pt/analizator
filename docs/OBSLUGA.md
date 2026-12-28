@@ -152,6 +152,9 @@ Wznowienie korzysta z zachowanych etapów, a nie z liczby plików z ostatniego k
 
 Nadzór skanu pokazuje, ile czasu minęło od ostatniego postępu, ile procesów
 potomnych widzi system i ile grup czeka na miejsce w kolejce zapisu wyników.
+Jeśli kolejka danego etapu się zapełni, jego wiersz wskazuje oczekiwanie
+na miejsce. To nie oznacza awarii detektora: wcześniejsza praca musi
+najpierw zwolnić kolejkę albo zakończyć się zapis wyników.
 Po 30 sekundach bez postępu okno ukrywa nieaktualną prędkość i szacowany czas.
 Po 2 minutach pasek stanu ostrzega o braku postępu, a okno rozróżnia aktywne
 użycie CPU, możliwe oczekiwanie na odczyt lub zastój oraz brak pomiaru.
