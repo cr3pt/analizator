@@ -69,6 +69,7 @@ workera (`worker.tasks.fs.DETECTORS`) oraz w rejestrze wywołań
 Profil w `scan_scope` określa temat i zgodność etapu; nie zmienia samodzielnie
 składu skanu CLI. Jeden etap może pasować do kilku systemów.
 Rejestr podglądu plików jest oddzielny i nie rejestruje detektorów skanu.
+[Przykład nieaktywnego detektora z manifestem](../plugins/README.md) pokazuje aktualny sposób integracji.
 
 Jeśli powstanie mechanizm instalowanych rozszerzeń, katalog zaakceptowanych
 rozszerzeń powinien należeć do instalacji programu, nie do analizowanej sprawy.
