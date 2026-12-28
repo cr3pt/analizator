@@ -271,7 +271,7 @@ class LiveHitView:
         elif isinstance(event, list):
             row = dict(zip(COLUMNS, map(printable, event[:4]), strict=True))
             self.pending.append({**row, "module": printable(event[4]), "review_key": event[5], "detail": event[6],
-                                 "_deep_evtx": self.deep and event[4] == "windows.evtx"})
+                                 "_deep_signature": self.deep})
             if len(self.pending) >= 512:
                 self.flush()
             elif not self.timer.isActive():

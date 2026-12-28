@@ -108,3 +108,35 @@ def test_files_written_by_systemd(tmp_path, compact, algo):
     es = list(j.entries())
     assert [e.fields["MESSAGE"] for e in es] == [f["MESSAGE"] for _, f in ENTRIES] and j.errors == []
     assert [e.realtime_us for e in es] == [T0, T0 + 1, T0 + 2]
+
+
+def test_cache_bytes_and_warning_count_are_bounded(monkeypatch):
+    from analizator.artifacts import linux_journal_format as fmt
+
+    monkeypatch.setattr(fmt, "CACHE_BYTES", 100)
+    monkeypatch.setattr(fmt, "MAX_WARNINGS", 3)
+    raw = build([(T0 + i, {"MESSAGE": bytes([65 + i]) * 60}) for i in range(10)])
+    journal = Journal(raw)
+    assert len(list(journal.entries())) == 10
+    assert len(journal._cache) == 1 and journal._cache_bytes <= 100
+
+    damaged = bytearray(raw)
+    offset = HSIZE
+    while offset < len(damaged):
+        kind, _, size = journal._obj(offset)
+        if kind == fmt.OBJ_ENTRY:
+            struct.pack_into("<Q", damaged, offset + 64, 1)
+        offset += (size + 7) & ~7
+    journal = Journal(bytes(damaged))
+    assert len(list(journal.entries())) == 10
+    assert len(journal.errors) == 3 and journal.suppressed_errors == 7
+
+
+def test_entry_byte_limit_is_independent_of_cache(monkeypatch):
+    from analizator.artifacts import linux_journal_format as fmt
+
+    monkeypatch.setattr(fmt, "MAX_ENTRY_BYTES", 100)
+    journal = Journal(build([(T0, {"FIRST": b"A" * 60, "SECOND": b"B" * 60})]))
+    entry, = journal.entries()
+    assert entry.fields == {"FIRST": b"A" * 60}
+    assert any("ENTRY" in error and "byte limit" in error for error in journal.errors)

@@ -6,6 +6,7 @@ auth-log rules (unix_auth.classify) and stored as `auth_event` with ATT&CK ids i
 """
 import re
 from collections.abc import Iterable, Iterator
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from analizator.artifacts.linux_journal_format import Entry, Journal, JournalError
@@ -45,22 +46,49 @@ def to_artifact(path: str, e: Entry) -> Artifact:
                                                      **fields}, attack)
 
 
+def _journal_entries(fs: FileSystem, entry: FileEntry, errors: list[str], *,
+                     discovered: bool = False) -> Iterator[Artifact]:
+    try:
+        if entry.size > MAX_FILE:
+            raise OSError(f"{entry.size} bytes exceeds {MAX_FILE}")
+        data = fs.read(entry.path, 0, entry.size)
+        if len(data) != entry.size:
+            raise JournalError("short journal read")
+        journal = Journal(data)
+        if discovered and (journal.h.state not in (0, 1, 2) or journal.h.header_size % 8):
+            raise JournalError("invalid systemd journal header layout")
+        for record in journal.entries():
+            artifact = to_artifact(entry.path, record)
+            if discovered:
+                artifact = replace(artifact, data={**artifact.data, "discovery": "deep_signature"})
+            yield artifact
+    except (OSError, JournalError) as exc:
+        errors.append(f"{entry.path}: {exc}")
+        return
+    errors.extend(f"{entry.path}: {message}" for message in dict.fromkeys(journal.errors))
+    if journal.suppressed_errors:
+        errors.append(f"{entry.path}: {journal.suppressed_errors} further journal warnings")
+
+
 def scan_journal(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
     left = MAX_EVENTS
-    for f in entries:
-        if f.kind != "file" or not f.allocated or not JOURNAL.match(f.path):
+    for entry in entries:
+        if entry.kind != "file" or not entry.allocated or not JOURNAL.match(entry.path):
             continue
-        try:
-            if f.size > MAX_FILE:
-                raise OSError(f"{f.size} bytes exceeds {MAX_FILE}")
-            j = Journal(fs.read(f.path, 0, f.size))
-            for e in j.entries():
-                yield to_artifact(f.path, e)
-                left -= 1
-                if left <= 0:
-                    errors.append(f"journal: limit of {MAX_EVENTS} entries reached")
-                    return
-        except (OSError, JournalError) as exc:
-            errors.append(f"{f.path}: {exc}")
-            continue
-        errors.extend(f"{f.path}: {m}" for m in dict.fromkeys(j.errors[:20]))
+        for artifact in _journal_entries(fs, entry, errors):
+            yield artifact
+            left -= 1
+            if left <= 0:
+                errors.append(f"journal: limit of {MAX_EVENTS} entries reached")
+                return
+
+
+def scan_relocated_journal(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[Artifact]:
+    """Reuse the normal journal decoding and auth classification independently of the filename."""
+    if entry.kind != "file" or not entry.allocated or entry.size < 208 or JOURNAL.match(entry.path):
+        return
+    for i, artifact in enumerate(_journal_entries(fs, entry, errors, discovered=True)):
+        if i >= MAX_EVENTS:
+            errors.append(f"{entry.path}: journal entry limit of {MAX_EVENTS} reached")
+            return
+        yield artifact

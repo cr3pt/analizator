@@ -105,7 +105,10 @@ def _table(pages: Pages, table: Table) -> Iterator[dict[str, Any]]:
 def srum(src: Source) -> Iterator[Artifact]:
     header = read_header(src)
     pages = Pages(src, header)
-    tables = catalog(pages)
+    yield from srum_tables(src, pages, catalog(pages))
+
+
+def srum_tables(src: Source, pages: Pages, tables: list[Table]) -> Iterator[Artifact]:
     mapping: dict[int, str] = {}
     for table in tables:
         if table.name.casefold() == "srudbidmaptable":
@@ -130,7 +133,7 @@ def srum(src: Source) -> Iterator[Artifact]:
                 "l2profileid", "connectedtime", "connectstarttime", "foregroundcycletime", "backgroundcycletime",
                 "foregroundbytesread", "foregroundbyteswritten", "backgroundbytesread", "backgroundbyteswritten")}
             data.update(application=mapping.get(item.get("appid", -1)), user=mapping.get(item.get("userid", -1)),
-                        severity="info", table=table.name, dirty=header.state != 3)
+                        severity="info", table=table.name, dirty=pages.h.state != 3)
             yield Artifact(MODULE, kind, src.name, ts, data)
             if kind == "srum_network":
                 app, user = item.get("appid"), item.get("userid")
@@ -145,7 +148,7 @@ def srum(src: Source) -> Iterator[Artifact]:
             yield Artifact(MODULE, "srum_network_total", src.name, None, {
                 "severity": "info", "application": mapping.get(app), "user": mapping.get(user),
                 "appid": app, "userid": user, "bytes_sent": sent, "bytes_received": received,
-                "records": count, "table": table.name, "dirty": header.state != 3})
+                "records": count, "table": table.name, "dirty": pages.h.state != 3})
 
 
 _SIZES = {"lnk": MAX_LINK, "url": windows_url.MAX_URL_FILE, "pf": MAX_PF, "automaticdestinations-ms": 8 << 20,
