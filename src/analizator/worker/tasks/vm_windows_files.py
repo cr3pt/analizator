@@ -74,6 +74,18 @@ def _batch(blob):
                 continue
             if len(findings) == FINDING_LIMIT:
                 return "CMD/BAT", findings, True
+            if tool in ("powershell", "pwsh"):
+                from analizator.worker.tasks.vm_powershell import inline_network
+
+                network, limited = inline_network(part[match.end():])
+                partial |= limited
+                if network:
+                    details = [f"line {line}: {detail.partition(': ')[2]}" for detail in network]
+                    left = FINDING_LIMIT - len(findings)
+                    findings.extend(details[:left])
+                    if len(details) > left:
+                        return "CMD/BAT", findings, True
+                    continue
             fragment = part.strip()
             findings.append(f"line {line}: {TOOLS[tool]}: {fragment[:70]}")
             if len(fragment) > 70:

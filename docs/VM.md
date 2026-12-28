@@ -42,6 +42,12 @@ przed natywną próbą. Budowa gościa jest osobnym krokiem, włączanym jawnie.
    raport podaje numer linii i fragment pasującego polecenia. Nie jest to
    interpreter CMD. Dla LNK raport pokazuje cel z zapisanych pól i argumenty,
    o ile dało się je odczytać; celu nie otwieramy ani nie próbujemy rozwiązać.
+   Wpisy PS1 i jawne polecenia PowerShell przekazane przez CMD/BAT są
+   dodatkowo sprawdzane pod kątem żądań sieciowych i pobierania (m.in.
+   Invoke-WebRequest, BITS i metody DownloadFile/DownloadString).
+   Raport podaje numer linii i, jeśli rozpoznano adres zapisany w tym
+   poleceniu, pokazuje go bez danych logowania, zapytania i fragmentu.
+   Nie pobiera zasobów, nie rozwija zmiennych i nie wykonuje skryptu.
    Podejrzana nazwa pozostaje osobnym trafieniem.
    Starsze wyniki mogą nie mieć tabeli albo rozróżnienia pokrycia.
    Do nowej analizy archiwum zaktualizuj obraz VM, a nie tylko aplikację na hoście.

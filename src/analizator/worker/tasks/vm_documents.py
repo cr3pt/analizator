@@ -16,8 +16,6 @@ XML_LIMIT = 1 << 20
 XML_BUDGET = 4 << 20
 PS_RULES = [
     (r"\b(?:Invoke-Expression|iex)\b", "Dynamic PowerShell expression"),
-    (r"\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm|DownloadString|DownloadFile)\b",
-     "Network or download command"),
     (r"(?:-EncodedCommand\b|\bFromBase64String\b)", "Encoded command or Base64 decoding"),
     (r"\b(?:Start-Process|Add-Type|New-Object\s+-ComObject)\b", "Process, native code or COM indicator"),
 ]
@@ -128,7 +126,9 @@ def inspect_document(blob: bytes, name: str):
             indicators.append("RTF object requests update on open")
         return "RTF", sorted(set(indicators)), bool(len(blob) > TEXT_LIMIT or doc.too_deep or doc.unbalanced)
     if name.endswith(".ps1"):
-        data = blob[:TEXT_LIMIT]
+        from analizator.worker.tasks.vm_powershell import LIMIT, network_indicators
+
+        data = blob[:LIMIT]
         codec = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
         try:
             code = data.decode(codec)
@@ -136,7 +136,9 @@ def inspect_document(blob: bytes, name: str):
             code = data.decode("cp1252", errors="replace")
         if "\0" in code:
             return "PS1", ["Not a supported PowerShell text encoding"], True
-        return "PS1", [label for rule, label in PS_RULES if re.search(rule, code, re.I)], len(blob) > TEXT_LIMIT
+        network, limited = network_indicators(code)
+        indicators = [label for rule, label in PS_RULES if re.search(rule, code, re.I)]
+        return "PS1", network + indicators, limited or len(blob) > LIMIT
     if name.endswith(DOC_SUFFIXES):
         return "Document", ["Name and file format do not match"], True
     return None
