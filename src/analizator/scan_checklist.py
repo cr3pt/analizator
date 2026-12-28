@@ -15,8 +15,13 @@ _STATES = frozenset({"pending", "active", "processed", "done", "skipped"})
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,47}")
 _PREFIX = re.compile(r"steps-[0-9a-f]{32}:")
 MAX_STAGES = 128
+MAX_PROCESS_SLOTS = 4096
 PROGRESS_INTERVAL = 5.0
 MAX_MESSAGE = 8192
+
+
+def _valid_slots(value: Any) -> bool:
+    return type(value) is int and 1 <= value <= MAX_PROCESS_SLOTS
 
 
 def decode(text: str) -> dict[str, Any] | None:
@@ -45,6 +50,9 @@ def decode(text: str) -> dict[str, Any] | None:
             return event
     if set(event) == {"name", "state"} and valid_pair(event["name"], event["state"]):
         return event
+    if (set(event) == {"name", "state", "process_slots"} and valid_pair(event["name"], event["state"])
+            and event["state"] == "active" and _valid_slots(event["process_slots"])):
+        return event
     return None
 
 
@@ -54,6 +62,8 @@ class Checklist:
         self.prefix = prefix if _PREFIX.fullmatch(prefix) else ""
         self._states: dict[str, str] = {}
         self._lanes: dict[int, tuple[str, ...]] = {}
+        self._lane_slots: dict[int, int] = {}
+        self._active_slots: dict[str, int] = {}
         self._lock = Lock()
         self._counters: dict[int, tuple[int, int, int]] = {}
         self._last_work = float("-inf")
@@ -73,21 +83,32 @@ class Checklist:
             self._states = {name: "done" if name in finished else "skipped" if name in absent else "pending"
                             for name in names}
             self._lanes.clear()
+            self._lane_slots.clear()
+            self._active_slots.clear()
             self._counters.clear()
             self._last_work = float("-inf")
             self._emit({"rows": list(self._states.items())})
 
-    def _mark(self, name: str, state: str) -> None:
+    def _mark(self, name: str, state: str, process_slots: int | None = None) -> None:
         old = self._states.get(name)
-        if old is None or old == state or old in ("done", "skipped") or (old == "processed" and state == "active"):
+        if old is None or old in ("done", "skipped") or (old == "processed" and state == "active"):
+            return
+        slots = process_slots if state == "active" and _valid_slots(process_slots) else None
+        if old == state and (slots is None or slots == self._active_slots.get(name)):
             return
         self._states[name] = state
-        self._emit({"name": name, "state": state})
+        event: dict[str, Any] = {"name": name, "state": state}
+        if slots is not None:
+            self._active_slots[name] = slots
+            event["process_slots"] = slots
+        else:
+            self._active_slots.pop(name, None)
+        self._emit(event)
 
-    def mark(self, name: str, state: str) -> None:
+    def mark(self, name: str, state: str, *, process_slots: int | None = None) -> None:
         if self.enabled:
             with self._lock:
-                self._mark(name, state)
+                self._mark(name, state, process_slots)
 
     def observe(self, lane: int, update: dict[str, Any], *, worker_only: bool = True) -> None:
         if not self.enabled:
@@ -109,11 +130,13 @@ class Checklist:
                     self._counters[lane] = sample
             if event is not None and event["phase"] == "plan":
                 self._lanes[lane] = tuple(event["steps"])
+                slots = event.get("process_slots", 1)
+                self._lane_slots[lane] = slots if _valid_slots(slots) else 1
                 self._counters.pop(lane, None)
             elif event is not None and event["phase"] == "step":
                 steps, step = self._lanes.get(lane, ()), event["step"]
                 if 0 <= step < len(steps):
-                    self._mark(steps[step], "active")
+                    self._mark(steps[step], "active", self._lane_slots.get(lane))
             elif worker_only and update.get("phase") == "complete" and type(update.get("name")) is str:
                 if update["name"] in self._lanes.get(lane, ()):
                     self._mark(update["name"], "processed")
