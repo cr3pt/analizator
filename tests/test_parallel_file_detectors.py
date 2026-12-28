@@ -517,8 +517,8 @@ def test_tail_pool_reuses_slots_while_structural_stage_is_still_running(monkeypa
 
     monkeypatch.setattr(WorkerFs, "scan_parallel", pool)
     monkeypatch.setattr(WorkerFs, "scan", structural)
-    assert fs.deferred_tail_plans(first, ["clamav", "yara"]) == {}  # preserve next-stage priority
-    deferred = fs.deferred_tail_plans(first, ["yara"])
+    deferred = fs.deferred_tail_plans(first, ["clamav", "yara"])
+    assert set(deferred) == {"yara"}  # ClamAV cannot fit; do not leave YARA waiting.
     fs.scan_mixed([["pagefile"]], first, lambda _: None,
                   lambda: lambda msg: published.append(msg["name"]), lambda _: None,
                   b"rules", None, None, deferred=deferred)

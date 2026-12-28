@@ -210,11 +210,26 @@ w dzienniku audytu.
   niezapisana część pracy. Zależne fazy (np. reguły EVTX po odczycie zdarzeń)
   nadal czekają na swoje dane wejściowe.
 
-Podczas liczenia wpisów skaner buduje w RAM wspólny indeks metadanych.
-Szacowany budżet to najmniejsza z wartości 384 MiB, 20% limitu procesu roboczego
-i 80% dostępnej pamięci. Gdy indeks się nie mieści lub wystąpi błąd przejścia,
-detektory ponownie czytają drzewo katalogów. Pliki bez rozszerzenia pomija wyłącznie
-kontrola zgodności rozszerzenia z nagłówkiem.
+W obsługiwanym skanie równoległym pierwszy ogólny odczyt drzewa przekazuje
+wpisy od razu do analizy i odkłada w RAM wspólny katalog metadanych (do 256 MiB).
+Kolejne pule detektorów i haszowanie mogą odbierać te same wpisy bez ponownego
+odczytu drzewa. Jednoprocesowe etapy korzystają z katalogu, jeżeli jest już
+kompletny. Gdy katalog się nie mieści, pominięty zostaje tylko ten mechanizm
+przyspieszenia: pozostała część jest ponownie wyliczana po sprawdzeniu
+dotychczasowego początku listy. Wybrane detektory ścieżek i metadanych
+systemowych nadal wykonują własne, wyspecjalizowane odczyty.
+
+W pełnym skanie równoległym, gdy Sygnatury oraz EVTX lub minidump są
+włączone i nie mają osobnych punktów wznowienia, ta sama pula czyta
+początek pliku raz. Poprawny EVTX albo minidump trafia od razu do właściwego
+parsera, również po zmianie nazwy lub bez rozszerzenia. Punkty wznowienia
+dotyczą wtedy całego wspólnego przebiegu. W razie braku wspólnej puli
+pozostają dotychczasowe niezależne tryby. Parsery tekstowych logów nadal
+potwierdzają znane układy i nie przypisują roli serwera na podstawie samego
+nagłówka systemu plików. **Niezgodne typy plików** pokazują na żywo i po
+zapisaniu rozbieżności rozszerzenia i treści oraz mylące nazwy. Osobna lista
+nie zastępuje YARA, ClamAV ani haszowania: włączone silniki nadal przeglądają
+plik w granicach swoich limitów i reguł pokrycia.
 
 Najedź na tekst postępu skanu dysku, aby sprawdzić użycie CPU (100% na rdzeń),
 sumę RSS procesów, wpisy na sekundę i transfer obrazu pomiędzy procesami (IPC).
@@ -225,7 +240,7 @@ Używaj niezmienionych obrazów. Program rozpoznaje pliki po ścieżce i metadan
 systemu plików. Zmiana źródła lub ustawień może rozpocząć osobny skan.
 Po zakończeniu program usuwa punkt wznowienia. Kolejne skany (także **Rescan**) dopisują
 nowe znaleziska. Identyczne sygnatury plików, dopasowania YARA lub ClamAV oraz
-jednoznacznie zlokalizowane rekordy EVTX nie są dopisywane ponownie z tego samego
+jednoznacznie zlokalizowane rekordy EVTX i artefakty minidump nie są dopisywane ponownie z tego samego
 ustalonego obrazu, partycji, woluminu i migawki. Pozostałe artefakty mogą wyglądać
 identycznie, a mimo to opisywać osobne zdarzenia, więc program ich nie scala.
 Wcześniejsze wpisy, ich identyfikatory i notatki pozostają bez zmian. Starsze wpisy bez

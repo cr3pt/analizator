@@ -14,8 +14,9 @@ SAVE_INTERVAL = 15.0
 
 
 class ScanIndex:
-    def __init__(self, fs: Any, budget: int) -> None:
+    def __init__(self, fs: Any, budget: int, source: Callable[[], Iterator[FileEntry]] | None = None) -> None:
         self.fs = fs
+        self.source = (lambda: fs.walk()) if source is None else source
         self.budget = budget
         self.entries: list[FileEntry] | None = None
 
@@ -24,12 +25,12 @@ class ScanIndex:
             yield from self.entries
             return
         if not self.budget:
-            yield from self.fs.walk()
+            yield from self.source()
             return
         # Do not publish a partial walk, even if a detector returns early.
         entries: list[FileEntry] = []
         left = self.budget
-        for entry in self.fs.walk():
+        for entry in self.source():
             if left > 0:
                 # Slotted entry, path string, six Python integers and list/allocator overhead.
                 left -= sys.getsizeof(entry.path) + 448

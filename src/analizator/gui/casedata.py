@@ -90,8 +90,13 @@ class CaseView:
                 "_source_origin": info.get("scan_origin"),
                 "_deep_signature": info.get("discovery") in ("deep_signature", "sqlite_schema"),
                 "_source_path": str(r["source_path"]),
-                "_archive_signature": (module, kind) == ("detect.signature", "extension_mismatch")
-                and info.get("category") == "archive" and info.get("detected") in ("zip", "tar"),
+                **({"_file_type": (info.get("extension"), info.get("detected"), info.get("looks_like"))}
+                   if (module, kind) in (("detect.signature", "extension_mismatch"),
+                                         ("detect.signature", "disguised_executable_name")) else {}),
+                "_archive_signature": info.get("detected")
+                if (module, kind) == ("detect.signature", "extension_mismatch")
+                and info.get("category") == "archive"
+                and info.get("detected") in ("zip", "tar", "gzip", "7z", "rar", "arj") else None,
                 "_vm_candidate": {"origin": info.get("scan_origin"), "path": str(r["source_path"]),
                                   "sha256": info.get("sha256")}
                 if (module, kind) == ("detect.clamav", "clamav_match")

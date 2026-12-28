@@ -366,6 +366,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             except sqlite3.Error:
                 raise ValueError("Invalid or unreadable hash database") from None
         with opened(a) as (img, fs, part):
+            if isinstance(fs, WorkerFs):
+                fs.prepare_scan_catalog()
+            from analizator.scan_priority import HEADER_ROUTES, valid_header_routes
             from analizator.worker.tasks.fs_scan import scan_steps
             from analizator.worker.tasks.scan_index import valid_cursor, valid_file_resume
 
@@ -512,6 +515,11 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 for name, value in saved.items():
                     if type(value) is not dict or not valid_file_resume({k: value.get(k) for k in ("name", "cursor")}) or value["name"] != name:
                         raise ValueError("invalid file detector checkpoint")
+                    if "header_routes" in value:
+                        routed = value["header_routes"]
+                        if (not valid_header_routes(routed) or name != "signatures"
+                                or not set(routed) <= set(groups) - set(completed) - set(saved)):
+                            raise ValueError("invalid shared header checkpoint")
                     if name.startswith("yara"):
                         validate_coverage(value.get("yara_coverage"))
                     if preliminary and name.endswith("_recognized") and not first_phase.issubset(completed):
@@ -567,6 +575,12 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         if name != next((n for n in ordered if n not in completed), None) or name is None:
                             raise ValueError("invalid detector checkpoint")
                         saved = file_resumes.get(name)
+                        routed = d.get("header_routes", [])
+                        if "header_routes" in d and (
+                                not valid_header_routes(routed) or name != "signatures" or preliminary
+                                or not set(routed) <= set(ordered) - set(completed) - set(file_resumes)
+                                or (saved is not None and saved.get("header_routes") != routed)):
+                            raise ValueError("invalid shared header progress")
                         known_coverage = coverage_base.get(name)
                         if kind == "file_cursor":
                             mark = {"name": name, "cursor": d.get("cursor")}
@@ -579,6 +593,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                                          if known_coverage is not None else incoming)
                             elif "yara_coverage" in d:
                                 raise ValueError("unexpected file detector coverage")
+                            if routed:
+                                mark["header_routes"] = routed
                             file_resumes[name] = mark
                         else:
                             if "yara_coverage" in d:
@@ -592,7 +608,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                 yara_coverage = incoming
                             elif name in ("yara", "yara_unrecognized", "yara_recognized") and preliminary:
                                 raise ValueError("missing YARA coverage")
-                            completed[:] = [n for n in groups if n == name or n in completed]
+                            completed[:] = [n for n in groups if n == name or n in completed
+                                            or n in routed]
                             file_resumes.pop(name, None)
                             if name == "signatures":
                                 cursor, last_saved = None, 0
@@ -600,6 +617,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         publish_lane(lane)
                         if kind == "complete":
                             checklist.mark(name, "done")
+                            for routed_name in routed:
+                                checklist.mark(routed_name, "done")
                         return
                     if lane_status is None:
                         checklist.observe(-1, d, worker_only=False)
@@ -667,8 +686,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     publish_lane(0, **({"cursor": cursor} if cursor is not None else {}))
                 checklist.mark("hashes", "done")
 
+            routed_run = False
+
             def run_detectors(phase: str | None, dets: list[str], *, streaming: bool = False) -> None:
-                nonlocal eta, metrics, tick
+                nonlocal eta, metrics, tick, routed_run
                 tick("detectors", force=True)
                 priority = (phase, packed) if phase is not None else None
 
@@ -746,8 +767,19 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 # structural stages in the slots they can actually use.
                 signature_config = (choose_plan("signatures") if choose_plan and prefix[:1] == ["signatures"]
                                     and not streaming and not cursor else None)
+                route_resume = file_resumes.get("signatures", {}).get("header_routes")
+                header_routes: tuple[str, ...] = ()
+                if phase is None and signature_config is not None and "signatures" in prefix:
+                    if route_resume:
+                        header_routes = tuple(route_resume)
+                    elif "signatures" not in file_resumes:
+                        header_routes = tuple(n for n in HEADER_ROUTES if n in prefix and n not in file_resumes)
+                if route_resume and not header_routes:
+                    raise ValueError("not enough workers to resume the shared header pass; results preserved")
                 if signature_config is not None:
-                    prefix = prefix[1:]
+                    routed_run = bool(header_routes)
+                    prefix = [n for n in prefix[1:] if n not in header_routes]
+                    pair_options = {"header_routes": header_routes} if header_routes else {}
                     units = detector_units(prefix)
                     first = choose_mixed(len(units), ["signatures"]) if choose_mixed and units else {}
                     if first:
@@ -762,13 +794,15 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                             tail = [name for name in tail if name not in deferred]
                         fs.scan_mixed(units, first, accept_parallel, begin_group, errors.extend,
                                       rules[0] if "yara" in deferred and rules else None,
-                                      clam[0] if "clamav" in deferred and clam else None, priority, **options, **observer)
+                                      clam[0] if "clamav" in deferred and clam else None, priority,
+                                      **options, **pair_options, **observer)
                     else:
                         progress = begin_group()
                         line.show(f"SIGNATURES: priority scan with {signature_config.workers} workers", force=True)
                         options = file_options("signatures")
                         errors.extend(fs.scan_parallel("signatures", signature_config, accept_parallel,
-                                                       None, None, progress, priority, preview=preview, **options))
+                                                       None, None, progress, priority, preview=preview,
+                                                       **options, **pair_options))
                     if not prefix and not tail:
                         return
                 if len(prefix) == 1 and prefix[0] in SHARDABLE and choose_plan and not streaming and not cursor:
@@ -858,6 +892,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 try:
                     run_detectors(phase, dets)
                 except ScanResourceFailure as exc:
+                    if routed_run and "signatures" not in completed:
+                        raise ValueError(f"{exc}; shared header pass did not finish, saved results preserved") from exc
+                    if isinstance(fs, WorkerFs):
+                        fs._catalog = None
                     # Same evidence handles, rules, input key, case lock and sandbox.
                     diagnostics.event("retry", index_budget=0)
                     job.discard_pending()

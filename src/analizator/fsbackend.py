@@ -244,6 +244,28 @@ class WorkerFs:
         self._sandbox = sandbox
         self.fs_type = "unknown"
         self.digest_workers = 1
+        self._catalog: Any = None
+
+    def prepare_scan_catalog(self) -> None:
+        from analizator.scan_catalog import ScanCatalog
+
+        if self._img is not None and self._eligible_parallel_source():
+            self._catalog = ScanCatalog()
+
+    def _walk_scan_files(self, walker: WorkerFs, consume: EntrySink, read_lock: Any) -> list[str]:
+        from analizator.parallel_digests import FeedHandler
+
+        def walk(emit: EntrySink) -> list[str]:
+            return walker._run({"op": "walk", "path": "/", "recursive": True}, on_entry=emit,
+                               wrap=lambda source: FeedHandler(source, read_lock))
+
+        catalog = self._catalog
+        if catalog is None:
+            return walk(consume)
+        # Replayed readers may never launch a worker. Probe metadata was
+        # already supplied by their parent, not by the untrusted entries.
+        walker.fs_type, walker.bitlocker = self.fs_type, self.bitlocker
+        return catalog.walk(walk, consume)
 
     def _run(self, params: dict[str, Any], on_artifact: ArtifactSink | None = None,
              on_entry: EntrySink | None = None, meta_kind: str | None = None,
@@ -302,6 +324,7 @@ class WorkerFs:
                     # Only the parent scheduler may report pool size.
                     update = {**a.data, "served": getattr(handler, "bytes_served", 0)}
                     update.pop("process_slots", None)
+                    update.pop("header_routes", None)
                     on_progress(update)
                 elif a.kind == meta_kind and on_artifact is not None:
                     on_artifact(a)
@@ -515,8 +538,28 @@ class WorkerFs:
             def wrap(source: Any) -> Any:
                 return FeedHandler(source, read_lock)
 
+        catalog_warnings: list[str] = []
+        if (not streaming and len(detectors) == 1 and detectors[0] != "tcc"
+                and self._catalog is not None and self._catalog.complete()):
+            from itertools import islice
+
+            from analizator.worker.digest_batch import pack
+
+            entries = self._catalog.replay()
+            catalog_warnings = self._catalog.warnings.copy()
+            lock = read_lock if read_lock is not None else Lock()
+
+            def get_batch() -> bytes:
+                batch = list(islice(entries, 16))
+                return pack(batch, None, catalog=True) if batch else b""
+
+            def wrap(source: Any) -> Any:
+                return FeedHandler(source, lock, get_batch)
+
+            params.update(index_bytes=0, scan_catalog=True)
         if clamav is None:
-            return self._run(params, on_artifact=sink, files=files, on_progress=on_progress, wrap=wrap)
+            return [*catalog_warnings, *self._run(params, on_artifact=sink, files=files,
+                                                 on_progress=on_progress, wrap=wrap)]
         from analizator.plugins.standard.clamav_scan import TEMP_BYTES, read_dirs
 
         limits = replace(self._limits, memory_bytes=max(self._limits.memory_bytes, CLAMAV_MEMORY),
@@ -589,7 +632,7 @@ class WorkerFs:
             _, per_slot = self._scan_cost(name, Plan(1, lane))
             count = min(slots, ram // per_slot)
             if count < 2:
-                break  # leave this and later stages to their independent planning
+                continue  # An unaffordable ClamAV pool must not prevent a later YARA pool.
             queued[name] = Plan(count, lane)
         return queued
 
@@ -666,6 +709,9 @@ class WorkerFs:
         lanes = [WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
                           snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow) for _ in groups]
 
+        for lane in lanes:
+            lane._catalog = self._catalog
+            lane.fs_type, lane.bitlocker = self.fs_type, self.bitlocker
         phase = priority[0] if priority else None
         steps = [list(dict.fromkeys(scan_steps(names, phase))) for names in groups]
         resumes = file_resumes or ({file_resume["name"]: file_resume} if file_resume else {})
@@ -685,6 +731,7 @@ class WorkerFs:
                     preview: Callable[[Artifact], Artifact | None] | None = None,
                    file_resume: dict[str, Any] | None = None,
                    deferred: dict[str, Plan] | None = None,
+                   header_routes: tuple[str, ...] = (),
                    file_resumes: dict[str, dict[str, Any]] | None = None,
                    ready: Callable[[int, list[str]], Consumer] | None = None) -> None:
         from analizator.parallel_scan_groups import ElasticGroup, run
@@ -696,8 +743,11 @@ class WorkerFs:
 
         def lane(config: Plan | None = None) -> WorkerFs:
             limits = self._limits if config is None else replace(self._limits, memory_bytes=config.lane_bytes)
-            return WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox,
-                            unlock=self._unlock, snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
+            worker = WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox,
+                              unlock=self._unlock, snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
+            worker._catalog = self._catalog
+            worker.fs_type, worker.bitlocker = self.fs_type, self.bitlocker
+            return worker
 
         resumes = file_resumes or ({file_resume["name"]: file_resume} if file_resume else {})
 
@@ -714,6 +764,10 @@ class WorkerFs:
         tail = [(name, lane(), configs[name]) for name in ("clamav", "yara") if name in configs]
         group_lanes = [lane(configs["groups"]) for _ in groups]
         steps = [[stage(name, phase)] for name, _, _ in front]
+        if header_routes:
+            if steps != [["signatures"]] or phase is not None:
+                raise ValueError("header routes need the full signatures pass")
+            steps[0].extend(header_routes)
         group_steps = [list(dict.fromkeys(scan_steps(names, phase))) for names in groups]
         steps += group_steps
         steps += [[stage(name, phase)] for name, _, _ in tail]
@@ -748,14 +802,24 @@ class WorkerFs:
                       yara_rules: bytes | None, clamav: dict[str, Any] | None,
                       on_progress: ProgressSink, priority: tuple[str, bytes] | None, *, read_lock: Any = None,
                       preview: Callable[[Artifact], Artifact | None] | None = None,
-                      file_cursor: list[Any] | None = None) -> list[str]:
+                      file_cursor: list[Any] | None = None, header_routes: tuple[str, ...] = ()) -> list[str]:
         from analizator.diagnostics import event
         from analizator.parallel_digests import FeedHandler, run_ordered
         from analizator.plugins.standard.clamav_scan import TEMP_BYTES, read_dirs
         from analizator.plugins.standard.yara_scan import RULES_FILE, Coverage, validate_coverage
-        from analizator.scan_priority import FILE_ENGINES, SHARDABLE, key, stage, unpack
+        from analizator.scan_priority import (
+            FILE_ENGINES,
+            SHARDABLE,
+            key,
+            stage,
+            unpack,
+            valid_header_routes,
+        )
         from analizator.worker.tasks.scan_index import candidate
 
+        if header_routes and (detector != "signatures" or priority is not None
+                              or not valid_header_routes(list(header_routes))):
+            raise ValueError("invalid header routes")
         spec = BY_NAME.get(detector)
         if spec is None or spec.pool == "none" or (spec.strategy == "clamav") != (clamav is not None):
             raise ValueError("invalid parallel detector")
@@ -801,9 +865,10 @@ class WorkerFs:
                 if (event := check(d)) is not None and event["phase"] == "count":
                     visited = max(visited, event["files"])
 
-            op = "tcc_candidates" if targeted else "walk"
-            return walker._run({"op": op, "path": "/", "recursive": True}, on_entry=route,
-                               on_progress=examined if targeted else None, wrap=lambda source: FeedHandler(source, read_lock))
+            if not targeted:
+                return self._walk_scan_files(walker, route, read_lock)
+            return walker._run({"op": "tcc_candidates", "path": "/", "recursive": True}, on_entry=route,
+                               on_progress=examined, wrap=lambda source: FeedHandler(source, read_lock))
 
         def scan(get: Callable[[], bytes], consume: ArtifactSink, acknowledge: ProgressSink) -> list[str]:
             completed = False
@@ -843,6 +908,8 @@ class WorkerFs:
                             coverage[name] = int(coverage[name]) + int(incoming[name])
 
             params = {"op": "scan", "detectors": [detector], "index_bytes": 0, "scan_feed": True}
+            if header_routes:
+                params["scan_header_routes"] = list(header_routes)
             if clamav is not None:
                 params["clamav"] = clamav
             errors = lane()._run(params, on_artifact=consume, files=files, read_dirs=dirs, on_progress=report,
@@ -852,9 +919,15 @@ class WorkerFs:
             return errors
 
         event("detector_workers", detector=detector, workers=config.workers, lane_bytes=config.lane_bytes)
+        def progress(update: dict[str, Any]) -> None:
+            if header_routes and update.get("phase") in ("plan", "file_cursor"):
+                update = {**update, "header_routes": list(header_routes)}
+            on_progress(update)
+
+        allowed = (*spec.artifact_modules, *(m for route in header_routes for m in BY_NAME[route].artifact_modules))
         warnings = run_ordered(workers=config.workers, max_size=None, walk=walk, engine=scan, sink=sink,
-                               progress=on_progress, module=module, step=step, preview=preview,
-                               allowed_modules=spec.artifact_modules, engine_cursor=file_cursor, stream_results=detector in SHARDABLE,
+                               progress=progress if header_routes else on_progress, module=module, step=step, preview=preview,
+                               allowed_modules=allowed, engine_cursor=file_cursor, stream_results=detector in SHARDABLE or bool(header_routes),
                                discovery=(lambda: (max(visited, assigned), assigned)) if detector in SHARDABLE else None)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         details: dict[str, Any] = {}
@@ -865,7 +938,7 @@ class WorkerFs:
                 raise ValueError("parallel YARA coverage does not match the assigned files")
             details["yara_coverage"] = validate_coverage(coverage)
         on_progress({"phase": "complete", "name": step, "warnings": [str(w)[:512] for w in warnings[:100]],
-                     **details})
+                     **({"header_routes": list(header_routes)} if header_routes else {}), **details})
         return warnings
 
     def _digests_parallel(self, max_size: int, sink: ArtifactSink, on_progress: ProgressSink | None,
@@ -885,8 +958,7 @@ class WorkerFs:
         walker = lane()
 
         def walk(consume: EntrySink) -> list[str]:
-            return walker._run({"op": "walk", "path": "/", "recursive": True}, on_entry=consume,
-                               wrap=lambda source: FeedHandler(source, read_lock))
+            return self._walk_scan_files(walker, consume, read_lock)
 
         def digest(get: Callable[[], bytes], consume: ArtifactSink) -> list[str]:
             return lane()._run({"op": "digests", "max_size": max_size, "count_first": False, "digest_feed": True},

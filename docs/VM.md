@@ -58,8 +58,9 @@ przed natywną próbą. Budowa gościa jest osobnym krokiem, włączanym jawnie.
    Starsze wyniki mogą nie mieć tabeli albo rozróżnienia pokrycia.
    Do nowej analizy archiwum zaktualizuj obraz VM, a nie tylko aplikację na hoście.
    W otwartej sprawie „Sprawdź dokumenty i skrypty w tym archiwum (VM)…”
-   pojawia się tylko dla plików TAR, GZ/TGZ, ZIP, 7z, RAR i ARJ;
-   program potwierdza nagłówek przed przesłaniem. W gościu sprawdzane są
+   pojawia się dla plików TAR, GZ/TGZ, ZIP, 7z, RAR i ARJ, również
+   w wynikach z pasującą sygnaturą i mylącym rozszerzeniem.
+   Program ponownie potwierdza nagłówek przed przesłaniem. W gościu sprawdzane są
    PDF, DOC/DOCX, RTF, XLS/XLSX, PPT/PPTX i PS1, m.in. makra i osadzone
    obiekty, zewnętrzne powiązania oraz ślady poleceń PowerShell.
    Próbki nie są uruchamiane ani eksportowane. W ARJ inspekcja

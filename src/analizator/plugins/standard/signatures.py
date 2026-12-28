@@ -78,7 +78,8 @@ SIGNATURES: tuple[Signature, ...] = (
     Signature("riff", "media", ((0, b"RIFF"),), _e("wav avi webp")),
     Signature("sqlite", "database", ((0, b"SQLite format 3\x00"),), _e("db sqlite sqlite3 db3"), True),
     Signature("bplist", "data", ((0, b"bplist0"),), _e("plist"), True),
-    Signature("evtx", "windows", ((0, b"ElfFile\x00"),), _e("evtx")),
+    Signature("evtx", "windows", ((0, b"ElfFile\x00"),), _e("evtx evt_")),
+    Signature("minidump", "windows", ((0, b"MDMP"),), _e("dmp mdmp"), True),
     Signature("registry", "windows", ((0, b"regf"),), _e("dat hve")),
     Signature("lnk", "windows", ((0, b"L\x00\x00\x00\x01\x14\x02\x00"),), _e("lnk")),
 )
@@ -147,13 +148,19 @@ def _check(path: str, header: bytes, ext: str) -> Mismatch | None:
 
 def scan_signatures(
     fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None, *,
-    activity: Activity | None = None
+    activity: Activity | None = None,
+    minidumps: bool = False, evtx: bool = False,
 ) -> Iterator[Artifact]:
     from analizator.detect.disguised_name import extensions, shortcut_target
 
     read_header = getattr(fs, "read_header", None)
+    if evtx:
+        from analizator.plugins.standard import windows_evtx
     for e in entries:
         if e.kind != "file" or not e.allocated:
+            # Keep standard EVTX coverage of recoverable named entries.
+            if evtx and windows_evtx.is_evtx(e):
+                yield from windows_evtx.scan_evtx_file(fs, e, errors if errors is not None else [])
             continue
         if pair := extensions(e.path):
             pretend, actual = pair
@@ -171,21 +178,36 @@ def scan_signatures(
                                {"severity": "high", "matching_directory": folder.path,
                                 "reason": "A Windows shortcut has the same name as a sibling directory"},
                                (ATTACK_MASQ,))
-        if e.size == 0 or not (ext := _extension(e.path)):
+        ext = _extension(e.path)
+        minidump_candidate = minidumps and e.size >= 32
+        evtx_candidate = evtx and e.size >= 4096
+        if not e.size or not (ext or minidump_candidate or evtx_candidate):
             continue
         try:
             with span(activity, "signatures", e.path):
-                header = read_header(e, HEADER_LEN) if read_header else fs.read(e.path, 0, HEADER_LEN)
-                m = _check(e.path, header, ext)
+                n = 128 if evtx_candidate else HEADER_LEN if ext else 32
+                header = read_header(e, n) if read_header else fs.read(e.path, 0, n)
+                m = _check(e.path, header[:HEADER_LEN], ext) if ext else None
         except OSError as exc:
             if errors is not None:
                 errors.append(f"{e.path}: {exc}")
+                if minidump_candidate:
+                    errors.append(f"{e.path}: minidump: {exc}")
+                if evtx_candidate and windows_evtx.is_evtx(e):
+                    errors.append(f"evtx: {e.path}: {exc}"[:300])
             continue
-        if m is None:
-            continue
-        yield Artifact(
-            "detect.signature", "extension_mismatch", e.path, e.mtime_ns,
-            {"extension": m.extension, "detected": m.detected, "category": m.category,
-             "severity": m.severity, "reason": m.reason},
-            (ATTACK_MASQ,) if m.severity == "high" else (),
-        )
+        if m is not None:
+            yield Artifact(
+                "detect.signature", "extension_mismatch", e.path, e.mtime_ns,
+                {"extension": m.extension, "detected": m.detected, "category": m.category,
+                 "severity": m.severity, "reason": m.reason},
+                (ATTACK_MASQ,) if m.severity == "high" else (),
+            )
+        if minidump_candidate:
+            from analizator.plugins.standard.windows_minidump import classify
+
+            yield from classify(fs, e, header, errors if errors is not None else [])
+        if evtx_candidate and header.startswith(windows_evtx.FILE_MAGIC):
+            yield from windows_evtx.scan_evtx_file(
+                fs, e, errors if errors is not None else [], header=header,
+                discovered=not windows_evtx.is_evtx(e), discovery="standard_header")

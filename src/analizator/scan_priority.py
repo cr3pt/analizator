@@ -18,6 +18,13 @@ KEY_BYTES: Final = 32
 MAX_KEYS: Final = 524_288
 
 
+HEADER_ROUTES: Final = ("evtx", "minidump")
+
+
+def valid_header_routes(value: object) -> bool:
+    return type(value) is list and bool(value) and value == [n for n in HEADER_ROUTES if n in value]
+
+
 def key(path: str) -> bytes:
     return hashlib.sha256(path.encode("utf-8", "surrogatepass")).digest()
 

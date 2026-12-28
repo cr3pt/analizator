@@ -44,7 +44,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                    priority_data: bytes | None = None,
                    selected: Iterator[FileEntry] | None = None,
                    feed_entries: Callable[[Callable[[], None]], Iterator[FileEntry]] | None = None,
-                   activity: Activity | None = None) -> Iterator[Artifact]:
+                   activity: Activity | None = None,
+                   catalog_entries: Callable[[], Iterator[FileEntry]] | None = None) -> Iterator[Artifact]:
     """Report each detector walk; only full scans pre-count for their ETA."""
     import importlib
 
@@ -62,9 +63,9 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                 priority_data = stream.read(MAX_KEYS * KEY_BYTES + 1)
         keys = unpack(priority_data)
     steps = scan_steps(dets, phase)
-    index = ScanIndex(fs, p.get("index_bytes", MAX_INDEX) if len(steps) > 1 or tracker else 0)
+    index = ScanIndex(fs, p.get("index_bytes", MAX_INDEX) if len(steps) > 1 or tracker else 0, catalog_entries)
     count_first = (phase is None and selected is None and feed_entries is None
-                   and not p.get("scan_no_precount") and not NO_RECURSIVE_COUNT.issuperset(dets))
+                   and catalog_entries is None and not p.get("scan_no_precount") and not NO_RECURSIVE_COUNT.issuperset(dets))
     t.plan(index, steps, count_first=count_first)
 
     def content_entries(coverage: Any = None, *, prioritize: bool = True) -> Iterator[FileEntry]:
@@ -141,6 +142,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                     entries = resumable(entries, name)
                 spec = BY_NAME.get(name)
                 options = {"activity": activity} if activity is not None and spec is not None and spec.activity else {}
+                if name == "signatures" and (routes := p.get("scan_header_routes")):
+                    options.update(minidumps="minidump" in routes, evtx="evtx" in routes)
                 yield from getattr(mod, fn)(fs, entries, errors, **options)
             complete(name)
     for spec in tail_detectors(dets):
