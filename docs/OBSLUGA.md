@@ -723,6 +723,13 @@ wszystkich zdarzeń w pamięci na raz. Wznowienie może przejść z puli do
 jednego procesu bez ponownego odczytu zapisanych już plików. Detektory
 składające dane z całego woluminu, np. MFT i USN, pozostają niepodzielone.
 
+Gdy system plików pozwala listować bezpośrednią zawartość katalogów,
+TCC sprawdza tylko systemowe `/Library` i katalogi `Library` użytkowników
+pod `/Users`, schodząc do znanej lokalizacji bazy. Nie przechodzi np.
+`/Windows` ani dokumentów użytkowników. Błąd lub niejednoznaczność
+odczytu przywraca pełne wyszukiwanie; wznowienie rozpoczętego etapu
+weryfikuje zapisany punkt na zwykłym przejściu drzewa.
+
 Samo wyszukiwanie plików wejściowych ma osobny licznik przejrzanych
 wpisów i kandydatów. Dlatego etap może wykazywać postęp mimo zera kandydatów
 i pustej listy **Skanowane teraz pliki**. Rzadkie detektory wybierające pliki

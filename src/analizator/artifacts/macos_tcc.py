@@ -6,7 +6,7 @@ sensitive services to non-Apple clients are flagged "medium" for review.
 """
 import re
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 
 from analizator.artifacts.sqlite_mem import ArtifactDbError, columns, open_bytes, read_all, text
 from analizator.contracts.protocols import FileSystem
@@ -16,6 +16,91 @@ from analizator.timeutil import from_unix_s
 MODULE = "macos.tcc"
 TCC_DB = re.compile(
     r"^(/Library|/Users/[^/]+/Library)/Application Support/com\.apple\.TCC/TCC\.db$")
+MAX_TARGET_DIRS = 8192
+
+
+def is_tcc_entry(entry: FileEntry) -> bool:
+    return entry.kind == "file" and entry.allocated and bool(TCC_DB.match(entry.path))
+
+
+def candidate_entries(fs: FileSystem, fallback: Callable[[], Iterator[FileEntry]],
+                      observe: Callable[[int], None] | None = None) -> Iterator[FileEntry]:
+    """Visit only directories that can contain a path accepted by TCC_DB."""
+    walked = 0
+
+    def counted(entries: Iterator[FileEntry]) -> Iterator[FileEntry]:
+        nonlocal walked
+        if observe is None:
+            yield from entries
+            return
+        for e in entries:
+            walked += 1
+            if walked % 1024 == 0:
+                observe(walked)
+            yield e
+        observe(walked)
+
+    direct = getattr(fs, "direct_children", None)
+    if not callable(direct):
+        yield from filter(is_tcc_entry, counted(fallback()))
+        return
+
+    found: list[FileEntry] = []
+    seen_dirs: set[int] = set()
+    seen_paths: set[str] = set()
+    warnings = getattr(fs, "errors", ())
+    last_warning = len(warnings)
+
+    def visit(path: str, parts: tuple[str, ...]) -> None:
+        base = path.rstrip("/")
+        # Close this iterator before opening any candidate subdirectories.
+        following: list[tuple[str, tuple[str, ...]]] = []
+        for entry in counted(direct(path)):
+            parent, _, name = entry.path.rpartition("/")
+            if parent != base or name in ("", ".", ".."):
+                raise ValueError("non-direct filesystem entry in TCC lookup")
+            if not parts:
+                if is_tcc_entry(entry):
+                    found.append(entry)
+                    if len(found) > MAX_TARGET_DIRS:
+                        raise OverflowError("TCC candidate budget exhausted")
+                continue
+            if entry.kind != "dir" or not entry.allocated:
+                continue
+            needed, *rest = parts
+            if needed == "$roots":
+                if name == "Library":
+                    rest = ["Application Support", "com.apple.TCC"]
+                elif name == "Users":
+                    rest = ["$user", "Library", "Application Support", "com.apple.TCC"]
+                else:
+                    continue
+            elif needed != "$user" and needed != name:
+                continue
+            if entry.path in seen_paths or (entry.inode and entry.inode in seen_dirs):
+                # Defer ambiguous directory aliases to the full traversal.
+                raise ValueError("directory alias in TCC lookup")
+            seen_paths.add(entry.path)
+            if entry.inode:
+                seen_dirs.add(entry.inode)
+            if len(seen_paths) > MAX_TARGET_DIRS:
+                raise OverflowError("TCC directory search budget exhausted")
+            following.append((entry.path, tuple(rest)))
+        for next_path, remaining in following:
+            visit(next_path, remaining)
+
+    try:
+        visit("/", ("$roots",))
+    except (OSError, LookupError, ValueError, OverflowError):
+        pass
+    else:
+        if len(warnings) == last_warning:
+            yield from found
+            return
+    # Nothing has been emitted yet, so the ordinary walk cannot duplicate hits.
+    yield from filter(is_tcc_entry, counted(fallback()))
+
+
 AUTH = {0: "denied", 1: "unknown", 2: "allowed", 3: "limited"}
 SENSITIVE = frozenset({
     "kTCCServiceSystemPolicyAllFiles", "kTCCServiceAccessibility", "kTCCServiceScreenCapture",
@@ -63,7 +148,7 @@ def _rows(con: sqlite3.Connection, db_path: str) -> Iterator[Artifact]:
 
 def scan_tcc(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
     for e in entries:
-        if e.kind != "file" or not e.allocated or not TCC_DB.match(e.path):
+        if not is_tcc_entry(e):
             continue
         try:
             con = open_bytes(read_all(fs, e.path, e.size))

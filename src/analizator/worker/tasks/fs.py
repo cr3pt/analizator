@@ -14,6 +14,7 @@ Params are validated strictly; anything unexpected is a hard error (exit 2).
 import base64
 import os
 from collections.abc import Iterator
+from time import monotonic
 from typing import Any, BinaryIO
 
 from analizator import __version__, scan_activity
@@ -27,7 +28,7 @@ from analizator.worker.tasks.fs_scan import SIMPLE, scan_artifacts, validate_cla
 __all__ = ["SIMPLE", "scan_artifacts"]
 
 OPS = frozenset({"windows_records", "probe", "index", "history", "browse", "walk", "scan", "digests", "stat", "read", "search", "recover", "carve", "preview",
-                 "snapshots", "bitlocker", "export", "dump", "serve",
+                 "snapshots", "bitlocker", "export", "dump", "serve", "tcc_candidates",
                  "shadows", "archive_pdf", "file_sha256"})
 MAX_READ_OP = 1 << 20  # one GUI preview page; base64 fits in one IPC frame
 DETECTORS = frozenset({"signatures", "launchd", "quarantine", "tcc", "dsstore", "macho", "profiles", "btm",
@@ -61,6 +62,8 @@ def validate(params: Any) -> dict[str, Any]:
          "key_id": None, "shadow": None, "progress": False, "include_ads": False, "include_xattrs": False, **params}
     if p["op"] not in OPS:
         raise TaskParamsError(f"unknown op {p['op']!r}")
+    if p["op"] == "tcc_candidates" and (p["path"] != "/" or p["recursive"] is not True):
+        raise TaskParamsError("TCC discovery always uses the volume root")
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
         raise TaskParamsError(f"length must be 0..{MAX_READ_OP}")
     for name in ("size", "max_size", "volume", "offset"):
@@ -507,6 +510,28 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         entries = fs.walk(p["path"]) if p["recursive"] else children(fs, p["path"])
         for e in entries:
             ch.entry(e)
+    elif p["op"] == "tcc_candidates":
+        from analizator.artifacts.macos_tcc import candidate_entries
+        from analizator.worker.tasks.fs_progress import EVERY
+
+        last_time = float("-inf")
+        examined = sent = 0
+
+        def emit_count(n: int) -> None:
+            nonlocal last_time, sent
+            ch.artifact(Artifact(META_MODULE, "scan_progress", "/", None, {"phase": "count", "files": n}))
+            last_time, sent = monotonic(), n
+
+        def observed(n: int) -> None:
+            nonlocal examined
+            examined = n
+            if n != sent and monotonic() - last_time >= EVERY:
+                emit_count(n)
+
+        for entry in candidate_entries(fs, fs.walk, observed if p["progress"] else None):
+            ch.entry(entry)
+        if examined != sent:
+            emit_count(examined)
     elif p["op"] == "stat":
         entry = fs.stat(p["path"])
         ch.entry(entry)

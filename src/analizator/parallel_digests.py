@@ -3,9 +3,9 @@ import json
 import os
 import time
 from collections.abc import Callable
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from queue import Empty, Full, Queue
+from queue import Empty, Full, Queue, SimpleQueue
 from threading import Semaphore
 from typing import Any
 
@@ -166,6 +166,13 @@ def run_ordered(
         raise ValueError("hash checkpoints require digest progress")
     if (engine is None) == (digest is None) or (engine is not None and (max_size is not None or progress is None)):
         raise ValueError("invalid digest or detector worker")
+    header_bytes = None
+    if engine is not None and module == "detect.signature":
+        from analizator.detect.signatures import HEADER_LEN
+
+        # This detector reads prefixes, not whole files. Keep the actual size
+        # on each entry for detector eligibility and the resume digest.
+        header_bytes = HEADER_LEN
     resumable = hash_checkpoint or engine is not None
     cursor = engine_cursor if engine is not None else hash_cursor
     control = OpenProgress(parent=current_progress())
@@ -228,12 +235,13 @@ def run_ordered(
             if position is not None and not position.advance(e):
                 return
             estimated = 12 * len(e.path) + 512
-            if batch and (size + e.size > BATCH_DATA or wire + estimated > MAX_BATCH_BYTES):
+            read_cost = e.size if header_bytes is None else min(e.size, header_bytes)
+            if batch and (size + read_cost > BATCH_DATA or wire + estimated > MAX_BATCH_BYTES):
                 send()
             batch.append(e)
             if position is not None:
                 batch_mark = position.mark()
-            size += e.size
+            size += read_cost
             wire += estimated
             if len(batch) >= BATCH_ENTRIES or module in SINGLE_FILE_BATCHES:
                 send()
@@ -356,8 +364,19 @@ def run_ordered(
 
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="disk-digest") as pool:
         producer = pool.submit(tracked, produce)
-        active = (set() if stream_results else
-                  {pool.submit(tracked, lambda: consume(producer)) for _ in range(workers - 1)})
+        active: set[Future[list[str]]] = set()
+        # At most one completion per active consumer; only this thread
+        # admits replacements after draining their predecessors.
+        finished: SimpleQueue[Future[list[str]]] = SimpleQueue()
+
+        def start_consumer() -> None:
+            future = pool.submit(tracked, lambda: consume(producer))
+            active.add(future)
+            future.add_done_callback(finished.put)
+
+        if not stream_results:
+            for _ in range(workers - 1):
+                start_consumer()
         expected: int | None = None
         ordered: dict[int, tuple[int, list[Artifact], list[Any] | None, dict[str, Any] | None]] = {}
         batch_warnings: dict[str, None] = {}
@@ -381,7 +400,7 @@ def run_ordered(
                     errors, expected = producer.result()
                     warnings.extend(errors[:MAX_WARNINGS])
                     if not stream_results and not ready.empty():
-                        active.add(pool.submit(tracked, lambda: consume(producer)))
+                        start_consumer()
                 if discovery is not None and progress is not None:
                     now = time.monotonic()
                     walking = expected is None
@@ -393,8 +412,9 @@ def run_ordered(
                                       "candidates": candidates, "enumerating": walking})
                             last_discovery = sample
                         next_discovery = now + 1.0
-                done, active = wait(active, timeout=0, return_when=FIRST_COMPLETED)
-                for future in done:
+                while not finished.empty():
+                    future = finished.get_nowait()
+                    active.remove(future)
                     errors = future.result()
                     notices += len(errors)
                     warnings.extend(errors[:max(0, MAX_WARNINGS - len(warnings))])
@@ -403,7 +423,7 @@ def run_ordered(
                     # candidate files. The reader itself counts as one slot.
                     free = workers - (expected is None) - len(active)
                     for _ in range(min(free, ready.qsize())):
-                        active.add(pool.submit(tracked, lambda: consume(producer)))
+                        start_consumer()
                 try:
                     if stream_results:
                         if stream_head is None:

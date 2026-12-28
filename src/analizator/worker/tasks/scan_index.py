@@ -66,9 +66,9 @@ def candidate(name: str) -> Callable[[FileEntry], bool]:
 
         return is_evtx
     if name == "tcc":
-        from analizator.artifacts.macos_tcc import TCC_DB
+        from analizator.artifacts.macos_tcc import is_tcc_entry
 
-        return lambda e: e.kind == "file" and e.allocated and bool(TCC_DB.match(e.path))
+        return is_tcc_entry
     if name == "dsstore":
         return lambda e: e.kind == "file" and e.allocated and e.path.endswith("/.DS_Store")
     if name == "knowledgec":
