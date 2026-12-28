@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
     QDialogButtonBox,
+    QHBoxLayout,
     QHeaderView,
     QListWidget,
     QPlainTextEdit,
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -173,8 +175,7 @@ class Scan:
 
 class ScanProgressWindow(QDialog):
     pin_requested = Signal()
-    hide_requested = Signal()
-    active_changed = Signal()
+    close_pinned_requested = Signal()
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -225,9 +226,24 @@ class ScanProgressWindow(QDialog):
         buttons.addButton(self.pin_btn, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
-        self.pinned_title = label(tr("Scan progress"), "heading")
-        self.pinned_title.hide()
-        layout.addWidget(self.pinned_title)
+        self.pinned_header = QWidget(self)
+        header = QHBoxLayout(self.pinned_header)
+        header.setContentsMargins(0, 0, 0, 0)
+        header.addWidget(label(tr("Scan progress"), "heading"), 1)
+        self.close_pinned_btn = QToolButton(self.pinned_header)
+        self.close_pinned_btn.setText("×")
+        self.close_pinned_btn.setAccessibleName(tr("Close scan progress"))
+        self.close_pinned_btn.setToolTip(tr("Close scan progress"))
+        self.close_pinned_btn.clicked.connect(self.reject)
+        header.addWidget(self.close_pinned_btn)
+        self.pinned_header.hide()
+        layout.addWidget(self.pinned_header)
+        self.active_title = label(tr("Active scans"), "heading")
+        self.active_title.hide()
+        layout.addWidget(self.active_title)
+        self.active_summary = label("", "muted")
+        self.active_summary.hide()
+        layout.addWidget(self.active_summary)
         layout.addWidget(label(tr("Closing this window does not stop the scan. History is kept for this session."), "muted"))
         layout.addWidget(self.table, 1)
         for widget in (self.summary, self.bar, self.metrics, self.health_status):
@@ -241,7 +257,11 @@ class ScanProgressWindow(QDialog):
         self._timer.timeout.connect(self._refresh)
 
     def set_pinned(self, pinned: bool) -> None:
-        self.pinned_title.setVisible(pinned)
+        self.pinned_header.setVisible(pinned)
+        self.active_title.setVisible(pinned)
+        self.active_summary.setVisible(pinned)
+        if pinned:
+            self._refresh_active_summary()
         self.buttons.setOrientation(Qt.Orientation.Vertical if pinned else Qt.Orientation.Horizontal)
         self.pin_btn.setText(tr("Unpin to a separate window" if pinned else "Pin below evidence"))
 
@@ -249,7 +269,7 @@ class ScanProgressWindow(QDialog):
         if self.isWindow():
             super().reject()
         else:
-            self.hide_requested.emit()
+            self.close_pinned_requested.emit()
 
     def _toggle_files(self, enabled: bool) -> None:
         for job in self._file_jobs.values():
@@ -275,7 +295,6 @@ class ScanProgressWindow(QDialog):
                 job.show_current_files(True)
         if self.isVisible():
             self._sync(select_new=True)
-        self.active_changed.emit()
 
     def end(self, job: BackgroundJob, status: str, summary: str = "") -> None:
         scan = self._running.pop(id(job), None)
@@ -290,9 +309,8 @@ class ScanProgressWindow(QDialog):
             self.current_files.refresh()
         if self.isVisible():
             self._refresh()
-        self.active_changed.emit()
 
-    def active_summaries(self) -> tuple[str, ...]:
+    def _active_summaries(self) -> tuple[str, ...]:
         """Read only tracked active jobs; no polling of evidence or job history."""
         result = []
         for scan in reversed(self._running.values()):
@@ -302,6 +320,13 @@ class ScanProgressWindow(QDialog):
             title = tr(scan.title or "Scan")
             result.append(f"{printable(title)}\n{state} · {elapsed(scan.seconds())} · {printable(detail)}")
         return tuple(result)
+
+    def _refresh_active_summary(self) -> None:
+        if self.active_summary.isHidden():
+            return
+        text = "\n\n".join(self._active_summaries()) or tr("No active scans.")
+        if text != self.active_summary.text():
+            self.active_summary.setText(text)
 
     def open_window(self) -> None:
         self.show()
@@ -358,9 +383,11 @@ class ScanProgressWindow(QDialog):
                 self.table.selectRow(preferred)
         finally:
             self.table.blockSignals(False)
+        self._refresh_active_summary()
         self._details()
 
     def _refresh(self) -> None:
+        self._refresh_active_summary()
         for row, scan in enumerate(self._history):
             self._show_scan_status(self.table.item(row, 1), scan.status)
             self.table.item(row, 2).setText(elapsed(scan.seconds()))

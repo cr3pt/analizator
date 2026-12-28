@@ -132,10 +132,10 @@ przerywania pracy; zatrzymanie skanu nadal wymaga osobnego przycisku
 **Anuluj**. Po zakończeniu aplikacji historia tego okna nie jest zapisywana.
 W oknie wybierz **Przypnij pod dowodami**, aby przenieść ten sam widok do
 lewego panelu sprawy, albo **Odepnij do osobnego okna**, aby go odłączyć.
-**Zamknij** ukrywa przypięty widok bez zatrzymywania skanu.
-Pod **Dowodami** jest też stała lista **Aktywne skanowania**. Pokazuje etap,
-czas i procent, gdy jest dostępny. Działa również przy zamkniętym oknie
-Postępu. Zakończone skany znikają z listy aktywnych, ale zostają w historii Postępu.
+Po przypięciu nad szczegółami widać aktywne skany, ich etapy, czas i procent
+(gdy jest dostępny), także gdy zaznaczysz starszy skan. **×** lub **Zamknij**
+usuwa widok spod Dowodów bez zatrzymywania skanów. Ponowne kliknięcie
+**Postęp** otwiera osobne okno, które możesz znów przypiąć.
 
 Na macOS zaznacz **Analiza → Nie usypiaj Maca podczas skanowania**, aby
 wstrzymać automatyczne usypianie komputera podczas skanu dysku lub pamięci.
