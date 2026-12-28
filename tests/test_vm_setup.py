@@ -174,3 +174,51 @@ def test_setup_shows_sandboxed_startup_failure_detail():
     assert "clamav=failed" in message and "clamav: sandbox | underlying error" in message
     result["engines"]["clamav"] = {"status": "complete", "checked": 1}
     assert smoke_failure(result) is None
+
+
+def test_setup_stage_reports_waiting_and_does_not_claim_success_on_failure(monkeypatch, capsys):
+    from threading import Event
+
+    stage = runpy.run_path(str(VM / "setup-native.py"))["stage"]
+    waited = Event()
+    finished = []
+
+    def capture(message, *, flush):
+        assert flush
+        finished.append(message)
+        if "still waiting" in message:
+            waited.set()
+
+    monkeypatch.setitem(stage.__wrapped__.__globals__, "print", capture)
+    with pytest.raises(ValueError, match="bad reply"):
+        with stage("offline fixture", wait_limit=260, pulse=0.01):
+            assert waited.wait(3)
+            raise ValueError("bad reply")
+    assert finished[0] == "VM: offline fixture (guest response limit: 260 s)"
+    assert any("still waiting" in line for line in finished)
+    assert "stopped after" in finished[-1]
+    assert not any("finished in" in line for line in finished)
+    assert capsys.readouterr().out == ""
+
+
+def test_setup_labels_checks_in_order_and_stops_before_later_checks(monkeypatch, tmp_path, capsys):
+    smoke_tests = runpy.run_path(str(VM / "setup-native.py"))["smoke_tests"]
+    monkeypatch.setattr(host, "validate_root", lambda root: root)
+    monkeypatch.setattr(host, "analyse", lambda *_args, **_kw: {"validated": True})
+    called = []
+
+    def verify_pdf(report):
+        assert report == {"validated": True}
+        called.append("pdf")
+
+    def fail_archive(root):
+        assert root == tmp_path
+        called.append("archive")
+        raise ValueError("bad archive")
+
+    with pytest.raises(ValueError, match="bad archive"):
+        smoke_tests(tmp_path, {"smoke_failure": verify_pdf, "smoke_archive": fail_archive})
+    assert called == ["pdf", "archive"]
+    output = capsys.readouterr().out
+    assert "offline test 1/4" in output and "offline test 2/4" in output
+    assert "offline test 3/4" not in output and "activate" not in output

@@ -126,6 +126,10 @@ na etapie budowy, więc dwie budowy w różne dni nie muszą dać identycznych b
 Na Macu skrypt buduje i podpisuje pomocnika Swift; na Ubuntu i Windows
 używa systemowego QEMU. Następnie uruchamia jednorazową VM
 z nieszkodliwym PDF-em i wymaga prawdziwego wyniku od wszystkich trzech silników.
+Po komunikacie `codesign` instalator pokazuje nazwę każdej próby.
+Jeśli czeka dłużej, co 15 sekund wypisuje czas oczekiwania. To nie jest
+pomiar postępu gościa. Każde uruchomienie testowe czeka na odpowiedź do
+260 s; etap Custom uruchamia VM dwa razy. Nie ma połączenia z Internetem.
 Dopiero po tym atomowo przełącza aktywną generację. Błąd zachowuje poprzednią
 wersję, jeśli była. Kolejne uruchomienie skryptu odświeża gościa; nie ma pobierania
 baz przy zwykłym skanie. Poprzednie generacje pozostają na dysku, aby nie
