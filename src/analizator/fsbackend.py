@@ -18,6 +18,7 @@ from analizator.worker.limits import Limits
 
 if TYPE_CHECKING:
     from analizator.parallel_digests import Plan
+    from analizator.parallel_scan_groups import Group
 
 TASK = "analizator.worker.tasks.fs"
 META_MODULE = "worker.fs"
@@ -543,10 +544,34 @@ class WorkerFs:
             return {}
 
     def detector_plan(self, detector: str) -> Plan | None:
-        return self._parallel_plan(detector) if detector in ("signatures", "yara", "clamav") else None
+        from analizator.scan_priority import SHARDABLE
+
+        return self._parallel_plan(detector) if detector in ("signatures", "yara", "clamav") or detector in SHARDABLE else None
 
     def group_plan(self) -> Plan | None:
         return self._parallel_plan("groups")
+
+    def _stage_task(self, names: list[str], config: Plan, priority: tuple[str, bytes] | None,
+                    read_lock: Any, file_resume: dict[str, Any] | None) -> tuple[Group, int]:
+        from analizator.scan_priority import SHARDABLE, stage
+        from analizator.worker.tasks.fs_scan import scan_steps
+
+        if not names or set(names) & {"yara", "clamav"}:
+            raise ValueError("file engines use a dedicated parallel scan")
+        pooled = len(names) == 1 and names[0] in SHARDABLE and config.workers >= 2
+        phase = priority[0] if priority else None
+
+        def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
+            if pooled:
+                name = names[0]
+                mark = file_resume["cursor"] if file_resume and file_resume["name"] == stage(name, phase) else None
+                return self.scan_parallel(name, config, write, None, None, progress, priority,
+                                          read_lock=read_lock, file_cursor=mark)
+            active = scan_steps(names, phase)
+            options = {"file_resume": file_resume} if file_resume and file_resume["name"] in active else {}
+            return self.scan(names, write, on_progress=progress, priority=priority, read_lock=read_lock, **options)
+
+        return execute, config.workers if pooled else 1
 
     def scan_groups(self, groups: list[list[str]], config: Plan, sink: ArtifactSink,
                     begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
@@ -556,7 +581,6 @@ class WorkerFs:
                     file_resume: dict[str, Any] | None = None) -> None:
         from analizator.diagnostics import event
         from analizator.parallel_scan_groups import run
-        from analizator.worker.tasks.fs_scan import scan_steps
 
         if len(groups) < 2 or config.workers < 2:
             raise ValueError("parallel detector groups exceed the worker budget")
@@ -565,19 +589,11 @@ class WorkerFs:
         lanes = [WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
                           snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow) for _ in groups]
 
-        def task(lane: WorkerFs, names: list[str]) -> Callable[[ArtifactSink, ProgressSink], list[str]]:
-            def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
-                if not names or set(names) & {"yara", "clamav"}:
-                    raise ValueError("file engines use a dedicated parallel scan")
-                active = scan_steps(names, priority[0] if priority else None)
-                options = {"file_resume": file_resume} if file_resume and file_resume["name"] in active else {}
-                return lane.scan(names, write, on_progress=progress, priority=priority, read_lock=read_lock, **options)
-
-            return execute
-
-        event("detector_groups", workers=min(config.workers, len(groups)), lane_bytes=config.lane_bytes)
-        run([task(lane, names) for lane, names in zip(lanes, groups, strict=True)], sink, begin, on_result,
-            observe=observe, preview=preview, capacity=(config.workers, 0))
+        jobs = [lane._stage_task(names, config, priority, read_lock, file_resume)
+                for lane, names in zip(lanes, groups, strict=True)]
+        event("detector_groups", workers=min(config.workers, sum(slots for _, slots in jobs)), lane_bytes=config.lane_bytes)
+        run([task for task, _ in jobs], sink, begin, on_result, observe=observe, preview=preview,
+            capacity=(config.workers, 0), costs=[(slots, 0) for _, slots in jobs])
         self.fs_type, self.bitlocker = lanes[-1].fs_type, lanes[-1].bitlocker
 
     def scan_mixed(self, groups: list[list[str]], configs: dict[str, Plan], sink: ArtifactSink,
@@ -589,7 +605,6 @@ class WorkerFs:
         from analizator.parallel_digests import LANE_RESERVE, STRUCTURAL_RESERVE
         from analizator.parallel_scan_groups import run
         from analizator.scan_priority import stage
-        from analizator.worker.tasks.fs_scan import scan_steps
 
         read_lock = Lock()
         phase = priority[0] if priority else None
@@ -607,25 +622,20 @@ class WorkerFs:
                                         read_lock=read_lock, preview=preview, **options)
             return execute
 
-        def structural(names: list[str], fs: WorkerFs) -> Callable[[ArtifactSink, ProgressSink], list[str]]:
-            def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
-                active = scan_steps(names, phase)
-                options = {"file_resume": file_resume} if file_resume and file_resume["name"] in active else {}
-                return fs.scan(names, write, on_progress=progress, priority=priority, read_lock=read_lock, **options)
-            return execute
-
         front = [(name, lane()) for name in ("signatures",) if name in configs]
         tail = [(name, lane()) for name in ("clamav", "yara") if name in configs]
         group_lanes = [lane(configs["groups"]) for _ in groups]
+        jobs = [fs._stage_task(names, configs["groups"], priority, read_lock, file_resume)
+                for names, fs in zip(groups, group_lanes, strict=True)]
         tasks = [engine(name, fs) for name, fs in front]
-        tasks += [structural(names, fs) for names, fs in zip(groups, group_lanes, strict=True)]
+        tasks += [task for task, _ in jobs]
         tasks += [engine(name, fs) for name, fs in tail]
         def cost(name: str, workers: int) -> tuple[int, int]:
             extra = {"groups": STRUCTURAL_RESERVE, "clamav": 1 << 30}.get(name, 0)
             return workers, workers * (configs[name].lane_bytes + LANE_RESERVE + extra)
 
         costs = [cost(name, configs[name].workers) for name, _ in front]
-        costs += [cost("groups", 1) for _ in groups]
+        costs += [cost("groups", slots) for _, slots in jobs]
         costs += [cost(name, configs[name].workers) for name, _ in tail]
         budget = [cost(name, config.workers) for name, config in configs.items()]
         capacity = sum(slots for slots, _ in budget), sum(size for _, size in budget)
@@ -643,12 +653,16 @@ class WorkerFs:
         from analizator.detect.yara_scan import RULES_FILE, Coverage, validate_coverage
         from analizator.diagnostics import event
         from analizator.parallel_digests import FeedHandler, run_ordered
-        from analizator.scan_priority import key, stage, unpack
+        from analizator.scan_priority import FILE_ENGINES, SHARDABLE, key, stage, unpack
+        from analizator.worker.tasks.scan_index import candidate
 
-        if detector not in ("signatures", "yara", "clamav") or (detector == "clamav") != (clamav is not None):
+        module = {"signatures": "detect.signature", "yara": "detect.yara", "clamav": "detect.clamav",
+                  **SHARDABLE}.get(detector)
+        if module is None or (detector == "clamav") != (clamav is not None):
             raise ValueError("invalid parallel detector")
-        phase, packed = priority or (None, b"")
+        phase, packed = priority if priority is not None and detector in FILE_ENGINES else (None, b"")
         keys = unpack(packed)
+        include = candidate(detector)
         step = stage(detector, phase)
         limits = replace(self._limits, memory_bytes=config.lane_bytes,
                          max_file_bytes=TEMP_BYTES if clamav else 0)
@@ -669,7 +683,7 @@ class WorkerFs:
         def walk(consume: EntrySink) -> list[str]:
             def route(e: FileEntry) -> None:
                 nonlocal assigned
-                if e.kind != "file":
+                if not include(e):
                     return
                 matched = bool(keys and e.allocated and e.size and key(e.path) in keys)
                 if phase is None or matched == (phase == "recognized"):
@@ -727,9 +741,8 @@ class WorkerFs:
 
         event("detector_workers", detector=detector, workers=config.workers, lane_bytes=config.lane_bytes)
         warnings = run_ordered(workers=config.workers, max_size=None, walk=walk, engine=scan, sink=sink,
-                               progress=on_progress, module="detect.signature" if detector == "signatures" else f"detect.{detector}",
-                               step=step, preview=preview,
-                               engine_cursor=file_cursor)
+                               progress=on_progress, module=module, step=step, preview=preview,
+                               engine_cursor=file_cursor, stream_results=detector in SHARDABLE)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         details: dict[str, Any] = {}
         if detector == "yara":

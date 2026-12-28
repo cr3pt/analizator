@@ -25,6 +25,13 @@ STRUCTURAL_RESERVE = 64 << 20
 MAX_WARNINGS = 1000
 MAX_BATCH_RESULTS = 4 << 20
 
+STREAM_QUEUE = 4
+SINGLE_FILE_BATCHES = frozenset({
+    "windows.evtx", "macos.tcc", "macos.knowledgec", "macos.dsstore", "macos.profiles", "macos.btm", "macos.biome",
+})
+BatchResult = tuple[int, int, list[Artifact], list[Any] | None, dict[str, Any] | None]
+BatchStream = Queue[Artifact | BatchResult]
+
 
 @dataclass(frozen=True)
 class Plan:
@@ -147,6 +154,7 @@ def run_ordered(
     hash_cursor: list[Any] | None = None,
     engine: Callable[[Callable[[], bytes], Callable[[Artifact], None], Callable[[dict[str, Any]], None]], list[str]] | None = None,
     engine_cursor: list[Any] | None = None,
+    stream_results: bool = False,
 ) -> list[str]:
     """Only the calling thread emits results. Nothing is counted before reading."""
     if workers < 2:
@@ -160,8 +168,11 @@ def run_ordered(
     resumable = hash_checkpoint or engine is not None
     cursor = engine_cursor if engine is not None else hash_cursor
     control = OpenProgress(parent=current_progress())
-    ready: Queue[tuple[int, list[FileEntry], list[Any] | None]] = Queue(maxsize=workers)
-    results: Queue[tuple[int, int, list[Artifact], list[Any] | None, dict[str, Any] | None]] = Queue()
+    if stream_results and engine is None:
+        raise ValueError("streamed results require a file detector")
+    ready: Queue[tuple[int, list[FileEntry], list[Any] | None, BatchStream | None]] = Queue(maxsize=workers)
+    results: Queue[BatchResult] = Queue()
+    streams: Queue[BatchStream] = Queue()  # bounded by the same unpublished-batch semaphore
     slots = Semaphore(2 * workers)
     warnings: list[str] = []
     notices = 0
@@ -186,9 +197,12 @@ def run_ordered(
                     break
             else:
                 raise RuntimeError("digest walk cancelled")
+            stream: BatchStream | None = Queue(maxsize=STREAM_QUEUE) if stream_results else None
+            if stream is not None:
+                streams.put(stream)
             while not control.cancelled():
                 try:
-                    ready.put((seq, batch.copy(), batch_mark), timeout=0.1)
+                    ready.put((seq, batch.copy(), batch_mark, stream), timeout=0.1)
                     break
                 except Full:
                     continue
@@ -220,7 +234,7 @@ def run_ordered(
                 batch_mark = position.mark()
             size += e.size
             wire += estimated
-            if len(batch) >= BATCH_ENTRIES:
+            if len(batch) >= BATCH_ENTRIES or module in SINGLE_FILE_BATCHES:
                 send()
 
         errors = walk(take)
@@ -239,6 +253,17 @@ def run_ordered(
         completed: dict[str, Any] | None = None
         result_bytes = 0
         paths: set[str] = set()
+        stream: BatchStream | None = None
+
+        def emit(value: Artifact | BatchResult) -> None:
+            assert stream is not None
+            while not control.cancelled():
+                try:
+                    stream.put(value, timeout=0.05)
+                    return
+                except Full:
+                    pass
+            raise RuntimeError("detector batch cancelled")
 
         def finish() -> None:
             nonlocal missing
@@ -249,18 +274,22 @@ def run_ordered(
             if engine is not None and completed is None:
                 raise ValueError("worker requested more input before acknowledging its batch")
             safe = max_size is None or len(entries) == len(got)
-            results.put((seq, len(entries), got.copy(), mark if safe else None, completed))
+            result = seq, len(entries), got.copy(), mark if safe else None, completed
+            if stream is None:
+                results.put(result)
+            else:
+                emit(result)
             got.clear()
 
         def request() -> bytes:
-            nonlocal seq, entries, index, result_bytes, paths, mark, completed
+            nonlocal seq, entries, index, result_bytes, paths, mark, completed, stream
             finish()
             seq, entries, index, result_bytes = -1, [], 0, 0
             paths = set()
             completed = None
             while not control.cancelled():
                 try:
-                    seq, entries, mark = ready.get(timeout=0.05)
+                    seq, entries, mark, stream = ready.get(timeout=0.05)
                     paths = {e.path for e in entries}
                     return pack(entries, max_size)
                 except Empty:
@@ -274,13 +303,16 @@ def run_ordered(
             if seq < 0 or completed is not None or a.module != module or a.source_path not in paths:
                 raise ValueError("result outside its assigned scan batch")
             if max_size is None:
+                if preview is not None:
+                    a = preview(a) or a
+                if stream is not None:
+                    emit(a)
+                    return
                 from analizator.fsbackend import ScanResourceFailure
 
                 result_bytes += len(json.dumps(a.data, ensure_ascii=True)) + len(a.source_path) * 4 + 1024
                 if result_bytes > MAX_BATCH_RESULTS:
                     raise ScanResourceFailure("parallel detector produced too many results in a single batch")
-                if preview is not None:
-                    a = preview(a) or a
                 got.append(a)
                 return
             d = digests_from(a)
@@ -323,7 +355,8 @@ def run_ordered(
 
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="disk-digest") as pool:
         producer = pool.submit(tracked, produce)
-        active = {pool.submit(tracked, lambda: consume(producer)) for _ in range(workers - 1)}
+        active = (set() if stream_results else
+                  {pool.submit(tracked, lambda: consume(producer)) for _ in range(workers - 1)})
         expected: int | None = None
         ordered: dict[int, tuple[int, list[Artifact], list[Any] | None, dict[str, Any] | None]] = {}
         batch_warnings: dict[str, None] = {}
@@ -332,6 +365,7 @@ def run_ordered(
         can_save = resumable
         next_seq = size = 0
         seen = cursor[0] if cursor else 0
+        stream_head: BatchStream | None = None
         try:
             if progress is not None:
                 progress({"phase": "plan", "steps": [step], "files": 0, "bytes": 0, "seconds": 0,
@@ -343,15 +377,33 @@ def run_ordered(
                 if expected is None and producer.done():
                     errors, expected = producer.result()
                     warnings.extend(errors[:MAX_WARNINGS])
-                    if not ready.empty():
+                    if not stream_results and not ready.empty():
                         active.add(pool.submit(tracked, lambda: consume(producer)))
                 done, active = wait(active, timeout=0, return_when=FIRST_COMPLETED)
                 for future in done:
                     errors = future.result()
                     notices += len(errors)
                     warnings.extend(errors[:max(0, MAX_WARNINGS - len(warnings))])
+                if stream_results:
+                    # Don't even start parser processes for a volume with no
+                    # candidate files. The reader itself counts as one slot.
+                    free = workers - (expected is None) - len(active)
+                    for _ in range(min(free, ready.qsize())):
+                        active.add(pool.submit(tracked, lambda: consume(producer)))
                 try:
-                    seq, count, got, mark, meta = results.get(timeout=0.05)
+                    if stream_results:
+                        if stream_head is None:
+                            stream_head = streams.get(timeout=0.05)
+                        event = stream_head.get(timeout=0.05)
+                        if isinstance(event, Artifact):
+                            sink(event)
+                            continue
+                        stream_head = None
+                        seq, count, got, mark, meta = event
+                        if seq != next_seq:
+                            raise ValueError("unexpected streamed detector batch")
+                    else:
+                        seq, count, got, mark, meta = results.get(timeout=0.05)
                 except Empty:
                     if not active and expected is not None and next_seq < expected:
                         raise ValueError("parallel digest workers did not complete all batches") from None

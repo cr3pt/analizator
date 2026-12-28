@@ -59,10 +59,43 @@ def signature_entries(entries: Iterator[FileEntry], cursor: list[Any] | None,
     position.finish()
 
 
-def valid_file_resume(value: Any) -> bool:
-    from analizator.scan_priority import FILE_ENGINES, PHASES, stage
+def candidate(name: str) -> Callable[[FileEntry], bool]:
+    """Filter only entries a file-local parser always ignores; shared by both execution paths."""
+    if name == "evtx":
+        from analizator.artifacts.windows_evtx import is_evtx
 
-    names = {stage(name, phase) for name in FILE_ENGINES for phase in (None, *PHASES)}
+        return is_evtx
+    if name == "tcc":
+        from analizator.artifacts.macos_tcc import TCC_DB
+
+        return lambda e: e.kind == "file" and e.allocated and bool(TCC_DB.match(e.path))
+    if name == "dsstore":
+        return lambda e: e.kind == "file" and e.allocated and e.path.endswith("/.DS_Store")
+    if name == "knowledgec":
+        from analizator.artifacts.macos_knowledgec import KNOWLEDGE_DB
+
+        return lambda e: e.kind == "file" and e.allocated and bool(KNOWLEDGE_DB.match(e.path))
+    if name == "profiles":
+        from analizator.artifacts.macos_profiles import classify
+
+        return lambda e: e.kind == "file" and e.allocated and classify(e.path) is not None
+    if name == "biome":
+        from analizator.artifacts.macos_biome import _PATH
+
+        return lambda e: e.kind == "file" and e.allocated and e.size >= 32 and bool(_PATH.search(e.path))
+    if name == "btm":
+        from analizator.artifacts.macos_btm import _BTM, _SFL
+
+        return lambda e: e.kind == "file" and e.allocated and e.size > 0 and bool(_SFL.match(e.path) or _BTM.match(e.path))
+    if name == "minidump":
+        return lambda e: e.kind == "file" and e.allocated and e.size >= 32
+    return lambda e: e.kind == "file"
+
+
+def valid_file_resume(value: Any) -> bool:
+    from analizator.scan_priority import FEED_ENGINES, PHASES, stage
+
+    names = {stage(name, phase) for name in FEED_ENGINES for phase in (None, *PHASES)}
     return (type(value) is dict and value.keys() == {"name", "cursor"}
             and type(value["name"]) is str and value["name"] in names and valid_cursor(value["cursor"]))
 
