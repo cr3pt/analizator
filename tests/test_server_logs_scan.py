@@ -25,11 +25,17 @@ FILES = {
     "/Program Files/Microsoft/Exchange Server/V15/TransportRoles/Logs/MessageTracking/MSGTRK20261228-1.LOG":
         b"#Fields: event-id,date-time,message-subject,source\n"
         b"RECEIVE,2026-12-28T08:15:02Z,private-test-value,SMTP\n",
+    "/var/log/postgresql/postgresql-18-main.log":
+        b'2026-12-28 08:15:12.123 UTC [123] user@db FATAL:  password authentication failed for user "private-test-value"\n',
+    "/var/log/redis/redis-server.log":
+        b"123:M 28 Dec 2026 08:15:00.123 * Ready to accept connections private-test-value\n",
+    "/ProgramData/ssh/logs/sshd.log":
+        b"2624 2026-12-28 08:15:00.123 Accepted publickey for test from 192.0.2.1 port 2202 ssh2: private-test-value\n",
 }
-DETECTORS = ["iis", "apache", "nginx", "exchange"]
+DETECTORS = ["iis", "apache", "nginx", "exchange", "postgresql", "redis", "ssh"]
 
 
-def test_scan_produces_four_standard_sources_and_preserves_known_clock_basis(tmp_path, monkeypatch, capsys):
+def test_scan_produces_standard_server_sources_and_preserves_known_clock_basis(tmp_path, monkeypatch, capsys):
     def walk():
         for inode, (path, data) in enumerate(FILES.items(), 1):
             yield FileEntry(path, inode, "file", len(data))
@@ -56,6 +62,9 @@ def test_scan_produces_four_standard_sources_and_preserves_known_clock_basis(tmp
     assert records["server.iis"]["timestamp_ns"] is not None
     assert records["server.apache"]["timestamp_ns"] is not None
     assert records["server.exchange"]["timestamp_ns"] is not None
+    assert records["server.postgresql"]["timestamp_ns"] is not None
+    assert records["server.redis"]["timestamp_ns"] is None
+    assert records["server.ssh"]["timestamp_ns"] is None
 
 
 @pytest.mark.parametrize("detector,path", list(zip(DETECTORS, FILES, strict=True)))
@@ -63,9 +72,9 @@ def test_parallel_candidate_uses_the_same_exact_paths(detector, path):
     assert detector in SHARDABLE and candidate(detector)(FileEntry(path, 1, "file", 100))
     assert not candidate(detector)(FileEntry(path, 1, "file", 100, False))
     assert not any(candidate(other)(FileEntry(path, 1, "file", 100)) for other in DETECTORS if other != detector)
-    assert detector_group(detector) == "apps"
+    assert detector_group(detector) == "servers"
 
 
 def test_server_plugins_have_correct_platform_eligibility():
     assert mismatches(Scope("linux", "ext4"), DETECTORS) == [("iis", "windows"), ("exchange", "windows")]
-    assert mismatches(Scope("windows", "ntfs"), DETECTORS) == []
+    assert mismatches(Scope("windows", "ntfs"), DETECTORS) == [("redis", "servers")]

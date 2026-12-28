@@ -6,8 +6,9 @@ from the evidence. Records recovered from chunk slack or undeclared chunks carry
 get ATT&CK techniques and a severity; everything else is `info` for the timeline and Sigma
 (detect/sigma_match.py maps channels and Sysmon/4688/4104 to Sigma log sources).
 """
+import re
 import struct
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING
 
 from analizator.artifacts.evtx_file import FILE_MAGIC, iter_file
@@ -29,6 +30,109 @@ NOTABLE: dict[tuple[str, int], tuple[tuple[str, ...], str]] = {
     ("security", 4648): (("T1078",), "low"), ("security", 4624): (("T1078",), "info"),
     ("microsoft-windows-powershell/operational", 4104): (("T1059.001",), "low"),
 }
+
+
+# Verify the declared event source, not a filename or an Event ID in isolation.
+# These names identify telemetry, not proof of authenticity or wrongdoing.
+_SYSMON_PROVIDER = "microsoft-windows-sysmon"
+_SYSMON_CHANNEL = "microsoft-windows-sysmon/operational"
+_SYSMON_EVENTS = {
+    1: "process_create",
+    2: "file_creation_time_changed",
+    3: "network_connect",
+    4: "service_state",
+    5: "process_terminate",
+    6: "driver_load",
+    7: "image_load",
+    8: "remote_thread",
+    9: "raw_access_read",
+    10: "process_access",
+    11: "file_create",
+    12: "registry_object",
+    13: "registry_value_set",
+    14: "registry_rename",
+    15: "file_stream_create",
+    16: "configuration_change",
+    17: "pipe_create",
+    18: "pipe_connect",
+    19: "wmi_event_filter",
+    20: "wmi_event_consumer",
+    21: "wmi_consumer_binding",
+    22: "dns_query",
+    23: "file_delete_archived",
+    24: "clipboard_change",
+    25: "process_tampering",
+    26: "file_delete",
+    27: "file_block_executable",
+    28: "file_block_shredding",
+    29: "file_executable_detected",
+    255: "error",
+}
+_GUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.ASCII | re.IGNORECASE)
+_BAD_FILE_CHARS = frozenset('<>:"|?*#')
+
+
+def _guid_field(value: object) -> str | None:
+    if type(value) is not str or len(value) not in (36, 38):
+        return None
+    bare = value[1:-1] if value.startswith("{") and value.endswith("}") else value
+    return bare.lower() if _GUID.fullmatch(bare) else None
+
+
+def _pid_field(value: object) -> int | None:
+    if type(value) is str and 0 < len(value) <= 10 and value.isascii() and value.isdecimal():
+        value = int(value)
+    return value if type(value) is int and 0 < value < 2**32 else None
+
+
+def _basename_field(value: object) -> str | None:
+    if type(value) is not str or len(value) > 1024 or "://" in value:
+        return None
+    basename = value.replace("\\", "/").rsplit("/", 1)[-1]
+    if (0 < len(basename) <= 160 and basename not in (".", "..", "-") and basename.isprintable()
+            and not _BAD_FILE_CHARS.intersection(basename)):
+        return basename
+    return None
+
+
+def sysmon_context(ev: Mapping[str, object]) -> dict[str, str | int] | None:
+    """Bounded secondary metadata for a standard Sysmon event; never changes the raw record.
+
+    Process GUIDs let an analyst link events from the same process, unlike a reused PID.
+    No command, URL, DNS query text, full path or registry value is copied to this summary.
+    """
+    channel, provider, event_id = ev.get("channel"), ev.get("provider"), ev.get("event_id")
+    if (type(channel) is not str or channel.casefold() != _SYSMON_CHANNEL
+            or type(provider) is not str or provider.casefold() != _SYSMON_PROVIDER
+            or type(event_id) is not int or not 1 <= event_id <= 65535):
+        return None
+    details: dict[str, str | int] = {"event": _SYSMON_EVENTS.get(event_id, "other")}
+    fields = ev.get("fields")
+    if type(fields) is not dict:
+        return details
+    for keys, label, parse in (
+            (("ProcessGuid", "ProcessGUID"), "process_guid", _guid_field),
+            (("ProcessId", "ProcessID"), "process_id", _pid_field),
+            (("Image",), "image_name", _basename_field),
+    ):
+        for key in keys:
+            if (value := parse(fields.get(key))) is not None:
+                details[label] = value
+                break
+    if event_id == 1:
+        for keys, label, parse in (
+                (("ParentProcessGuid", "ParentProcessGUID"), "parent_process_guid", _guid_field),
+                (("ParentProcessId", "ParentProcessID"), "parent_process_id", _pid_field),
+                (("ParentImage",), "parent_image_name", _basename_field),
+        ):
+            for key in keys:
+                if (value := parse(fields.get(key))) is not None:
+                    details[label] = value
+                    break
+    if event_id in (2, 11, 15, 23, 26, 27, 28, 29):
+        if (filename := _basename_field(fields.get("TargetFilename"))) is not None:
+            details["target_name"] = filename
+    return details
 
 
 def is_evtx(e: FileEntry) -> bool:
@@ -66,6 +170,9 @@ def scan_evtx_file(fs: FileSystem, entry: FileEntry, errors: list[str], *,
             attack, sev = NOTABLE.get((str(ev["channel"]).lower(), ev["event_id"] or -1), ((), "info"))
             ts = ev.pop("time_ns")
             provenance = {"discovery": discovery} if discovered else {}
+            context = sysmon_context(ev)
+            if context is not None:
+                ev["sysmon"] = context
             yield Artifact(MODULE, KIND, entry.path, ts,
                            {**ev, "severity": sev, "source_inode": entry.inode, **provenance}, attack)
     except (OSError, ValueError, RuntimeError) as exc:

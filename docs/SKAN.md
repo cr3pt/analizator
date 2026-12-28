@@ -83,7 +83,8 @@ i edytować kopię. Własne zestawy i ustawienia zapisanych skanów pozostają b
 | Windows: kontroler domeny AD | Dzienniki EVTX i artefakty hosta, w tym ślady uruchamiania programów i NTFS. Nie analizuje bazy `NTDS.dit` ani struktury zasad GPO i nie włącza dodatkowego pakietu reguł EVTX. |
 | Linux: serwer WWW | Logi Apache i NGINX oraz artefakty logowania, dzienników i powłoki. |
 | Linux: serwer baz danych (MySQL/MariaDB) | Logi i wspierane metadane MySQL/MariaDB oraz artefakty Linuksa. Nie obejmuje innych silników bazodanowych. |
-| Logi serwerowe | Etapy serwerowe dopasowane do systemu. Na nierozpoznanym lub mieszanym woluminie ten zestaw wybiera tylko wspólne parsery Apache, NGINX i MySQL/MariaDB. |
+| Serwer PostgreSQL / Redis / SSH | Włącza parser wybranej usługi i wspólne etapy dopasowane do systemu. |
+| Logi serwerowe | IIS, Exchange, Apache, NGINX, MySQL/MariaDB, PostgreSQL, Redis i SSH oraz dostępne logi systemowe; zestaw ogranicza wybór do platformy źródła. |
 | Szybkie skanowanie | Sygnatury plików i ślady skutków ransomware. To skan, nie podgląd dowodu bez skanowania. |
 
 Etapy wymagające konkretnego systemu plików, np. MFT na NTFS, nie są

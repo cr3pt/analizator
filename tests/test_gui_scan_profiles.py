@@ -17,9 +17,10 @@ def test_profiles_filter_settings_but_leave_shared_applications(qtbot, scope, na
     dlg = ScanDialog(None, "/test.img")
     qtbot.addWidget(dlg)
     dlg.configure_scope(scope)
-    for name in (native, "browsers", "mail", "mysql", "signatures"):
+    for name in (native, "browsers", "mail", "signatures"):
         assert not dlg.boxes[name].isHidden()
         assert name not in dlg.disabled()
+    assert not dlg.boxes["mysql"].isHidden() and "mysql" in dlg.disabled()
     assert dlg.boxes[other].isHidden()
     assert other in dlg.disabled()
     dlg.set_all(True)

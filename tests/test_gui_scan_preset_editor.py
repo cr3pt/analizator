@@ -93,11 +93,11 @@ MACOS_PRESETS = {"macOS DFIR"}
 
 
 @pytest.mark.parametrize(("scope", "platform_presets", "server"), [
-    (Scope("windows", "ntfs"), WINDOWS_PRESETS, {"iis", "exchange", "apache", "nginx", "mysql", "evtx"}),
-    (Scope("linux", "ext4"), LINUX_PRESETS, {"apache", "nginx", "mysql", "authlog", "syslog", "journal"}),
-    (Scope("macos", "apfs"), MACOS_PRESETS, {"apache", "nginx", "mysql", "authlog", "syslog"}),
-    (Scope("mixed", "unknown"), WINDOWS_PRESETS | LINUX_PRESETS | MACOS_PRESETS, {"apache", "nginx", "mysql"}),
-    (Scope("unknown", "unknown"), WINDOWS_PRESETS | LINUX_PRESETS | MACOS_PRESETS, {"apache", "nginx", "mysql"}),
+    (Scope("windows", "ntfs"), WINDOWS_PRESETS, {"iis", "exchange", "apache", "nginx", "mysql", "postgresql", "ssh", "evtx"}),
+    (Scope("linux", "ext4"), LINUX_PRESETS, {"apache", "nginx", "mysql", "postgresql", "redis", "ssh", "authlog", "syslog", "journal"}),
+    (Scope("macos", "apfs"), MACOS_PRESETS, {"apache", "nginx", "mysql", "postgresql", "redis", "ssh", "authlog", "syslog"}),
+    (Scope("mixed", "unknown"), WINDOWS_PRESETS | LINUX_PRESETS | MACOS_PRESETS, {"apache", "nginx", "mysql", "postgresql", "ssh"}),
+    (Scope("unknown", "unknown"), WINDOWS_PRESETS | LINUX_PRESETS | MACOS_PRESETS, {"apache", "nginx", "mysql", "postgresql", "ssh"}),
 ])
 def test_builtin_presets_are_scope_safe_and_explicit(qtbot, scope, platform_presets, server):
     dialog = ScanDialog(None, "/test.img")
@@ -105,8 +105,13 @@ def test_builtin_presets_are_scope_safe_and_explicit(qtbot, scope, platform_pres
     dialog.configure_scope(scope)
     before = dialog.current_options()
     assert dialog.preset_choice.currentIndex() == 0
+    assert dialog.groups["servers"].title() == "SERVERS"
+    assert {"mysql", "postgresql", "iis", "redis", "ssh"} <= set(dialog.disabled())
+    extra = {"PostgreSQL server", "SSH server"}
+    if scope.platform != "windows":
+        extra.add("Redis server")
     assert {dialog.preset_choice.itemData(index).name for index in range(1, dialog.preset_choice.count())} == (
-        {"Server logs", "Quick triage scan"} | platform_presets
+        {"Server logs", "Quick triage scan"} | platform_presets | extra
     )
     for caption, expected in (("Quick triage scan", {"signatures", "ransomware"}), ("Server logs", server)):
         index = dialog.preset_choice.findText(f"{caption} (built-in)")

@@ -92,16 +92,35 @@ to pozostałych detektorów ani YARA i ClamAV.
 | `browsers` | Odczytuje historię odwiedzin i pobrań z obsługiwanych profili Safari, Chromium i Firefox. |
 | `webstorage` | Czyta Local Storage, Session Storage i IndexedDB przeglądarek Chromium oraz aplikacji Electron. Może ujawnić nadpisane wpisy zachowane w logach LevelDB. |
 | `mail` | Rozpoznaje i kataloguje magazyny poczty, np. PST, OST, OLM, mbox i katalogi pojedynczych wiadomości. Właściwy odczyt wiadomości następuje w podglądzie, na żądanie. |
-| `mysql` | Czyta obsługiwane logi i inne ślady MySQL/MariaDB, m.in. binlogi oraz zdarzenia serwera. Nie wykonuje zapisanych instrukcji SQL. |
 
-## Usługi serwerowe
+## SERVERS
 
 | Etap | Co robi |
 |---|---|
+| `mysql` | Czyta obsługiwane logi i inne ślady MySQL/MariaDB, m.in. binlogi oraz zdarzenia serwera. Nie wykonuje zapisanych instrukcji SQL. |
+| Logi PostgreSQL (`postgresql`) | Czyta w znanych lokalizacjach logi CSV, JSON oraz standardowe logi tekstowe. Zachowuje metadane zdarzeń i kod SQLSTATE, nie treść SQL ani komunikatów. |
+| Logi Redis (`redis`) | Czyta klasyczne logi serwera i Sentinel (Linux/macOS) oraz obsługiwane rotacje. Zachowuje rolę, PID, poziom i kategorię, nie treść komunikatu. |
+| Logi SSH (`ssh`) | Czyta dedykowane logi OpenSSH, w tym `ProgramData/ssh/logs/sshd.log` na Windows. Rozróżnia sukces, odmowę, nieznanego użytkownika i inne obsługiwane zdarzenia. Unixowe logi ogólne nadal czyta `authlog` lub `journal`, a zdarzenia Windows z dziennika systemowego należą do EVTX. |
 | Logi IIS (`iis`) | Czyta logi witryn w układzie W3C z katalogów `LogFiles/W3SVC*`, także typowe rotacje. Zapisuje m.in. metodę, ścieżkę bez zapytania, kod odpowiedzi i czas UTC. |
 | Logi Apache (`apache`) | Czyta domyślne warianty Common/Combined, typowy log vhostów i nagłówki tekstowych logów błędów w konwencjonalnych lokalizacjach. |
 | Logi NGINX (`nginx`) | Czyta domyślne logi dostępu Combined i nagłówki tekstowych logów błędów w konwencjonalnych lokalizacjach. |
 | Logi Exchange (`exchange`) | Czyta wybrane układy CSV Exchange Server on-premises: Message Tracking, metadane protokołu SMTP i HTTP Proxy. Nie czyta treści SMTP ani baz EDB. |
+
+Świeży skan w GUI nie zaznacza grupy SERVERS automatycznie. Możesz wybrać
+jeden parser, zestaw właściwy dla roli albo **Logi serwerowe**. Zapisany
+wybór zachowujemy; **Wszystkie** nadal włącza widoczne etapy. W CLI
+dotychczasowe przełączniki `--no-…` pozostają bez zmian.
+
+EVTX identyfikuje Sysmon po zgodnym kanale i dostawcy. Typ zdarzenia oraz
+ograniczone pola procesu (m.in. ProcessGuid, PID i nazwa pliku) są dostępne
+w artefakcie i jego podsumowaniu. ProcessGuid pomaga powiązać zdarzenia tego
+samego procesu bez polegania na ponownie używanym PID. Nie jest to dowód
+autentyczności pliku ani automatyczny werdykt o każdym zdarzeniu. Podstawowe
+dane EVTX, reguły Sigma i status odzyskanych rekordów pozostają dostępne.
+
+Źródła formatów: [PostgreSQL](https://www.postgresql.org/docs/18/runtime-config-logging.html),
+[OpenSSH na Windows](https://learn.microsoft.com/en-us/troubleshoot/windows-server/system-management-components/enable-openssh-verbose-logging)
+i [Sysmon](https://learn.microsoft.com/en-us/windows/security/operating-system-security/sysmon/sysmon-events).
 
 ## Jak czytać postęp
 

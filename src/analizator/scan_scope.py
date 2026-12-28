@@ -71,6 +71,7 @@ GROUP_LABELS = {
     "unix": "Shared by Linux and macOS",
     "filesystems": "File system metadata",
     "apps": "Applications",
+    "servers": "SERVERS",
 }
 
 

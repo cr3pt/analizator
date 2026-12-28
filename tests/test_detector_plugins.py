@@ -14,13 +14,13 @@ CLI_ORDER = """
     signatures launchd quarantine tcc dsstore macho profiles btm system fsevents knowledgec biome unifiedlog
     browsers messages notes keychain spotlight authlog journal shellhistory cron trash mft usnjrnl logfile
     recyclebin pagefile ntfsindex webstorage mail apfsmeta evtx winactivity syslog logins packages minidump
-    mysql ransomware iis apache nginx exchange
+    mysql ransomware iis apache nginx exchange postgresql redis ssh
 """.split()
 WORKER_ORDER = """
     signatures launchd quarantine quarantine tcc dsstore macho profiles btm system fsevents knowledgec
     biome unifiedlog browsers deep_browsers deep_formats messages notes keychain spotlight authlog journal mft usnjrnl logfile recyclebin
     pagefile ntfsindex webstorage mail apfsmeta winactivity evtx syslog logins packages minidump mysql ransomware
-    iis apache nginx exchange binids shellhistory trash clamav yara
+    iis apache nginx exchange postgresql redis ssh binids shellhistory trash clamav yara
 """.split()
 
 
@@ -62,3 +62,7 @@ def test_platforms_are_shared_and_filesystems_are_independent():
     assert mismatches(Scope("linux", "ntfs"), ["quarantine", "browsers", "mft", "apfsmeta"]) == [
         ("apfsmeta", "apfs"),
     ]
+
+@pytest.mark.parametrize("name", ["iis", "apache", "nginx", "exchange", "mysql", "postgresql", "redis", "ssh"])
+def test_server_detectors_have_dedicated_group(name):
+    assert detector_group(name) == "servers"

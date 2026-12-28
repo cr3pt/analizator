@@ -34,21 +34,25 @@ class ScanOptions:
             return None
         try:
             values = json.loads(raw)
-            if not isinstance(values, list) or len(values) not in (5, 6):
+            if (not isinstance(values, list) or len(values) not in (5, 6, 7)
+                    or (len(values) == 7 and (type(values[6]) is not int or values[6] != 1))):
                 return None
             disabled, hashdb, yara, clamav, preliminary = values[:5]
-            supplement = values[5] if len(values) == 6 else False
+            supplement = values[5] if len(values) >= 6 else False
             if (not isinstance(disabled, list) or not all(isinstance(n, str) for n in disabled)
                     or any(v is not None and not isinstance(v, str) for v in (hashdb, yara, clamav))
                     or type(preliminary) is not bool or type(supplement) is not bool):
                 return None
+            if len(values) < 7:
+                # A legacy choice cannot have selected a detector that did not exist.
+                disabled = list(dict.fromkeys([*disabled, "postgresql", "redis", "ssh"]))
             return cls(tuple(disabled), hashdb, yara, clamav, preliminary, supplement)
         except (ValueError, TypeError):
             return None
 
     def remember(self, key: str) -> None:
         prefs = actions.settings()
-        prefs.setValue(key, json.dumps([self.disabled, self.hashdb, self.yara, self.clamav, self.preliminary, self.supplement]))
+        prefs.setValue(key, json.dumps([self.disabled, self.hashdb, self.yara, self.clamav, self.preliminary, self.supplement, 1]))
         prefs.sync()
 
     def forget(self, key: str) -> None:
