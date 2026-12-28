@@ -385,7 +385,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
         ("scan_activity",),
         group="windows",
         platforms=WINDOWS,
-        help="skip Shimcache, Amcache and SRUM",
+        help="skip Windows activity (Shimcache, Amcache, SRUM, shortcuts and scheduled tasks)",
         worker_before="evtx",
     ),
     DetectorSpec(

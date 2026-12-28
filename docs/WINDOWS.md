@@ -225,3 +225,22 @@ python3 scripts/benchmark_evtx_rules.py /ścieżka/do/reguł --events 100000
 ```
 
 Skrypt powtarza 2286 rekordów z testowego Security.evtx, przesuwając czas osi i przydzielając nowe identyfikatory artefaktów. Pola źródłowe pozostają niezmienione. Mierzy generowanie strumienia, analizę i obliczanie skrótu wyników. Odczyt obrazu, ładowanie reguł, dekodowanie EVTX i zapis do bazy sprawy są poza pomiarem. Do porównań stosuj te same pliki reguł w tym samym układzie katalogów. Porównaj liczbę zdarzeń, trafień, pominiętych reguł, braków danych oraz SHA-256 sekwencji wyników. Powtarzanie rekordów może sztucznie zwiększyć liczbę korelacji. Przy dużych planach Zircolite obowiązują limity bazy w pamięci.
+
+
+## Harmonogram zadań i skróty internetowe
+
+W zwykłym etapie `winactivity` Analizator odczytuje definicje XML z
+`Windows/System32/Tasks` oraz odpowiednika w `Windows.old`. Artefakt
+`scheduled_task` pokazuje m.in. polecenie, argumenty, konto, wyzwalacze i
+stan włączenia. Włączone zadanie z poleceniem w profilu użytkownika,
+katalogu tymczasowym lub lokalizacji sieciowej może pojawić się w **ALERTS**
+jako wskazówka do weryfikacji. Definicja nie potwierdza uruchomienia.
+Ten parser nie czyta binarnego formatu `.job` ani wpisów TaskCache.
+Więcej: [schemat Task Scheduler](https://learn.microsoft.com/en-us/windows/win32/taskschd/task-scheduler-schema).
+
+Skróty `.url` z poprawną sekcją `InternetShortcut` są zapisywane jako
+`internet_shortcut`. Dla HTTP, HTTPS i FTP wynik zawiera schemat, host i
+ewentualny port, bez danych logowania, ścieżki, parametrów i fragmentu
+adresu. Dla innych typów wynik nie zawiera celu. Program nie otwiera
+skrótów ani nie sprawdza adresów w sieci.
+Więcej: [Internet Shortcuts](https://learn.microsoft.com/en-us/windows/win32/lwef/internet-shortcuts).

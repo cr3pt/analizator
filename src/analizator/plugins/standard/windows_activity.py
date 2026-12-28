@@ -11,6 +11,7 @@ from analizator.artifacts.windows_links import MAX_LINK, Cursor, automatic, cust
 from analizator.artifacts.windows_prefetch import MAX_PF, prefetch
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.plugins.standard import windows_tasks, windows_url
 from analizator.preview.ese_db import catalog, rows
 from analizator.preview.ese_pages import Pages, read_header
 from analizator.preview.ese_record import Table
@@ -147,7 +148,7 @@ def srum(src: Source) -> Iterator[Artifact]:
                 "records": count, "table": table.name, "dirty": header.state != 3})
 
 
-_SIZES = {"lnk": MAX_LINK, "pf": MAX_PF, "automaticdestinations-ms": 8 << 20,
+_SIZES = {"lnk": MAX_LINK, "url": windows_url.MAX_URL_FILE, "pf": MAX_PF, "automaticdestinations-ms": 8 << 20,
           "customdestinations-ms": 8 << 20}
 
 
@@ -158,6 +159,10 @@ def _recent(src: Source, ext: str, data: bytes) -> Iterator[Artifact]:
         return
     if ext == "lnk":
         yield Artifact(MODULE, "lnk", src.name, None, {"severity": "info", **shell_link(Cursor(data))})
+        return
+    if ext == "url":
+        yield Artifact(MODULE, "internet_shortcut", src.name, None, {
+            "severity": "info", **windows_url.internet_shortcut(data)})
         return
     auto = ext == "automaticdestinations-ms"
     app = src.name.replace(chr(92), "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
@@ -172,12 +177,35 @@ def scan_activity(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
     remaining = 256 << 20
     files_left = 10000
     links_left = 50000
+    tasks_left = 8192
+    tasks_remaining = 32 << 20
+    tasks_limit_reported = False
     warnings = 0
     for e in entries:
         if e.kind != "file" or not e.allocated or e.size <= 0:
             continue
         path = e.path.replace("\\", "/").casefold()
         name = path.rsplit("/", 1)[-1]
+        if windows_tasks.is_task_path(path):
+            if tasks_left <= 0 or e.size > tasks_remaining:
+                if not tasks_limit_reported:
+                    errors.append("Windows activity: scheduled task volume limit")
+                    tasks_limit_reported = True
+                continue
+            tasks_left -= 1
+            try:
+                if e.size > windows_tasks.MAX_XML:
+                    raise ValueError("scheduled task XML byte limit")
+                tasks_remaining -= e.size
+                data = Source(fs, e.path, e.size).read(0, e.size)
+                if len(data) != e.size:
+                    raise ValueError("short scheduled task read")
+                yield windows_tasks.task_definition(e.path, data)
+            except (ValueError, OSError, LookupError) as exc:
+                warnings += 1
+                if warnings <= 50:
+                    errors.append(f"{e.path}: {exc}"[:480])
+            continue
         ext = name.rpartition(".")[2] if "." in name else ""
         if ext in _SIZES:
             if files_left <= 0 or links_left <= 0:

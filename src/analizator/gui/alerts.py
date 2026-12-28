@@ -14,6 +14,7 @@ KINDS = {
     "yara_match": "YARA match",
     "ioc_hash_match": "Known-bad hash match",
     "logon_alert": "Suspicious logon",
+    "scheduled_task": "Scheduled task definition",
     "extension_mismatch": "File type does not match extension",
 }
 COLUMNS = [("alert_level", "Severity"), ("finding", "Finding"), ("module", "Source"),

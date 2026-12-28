@@ -73,7 +73,7 @@ to pozostałych detektorów ani YARA i ClamAV.
 | `recyclebin` | Odczytuje metadane kosza Windows: pierwotną ścieżkę, czas usunięcia, rozmiar i obecność odpowiadającego pliku z treścią. |
 | `pagefile` | Szuka wybranych ciągów znaków i nagłówków PE w `pagefile.sys` i `swapfile.sys`. Sam plik stronicowania nie pozwala przypisać każdego trafienia do procesu. |
 | `ntfsindex` | Czyta indeksy NTFS dotyczące m.in. identyfikatorów obiektów, punktów ponownej analizy, limitów i zabezpieczeń. Zachowane resztki nieaktywnych wpisów są oznaczane osobno. |
-| `winactivity` | Odczytuje m.in. Prefetch, Shimcache, Amcache, SRUM, skróty LNK i listy skoków. Nie każdy z tych artefaktów jest dowodem uruchomienia programu. |
+| `winactivity` | Odczytuje m.in. Prefetch, Shimcache, Amcache, SRUM, skróty LNK i URL, listy skoków oraz definicje Harmonogramu zadań. Sama definicja lub skrót nie dowodzi wykonania. |
 | EVTX (`evtx`) | Odczytuje zdarzenia z dzienników Windows. Wskazuje znane typy zdarzeń i rozróżnia zapisane zdarzenia aktywne od odzyskanych. |
 | Reguły EVTX (`evtx_rules`) | Stosuje skonfigurowane reguły do zdarzeń Windows już zapisanych w sprawie. To etap po odczycie EVTX; nie czyta ponownie dzienników i nie wymaga woluminu NTFS. |
 | `minidump` | Odczytuje metadane znalezionych zrzutów procesów MDMP, np. listę modułów; zwraca uwagę na możliwe zrzuty LSASS. Nie jest to pełna analiza pamięci RAM. |

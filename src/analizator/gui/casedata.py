@@ -241,6 +241,12 @@ def artifact_summary(module: str, kind: str, data: dict[str, Any]) -> str:
     if (module, kind) == ("windows.evtx", "evtx_event") and type(data.get("event_id")) is int:
         values = [tr("Windows event {}").format(data["event_id"]), data.get("channel"), data.get("computer"),
                   _record_status_label(evtx_record_status(module, kind, data))]
+    elif (module, kind) == ("windows.activity", "scheduled_task"):
+        actions = data.get("actions")
+        commands = [item.get("command") for item in actions[:2] if isinstance(item, dict)] if isinstance(actions, list) else []
+        values = [data.get("uri"), *commands]
+    elif (module, kind) == ("windows.activity", "internet_shortcut"):
+        values = [data.get("target_scheme"), data.get("target_host")]
     elif module in ("server.iis", "server.apache", "server.nginx", "server.exchange"):
         values = [data.get(key) for key in ("method", "request_path", "uri_stem", "server_level",
                                             "code", "event_id", "direction", "proxy_protocol")]

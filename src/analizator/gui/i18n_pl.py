@@ -125,6 +125,7 @@ PL: dict[str, str] = {
     "ClamAV match": "Trafienie ClamAV",
     "YARA match": "Trafienie YARA",
     "Known-bad hash match": "Zgodność z hashem złośliwego pliku",
+    "Scheduled task definition": "Definicja zadania w Harmonogramie",
     "Suspicious logon": "Podejrzane logowanie",
     "File type does not match extension": "Typ pliku nie zgadza się z rozszerzeniem",
     "Updates": "Aktualizacje",
