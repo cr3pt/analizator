@@ -178,6 +178,11 @@ class InProcessFs:
               text: str | None = None, max_hits: int = 1000) -> list[str]:
         raise RuntimeError("carving reads the raw partition and needs the worker backend")
 
+    def probe_scan_layout(self) -> str:
+        from analizator.scan_scope import detect
+
+        return detect(self._fs)
+
     def stat(self, path: str) -> tuple[FileEntry, dict[str, int]]:
         from analizator.worker.tasks.fs import magic_type
 
@@ -397,6 +402,22 @@ class WorkerFs:
     def probe(self) -> None:
         """Open the filesystem and probe the root in one sandboxed worker."""
         self._run({"op": "probe"})
+
+    def probe_scan_layout(self) -> str:
+        from analizator.scan_scope import PLATFORMS
+
+        out: list[str] = []
+
+        def accept(art: Artifact) -> None:
+            value = art.data.get("platform")
+            if out or art.source_path != "/" or type(value) is not str or value not in PLATFORMS:
+                raise WorkerFailed("scan probe returned bad platform metadata")
+            out.append(value)
+
+        self._run({"op": "probe", "scan_layout": True}, on_artifact=accept, meta_kind="scan_layout")
+        if not out:
+            raise WorkerFailed("scan probe did not return platform metadata")
+        return out[0]
 
     def bitlocker_info(self) -> dict[str, Any]:
         """Metadata and protectors (Identifiers) of a BitLocker volume, without unlocking (T-058)."""

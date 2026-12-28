@@ -18,6 +18,7 @@ from analizator.fsbackend import InProcessFs, WorkerFs
 from analizator.gui.i18n import tr
 from analizator.isolated import open_evidence
 from analizator.isolated import partition_table as scan_partitions
+from analizator.scan_scope import Scope
 from analizator.timeutil import to_iso
 
 MAX_PREVIEW = 1 << 20
@@ -119,6 +120,7 @@ class Session:
         self.fs: Any = None
         self.fs_type = ""
         self.partition_index: int | None = None  # resolved index of the opened partition
+        self._scan_scope: Scope | None = None
 
     def bitlocker_metadata(self, index: int | None) -> tuple[int, dict[str, Any]]:
         """Read only the selected partition's public metadata without passing a volume key."""
@@ -147,6 +149,7 @@ class Session:
         """Parsing runs in the sandboxed worker (T-012f2); one short worker per request.
         snapshot: APFS snapshot name or ("vss", N) for a Volume Shadow Copy (T-066)."""
         self._root = None
+        self._scan_scope = None
         self.folder_kinds = {}
         self.fs = None
         self.catalog = None
@@ -165,14 +168,23 @@ class Session:
                 kinds = fs.browse("/", entries.append)
                 self._root = entries, kinds
             else:
-                fs.probe()
+                platform = fs.probe_scan_layout()
+                self._scan_scope = Scope(platform, str(fs.fs_type))
         else:
             fs = InProcessFs(commands_fs.FS_FACTORY(commands_fs._in_process(self.img), part))
+            self._scan_scope = Scope(fs.probe_scan_layout(), str(fs.fs_type))
         self.catalog = None
         self.fs = fs
         self.fs_type = str(fs.fs_type)
         self.partition_index = part.index
         return self.fs_type
+
+    def scan_scope(self) -> Scope:
+        if self._scan_scope is None:
+            fs = self._need_fs()
+            platform = fs.probe_scan_layout()
+            self._scan_scope = Scope(platform, self.fs_type)
+        return self._scan_scope
 
     def snapshots(self, volume: int = 0) -> list[tuple[str, Any]]:
         """(label, name) of the APFS snapshots of volume in the opened partition (T-010d4), or

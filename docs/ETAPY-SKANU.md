@@ -37,7 +37,6 @@ to pozostałych detektorów ani YARA i ClamAV.
 | ClamAV (`clamav`) | Sprawdza zawartość plików silnikiem ClamAV z wybranymi sygnaturami. Brak trafienia nie potwierdza bezpieczeństwa; ostrzeżenia wskazują m.in. przekroczone limity. |
 | YARA (`yara`) | Dopasowuje wybrany zestaw reguł do zawartości pliku. Trafienie oznacza spełnienie reguły, nie automatyczny werdykt „złośliwy”. |
 | Hasze i baza referencyjna (`hashes`) | Liczy skróty kwalifikujących się plików i porównuje je z wybraną bazą, np. NSRL. Zgodność potwierdza dopasowanie do wpisu, nie gwarantuje bezpieczeństwa. |
-| Reguły EVTX (`evtx_rules`) | Sprawdza zapisane w sprawie zdarzenia EVTX według wybranego zestawu reguł. To osobny etap po wydobyciu zdarzeń, nie powtórny odczyt każdego pliku EVTX. |
 | Zapis wyniku skanu (`finalize`) | Domyka wynik i zapisuje podsumowanie w audycie sprawy. Ukończone niezależne etapy mogą zapisać trafienia i punkty wznowienia wcześniej. |
 
 ## macOS i platformy Apple
@@ -75,6 +74,7 @@ to pozostałych detektorów ani YARA i ClamAV.
 | `ntfsindex` | Czyta indeksy NTFS dotyczące m.in. identyfikatorów obiektów, punktów ponownej analizy, limitów i zabezpieczeń. Zachowane resztki nieaktywnych wpisów są oznaczane osobno. |
 | `winactivity` | Odczytuje m.in. Prefetch, Shimcache, Amcache, SRUM, skróty LNK i listy skoków. Nie każdy z tych artefaktów jest dowodem uruchomienia programu. |
 | EVTX (`evtx`) | Odczytuje zdarzenia z dzienników Windows. Wskazuje znane typy zdarzeń i rozróżnia zapisane zdarzenia aktywne od odzyskanych. |
+| Reguły EVTX (`evtx_rules`) | Stosuje skonfigurowane reguły do zdarzeń Windows już zapisanych w sprawie. To etap po odczycie EVTX; nie czyta ponownie dzienników i nie wymaga woluminu NTFS. |
 | `minidump` | Odczytuje metadane znalezionych zrzutów procesów MDMP, np. listę modułów; zwraca uwagę na możliwe zrzuty LSASS. Nie jest to pełna analiza pamięci RAM. |
 
 ## Linux, dzienniki i dane aplikacji

@@ -78,6 +78,10 @@ class ScanDialog(QDialog):
         lay.addWidget(self.preliminary)
         lay.addWidget(buttons)
 
+    def current_options(self) -> ScanOptions:
+        return ScanOptions(tuple(self.disabled()), self.hashdb_path(), self.yara_path(),
+                           self.clamav_db(), self.preliminary_mode())
+
     def restore_options(self, options: ScanOptions) -> None:
         for name, box in self.boxes.items():
             box.setChecked(name not in options.disabled)

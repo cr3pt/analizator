@@ -25,6 +25,7 @@ class ScanOptions:
     yara: str | None
     clamav: str | None
     preliminary: bool
+    supplement: bool = False
 
     @classmethod
     def load(cls, key: str) -> ScanOptions | None:
@@ -32,18 +33,22 @@ class ScanOptions:
         if not isinstance(raw, str) or len(raw) > 32768:
             return None
         try:
-            disabled, hashdb, yara, clamav, preliminary = json.loads(raw)
+            values = json.loads(raw)
+            if not isinstance(values, list) or len(values) not in (5, 6):
+                return None
+            disabled, hashdb, yara, clamav, preliminary = values[:5]
+            supplement = values[5] if len(values) == 6 else False
             if (not isinstance(disabled, list) or not all(isinstance(n, str) for n in disabled)
                     or any(v is not None and not isinstance(v, str) for v in (hashdb, yara, clamav))
-                    or type(preliminary) is not bool):
+                    or type(preliminary) is not bool or type(supplement) is not bool):
                 return None
-            return cls(tuple(disabled), hashdb, yara, clamav, preliminary)
+            return cls(tuple(disabled), hashdb, yara, clamav, preliminary, supplement)
         except (ValueError, TypeError):
             return None
 
     def remember(self, key: str) -> None:
         prefs = actions.settings()
-        prefs.setValue(key, json.dumps([self.disabled, self.hashdb, self.yara, self.clamav, self.preliminary]))
+        prefs.setValue(key, json.dumps([self.disabled, self.hashdb, self.yara, self.clamav, self.preliminary, self.supplement]))
         prefs.sync()
 
     def forget(self, key: str) -> None:

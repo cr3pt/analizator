@@ -14,6 +14,7 @@ import sqlite3
 import sys
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -54,6 +55,7 @@ from analizator.gui import (
     known_view,
     runner,
     scan_awake,
+    scan_supplement,
     theme,
     view_state,
     vm_scan,
@@ -1060,6 +1062,60 @@ class MainWindow(QMainWindow):
         elif not self.evidence.count():
             self.memory.rescan()
 
+    def _scan_layout(self):
+        session = self.files.session
+        probe = getattr(session, "scan_scope", None)
+        if probe is None or session is not getattr(self, "session", session):
+            return None
+        try:
+            return run_open(self, tr("Checking the selected volume"), probe, self._log)
+        except OpenCancelled:
+            raise
+        except ERRORS as exc:
+            self._log(f"Scan layout: {exc}")
+            return None
+
+    def _review_scan_settings(self, dlg: ScanDialog, *, resume: ScanOptions | None = None,
+                              accepted: bool = False) -> ScanOptions | None:
+        from analizator.gui import scan_scope
+
+        # Do not let a modal dialog or a probe silently change the target of an approved scan.
+        case, target, session = self.case, self.target(), self.files.session
+        scope = None
+        probed = False
+        while accepted or dlg.exec():
+            accepted = False
+            options = dlg.current_options()
+            if self.case is not case or self.target() != target or self.files.session is not session or self.scanning:
+                return None
+            if (resume and set(options.disabled) == set(resume.disabled)
+                    and (options.hashdb, options.yara, options.clamav, options.preliminary)
+                    == (resume.hashdb, resume.yara, resume.clamav, resume.preliminary)):
+                return resume
+            if not probed:
+                try:
+                    scope = MainWindow._scan_layout(self)
+                except OpenCancelled:
+                    return None
+                probed = True
+            if self.case is not case or self.target() != target or self.files.session is not session or self.scanning:
+                return None
+            reviewed = scan_scope.review(self, scope, options)
+            if self.case is not case or self.target() != target or self.files.session is not session or self.scanning:
+                return None
+            if reviewed is not None:
+                return reviewed
+        return None
+
+    def acquired_scan_options(self, options: ScanOptions) -> ScanOptions | None:
+        dlg = ScanDialog(self, self.image or "")
+        try:
+            dlg.restore_options(options)
+            dlg.previous_options.hide()
+            return self._review_scan_settings(dlg, accepted=True)
+        finally:
+            dlg.deleteLater()
+
     def scan(self, *, rescan: bool = False) -> None:
         target = self.target()
         if self.case is None or self.scanning:
@@ -1067,19 +1123,27 @@ class MainWindow(QMainWindow):
         if target is None or getattr(self, "session", self.files.session) is not self.files.session:
             if not self.open_saved_evidence() or (target := self.target()) is None:
                 return
+        case, session = self.case, self.files.session
         dlg = ScanDialog(self, f"{target.image} partition {target.partition} volume {target.volume}")
-        if rescan:
-            dlg.setWindowTitle(tr("Rescan"))
-        key = settings_key(self.case.dir, target)
-        options = ScanOptions.load(key) if not rescan else None
-        if options := options or ScanOptions.load(settings_key(self.case.dir, target, finished=True)):
-            dlg.restore_options(options)
-        if not dlg.exec():
+        try:
+            if rescan:
+                dlg.setWindowTitle(tr("Rescan"))
+            key = settings_key(self.case.dir, target)
+            unfinished = ScanOptions.load(key) if not rescan else None
+            if options := unfinished or ScanOptions.load(settings_key(self.case.dir, target, finished=True)):
+                dlg.restore_options(options)
+            reviewed = MainWindow._review_scan_settings(self, dlg, resume=unfinished)
+        finally:
+            dlg.deleteLater()
+        if reviewed is None:
             return
         if rescan and not ask_yes(self, tr("Rescan"), tr("RESCAN_CONFIRM").format(path=target.image)):
             return
-        self.run_scan(dlg.disabled(), dlg.hashdb_path(), dlg.yara_path(), dlg.clamav_db(), rescan=rescan,
-                      preliminary=dlg.preliminary_mode())
+        if self.case is not case or self.target() != target or self.files.session is not session or self.scanning:
+            return
+        extra = {"supplement": True} if reviewed.supplement else {}
+        self.run_scan(list(reviewed.disabled), reviewed.hashdb, reviewed.yara, reviewed.clamav,
+                      rescan=rescan, preliminary=reviewed.preliminary, **extra)
 
     @property
     def scanning(self) -> bool:
@@ -1087,7 +1151,7 @@ class MainWindow(QMainWindow):
 
     def run_scan(self, disabled: list[str], hashdb: str | None = None, yara: str | None = None,
                  clamav: str | None = None, then: Callable[[int], object] | None = None,
-                 *, rescan: bool = False, preliminary: bool = False) -> int:
+                 *, rescan: bool = False, preliminary: bool = False, supplement: bool = False) -> int:
         """Starts the scan in the background (T-050): the disk stays browsable while it runs.
 
         Returns 0 once started (or the exit code when it ended at once); then(code) runs at its end.
@@ -1099,33 +1163,66 @@ class MainWindow(QMainWindow):
             return 1
         clamav_token = secrets.token_hex(16) if clamav else None
         try:
+            # A follow-up uses only detector switches, never the first run's bases
+            # or Rescan even if the primary run was explicitly restarted.
+            if supplement and (hashdb or yara or clamav or preliminary or rescan):
+                raise ValueError("a supplementary scan runs only the unselected detectors")
             job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz, clamav,
                                 rescan=rescan, clamav_preflight=clamav_token, preliminary=preliminary)
         except ValueError as exc:
             self._error(str(exc))
             return 1
-        scan_case = self.case.dir
+        if supplement:
+            job = replace(job, title=f"{tr('Supplementary scan')} {Path(target.image).name}")
+        case = self.case
+        session = self.files.session
+        scan_case = case.dir
         key = settings_key(scan_case, target)
         last_key = settings_key(scan_case, target, finished=True)
-        options = ScanOptions(tuple(disabled), hashdb, yara, clamav, preliminary)
+        options = ScanOptions(tuple(disabled), hashdb, yara, clamav, preliminary, supplement)
         options.remember(key)
+
+        def same_scope() -> bool:
+            return self.case is case and self.files.session is session and self.target() == target
 
         def complete(code: int) -> None:
             if code == 0:
-                options.remember(last_key)
+                if not supplement:
+                    options.remember(last_key)
                 options.forget(key)
+            bg = getattr(self, "scan_job", None)
+            if (not supplement and not code and disabled and session is not None
+                    and bg is not None and bg.job is job and same_scope() and not self.scanning
+                    and scan_supplement.completed(bg.output)):
+                missing = scan_supplement.missing(options.disabled)
+                if (missing and scan_supplement.ask(self, missing)
+                        and self.scan_job is bg and same_scope() and not self.scanning):
+                    called = False
+
+                    def after_supplement(result: int) -> None:
+                        nonlocal called
+                        if not called:
+                            called = True
+                            if then and same_scope():
+                                then(result)
+
+                    result = self.run_scan(scan_supplement.complement(missing), then=after_supplement, supplement=True)
+                    if result:
+                        # Some startup errors are returned without a completion callback.
+                        after_supplement(result)
+                    return
             vol = getattr(self.files.session, "catalog", None)
-            if (not code and vol and vol.directory == scan_case and self.target() == target
+            if (not code and vol and vol.directory == scan_case and same_scope()
                     and not vol.ready() and not self.documents.task):
                 self.documents.start(None)
-            if then:
+            if then and same_scope():
                 then(code)
 
         def retry_without_clamav(bg: BackgroundJob, code: int) -> bool:
             marker = "clamav-preflight-failed: " + json.dumps(clamav_token)
             if code <= 0 or clamav_token is None or bg.output.count(marker) != 1:
                 return False
-            if self.case is None or self.case.dir != scan_case or self.target() != target:
+            if not same_scope():
                 return False
             try:
                 fallback = jobs.scan_job(str(scan_case), target, disabled, self.examiner, hashdb, yara, self.tz,
@@ -1134,7 +1231,7 @@ class MainWindow(QMainWindow):
                 return False  # no remaining detector: show the original failure, never run an empty scan
             detail = "\n".join(line for line in bg.output[-15:] if line != marker)[-1500:]
             self._error(tr("SCAN_WITHOUT_CLAMAV") + ("\n\n" + detail if detail else ""))
-            if self.case is not None and self.case.dir == scan_case and self.target() == target and not self.scanning:
+            if same_scope() and not self.scanning:
                 self.run_background(fallback, complete)
             elif then:
                 then(code)
