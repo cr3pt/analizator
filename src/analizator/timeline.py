@@ -14,6 +14,7 @@ _CSV_COLUMNS = ["timestamp", "macb", "source", "kind", "path", "detail",
                 "timestamp_utc", "source_time", "source_time_utc", "source_zone_status",
                 "timestamp_basis", "timestamp_precision_ns", "source_precision_ns", "evtx_record_status"]
 _TEXT_LOGS = {"linux.auth", "macos.auth", "linux.syslog", "macos.syslog"}
+_SERVER_LOGS = {"server.iis", "server.apache", "server.nginx", "server.exchange"}
 _DANGEROUS = ("=", "+", "-", "@", "\t", "\r")
 
 
@@ -76,7 +77,7 @@ def clock_basis(module: str, kind: str, ns: int | None,
     target = data.get("artifact_id")
     if module == "detect.external" and type(target) is int and target > 0:
         return "linked_evtx", None, source_precision
-    if module in _TEXT_LOGS and isinstance(raw, str) and parse_rfc3339_ns(raw) == ns:
+    if (module in _TEXT_LOGS or module in _SERVER_LOGS) and isinstance(raw, str) and parse_rfc3339_ns(raw) == ns:
         return "source_clock", source_precision, source_precision
     return "stored", None, source_precision
 

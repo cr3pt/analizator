@@ -3,6 +3,10 @@
 from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
+    "IIS logs": "Logi IIS",
+    "Apache logs": "Logi Apache",
+    "NGINX logs": "Logi NGINX",
+    "Exchange logs": "Logi Exchange",
     "Platforms: {systems}": "Systemy: {systems}",
     "Requires file system: {fs}": "Wymagany system plików: {fs}",
     "Scan presets": "Zestawy skanowania",

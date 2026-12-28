@@ -58,7 +58,8 @@ def mismatches(scope: Scope, selected: Iterable[str]) -> list[tuple[str, str]]:
         if spec.filesystem and scope.fs_type in _KNOWN_FS and scope.fs_type != spec.filesystem:
             found.append((name, spec.filesystem))
         elif scope.platform in ALL_PLATFORMS and scope.platform not in spec.platforms:
-            found.append((name, spec.group))
+            reason = spec.platforms[0] if len(spec.platforms) == 1 else spec.group
+            found.append((name, reason))
     return found
 
 

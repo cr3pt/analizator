@@ -94,6 +94,15 @@ to pozostałych detektorów ani YARA i ClamAV.
 | `mail` | Rozpoznaje i kataloguje magazyny poczty, np. PST, OST, OLM, mbox i katalogi pojedynczych wiadomości. Właściwy odczyt wiadomości następuje w podglądzie, na żądanie. |
 | `mysql` | Czyta obsługiwane logi i inne ślady MySQL/MariaDB, m.in. binlogi oraz zdarzenia serwera. Nie wykonuje zapisanych instrukcji SQL. |
 
+## Usługi serwerowe
+
+| Etap | Co robi |
+|---|---|
+| Logi IIS (`iis`) | Czyta logi witryn w układzie W3C z katalogów `LogFiles/W3SVC*`, także typowe rotacje. Zapisuje m.in. metodę, ścieżkę bez zapytania, kod odpowiedzi i czas UTC. |
+| Logi Apache (`apache`) | Czyta domyślne warianty Common/Combined, typowy log vhostów i nagłówki tekstowych logów błędów w konwencjonalnych lokalizacjach. |
+| Logi NGINX (`nginx`) | Czyta domyślne logi dostępu Combined i nagłówki tekstowych logów błędów w konwencjonalnych lokalizacjach. |
+| Logi Exchange (`exchange`) | Czyta wybrane układy CSV Exchange Server on-premises: Message Tracking, metadane protokołu SMTP i HTTP Proxy. Nie czyta treści SMTP ani baz EDB. |
+
 ## Jak czytać postęp
 
 - **W toku · pula: do N procesów** to przydział dla etapu, nie pomiar zajętych
@@ -107,12 +116,23 @@ to pozostałych detektorów ani YARA i ClamAV.
   wejściowych, po klasyfikacji NSRL, nie dwukrotny skan tego samego pliku.
 - Czasy etapów i ich zapis: [Czas etapów skanu](SKAN.md#czas-etapów-skanu).
 
-## Logi usług serwerowych
+## Zakres logów usług serwerowych
 
-Skan nie ma osobnych detektorów dla plików IIS W3C, Apache ani NGINX
-(access/error), ani dla Exchange Message Tracking, SMTP Protocol Logging
-i HTTP Proxy. `syslog` i `journal` odczytują wpisy danej usługi tylko wtedy,
-gdy zostały zapisane w obsługiwanym dzienniku ogólnym. EVTX potrafi odczytać
-zdarzenia usług zapisane w tym formacie. Reguła Sigma na zdarzenia Exchange
-nie oznacza obsługi rodzimych plików Exchange; katalogowanie poczty również
-nie jest analizą logów serwera.
+Detektory z grupy **Aplikacje** analizują pliki w konwencjonalnych
+lokalizacjach i rozpoznawanych formatach, także zwykłe rotacje gzip/bzip2.
+Nie wczytują konfiguracji usług do ustalania dowolnych ścieżek czy formatów.
+IIS nie obejmuje HTTPERR ani centralnego logowania. Nie obsługujemy dowolnego
+Apache `LogFormat`, NGINX `log_format` ani dowolnego schematu Exchange.
+Tekstowy wpis błędu bez strefy zachowuje czas źródłowy, ale nie jest umieszczany
+na osi UTC pod wymyśloną godziną.
+
+Wyniki są lokalnymi artefaktami sprawy. Czytnik pomija wartości parametrów,
+nagłówki autoryzacji, cookies, treść SMTP i surowy wolny tekst błędów.
+Limity pliku, rozpakowanych danych, linii i wyników są raportowane, jeśli
+ograniczą odczyt. Brak wyniku nie wyklucza niestandardowego logu lub usługi.
+
+Punkty odniesienia: [IIS W3C](https://learn.microsoft.com/windows/desktop/Http/w3c-logging),
+[Apache HTTP Server](https://httpd.apache.org/docs/2.4/logs.html),
+[NGINX](https://nginx.org/en/docs/http/ngx_http_log_module.html),
+[Exchange Message Tracking](https://learn.microsoft.com/en-us/exchange/mail-flow/transport-logs/message-tracking)
+i [Exchange Protocol Logging](https://learn.microsoft.com/en-us/exchange/mail-flow/connectors/protocol-logging).
