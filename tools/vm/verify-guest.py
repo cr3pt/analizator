@@ -20,6 +20,25 @@ def smoke_failure(report: dict) -> str | None:
     return "\n".join(lines)
 
 
+def smoke_archive(root: Path) -> None:
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from analizator.vm import host
+
+    buf = BytesIO()
+    with ZipFile(buf, "w") as archive:
+        archive.writestr("plain.txt", b"unclassified text")
+        archive.writestr("fixture.pdf .cmd", b"powershell.exe -Help\r\n")
+    report = host.analyse(buf.getvalue(), root)
+    states = [row["engines"]["static"] for row in report.get("members", [])]
+    hits = report["engines"]["static"]["findings"]
+    if (states != ["read_only", "complete"]
+            or not any("document-like name" in hit for hit in hits)
+            or not any("#2 CMD/BAT: line 1: PowerShell" in hit for hit in hits)):
+        raise ValueError("offline VM smoke test did not confirm archive static coverage")
+
+
 def smoke_text(root: Path) -> None:
     from io import BytesIO
     from zipfile import ZipFile
@@ -75,8 +94,9 @@ def main():
         report = host.analyse(SMOKE_PDF, host.validate_root(root), diagnostics=True)
         if error := smoke_failure(report):
             raise ValueError(error)
+        smoke_archive(root)
         smoke_text(root)
-        print("Offline VM: static PDF, YARA, ClamAV and archive text preview passed.")
+        print("Offline VM: static PDF, YARA, ClamAV, archive static coverage and text preview passed.")
     return 0
 
 

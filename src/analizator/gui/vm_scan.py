@@ -86,7 +86,11 @@ def _report(path, row):
         engine = row["engines"][name]
         state = {"complete": "wykonano", "partial": "częściowo", "failed": "błąd",
                  "unavailable": "niedostępny"}[engine["status"]]
-        lines.extend(("", f"{name}: {state} · sprawdzono: {engine['checked']}"))
+        count = "sprawdzono"
+        if name == "static":
+            count = ("przeanalizowano" if row.get("inventory_version") == protocol.INVENTORY_VERSION
+                     else "policzono wg starszej wersji")
+        lines.extend(("", f"{name}: {state} · {count}: {engine['checked']}"))
         lines.extend(engine["findings"])
     if row["format"] not in ("pdf", "pe", "elf", "other") and "members" not in row:
         lines.extend(("", "Ten raport nie zawiera listy wpisów (starsza wersja VM)."))
@@ -103,6 +107,8 @@ _MEMBER_LABELS = {
     "complete": "sprawdzono",
     "partial": "częściowo",
     "empty": "pusty plik",
+    "read_only": "odczytano · brak analizy treści",
+    "header_only": "tylko nagłówek",
     "skipped_access": "niedostępny / nieobsługiwany",
     "skipped_encrypted": "zaszyfrowany",
     "skipped_limit": "limit",
@@ -232,6 +238,9 @@ def _show_vm_report(parent, path, report, scope="", *, open_text=None):
     copy_lines = []
     for index, row in enumerate(members):
         states = [_MEMBER_LABELS[row["engines"][name]] for name in protocol.ENGINES]
+        if row["engines"]["static"] == "complete":
+            states[0] = ("przeanalizowano" if report.get("inventory_version") == protocol.INVENTORY_VERSION
+                         else "odczytano · starszy raport")
         cells = [row["id"], row["name"], str(row["size"]) if row["size"] is not None else "—",
                  row["sha256"] or "—", *states]
         for col, value in enumerate(cells):

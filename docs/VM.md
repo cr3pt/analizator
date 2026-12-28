@@ -35,8 +35,16 @@ przed natywną próbą. Budowa gościa jest osobnym krokiem, włączanym jawnie.
    każdego silnika i SHA-256 bajtów wpisu po dekompresji (menu **Kopiuj SHA-256**).
    Jeśli nie odczytano wszystkich bajtów, skrótu nie ma; brak wpisu w raporcie
    silnika lub wynik częściowy nie jest oznaczany jako „sprawdzono”.
-   Starsze raporty mogą nie mieć tej tabeli. Do nowej analizy z listą zaktualizuj
-   obraz VM, a nie tylko aplikację na hoście.
+   W kolumnie **Statyczna** odróżniamy analizę treści od samego odczytu
+   i obliczenia SHA-256, rozpoznania nagłówka PE/ELF oraz pominięcia wpisu.
+   „Odczytano · brak analizy treści” nie oznacza braku trafień YARA lub ClamAV.
+   W obu trybach analizy archiwów CMD/BAT mają ograniczoną analizę tekstową:
+   raport podaje numer linii i fragment pasującego polecenia. Nie jest to
+   interpreter CMD. Dla LNK raport pokazuje cel z zapisanych pól i argumenty,
+   o ile dało się je odczytać; celu nie otwieramy ani nie próbujemy rozwiązać.
+   Podejrzana nazwa pozostaje osobnym trafieniem.
+   Starsze wyniki mogą nie mieć tabeli albo rozróżnienia pokrycia.
+   Do nowej analizy archiwum zaktualizuj obraz VM, a nie tylko aplikację na hoście.
    W otwartej sprawie „Sprawdź dokumenty i skrypty w tym archiwum (VM)…”
    pojawia się tylko dla plików TAR, GZ/TGZ, ZIP, 7z, RAR i ARJ;
    program potwierdza nagłówek przed przesłaniem. W gościu sprawdzane są

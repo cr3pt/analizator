@@ -12,10 +12,11 @@ SAMPLE_TAGS = (b"SAMP", b"ADOC")
 ENGINES = ("static", "yara", "clamav")
 STATES = ("complete", "partial", "failed", "unavailable")
 MAX_MEMBERS = 64
-INVENTORY_VERSION = 1
+INVENTORY_VERSION = 2
 MEMBER_ID = re.compile(r"[1-9][0-9]?(?:\.[1-9][0-9]?)?", re.ASCII)
-MEMBER_SCANNED = ("complete", "partial", "empty")
-MEMBER_STATES = (*MEMBER_SCANNED, "skipped_access", "skipped_encrypted", "skipped_limit", "read_error")
+MEMBER_STATIC_ONLY = ("read_only", "header_only")
+MEMBER_READ = ("complete", "partial", "empty", *MEMBER_STATIC_ONLY)
+MEMBER_STATES = (*MEMBER_READ, "skipped_access", "skipped_encrypted", "skipped_limit", "read_error")
 MEMBER_UNKNOWN = ("not_listed", "failed", "unavailable")
 MEMBER_ENGINES = (*MEMBER_STATES, *MEMBER_UNKNOWN)
 MEMBER_FIELDS = {"id", "name", "size", "sha256"}
@@ -104,12 +105,13 @@ def validate_members(rows: object, engines: dict) -> None:
         last = address
         seen.add(ident)
         statuses = row["engines"]
-        if (any(status not in MEMBER_ENGINES or (engines[engine]["status"] in MEMBER_UNKNOWN
+        if (any(status not in MEMBER_ENGINES or (engine != "static" and status in MEMBER_STATIC_ONLY)
+                or (engines[engine]["status"] in MEMBER_UNKNOWN
                 and status != engines[engine]["status"])
                 or (engines[engine]["status"] == "complete" and status != "complete")
                 or (status in ("failed", "unavailable")
                 and status != engines[engine]["status"]) for engine, status in statuses.items())
-                or ((row["sha256"] is not None) != any(state in MEMBER_SCANNED for state in statuses.values()))
+                or ((row["sha256"] is not None) != any(state in MEMBER_READ for state in statuses.values()))
                 or not any(state in MEMBER_STATES for state in statuses.values())
                 or (row["size"] != 0 and "empty" in statuses.values())):
             raise ValueError("inconsistent VM archive coverage")
@@ -139,7 +141,7 @@ def decode_report(raw: bytes, sample: bytes, *, require_inventory: bool = False)
         raise ValueError("VM report is not an object")
     version = report.get("inventory_version")
     if require_inventory or "inventory_version" in report:
-        if type(version) is not int or version != INVENTORY_VERSION:
+        if type(version) is not int or version not in ((INVENTORY_VERSION,) if require_inventory else (1, INVENTORY_VERSION)):
             raise ValueError("Outdated VM guest; rebuild the isolated VM to get per-member results")
     try:
         # History and CLI use canonical ASCII JSON; a guest cannot use raw

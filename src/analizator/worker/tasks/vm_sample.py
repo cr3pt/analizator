@@ -73,12 +73,17 @@ def analyse(data, engine, scanner=None, *, documents=False):
     expanded = entries = checked = 0
     partial = False
 
-    def add(text: str):
+    def add(text: str) -> bool:
         nonlocal partial
-        if len(findings) < 32:
-            findings.append(p.safe_label(text, 180))
-        else:
+        if len(findings) == 32:
             partial = True
+            return False
+        safe = p.safe_label(text, 180)
+        findings.append(safe)
+        if len(safe) < len(text):
+            partial = True
+            return False
+        return True
 
     def visit(blob, name, depth, locator="", member=None):
         nonlocal expanded, entries, checked, partial
@@ -88,24 +93,25 @@ def analyse(data, engine, scanner=None, *, documents=False):
             member["sha256"] = hashlib.sha256(blob).hexdigest()
             member["status"] = "complete"
         if engine == "static":
-            checked += 1
-            if documents and depth and kind not in ("pdf", "pe", "elf"):
+            from analizator.worker.tasks.vm_windows_files import inspect_windows
+
+            scope = f"#{locator}" if locator else "sample"
+            document = inspect_windows(blob, name) if blob and kind == "other" else None
+            if document is None and documents and depth and kind not in ("pdf", "pe", "elf"):
                 from analizator.worker.tasks.vm_documents import inspect_document
 
-                if document := inspect_document(blob, name):
-                    label, indicators, incomplete = document
-                    partial |= incomplete
-                    if incomplete and member is not None:
-                        member["status"] = "partial"
-                    summary = "; ".join(indicators[:6]) if indicators else "no selected indicators"
-                    if len(indicators) > 6 or len(summary) > 90:
-                        summary = summary[:87] + "..."
-                        partial = True
-                        if member is not None:
-                            member["status"] = "partial"
-                    add(f"{name}: {label} — {summary}")
-                    return
+                document = inspect_document(blob, name) if blob else None
+            if document is not None:
+                checked += 1
+                label, indicators, incomplete = document
+                shown = [add(f"{scope} {label}: {item}") for item in indicators]
+                incomplete |= not all(shown)
+                partial |= incomplete
+                if incomplete and member is not None:
+                    member["status"] = "partial"
+                return
             if kind == "pdf":
+                checked += 1
                 from analizator.preview.pdf import inspect_structure
                 if len(blob) > PDF_LIMIT:
                     partial = True
@@ -113,13 +119,21 @@ def analyse(data, engine, scanner=None, *, documents=False):
                         member["status"] = "partial"
                 else:
                     report = inspect_structure(blob)
-                    partial |= bool(report["warnings"])
-                    if report["warnings"] and member is not None:
+                    shown = [add(f"{scope}: {item}") for item in report["indicators"]]
+                    incomplete = bool(report["warnings"]) or not all(shown)
+                    partial |= incomplete
+                    if incomplete and member is not None:
                         member["status"] = "partial"
-                    for item in report["indicators"]:
-                        add(f"{name}: {item}")
             elif kind in ("pe", "elf"):
-                add(f"{name}: {kind.upper()} executable header (not executed)")
+                partial = True
+                add(f"{scope}: {kind.upper()} executable header (not executed)")
+                if member is not None:
+                    member["status"] = "header_only"
+            elif kind in FORMATS or kind == "arj":
+                checked += 1
+            elif member is not None:
+                partial = True
+                member["status"] = "read_only" if blob else "empty"
         elif blob:
             hits, warnings = scanner(blob, name)
             checked += int(not warnings)
@@ -136,6 +150,8 @@ def analyse(data, engine, scanner=None, *, documents=False):
         if kind in FORMATS or kind == "arj":
             if depth >= 2:
                 partial = True
+                if member is not None and engine == "static":
+                    member["status"] = "partial"
                 return
             names: list[tuple[str, str]] = []
             folders: list[str] = []
@@ -199,6 +215,8 @@ def analyse(data, engine, scanner=None, *, documents=False):
                         visit(child, f"#{member_id} {str(member_name)[-72:]}", depth + 1, member_id, entry)
             except ARCHIVE_ERRORS:
                 partial = True
+                if member is not None and engine == "static":
+                    member["status"] = "partial"
             if names:
                 clones = archive_shortcuts([path for _, path in names], folders)
                 for ident, path in names:
@@ -208,7 +226,7 @@ def analyse(data, engine, scanner=None, *, documents=False):
             partial = True  # additional archive formats are left to ClamAV
 
     visit(data, "sample", 0)
-    return {"format": fmt, "result": {"status": "partial" if partial else "complete",
+    return {"format": fmt, "result": {"status": "partial" if partial or not checked else "complete",
                                       "checked": checked, "findings": findings}, "members": inventory}
 
 
