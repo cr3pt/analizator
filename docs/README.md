@@ -18,6 +18,7 @@
 | Dokończyć przerwany skan lub zacząć od nowa | [Wznawianie i Rescan](SKAN.md#wznawianie-skanu-dysku-i-pamięci) |
 | Zapisać log po błędzie | [Diagnostyka GUI i CLI](SKAN.md#diagnostyka) |
 | Powiązać zdarzenia i przejrzeć pliki | [Analiza wyników](WYNIKI.md) |
+| Sprawdzić, co zmieniło się na dysku wokół alertu | [Oś czasu MACB w praktyce](MACB.md) |
 | Otworzyć zapisane wyniki bez obrazu lub przebudować indeks | [Powrót do analizy](WYNIKI.md#powrót-do-analizy) |
 
 ## Rozwój i wydania
