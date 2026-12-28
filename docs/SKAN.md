@@ -65,6 +65,22 @@ pomija tylko pozycje z listy, a **Wróć do ustawień** nie rozpoczyna skanu.
 YARA, ClamAV, NSRL i inne etapy niezależne od platformy pozostają bez zmian.
 Wznowienie z identycznymi ustawieniami nie wymaga ponownego potwierdzenia.
 
+## Własne zestawy skanowania
+
+Otwórz **Analiza → Zestawy skanowania…**, wybierz **Nowy zestaw**, podaj nazwę
+i zaznacz detektory. Pole **Proponuj na tych systemach** określa, gdzie
+zestaw pojawi się na liście w kreatorze i ustawieniach skanu. Można wskazać
+kilka systemów; brak zaznaczenia oznacza wszystkie. Jeśli systemu nie udało
+się rozpoznać, lista proponuje wszystkie zapisane zestawy.
+
+Lista **Sprawdź, w których zestawach jest używany detektor** pozwala przejrzeć
+jego przypisania. Ten sam detektor może należeć do dowolnej liczby zestawów.
+Zestawy są lokalnymi ustawieniami Analizatora, nie są częścią dowodu.
+Wybranie zestawu w ustawieniach zmienia zaznaczenie detektorów, ale nie
+uruchamia skanu, nie zmienia wcześniej zapisanego skanu ani nie zmienia baz
+NSRL, YARA, ClamAV lub trybu pełnego/wstępnego. Jeśli zestaw zawiera etapy z
+innej platformy niż aktualny wolumin, nadal obowiązuje potwierdzenie zakresu.
+
 ## Czas etapów skanu
 
 [Opis każdego etapu i liczników w oknie Postęp](ETAPY-SKANU.md).

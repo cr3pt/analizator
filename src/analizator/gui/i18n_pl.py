@@ -3,6 +3,28 @@
 from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
 PL: dict[str, str] = {
+    "Scan presets": "Zestawy skanowania",
+    "Scan presets…": "Zestawy skanowania…",
+    "Choose a scan preset": "Wybierz zestaw skanowania",
+    "Manage scan presets…": "Zarządzaj zestawami…",
+    "Find presets using a detector": "Sprawdź, w których zestawach jest używany detektor",
+    "All scan presets": "Wszystkie zestawy skanowania",
+    "New scan preset": "Nowy zestaw",
+    "Edit scan preset": "Edytuj zestaw",
+    "Remove scan preset": "Usuń zestaw",
+    "Remove the selected scan preset?": "Usunąć wybrany zestaw skanowania?",
+    "Preset name": "Nazwa zestawu",
+    "Offer on these systems": "Proponuj na tych systemach",
+    "Leave systems unchecked to offer this preset on every system.":
+        "Nie zaznaczaj żadnego systemu, jeśli zestaw ma być proponowany wszędzie.",
+    "All systems": "Wszystkie systemy",
+    "Too many scan presets.": "Osiągnięto limit zestawów skanowania.",
+    "Invalid scan preset.": "Nieprawidłowy zestaw skanowania.",
+    "Invalid scan preset name.": "Podaj poprawną nazwę zestawu.",
+    "A scan preset already has this name.": "Zestaw o tej nazwie już istnieje.",
+    "Select known detectors for the scan preset.": "Zaznacz co najmniej jeden dostępny detektor.",
+    "Invalid scan preset platforms.": "Nieprawidłowa lista systemów.",
+    "Could not save scan presets.": "Nie udało się zapisać zestawów skanowania.",
     "General analysis": "Analiza ogólna",
     "Apple (macOS)": "Apple (macOS)",
     "Shared by Linux and macOS": "Wspólne dla Linuksa i macOS",
