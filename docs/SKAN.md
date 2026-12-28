@@ -70,8 +70,10 @@ w dzienniku audytu.
   aby zweryfikować kolejność. Nie czyta ponownie zawartości plików z zapisanych
   partii danego etapu. Niedokończony etap bez wewnętrznego punktu wznowienia
   powtarza się od początku; inne zapisane etapy pozostają ukończone.
-  Przy skanie równoległym wyniki zapisują się w ustalonej kolejności.
-  Partie, które jeszcze czekały na zapis, mogą zostać przeliczone.
+  Przy skanie równoległym ukończony etap zapisuje wyniki i swój stan,
+  nawet jeśli wcześniejszy etap nadal działa. Po anulowaniu wraca tylko
+  niezapisana część pracy. Zależne fazy (np. reguły EVTX po odczycie zdarzeń)
+  nadal czekają na swoje dane wejściowe.
 
 Podczas liczenia wpisów skaner buduje w RAM wspólny indeks metadanych.
 Szacowany budżet to najmniejsza z wartości 384 MiB, 20% limitu procesu roboczego

@@ -140,7 +140,7 @@ może zgasnąć. Ręczne uśpienie, zamknięcie pokrywy i decyzje ochronne
 systemu nadal działają. Opcja nie zmienia ustawień zasilania macOS.
 
 Dla skanów dysku okno pokazuje listę zaplanowanych etapów. Ptaszek oznacza ukończony etap;
-przy równoległym skanie ukończona praca może chwilowo czekać na zapis wyników w ustalonej kolejności.
+jego wyniki są już zapisane. Niezależny etap nie czeka z zapisem na wcześniejszy etap.
 Etapy w toku są zielone, ukończone niebieskie, a przerwane z powodu błędu
 czerwone. Oczekujące, pominięte i ręcznie przerwane etapy zachowują zwykły
 kolor. Każdy stan ma też symbol i opis. Przy aktywnym detektorze liczba
@@ -153,13 +153,12 @@ Wznowienie korzysta z zachowanych etapów, a nie z liczby plików z ostatniego k
 Nadzór skanu pokazuje, ile czasu minęło od ostatniego postępu, ile procesów
 potomnych widzi system i ile grup czeka na miejsce w kolejce zapisu wyników.
 Jeśli kolejka danego etapu się zapełni, jego wiersz wskazuje oczekiwanie
-na miejsce. To nie oznacza awarii detektora: wcześniejsza praca musi
-najpierw zwolnić kolejkę albo zakończyć się zapis wyników.
+na miejsce. To nie oznacza awarii detektora: zapis będzie kontynuowany po zwolnieniu miejsca.
 Po 30 sekundach bez postępu okno ukrywa nieaktualną prędkość i szacowany czas.
 Po 2 minutach pasek stanu ostrzega o braku postępu, a okno rozróżnia aktywne
 użycie CPU, możliwe oczekiwanie na odczyt lub zastój oraz brak pomiaru.
 To wskazówka diagnostyczna, nie dowód zawieszenia. Program sam nie przerywa
-ani nie wznawia skanu i nie zmienia kolejności zapisu jego wyników.
+ani nie wznawia skanu.
 
 Przycisk **Skanowane teraz pliki** otwiera osobne okno, które pokazuje próbki
 bieżącej pracy w podziale na silnik i proces roboczy. Obejmuje haszowanie,
@@ -323,7 +322,7 @@ klasyfikację ponownie, lecz ukończone etapy detektorów pomija.
 - **Skanowanie pełne:** wybrane detektory przetwarzają materiał bez podziału na
   kolejki NSRL. Jeśli wybrano bazę skrótów, haszowanie plików rusza po detektorach,
   bez osobnego zliczania plików. Reguły EVTX, jeśli skonfigurowane, działają dopiero
-  na zapisanych zdarzeniach. Wyniki skanu sprawy są zatwierdzane w ustalonej kolejności.
+  na zapisanych zdarzeniach.
 
 Na obsługiwanych woluminach od 1 GiB niezależne grupy (np. EVTX, MFT, dziennik NTFS
 i detektory plików) mogą działać w tym samym czasie. YARA i ClamAV mogą pracować
@@ -747,9 +746,10 @@ przydzielonej grupy. Detektor, który korzysta z całego woluminu, nadal
 widzi go w całości. Sąsiednie etapy NTFS korzystające z mapy ścieżek
 MFT zachowują jeden wspólny odczyt tej mapy. Przy zwykłym skanie dysku
 nie ma osobnego zliczania plików tylko na potrzeby paska postępu.
-Bez znanej liczby plików interfejs pokazuje postęp bez szacowanego końca. Wyniki i punkty wznowienia są zapisywane
-w dotychczasowej kolejności. Bufor wyników i liczba uruchomionych etapów
-wyprzedzających zapis są ograniczone. Tryb wznowienia z zapisanego kursora
+Bez znanej liczby plików interfejs pokazuje postęp bez szacowanego końca.
+Każdy niezależny etap zapisuje wyniki razem z własnym punktem wznowienia.
+Kolejność zapisu odzwierciedla dostępność wyników, nie kolejność na liście etapów.
+Bufory wyników pozostają ograniczone. Tryb wznowienia z zapisanego kursora
 sygnatur oraz awaryjny odczyt po wyczerpaniu pamięci zachowują ścieżkę seryjną.
 
 Sygnatury plików mają na starcie pierwszeństwo. Pula otrzymuje co najmniej

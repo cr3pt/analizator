@@ -859,7 +859,7 @@ PL: dict[str, str] = {
     "No scan progress for {time}": "Brak postępu skanu od {time}",
     "Last scan progress: {time} ago": "Ostatni postęp skanu: {time} temu",
     "Child processes: {n}": "Procesy potomne: {n}",
-    "Groups waiting to save results in order: {n}": "Grupy czekające na zapis wyników w kolejności: {n}",
+    "Groups waiting for space in the results queue: {n}": "Grupy czekające na miejsce w kolejce wyników: {n}",
     "Processes use CPU, but no new scan progress was reported.":
         "Procesy używają CPU, ale nie zgłosiły nowego postępu skanu.",
     "Possible stall or I/O wait. The scan was not stopped.":

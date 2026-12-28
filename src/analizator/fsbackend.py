@@ -18,7 +18,7 @@ from analizator.worker.limits import Limits
 
 if TYPE_CHECKING:
     from analizator.parallel_digests import Plan
-    from analizator.parallel_scan_groups import ElasticGroup, Group
+    from analizator.parallel_scan_groups import Consumer, ElasticGroup, Group
 
 TASK = "analizator.worker.tasks.fs"
 META_MODULE = "worker.fs"
@@ -616,14 +616,27 @@ class WorkerFs:
         return (ElasticGroup(make, minimum=1), min(2, config.workers)) if name in SPARSE_SHARDS else (
             ElasticGroup(make), config.workers)
 
+    def _ready_lane(self, lane: WorkerFs, consumer: Consumer) -> Consumer:
+        write, progress, finish = consumer
+
+        def update(event: dict[str, Any]) -> None:
+            if lane.fs_type != "unknown":
+                self.fs_type, self.bitlocker = lane.fs_type, lane.bitlocker
+            progress(event)
+
+        return write, update, finish
+
     def scan_groups(self, groups: list[list[str]], config: Plan, sink: ArtifactSink,
                     begin: Callable[[], ProgressSink], on_result: Callable[[list[str]], None],
                     priority: tuple[str, bytes] | None, *, read_lock: Any = None,
                     observe: Callable[[int, dict[str, Any]], None] | None = None,
                     preview: Callable[[Artifact], Artifact | None] | None = None,
-                    file_resume: dict[str, Any] | None = None) -> None:
+                    file_resume: dict[str, Any] | None = None,
+                    file_resumes: dict[str, dict[str, Any]] | None = None,
+                    ready: Callable[[int, list[str]], Consumer] | None = None) -> None:
         from analizator.diagnostics import event
         from analizator.parallel_scan_groups import run
+        from analizator.worker.tasks.fs_scan import scan_steps
 
         if len(groups) < 2 or config.workers < 2:
             raise ValueError("parallel detector groups exceed the worker budget")
@@ -632,11 +645,16 @@ class WorkerFs:
         lanes = [WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
                           snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow) for _ in groups]
 
-        jobs = [lane._stage_task(names, config, priority, read_lock, file_resume)
-                for lane, names in zip(lanes, groups, strict=True)]
+        phase = priority[0] if priority else None
+        steps = [list(dict.fromkeys(scan_steps(names, phase))) for names in groups]
+        resumes = file_resumes or ({file_resume["name"]: file_resume} if file_resume else {})
+        jobs = [lane._stage_task(names, config, priority, read_lock,
+                                next((resumes[name] for name in stages if name in resumes), None))
+                for lane, names, stages in zip(lanes, groups, steps, strict=True)]
         event("detector_groups", workers=min(config.workers, sum(slots for _, slots in jobs)), lane_bytes=config.lane_bytes)
         run([task for task, _ in jobs], sink, begin, on_result, observe=observe, preview=preview,
-            capacity=(config.workers, 0), costs=[(slots, 0) for _, slots in jobs])
+            capacity=(config.workers, 0), costs=[(slots, 0) for _, slots in jobs],
+            ready=(lambda index: self._ready_lane(lanes[index], ready(index, steps[index]))) if ready else None)
         self.fs_type, self.bitlocker = lanes[-1].fs_type, lanes[-1].bitlocker
 
     def scan_mixed(self, groups: list[list[str]], configs: dict[str, Plan], sink: ArtifactSink,
@@ -645,9 +663,12 @@ class WorkerFs:
                    observe: Callable[[int, dict[str, Any]], None] | None = None,
                     preview: Callable[[Artifact], Artifact | None] | None = None,
                    file_resume: dict[str, Any] | None = None,
-                   deferred: dict[str, Plan] | None = None) -> None:
+                   deferred: dict[str, Plan] | None = None,
+                   file_resumes: dict[str, dict[str, Any]] | None = None,
+                   ready: Callable[[int, list[str]], Consumer] | None = None) -> None:
         from analizator.parallel_scan_groups import ElasticGroup, run
         from analizator.scan_priority import stage
+        from analizator.worker.tasks.fs_scan import scan_steps
 
         read_lock = Lock()
         phase = priority[0] if priority else None
@@ -657,9 +678,12 @@ class WorkerFs:
             return WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox,
                             unlock=self._unlock, snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
 
+        resumes = file_resumes or ({file_resume["name"]: file_resume} if file_resume else {})
+
         def engine(name: str, fs: WorkerFs, config: Plan) -> Group:
             def execute(write: ArtifactSink, progress: ProgressSink) -> list[str]:
-                options = {"file_cursor": file_resume["cursor"]} if file_resume and file_resume["name"] == stage(name, phase) else {}
+                mark = resumes.get(stage(name, phase))
+                options = {"file_cursor": mark["cursor"]} if mark else {}
                 return fs.scan_parallel(name, config, write, yara_rules if name == "yara" else None,
                                         clamav if name == "clamav" else None, progress, priority,
                                         read_lock=read_lock, preview=preview, **options)
@@ -668,8 +692,13 @@ class WorkerFs:
         front = [(name, lane(), configs[name]) for name in ("signatures",) if name in configs]
         tail = [(name, lane(), configs[name]) for name in ("clamav", "yara") if name in configs]
         group_lanes = [lane(configs["groups"]) for _ in groups]
-        jobs = [fs._stage_task(names, configs["groups"], priority, read_lock, file_resume)
-                for names, fs in zip(groups, group_lanes, strict=True)]
+        steps = [[stage(name, phase)] for name, _, _ in front]
+        group_steps = [list(dict.fromkeys(scan_steps(names, phase))) for names in groups]
+        steps += group_steps
+        steps += [[stage(name, phase)] for name, _, _ in tail]
+        jobs = [fs._stage_task(names, configs["groups"], priority, read_lock,
+                              next((resumes[name] for name in stages if name in resumes), None))
+                for names, fs, stages in zip(groups, group_lanes, group_steps, strict=True)]
         tasks: list[Group | ElasticGroup] = [engine(name, fs, config) for name, fs, config in front]
         tasks += [task for task, _ in jobs]
         tasks += [engine(name, fs, config) for name, fs, config in tail]
@@ -680,16 +709,19 @@ class WorkerFs:
         def queued(name: str, fs: WorkerFs, plan: Plan) -> ElasticGroup:
             return ElasticGroup(lambda slots: engine(name, fs, replace(plan, workers=slots)))
 
-        final_lane = tail[-1][1] if tail else group_lanes[-1] if group_lanes else front[-1][1]
+        lanes = [fs for _, fs, _ in front] + group_lanes + [fs for _, fs, _ in tail]
         for name, config in (deferred or {}).items():
-            final_lane = lane()
-            tasks.append(queued(name, final_lane, config))
+            deferred_lane = lane()
+            lanes.append(deferred_lane)
+            tasks.append(queued(name, deferred_lane, config))
+            steps.append([stage(name, phase)])
             costs.append(self._scan_cost(name, config))
         budget = [self._scan_cost(name, config) for name, config in configs.items()]
         capacity = sum(slots for slots, _ in budget), sum(size for _, size in budget)
         run(tasks, sink, begin, on_result, observe=observe, preview=preview,
-            preview_groups=len(front) + len(groups), preview_from=len(front), capacity=capacity, costs=costs)
-        self.fs_type, self.bitlocker = final_lane.fs_type, final_lane.bitlocker
+            preview_groups=len(front) + len(groups), preview_from=len(front), capacity=capacity, costs=costs,
+            ready=(lambda index: self._ready_lane(lanes[index], ready(index, steps[index]))) if ready else None)
+        self.fs_type, self.bitlocker = lanes[-1].fs_type, lanes[-1].bitlocker
 
     def scan_parallel(self, detector: str, config: Plan, sink: ArtifactSink,
                       yara_rules: bytes | None, clamav: dict[str, Any] | None,
