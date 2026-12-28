@@ -48,6 +48,12 @@ przed natywną próbą. Budowa gościa jest osobnym krokiem, włączanym jawnie.
    Raport podaje numer linii i, jeśli rozpoznano adres zapisany w tym
    poleceniu, pokazuje go bez danych logowania, zapytania i fragmentu.
    Nie pobiera zasobów, nie rozwija zmiennych i nie wykonuje skryptu.
+   Analiza statyczna zgłasza też żądanie obejścia zasad wykonywania w
+   jawnym wywołaniu PowerShell. Osobno wyróżnia przypadek, w którym
+   uruchomienie żąda również ukrytego okna i polecenia w wierszu wywołania.
+   Sprawdza opcje programu przed treścią polecenia lub ścieżką skryptu;
+   komentarze i cytowany tekst nie są wywołaniami. Dotyczy też LNK, gdy
+   zapisany cel wskazuje na PowerShell. To wskazówki, nie werdykt.
    Podejrzana nazwa pozostaje osobnym trafieniem.
    Starsze wyniki mogą nie mieć tabeli albo rozróżnienia pokrycia.
    Do nowej analizy archiwum zaktualizuj obraz VM, a nie tylko aplikację na hoście.
