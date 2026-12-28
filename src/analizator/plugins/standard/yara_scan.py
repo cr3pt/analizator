@@ -147,7 +147,7 @@ def _read_file(fs: FileSystem, entry: FileEntry, stats: Coverage) -> bytes:
 
 def scan_yara(fs: FileSystem, entries: Iterable[FileEntry], rules: bytes, errors: list[str],
               max_size: int = MAX_SIZE, *, coverage: Coverage | None = None,
-              activity: Activity | None = None) -> Iterator[Artifact]:
+              activity: Activity | None = None, trace: Any = None) -> Iterator[Artifact]:
     yx = load_yara_x()
     scanner = yx.Scanner(yx.Rules.deserialize_from(io.BytesIO(rules)))
     stats = coverage if coverage is not None else Coverage()
@@ -159,19 +159,29 @@ def scan_yara(fs: FileSystem, entries: Iterable[FileEntry], rules: bytes, errors
             continue
         if not e.allocated:
             stats.files_skipped_unallocated += 1
+            if trace is not None:
+                trace.record(e, detector="yara", state="skipped", reason="unallocated")
             continue
         if e.size == 0:
             stats.files_skipped_empty += 1
+            if trace is not None:
+                trace.record(e, detector="yara", state="skipped", reason="empty")
             continue
         if e.size > max_size:
             stats.files_skipped_size += 1
             errors.append(f"{e.path}: yara skipped, size {e.size} exceeds {max_size}")
+            if trace is not None:
+                trace.record(e, detector="yara", state="skipped", reason="size_limit")
             continue
+        if trace is not None:
+            trace.record(e, detector="yara", state="assigned")
         with span(activity, "yara", e.path):
             try:
                 data = _read_file(fs, e, stats)
             except OSError as exc:
                 errors.append(f"{e.path}: yara read error (not scanned): {exc}")
+                if trace is not None:
+                    trace.record(e, detector="yara", state="failed", reason="read")
                 continue
             try:
                 results = scanner.scan(data)
@@ -179,7 +189,11 @@ def scan_yara(fs: FileSystem, entries: Iterable[FileEntry], rules: bytes, errors
                 stats.files_engine_error += 1
                 stats.bytes_read_not_scanned += len(data)
                 errors.append(f"{e.path}: yara scan error (not scanned): {exc}")
+                if trace is not None:
+                    trace.record(e, detector="yara", state="failed", reason="engine")
                 continue
+        if trace is not None:
+            trace.record(e, detector="yara", state="checked")
         stats.files_scanned += 1
         stats.bytes_scanned += len(data)
         for rule in results.matching_rules:

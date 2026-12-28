@@ -97,3 +97,21 @@ def test_scan_emits_artifacts_and_skips_noise():
     assert arts[0].attack == ("T1036.008",) and arts[0].timestamp_ns == 5
     assert arts[0].data["severity"] == "high" and arts[1].attack == ()
     assert errors == ["/a/missing.jpg: /a/missing.jpg"]
+
+
+@pytest.mark.parametrize("data", [b"", b"ElfFile\0"])
+def test_routed_header_short_read_is_not_a_negative(data):
+    path = "/Security.evtx"
+    errors = []
+    entries = [FileEntry(path, 1, "file", 4096)]
+    assert list(scan_signatures(FakeFs({path: data}), entries, errors, evtx=True, minidumps=True)) == []
+    message = f"header read: expected 128 bytes, got {len(data)}"
+    assert errors == [f"{path}: {message}", f"{path}: minidump: {message}", f"evtx: {path}: {message}"]
+
+
+def test_small_file_with_full_prefix_does_not_warn():
+    path = "/README.txt"
+    data = b"hi"
+    errors = []
+    assert list(scan_signatures(FakeFs({path: data}), [FileEntry(path, 1, "file", len(data))], errors)) == []
+    assert errors == []

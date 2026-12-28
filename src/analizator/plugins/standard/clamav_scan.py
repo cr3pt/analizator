@@ -54,7 +54,7 @@ def severity(signature: str) -> str:
 
 
 def scan_clamav(fs: FileSystem, entries: Iterable[FileEntry], cfg: dict[str, Any], errors: list[str],
-                tmpdir: str, *, activity: Activity | None = None) -> Iterator[Artifact]:
+                tmpdir: str, *, activity: Activity | None = None, trace: Any = None) -> Iterator[Artifact]:
     from analizator.detect.clamav_lib import Engine
     from analizator.detect.hashlist import file_chunks
 
@@ -64,18 +64,36 @@ def scan_clamav(fs: FileSystem, entries: Iterable[FileEntry], cfg: dict[str, Any
     info = {"engine": engine.version, "signatures": engine.signatures}
     try:
         for e in entries:
-            if e.kind != "file" or e.size == 0 or not e.allocated:
+            if e.kind != "file":
+                continue
+            if not e.allocated or not e.size:
+                if trace is not None:
+                    trace.record(e, detector="clamav", state="skipped", reason="unallocated" if not e.allocated else "empty")
                 continue
             if e.size > cfg["max_size"]:
                 errors.append(f"{e.path}: clamav skipped, size {e.size} exceeds {cfg['max_size']}")
+                if trace is not None:
+                    trace.record(e, detector="clamav", state="skipped", reason="size_limit")
                 continue
+            if trace is not None:
+                trace.record(e, detector="clamav", state="assigned")
             try:
                 with span(activity, "clamav", e.path):
                     data = b"".join(file_chunks(fs, e))
+                    if len(data) != e.size:
+                        raise OSError("incomplete input; not handed to ClamAV")
                     name = engine.scan(data, e.path.rsplit("/", 1)[-1])
             except (OSError, ValueError) as exc:
                 errors.append(f"{e.path}: clamav: {exc}")
+                if trace is not None:
+                    trace.record(e, detector="clamav", state="failed", reason="input_or_engine")
                 continue
+            if trace is not None:
+                if name is not None and name.startswith("Heuristics.Limits.Exceeded"):
+                    trace.record(e, detector="clamav", state="failed", reason="engine_limit")
+                else:
+                    # Indicates the top-level engine call returned, not coverage of archive children.
+                    trace.record(e, detector="clamav", state="checked", reason="engine_returned")
             if name is not None:
                 from hashlib import sha256
 

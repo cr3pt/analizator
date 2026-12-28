@@ -9,6 +9,7 @@ from analizator.scan_activity import Activity, span
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
+    from analizator.scan_history_trace import Trace
 
 HEADER_LEN = 64
 ATTACK_MASQ = "T1036.008"
@@ -149,7 +150,7 @@ def _check(path: str, header: bytes, ext: str) -> Mismatch | None:
 def scan_signatures(
     fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None, *,
     activity: Activity | None = None,
-    minidumps: bool = False, evtx: bool = False,
+    minidumps: bool = False, evtx: bool = False, trace: Trace | None = None,
 ) -> Iterator[Artifact]:
     from analizator.detect.disguised_name import extensions, shortcut_target
 
@@ -157,7 +158,13 @@ def scan_signatures(
     if evtx:
         from analizator.plugins.standard import windows_evtx
     for e in entries:
+        if trace is not None and e.kind == "file":
+            trace.record(e, detector="signatures", state="assigned")
         if e.kind != "file" or not e.allocated:
+            if trace is not None and e.kind == "file":
+                named = e.size >= 4096 and e.path.casefold().endswith((".evtx", ".evt_"))
+                trace.record(e, file_type="unallocated_evtx" if named else None,
+                             detector="signatures", state="skipped", reason="unallocated")
             # Keep standard EVTX coverage of recoverable named entries.
             if evtx and windows_evtx.is_evtx(e):
                 yield from windows_evtx.scan_evtx_file(fs, e, errors if errors is not None else [])
@@ -181,14 +188,21 @@ def scan_signatures(
         ext = _extension(e.path)
         minidump_candidate = minidumps and e.size >= 32
         evtx_candidate = evtx and e.size >= 4096
-        if not e.size or not (ext or minidump_candidate or evtx_candidate):
+        if not e.size or not (ext or minidump_candidate or evtx_candidate or trace is not None):
+            if trace is not None:
+                trace.record(e, file_type="empty", detector="signatures", state="skipped", reason="empty")
             continue
         try:
             with span(activity, "signatures", e.path):
-                n = 128 if evtx_candidate else HEADER_LEN if ext else 32
+                n = 128 if evtx_candidate else HEADER_LEN if ext or trace is not None else 32
+                n = min(n, e.size)
                 header = read_header(e, n) if read_header else fs.read(e.path, 0, n)
+                if len(header) != n:
+                    raise OSError(f"header read: expected {n} bytes, got {len(header)}")
                 m = _check(e.path, header[:HEADER_LEN], ext) if ext else None
         except OSError as exc:
+            if trace is not None:
+                trace.record(e, file_type="unavailable", detector="signatures", state="failed", reason="read")
             if errors is not None:
                 errors.append(f"{e.path}: {exc}")
                 if minidump_candidate:
@@ -196,6 +210,9 @@ def scan_signatures(
                 if evtx_candidate and windows_evtx.is_evtx(e):
                     errors.append(f"evtx: {e.path}: {exc}"[:300])
             continue
+        if trace is not None:
+            sig = identify(header)
+            trace.record(e, file_type=sig.name if sig else "unknown", detector="signatures", state="checked")
         if m is not None:
             yield Artifact(
                 "detect.signature", "extension_mismatch", e.path, e.mtime_ns,

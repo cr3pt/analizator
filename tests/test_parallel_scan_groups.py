@@ -142,7 +142,7 @@ def test_mixed_scan_uses_one_budget_for_all_running_processes():
     assert set(plans) == set(extra)
     assert all(plan.workers >= 2 for plan in plans.values())
     assert plans["groups"].workers <= 4
-    assert sum(plan.workers for plan in plans.values()) <= 15
+    assert sum(plan.workers for plan in plans.values()) <= 12
     assert sum(plan.workers * (plan.lane_bytes + LANE_RESERVE + extra[name])
                for name, plan in plans.items()) <= budget
     assert not together(100 * gib, 6, 32 * gib, 6 * gib, 6 * gib, structural=4)

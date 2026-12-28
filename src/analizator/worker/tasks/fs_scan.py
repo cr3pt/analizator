@@ -45,7 +45,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                    selected: Iterator[FileEntry] | None = None,
                    feed_entries: Callable[[Callable[[], None]], Iterator[FileEntry]] | None = None,
                    activity: Activity | None = None,
-                   catalog_entries: Callable[[], Iterator[FileEntry]] | None = None) -> Iterator[Artifact]:
+                   catalog_entries: Callable[[], Iterator[FileEntry]] | None = None,
+                   trace: Any = None) -> Iterator[Artifact]:
     """Report each detector walk; only full scans pre-count for their ETA."""
     import importlib
 
@@ -63,7 +64,18 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                 priority_data = stream.read(MAX_KEYS * KEY_BYTES + 1)
         keys = unpack(priority_data)
     steps = scan_steps(dets, phase)
-    index = ScanIndex(fs, p.get("index_bytes", MAX_INDEX) if len(steps) > 1 or tracker else 0, catalog_entries)
+    inventory_done = False
+
+    def inventory() -> Iterator[FileEntry]:
+        nonlocal inventory_done
+        for entry in fs.walk():
+            if trace is not None and not inventory_done:
+                trace.record(entry)
+            yield entry
+        inventory_done = True
+
+    index = ScanIndex(fs, p.get("index_bytes", MAX_INDEX) if len(steps) > 1 or tracker else 0,
+                      catalog_entries or (inventory if trace is not None else None))
     count_first = (phase is None and selected is None and feed_entries is None
                    and catalog_entries is None and not p.get("scan_no_precount") and not NO_RECURSIVE_COUNT.issuperset(dets))
     t.plan(index, steps, count_first=count_first)
@@ -110,10 +122,12 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
 
         from analizator.worker.tasks.scan_index import candidate
 
-        include = candidate(name)
+        include = (lambda e: True) if p.get("scan_typed_routes") else candidate(name)
         return signature_entries((entry for entry in entries if include(entry)), mark, save_file)
 
     def complete(name: str, **metadata: Any) -> None:
+        if trace is not None:
+            trace.flush()
         # A detector can emit results after exhausting its walk. Only its return is a boundary.
         if tracker is not None:
             warnings = dict.fromkeys([*errors, *getattr(fs, "errors", [])])
@@ -144,6 +158,18 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                 options = {"activity": activity} if activity is not None and spec is not None and spec.activity else {}
                 if name == "signatures" and (routes := p.get("scan_header_routes")):
                     options.update(minidumps="minidump" in routes, evtx="evtx" in routes)
+                if trace is not None:
+                    if name in ("signatures", "browsers", "evtx", "minidump"):
+                        options["trace"] = trace
+                    elif feed_entries is not None:
+                        def audited(source: Iterator[FileEntry], detector: str = name) -> Iterator[FileEntry]:
+                            for entry in source:
+                                trace.record(entry, detector=detector, state="assigned")
+                                yield entry
+
+                        entries = audited(entries)
+                if name in ("evtx", "browsers") and p.get("scan_typed_routes"):
+                    options["classified"] = True
                 yield from getattr(mod, fn)(fs, entries, errors, **options)
             complete(name)
     for spec in tail_detectors(dets):
@@ -162,13 +188,15 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
             if not tmp:
                 raise RuntimeError("ClamAV requires an isolated worker with a RAM workspace")
             yield from parse(fs, resumable(content_entries(), spec.id), p["clamav"], errors, tmp,
-                             **({"activity": activity} if activity is not None else {}))
+                             **({"activity": activity} if activity is not None else {}),
+                             **({"trace": trace} if trace is not None else {}))
             complete(spec.id)
         elif spec.strategy == "yara":
             coverage = mod.Coverage()
             yield from parse(fs, resumable(content_entries(coverage), spec.id, coverage),
                              rules if rules is not None else _worker_rules(), errors,
-                             coverage=coverage, **({"activity": activity} if activity is not None else {}))
+                             coverage=coverage, **({"activity": activity} if activity is not None else {}),
+                             **({"trace": trace} if trace is not None else {}))
             complete(spec.id, yara_coverage=coverage.summary())
 
 

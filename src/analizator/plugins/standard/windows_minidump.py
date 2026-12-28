@@ -4,6 +4,7 @@ procdump output or an attacker's LSASS dump (rundll32 comsvcs.dll MiniDump, Task
 (lsasrv.dll among the modules, or "lsass" in the file name) are high severity, T1003.001."""
 import struct
 from collections.abc import Iterable, Iterator
+from typing import Any
 
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
@@ -41,14 +42,24 @@ def classify(fs: FileSystem, e: FileEntry, header: bytes, errors: list[str]) -> 
             errors.append(f"{e.path}: minidump: {exc}")
 
 
-def scan_minidump(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
+def scan_minidump(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str], *,
+                  trace: Any = None) -> Iterator[Artifact]:
     read_header = getattr(fs, "read_header", None)
     for e in entries:
         if e.kind != "file" or not e.allocated or e.size < 32:
             continue
+        if trace is not None:
+            trace.record(e, detector="minidump", state="assigned")
         try:
             head = read_header(e, 32) if read_header else fs.read(e.path, 0, 32)
         except (OSError, ValueError, struct.error) as exc:
             errors.append(f"{e.path}: minidump: {exc}")
+            if trace is not None:
+                trace.record(e, detector="minidump", state="failed", reason="read")
             continue
+        before = len(errors)
         yield from classify(fs, e, head, errors)
+        if trace is not None:
+            state = "failed" if len(errors) != before else "checked" if head.startswith(MAGIC) else "skipped"
+            trace.record(e, detector="minidump", state=state,
+                         reason="parser_warning" if state == "failed" else "not_minidump" if state == "skipped" else None)

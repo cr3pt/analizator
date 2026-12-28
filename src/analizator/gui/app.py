@@ -150,6 +150,7 @@ class MainWindow(QMainWindow):
         self.files.export_requested.connect(self.export_files)
         self.files.hashlist_requested.connect(self.hash_list)
         self.files.file_sha256_requested.connect(self.copy_file_sha256)
+        self.files.file_history_requested.connect(self.show_file_scan_history)
         self.files.search_requested.connect(self.search_contents)
         self.files.archive_pdf_requested.connect(self.inspect_image_archive)
         self.files.vm_scan_requested.connect(self.inspect_image_vm)
@@ -1323,6 +1324,12 @@ class MainWindow(QMainWindow):
         if target is None:
             self._error("Otwórz właściwy obraz i partycję przed analizą w VM.")
         return target
+
+    def show_file_scan_history(self, path: str) -> None:
+        from analizator.gui.file_history_dialog import show
+
+        if self.case is not None and (target := self._vm_open_target()) is not None:
+            show(self, self.case.dir, target, path)
 
     def inspect_image_archive_documents(self, path: str) -> None:
         self.inspect_image_vm(path, documents=True)

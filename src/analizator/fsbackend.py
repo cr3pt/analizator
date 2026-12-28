@@ -60,6 +60,18 @@ def _tracker(on_progress: ProgressSink | None) -> Any:
     return Tracker(on_progress) if on_progress is not None else None
 
 
+def _header_progress(on_progress: ProgressSink | None, routes: tuple[str, ...]) -> ProgressSink | None:
+    if on_progress is None or not routes:
+        return on_progress
+
+    def progress(update: dict[str, Any]) -> None:
+        if update.get("phase") in ("plan", "file_cursor", "complete"):
+            update = {**update, "header_routes": list(routes)}
+        on_progress(update)
+
+    return progress
+
+
 class InProcessFs:
     def __init__(self, fs: Any) -> None:
         self._fs = fs
@@ -115,15 +127,19 @@ class InProcessFs:
              clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None,
              cursor: list[Any] | None = None, *, streaming: bool = False,
              priority: tuple[str, bytes] | None = None,
-             file_resume: dict[str, Any] | None = None) -> list[str]:
+             file_resume: dict[str, Any] | None = None,
+             header_routes: tuple[str, ...] = ()) -> list[str]:
         from analizator.worker.tasks.fs import scan_artifacts
 
         errors: list[str] = []
         params = {"detectors": detectors, "clamav": clamav, "cursor": cursor}
+        on_progress = _header_progress(on_progress, header_routes)
+        if header_routes:
+            params["scan_header_routes"] = list(header_routes)
         if streaming:
             params["index_bytes"] = 0
         if file_resume is not None:
-            params["file_resume"] = file_resume
+            params["file_resume"] = {key: file_resume[key] for key in ("name", "cursor")}
         if priority is not None:
             params["priority_phase"] = priority[0]
         for a in scan_artifacts(self._fs, params, errors, yara_rules, _tracker(on_progress),
@@ -245,6 +261,8 @@ class WorkerFs:
         self.fs_type = "unknown"
         self.digest_workers = 1
         self._catalog: Any = None
+        self.file_history_sink: Callable[[list[Any]], None] | None = None
+        self.type_routes: dict[str, tuple[FileEntry, ...]] | None = None
 
     def prepare_scan_catalog(self) -> None:
         from analizator.scan_catalog import ScanCatalog
@@ -256,8 +274,24 @@ class WorkerFs:
         from analizator.parallel_digests import FeedHandler
 
         def walk(emit: EntrySink) -> list[str]:
-            return walker._run({"op": "walk", "path": "/", "recursive": True}, on_entry=emit,
-                               wrap=lambda source: FeedHandler(source, read_lock))
+            from analizator.file_scan_history import Record
+
+            history = self.file_history_sink
+            batch: list[Record] = []
+
+            def observed(entry: FileEntry) -> None:
+                if history is not None and entry.kind == "file" and entry.path != "/":
+                    batch.append(Record(entry))
+                    if len(batch) >= 128:
+                        history(batch.copy())
+                        batch.clear()
+                emit(entry)
+
+            warnings = walker._run({"op": "walk", "path": "/", "recursive": True}, on_entry=observed,
+                                   wrap=lambda source: FeedHandler(source, read_lock))
+            if history is not None and batch:
+                history(batch)
+            return warnings
 
         catalog = self._catalog
         if catalog is None:
@@ -279,6 +313,12 @@ class WorkerFs:
         from analizator.worker.open_progress import current_progress
         from analizator.worker.supervisor import run_worker
 
+        history = self.file_history_sink if params["op"] in ("scan", "digests") else None
+        allowed: frozenset[str] = frozenset()
+        if history is not None:
+            allowed = (frozenset({"hashes"}) if params["op"] == "digests"
+                       else frozenset([*params["detectors"], *params.get("scan_header_routes", [])]))
+            params = {**params, "scan_history": True}
         stage = str(params["op"])
         steps: list[str] = []
         opening = current_progress()
@@ -288,6 +328,12 @@ class WorkerFs:
         def arts(a: Artifact) -> None:
             nonlocal stage, steps
             if a.module == META_MODULE:
+                if a.kind == "file_history":
+                    if history is not None:
+                        from analizator.scan_history_trace import unpack
+
+                        history(unpack(a.data, allowed))
+                    return
                 if opening is not None and a.kind == "open_stage":
                     opening.stage(a.data.get("stage"))
                     return
@@ -502,7 +548,8 @@ class WorkerFs:
              clamav: dict[str, Any] | None = None, on_progress: ProgressSink | None = None,
              cursor: list[Any] | None = None, *, streaming: bool = False,
              priority: tuple[str, bytes] | None = None,
-             read_lock: Any = None, file_resume: dict[str, Any] | None = None) -> list[str]:
+             read_lock: Any = None, file_resume: dict[str, Any] | None = None,
+             header_routes: tuple[str, ...] = ()) -> list[str]:
         """clamav: {lib, db[, max_size]} (T-046): both directories become sandbox read paths, and the
         worker gets room for the signature set (memory) and for ClamAV's unpacked temp files."""
         from analizator.parallel_digests import FeedHandler
@@ -523,12 +570,15 @@ class WorkerFs:
         except (ImportError, OSError):
             budget = 0
         params: dict[str, Any] = {"op": "scan", "detectors": detectors, "index_bytes": 0 if streaming else budget}
+        on_progress = _header_progress(on_progress, header_routes)
+        if header_routes:
+            params["scan_header_routes"] = list(header_routes)
         if cursor is not None:
             params["cursor"] = cursor
         if priority is not None:
             params["priority_phase"] = priority[0]
         if file_resume is not None:
-            params["file_resume"] = file_resume
+            params["file_resume"] = {key: file_resume[key] for key in ("name", "cursor")}
         wrap = None
         if cursor is None:
             # First useful detector may populate the metadata index. Don't
@@ -539,14 +589,21 @@ class WorkerFs:
                 return FeedHandler(source, read_lock)
 
         catalog_warnings: list[str] = []
-        if (not streaming and len(detectors) == 1 and detectors[0] != "tcc"
-                and self._catalog is not None and self._catalog.complete()):
+        typed = self.type_routes.get(detectors[0]) if self.type_routes is not None and len(detectors) == 1 else None
+        replay = (not streaming and len(detectors) == 1 and detectors[0] != "tcc"
+                  and self._catalog is not None and self._catalog.complete())
+        if typed is not None or replay:
             from itertools import islice
 
             from analizator.worker.digest_batch import pack
 
-            entries = self._catalog.replay()
-            catalog_warnings = self._catalog.warnings.copy()
+            if typed is not None:
+                entries = iter(typed)
+                params["scan_typed_routes"] = True
+            else:
+                assert self._catalog is not None
+                entries = self._catalog.replay()
+                catalog_warnings = self._catalog.warnings.copy()
             lock = read_lock if read_lock is not None else Lock()
 
             def get_batch() -> bytes:
@@ -711,6 +768,8 @@ class WorkerFs:
 
         for lane in lanes:
             lane._catalog = self._catalog
+            lane.file_history_sink = self.file_history_sink
+            lane.type_routes = self.type_routes
             lane.fs_type, lane.bitlocker = self.fs_type, self.bitlocker
         phase = priority[0] if priority else None
         steps = [list(dict.fromkeys(scan_steps(names, phase))) for names in groups]
@@ -746,6 +805,8 @@ class WorkerFs:
             worker = WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox,
                               unlock=self._unlock, snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
             worker._catalog = self._catalog
+            worker.file_history_sink = self.file_history_sink
+            worker.type_routes = self.type_routes
             worker.fs_type, worker.bitlocker = self.fs_type, self.bitlocker
             return worker
 
@@ -839,12 +900,23 @@ class WorkerFs:
         visited = assigned = 0
 
         def lane() -> WorkerFs:
-            return WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
-                            snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
+            worker = WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
+                              snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
+            worker.file_history_sink = self.file_history_sink
+            return worker
 
         walker = lane()
 
+        typed = self.type_routes.get(detector) if self.type_routes is not None else None
+
         def walk(consume: EntrySink) -> list[str]:
+            nonlocal visited, assigned
+            if typed is not None:
+                for e in typed:
+                    visited += 1
+                    assigned += 1
+                    consume(e)
+                return []
             targeted = detector == "tcc" and file_cursor is None
 
             def route(e: FileEntry) -> None:
@@ -910,6 +982,8 @@ class WorkerFs:
             params = {"op": "scan", "detectors": [detector], "index_bytes": 0, "scan_feed": True}
             if header_routes:
                 params["scan_header_routes"] = list(header_routes)
+            if typed is not None:
+                params["scan_typed_routes"] = True
             if clamav is not None:
                 params["clamav"] = clamav
             errors = lane()._run(params, on_artifact=consume, files=files, read_dirs=dirs, on_progress=report,
@@ -952,8 +1026,10 @@ class WorkerFs:
         event("digest_workers", workers=config.workers, lane_bytes=config.lane_bytes)
 
         def lane() -> WorkerFs:
-            return WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
-                            snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
+            worker = WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
+                              snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
+            worker.file_history_sink = self.file_history_sink
+            return worker
 
         walker = lane()
 
