@@ -188,7 +188,7 @@ def test_click_live_headers_to_filter_path_or_details(qtbot):
     qtbot.waitUntil(header.isVisible)
 
     def click_header(column):
-        pos = QPoint(header.sectionViewportPosition(column) + 10, header.height() // 2)
+        pos = header.filter_rect(column).center()
         qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=pos)
         popup = QApplication.activePopupWidget()
         assert isinstance(popup, QMenu)
@@ -252,7 +252,7 @@ def test_click_live_kind_header_filters_exact_types_without_resetting_text(qtbot
     assert proxy.headerData(1, Qt.Orientation.Horizontal).endswith("▼")
 
     def options():
-        pos = QPoint(header.sectionViewportPosition(1) + 10, header.height() // 2)
+        pos = header.filter_rect(1).center()
         qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=pos)
         popup = QApplication.activePopupWidget()
         assert isinstance(popup, QMenu) and popup.objectName() == "liveFindingKindFilter"
@@ -332,3 +332,62 @@ def test_scan_stage_filters_saved_and_live_by_source_not_kind(qtbot, tmp_path):
     filters.reset()
     assert len(table.model.rows) == 5 and filters.stage.currentData() == ""
     live.stop()
+
+
+@pytest.mark.parametrize("only_alerts", (False, True))
+def test_sort_severity_beside_filter_in_saved_and_live(qtbot, monkeypatch, only_alerts):
+    from analizator.gui.filter_popup import FilterPopup
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.resize(1400, 900)
+    table = win.ct.alerts if only_alerts else win.artifacts
+    win.central.setCurrentWidget(win.tabs)
+    win.tabs.setCurrentWidget(table)
+    win.show()
+    levels = ("high", "critical", "medium")
+    data = [row(i, severity, "lnk", f"/{severity}") for i, severity in enumerate(levels, 1)]
+    if only_alerts:
+        table.refresh(data)
+    else:
+        table.set_rows(data)
+
+    def click(view, column, filter_button=False):
+        header = view.horizontalHeader()
+        qtbot.waitUntil(header.isVisible)
+        point = (header.filter_rect(column).center() if filter_button else
+                 QPoint(header.sectionViewportPosition(column) + 10, header.height() // 2))
+        qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=point)
+
+    key = "alert_level" if only_alerts else "severity"
+    column = [name for name, _ in table.model.columns].index(key)
+    opened = []
+    monkeypatch.setattr(FilterPopup, "exec", lambda popup: opened.append(popup) or 0)
+    click(table.view, column)
+    assert [r["severity"] for r in table.model.rows] == ["medium", "high", "critical"]
+    click(table.view, column)
+    assert [r["severity"] for r in table.model.rows] == ["critical", "high", "medium"]
+    assert not opened
+    click(table.view, column, filter_button=True)
+    assert len(opened) == 1
+    assert table.model.order == (key, True)
+
+    live = win.live_hits
+    live.start()
+    for i, severity in enumerate(levels, 1):
+        live.receive(hit("lnk", f"/{severity}", severity, str(i)))
+    live.flush()
+    view = live.panels[int(only_alerts)].findChild(QTableView)
+    proxy = view.model()
+    click(view, 0)
+    assert [proxy.index(i, 0).data() for i in range(3)] == ["medium", "high", "critical"]
+    click(view, 0)
+    assert [proxy.index(i, 0).data() for i in range(3)] == ["critical", "high", "medium"]
+    click(view, 0, filter_button=True)
+    popup = QApplication.activePopupWidget()
+    assert popup.objectName() == "liveFindingSeverityFilter"
+    next(action for action in popup.actions() if action.data() == "high").trigger()
+    popup.close()
+    assert proxy.rowCount() == 1 and proxy.index(0, 0).data() == "high"
+    assert proxy.sortOrder() == Qt.SortOrder.DescendingOrder and proxy.sortColumn() == 0
+    assert [r["severity"] for r in table.model.rows] == ["high"]

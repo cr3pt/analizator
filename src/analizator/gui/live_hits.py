@@ -20,12 +20,17 @@ from analizator.cli_output import printable
 from analizator.gui.case_panel import label
 from analizator.gui.casedata import matches
 from analizator.gui.finding_filters import FindingFilters
+from analizator.gui.finding_header import FindingHeader
 from analizator.gui.finding_scope import MARKS, FindingScope, alert_eligible
 from analizator.gui.i18n import tr
+from analizator.gui.incident import severity_sort_key
 from analizator.gui.tables import FilterTable, RowsModel
 from analizator.scan_live import COLUMNS
 
-_HEADER_FILTERS = {COLUMNS.index("kind"): "kind", COLUMNS.index("path"): "path", COLUMNS.index("summary"): "details"}
+_HEADER_FILTERS = {
+    COLUMNS.index("severity"): "severity", COLUMNS.index("kind"): "kind",
+    COLUMNS.index("path"): "path", COLUMNS.index("summary"): "details",
+}
 
 
 def _header_filter_menu(header: QHeaderView, column: int, filters: FindingFilters) -> None:
@@ -35,6 +40,16 @@ def _header_filter_menu(header: QHeaderView, column: int, filters: FindingFilter
     menu = QMenu(header)
     menu.aboutToHide.connect(menu.deleteLater)
     position = header.viewport().mapToGlobal(QPoint(header.sectionViewportPosition(column), header.height()))
+    if scope == "severity":
+        menu.setObjectName("liveFindingSeverityFilter")
+        for index in range(filters.severity.count()):
+            choice = menu.addAction(filters.severity.itemText(index))
+            choice.setData(filters.severity.itemData(index))
+            choice.setCheckable(True)
+            choice.setChecked(index == filters.severity.currentIndex())
+            choice.triggered.connect(lambda _checked=False, index=index: filters.severity.setCurrentIndex(index))
+        menu.popup(position)
+        return
     if scope == "kind":
         menu.setObjectName("liveFindingKindFilter")
         active = filters.kind.currentData() or ""
@@ -93,6 +108,7 @@ class LiveFilter(QSortFilterProxyModel):
         self.text = ""
         self.search_columns = self.scope.text_columns((*COLUMNS, "module", "detail", "review"))
         self.setSourceModel(source)
+        self.setSortCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
 
     def filterAcceptsRow(self, source_row: int, parent: QModelIndex) -> bool:  # noqa: N802
         row = self.source.rows[source_row]
@@ -103,14 +119,27 @@ class LiveFilter(QSortFilterProxyModel):
                    role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         key = _HEADER_FILTERS.get(section) if orientation == Qt.Orientation.Horizontal else None
         original = super().headerData(section, orientation, role)
-        if key is not None:
+        if orientation == Qt.Orientation.Horizontal:
             if role == Qt.ItemDataRole.DisplayRole:
-                active = bool(self.scope.kind) if key == "kind" else self.scope.search_in == key and bool(self.text)
-                return f"{original} {'✓' if active else '▼'}"
-            if role == Qt.ItemDataRole.ToolTipRole:
-                return tr("Click to filter by artifact type" if key == "kind" else
-                          "Click to filter this column by a text fragment")
+                if section == self.sortColumn():
+                    original += " ↑" if self.sortOrder() == Qt.SortOrder.AscendingOrder else " ↓"
+                if key is not None:
+                    active = (bool(getattr(self.scope, key)) if key in {"severity", "kind"}
+                              else self.scope.search_in == key and bool(self.text))
+                    return f"{original} {'✓' if active else '▼'}"
+            if role == Qt.ItemDataRole.ToolTipRole and key is not None:
+                return tr("Click the column name to sort, or the triangle to filter")
         return original
+
+    def lessThan(self, left: QModelIndex, right: QModelIndex) -> bool:  # noqa: N802
+        if left.column() == COLUMNS.index("severity"):
+            return severity_sort_key(self.source.rows[left.row()]) < severity_sort_key(self.source.rows[right.row()])
+        return super().lessThan(left, right)
+
+    def toggle_sort(self, column: int) -> None:
+        descending = self.sortColumn() == column and self.sortOrder() == Qt.SortOrder.AscendingOrder
+        self.sort(column, Qt.SortOrder.DescendingOrder if descending else Qt.SortOrder.AscendingOrder)
+        self.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.columnCount() - 1)
 
     def update_scope(self, scope: FindingScope, text: str) -> None:
         text = text.strip().lower()
@@ -148,6 +177,8 @@ class LiveHitView:
         toolbar.addWidget(details)
         box.addLayout(toolbar)
         view = QTableView(panel)
+        header = FindingHeader(view, _HEADER_FILTERS.__contains__)
+        view.setHorizontalHeader(header)
         model = LiveFilter(self.model, only_alerts, view)
         view.setModel(model)
 
@@ -197,7 +228,7 @@ class LiveHitView:
         view.verticalHeader().hide()
         view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         view.horizontalHeader().setStretchLastSection(True)
-        view.setColumnWidth(0, 72)
+        view.setColumnWidth(0, 94)
         view.setColumnWidth(1, 150)
         view.setColumnWidth(2, 400)
         view.setColumnWidth(3, 250)
@@ -208,9 +239,8 @@ class LiveHitView:
         host.box.setStretchFactor(host.view, 1)
         bar = FindingFilters(host, only_alerts, model.update_scope)
         self.filters.append(bar)
-        header = view.horizontalHeader()
-        header.setSectionsClickable(True)
-        header.sectionClicked.connect(lambda column: _header_filter_menu(header, column, bar))
+        header.sectionClicked.connect(model.toggle_sort)
+        header.filter_clicked.connect(lambda column: _header_filter_menu(header, column, bar))
         panel.hide()
         return panel
 

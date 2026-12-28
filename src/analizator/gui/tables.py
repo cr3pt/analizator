@@ -1,8 +1,8 @@
 # FILE: src/analizator/gui/tables.py
 """Filterable read-only table over a list of row dicts (artifacts, timeline, annotations; T-040b).
 
-T-040i: a click on a column header opens an Excel-style value filter (gui/filter_popup.py); a double
-click calls `opener(row, key)`, by default a window with the full cell text (gui/cell_dialog.py).
+T-040i: headers offer Excel-style filters; finding tables split sort and filter into separate
+click targets. Double-clicking a cell calls `opener(row, key)`, by default a window with the full cell text (gui/cell_dialog.py).
 
 QTableView + a list model: millions of timeline rows stay cheap (only visible cells are drawn).
 Cells are returned as plain strings for DisplayRole, so Qt never interprets markup.
@@ -37,8 +37,10 @@ from analizator.gui.casedata import matches
 from analizator.gui.cell_dialog import CellDialog
 from analizator.gui.column_filter import ColumnFilters, sort_rows
 from analizator.gui.filter_popup import FilterPopup, evidence_tooltip
+from analizator.gui.finding_header import FindingHeader
 from analizator.gui.finding_scope import FindingScope
 from analizator.gui.i18n import tr
+from analizator.gui.incident import severity_sort_key
 from analizator.gui.inspect_tools import enable_copy
 
 Index = QModelIndex | QPersistentModelIndex
@@ -52,6 +54,7 @@ class RowsModel(QAbstractTableModel):
         self.columns = list(columns)  # (key, header)
         self.rows: list[dict[str, Any]] = []
         self.filters = ColumnFilters()
+        self.split_header = False
         self.summarize_details = False
         self.order: tuple[str, bool] | None = None  # (column key, descending); `sort` is Qt's
 
@@ -96,12 +99,14 @@ class RowsModel(QAbstractTableModel):
         on = self.filters.active(key)
         if role == Qt.ItemDataRole.DisplayRole:
             arrow = "" if self.order is None or self.order[0] != key else (" \u2193" if self.order[1] else " \u2191")
-            return tr(self.columns[section][1]) + arrow + (" \u25bc" if on else "")
+            return tr(self.columns[section][1]) + arrow + (" ✓" if on and self.split_header else " ▼" if on else "")
         if role == Qt.ItemDataRole.FontRole and on:
             font = QFont()
             font.setBold(True)
             return font
         if role == Qt.ItemDataRole.ToolTipRole:
+            if self.split_header:
+                return tr("Click the column name to sort, or the triangle to filter")
             return tr("Click to sort or filter by values; double-click a cell to see all of it")
         return None
 
@@ -109,7 +114,8 @@ class RowsModel(QAbstractTableModel):
 class FilterTable(QWidget):
     rows_set = Signal()
 
-    def __init__(self, columns: Sequence[tuple[str, str]], parent: QWidget | None = None) -> None:
+    def __init__(self, columns: Sequence[tuple[str, str]], parent: QWidget | None = None,
+                 *, split_header: bool = False) -> None:
         super().__init__(parent)
         self.all_rows: list[dict[str, Any]] = []
         self.finding_scope = FindingScope()
@@ -117,7 +123,10 @@ class FilterTable(QWidget):
         self.sort_by: dict[str, str] = {"time": "ts_ns"}  # column -> raw value it sorts by
         self.opener: Callable[[dict[str, Any], str], None] | None = None  # double click; None = text window
         self.model = RowsModel(columns)
+        self.model.split_header = split_header
         self.view = QTableView()
+        if split_header:
+            self.view.setHorizontalHeader(FindingHeader(self.view, lambda _column: True))
         self.view.setModel(self.model)
         enable_copy(self.view, RAW_CELL)
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -129,7 +138,12 @@ class FilterTable(QWidget):
         self.view.horizontalHeader().setStretchLastSection(True)
         self.view.verticalHeader().setVisible(False)
         self.view.horizontalHeader().setSectionsClickable(True)
-        self.view.horizontalHeader().sectionClicked.connect(self.column_filter_dialog)
+        header = self.view.horizontalHeader()
+        if isinstance(header, FindingHeader):
+            header.sectionClicked.connect(self.toggle_sort)
+            header.filter_clicked.connect(self.column_filter_dialog)
+        else:
+            header.sectionClicked.connect(self.column_filter_dialog)
         self.view.doubleClicked.connect(self._double_clicked)
         self.filter = QLineEdit()
         self.filter.setPlaceholderText(tr("Filter (text in any column)"))
@@ -216,7 +230,10 @@ class FilterTable(QWidget):
         shown = self.model.filters.apply(self.base_rows())
         if self.model.order is not None:
             key, desc = self.model.order
-            shown = sort_rows(shown, key, desc, self.sort_by.get(key))
+            if self.model.split_header and key in {"severity", "alert_level"}:
+                shown.sort(key=severity_sort_key, reverse=desc)
+            else:
+                shown = sort_rows(shown, key, desc, self.sort_by.get(key))
         self.model.set_rows(shown)
         self._compact_columns()
         self.clear_filters.setVisible(bool(self.model.filters))
@@ -242,6 +259,10 @@ class FilterTable(QWidget):
         self.model.filters.set(key, values)
         self.apply()
         self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.model.columnCount() - 1)
+
+    def toggle_sort(self, column: int) -> None:
+        key = self.model.columns[column][0]
+        self.sort_column(key, self.model.order == (key, False))
 
     def sort_column(self, key: str, descending: bool = False) -> None:
         self.model.order = (key, descending)

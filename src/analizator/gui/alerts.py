@@ -22,8 +22,7 @@ COLUMNS = [("alert_level", "Severity"), ("finding", "Finding"), ("module", "Sour
 
 class Alerts(FilterTable):
     def __init__(self) -> None:
-        super().__init__(COLUMNS)
-        self.sort_by["alert_level"] = "_alert_rank"
+        super().__init__(COLUMNS, split_header=True)
         # Keep the built-in Details button, but don't show raw JSON in the list.
         self.view.setColumnHidden(len(COLUMNS) - 1, True)
         self.view.horizontalHeader().setStretchLastSection(False)
