@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -97,6 +98,12 @@ class CasePanel(QWidget):
         lay.addWidget(self.saved_scope)
         lay.addWidget(self.open_saved)
         lay.addWidget(self.locations)
+        self.scan_progress_area = QScrollArea()
+        self.scan_progress_area.setWidgetResizable(True)
+        self.scan_progress_area.setAccessibleName(tr("Pinned scan progress"))
+        self.scan_progress_area.setMinimumHeight(155)
+        self.scan_progress_area.hide()
+        lay.addWidget(self.scan_progress_area, 2)
         lay.addWidget(_line())
         lay.addWidget(label(tr("File system"), "heading"))
         lay.addLayout(form)

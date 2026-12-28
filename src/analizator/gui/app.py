@@ -211,6 +211,10 @@ class MainWindow(QMainWindow):
         self.scan_case: Path | None = None
         self.scan_status = ScanStatus()
         self.scan_progress = ScanProgressWindow(self)
+        self._scan_progress_pinned = False
+        self.scan_progress.pin_btn.show()
+        self.scan_progress.pin_requested.connect(self._toggle_scan_progress_pin)
+        self.scan_progress.hide_requested.connect(self.panel.scan_progress_area.hide)
         self.scan_status.cancel_requested.connect(self.cancel_background)
         self.scan_status.progress_btn.clicked.connect(self.show_scan_progress)
         self.scan_status.show_btn.clicked.connect(lambda: self.tabs.setCurrentWidget(self.artifacts))
@@ -1545,7 +1549,34 @@ class MainWindow(QMainWindow):
         dialog.show()
 
     def show_scan_progress(self) -> None:
-        self.scan_progress.open_window()
+        can_pin = self.case_panel_action.isEnabled()
+        if self._scan_progress_pinned and not can_pin:
+            self._set_scan_progress_pinned(False)
+        self.scan_progress.pin_btn.setEnabled(can_pin)
+        if not self._scan_progress_pinned:
+            self.scan_progress.open_window()
+            return
+        self._set_case_panel(True)
+        self.panel.scan_progress_area.show()
+        self.scan_progress.show()
+
+    def _toggle_scan_progress_pin(self) -> None:
+        self._set_scan_progress_pinned(not self._scan_progress_pinned)
+        self.show_scan_progress()
+
+    def _set_scan_progress_pinned(self, pinned: bool) -> None:
+        progress, area = self.scan_progress, self.panel.scan_progress_area
+        progress.hide()
+        self._scan_progress_pinned = pinned
+        if pinned:
+            progress.setParent(area, Qt.WindowType.Widget)
+            area.setWidget(progress)
+        else:
+            area.hide()
+            area.takeWidget()
+            progress.setParent(self, Qt.WindowType.Dialog)
+            progress.resize(820, 620)
+        progress.set_pinned(pinned)
 
     def show_interrupted(self, alerts: bool = False) -> None:
         if self.case is not None:

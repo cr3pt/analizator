@@ -12,6 +12,8 @@
   Domyślny kolor pozostaje przy braku danych. Metadane zawierają typ z sygnatury.
 - Kliknij nagłówek kolumny, aby filtrować. W podglądzie bazy filtr dotyczy bieżącej
   strony. W drzewie katalogi pozostają widoczne, aby nadal można było je rozwinąć.
+- Kliknij **×** u góry podglądu pliku, aby go zamknąć. W zakładce **Pliki**
+  zaznaczenie zostaje; **Pokaż podgląd pliku** przywraca panel.
 - Ctrl+F (na macOS Cmd+F) szuka w widocznym podglądzie. Tryby całego pliku
   przeszukują surowe bajty UTF-8 albo hex. Kolejne trafienia otwierają odpowiedni wiersz Hex.
 - Kopiuj komórkę lub użyj Ctrl+C / Cmd+C na zaznaczeniu. Eksport pliku lub folderu

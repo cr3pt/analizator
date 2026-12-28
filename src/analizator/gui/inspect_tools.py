@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QTableWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -124,7 +125,15 @@ class FileHeader(QWidget):
             bar.addWidget(w)
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        box.addWidget(self.title)
+        title_bar = QHBoxLayout()
+        title_bar.addWidget(self.title, 1)
+        self.close_btn = QToolButton()
+        self.close_btn.setText("×")
+        self.close_btn.setToolTip(tr("Close file preview"))
+        self.close_btn.setAccessibleName(tr("Close file preview"))
+        self.close_btn.hide()
+        title_bar.addWidget(self.close_btn)
+        box.addLayout(title_bar)
         box.addWidget(self.location)
         box.addLayout(bar)
         self.timer = QTimer(self)

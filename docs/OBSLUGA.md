@@ -130,6 +130,9 @@ bieżącego skanu. Okno pokazuje czas, aktualny etap i przebieg skanów dysku
 oraz pamięci w tej sesji. Możesz je zamknąć i otworzyć ponownie bez
 przerywania pracy; zatrzymanie skanu nadal wymaga osobnego przycisku
 **Anuluj**. Po zakończeniu aplikacji historia tego okna nie jest zapisywana.
+W oknie wybierz **Przypnij pod dowodami**, aby przenieść ten sam widok do
+lewego panelu sprawy, albo **Odepnij do osobnego okna**, aby go odłączyć.
+**Zamknij** ukrywa przypięty widok bez zatrzymywania skanu.
 
 Na macOS zaznacz **Analiza → Nie usypiaj Maca podczas skanowania**, aby
 wstrzymać automatyczne usypianie komputera podczas skanu dysku lub pamięci.
