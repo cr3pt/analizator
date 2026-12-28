@@ -32,7 +32,8 @@ def _merge_members(ledger: dict[str, dict], rows: object, engine: str) -> dict[s
     for row in rows:
         if (type(row) is not dict or set(row) != p.MEMBER_FIELDS | {"status"}
                 or not p.member_metadata(row) or row["status"] not in p.MEMBER_STATES
-                or (row["sha256"] is not None) != (row["status"] in p.MEMBER_SCANNED)
+                or (engine != "static" and row["status"] in p.MEMBER_STATIC_ONLY)
+                or (row["sha256"] is not None) != (row["status"] in p.MEMBER_READ)
                 or row["id"] in updated):
             raise ValueError("invalid engine archive member")
         ident = row["id"]

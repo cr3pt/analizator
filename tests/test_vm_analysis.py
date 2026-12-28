@@ -33,7 +33,7 @@ def test_static_and_yara_walk_nested_zip_and_gzip_without_execution():
     sample = zipped([("document", gzip.compress(PDF)), ("program.exe", b"MZtest")])
     result = vm_sample.analyse(sample, "static")
     assert result["format"] == "zip"
-    assert result["result"]["checked"] == 4
+    assert result["result"]["checked"] == 3
     assert any("URI" in item for item in result["result"]["findings"])
     assert any("not executed" in item for item in result["result"]["findings"])
     seen = []
@@ -234,8 +234,8 @@ def test_guest_reports_individual_archive_hashes_engine_coverage_and_bounds(monk
     by_id = {row["id"]: row for row in result["members"]}
     for ident, contents in (("1.1", b"one"), ("1.2", b"two"), ("2", b"three"), ("3", b"")):
         assert by_id[ident]["sha256"] == hashlib.sha256(contents).hexdigest()
-    assert by_id["1.2"]["engines"] == {"static": "complete", "yara": "complete", "clamav": "partial"}
-    assert by_id["3"]["engines"] == {"static": "complete", "yara": "empty", "clamav": "empty"}
+    assert by_id["1.2"]["engines"] == {"static": "read_only", "yara": "complete", "clamav": "partial"}
+    assert by_id["3"]["engines"] == {"static": "empty", "yara": "empty", "clamav": "empty"}
     assert [content for engine, content, _ in checked if engine == "clamav"][2:] == [b"one", b"two", b"three"]
     assert result["engines"]["clamav"]["status"] == "partial"
 
