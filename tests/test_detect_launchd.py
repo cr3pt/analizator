@@ -3,7 +3,7 @@ import plistlib
 import pytest
 
 from analizator.contracts.types import FileEntry
-from analizator.detect.persistence_launchd import analyze, classify_path, scan_launchd
+from analizator.plugins.standard.persistence_launchd import analyze, classify_path, scan_launchd
 
 
 class FakeFs:

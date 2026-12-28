@@ -18,7 +18,7 @@ from macho_build import (
 from analizator.contracts.types import FileEntry
 from analizator.detect.codesign import SignatureError, parse_signature
 from analizator.detect.macho import MachOError, kind, parse
-from analizator.detect.macho_scan import scan_macho, system_path
+from analizator.plugins.standard.macho_scan import scan_macho, system_path
 
 DISABLE_LV = "com.apple.security.cs.disable-library-validation"
 

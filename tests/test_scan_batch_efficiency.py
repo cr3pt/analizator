@@ -3,8 +3,8 @@ from threading import Event
 import pytest
 
 from analizator.contracts.types import Artifact, FileEntry
-from analizator.detect.signatures import HEADER_LEN, scan_signatures
 from analizator.parallel_digests import run_ordered
+from analizator.plugins.standard.signatures import HEADER_LEN, scan_signatures
 from analizator.worker.digest_batch import unpack
 from analizator.worker.open_progress import current_progress
 from analizator.worker.tasks import scan_index

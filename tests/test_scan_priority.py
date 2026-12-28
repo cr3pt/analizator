@@ -6,15 +6,14 @@ from contextlib import closing, nullcontext
 import pytest
 
 from analizator import commands_fs, scan_priority
-from analizator.artifacts import windows_evtx
 from analizator.casedb import CaseDB
 from analizator.cli import main
 from analizator.contracts.types import Artifact, FileEntry, Partition
-from analizator.detect import clamav_scan, yara_scan
-from analizator.detect import signatures as file_signatures
 from analizator.detect.hashlist import HashDB
 from analizator.fsbackend import InProcessFs, WorkerFs
 from analizator.gui import jobs
+from analizator.plugins.standard import clamav_scan, windows_evtx, yara_scan
+from analizator.plugins.standard import signatures as file_signatures
 from analizator.worker.bootstrap import TMP_ENV
 from analizator.worker.tasks.fs import TaskParamsError, validate
 

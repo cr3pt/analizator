@@ -230,7 +230,7 @@ class ResumeTests(unittest.TestCase):
         import gzip
 
         from analizator.artifacts.evtx_file import RECORD_MAGIC
-        from analizator.artifacts.windows_evtx import scan_evtx
+        from analizator.plugins.standard.windows_evtx import scan_evtx
 
         data = gzip.decompress((Path(__file__).parent / "data/evtx/security.evtx.gz").read_bytes())
         fs = SimpleNamespace(read=lambda path, off, n: data[off:off + n])

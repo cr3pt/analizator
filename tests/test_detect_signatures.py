@@ -3,7 +3,7 @@ import struct
 import pytest
 
 from analizator.contracts.types import FileEntry
-from analizator.detect import check, identify, scan_signatures
+from analizator.plugins.standard.signatures import check, identify, scan_signatures
 
 PE = b"MZ" + bytes(58) + struct.pack("<I", 0x80) + bytes(4)
 ELF = b"\x7fELF" + bytes(60)

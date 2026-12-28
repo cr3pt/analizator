@@ -21,7 +21,7 @@ from analizator.worker.tasks.scan_index import MAX_INDEX, ScanIndex, signature_e
 
 
 def _worker_rules() -> bytes:
-    from analizator.detect.yara_scan import RULES_FILE
+    from analizator.plugins.standard.yara_scan import RULES_FILE
     from analizator.worker.bootstrap import TMP_ENV
 
     with open(os.path.join(os.environ[TMP_ENV], RULES_FILE), "rb") as fh:
@@ -127,7 +127,7 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                 # dependency can terminate the process before any file is read.
                 if (name == "tcc" and selected is None and feed_entries is None
                         and (p.get("file_resume") or {}).get("name") != "tcc" and index.entries is None):
-                    from analizator.artifacts.macos_tcc import candidate_entries
+                    from analizator.plugins.standard.macos_tcc import candidate_entries
 
                     entries = t.walk(candidate_entries(fs, index.walk))
                 else:
@@ -175,6 +175,6 @@ def validate_clamav(cfg: Any, wanted: bool) -> dict[str, Any] | None:
         return None
     if not wanted or cfg is None:
         raise ValueError("clamav detector and clamav config go together")
-    from analizator.detect.clamav_scan import validate
+    from analizator.plugins.standard.clamav_scan import validate
 
     return validate(cfg)

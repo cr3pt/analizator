@@ -5,9 +5,9 @@ import pytest
 
 from analizator import scan_activity
 from analizator.contracts.types import Artifact, FileEntry
-from analizator.detect.signatures import scan_signatures
 from analizator.ipc.frames import write_frame
 from analizator.ipc.messages import ArtifactMsg, Done, Hello, encode
+from analizator.plugins.standard.signatures import scan_signatures
 from analizator.worker.limits import Limits
 from analizator.worker.supervisor import _pump, _Sinks
 

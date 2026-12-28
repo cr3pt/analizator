@@ -65,7 +65,7 @@ def test_parallel_detector_resume_validates_ordered_batches(tmp_path, monkeypatc
     from types import SimpleNamespace
 
     from analizator.contracts.types import Partition
-    from analizator.detect.yara_scan import RULES_FILE
+    from analizator.plugins.standard.yara_scan import RULES_FILE
     from analizator.scan_resume import Checkpoint
     from analizator.worker.bootstrap import TMP_ENV
     from analizator.worker.digest_batch import feed
@@ -160,7 +160,7 @@ def test_parallel_detector_resume_validates_ordered_batches(tmp_path, monkeypatc
         rows = list(db.artifacts())
         assert [art["source_path"] for art in rows] == [e.path for e in entries]
         if detector == "signatures":
-            from analizator.detect.signatures import scan_signatures
+            from analizator.plugins.standard.signatures import scan_signatures
 
             expected = list(scan_signatures(SimpleNamespace(read=read), iter(entries)))
             assert all(a["data"]["scan_origin"]["partition"] == part.index for a in rows)
@@ -311,7 +311,7 @@ def test_cli_keeps_tail_stage_order_and_uses_same_scheduler_when_it_fits(tmp_pat
             scan_yara(_fs, "yara", plan, sink, yara, None, begin(), priority)
 
     def scan_yara(_fs, detector, config, sink, rules, clam, progress, priority, **_):
-        from analizator.detect.yara_scan import Coverage
+        from analizator.plugins.standard.yara_scan import Coverage
 
         assert detector == "yara" and rules and not clam
         if not defer:
@@ -376,8 +376,8 @@ def test_evtx_files_run_in_one_pool_and_checkpoint_resumes_without_replaying(tmp
     from threading import Barrier, Lock
     from types import SimpleNamespace
 
-    from analizator.artifacts.windows_evtx import scan_evtx
     from analizator.contracts.types import Partition
+    from analizator.plugins.standard.windows_evtx import scan_evtx
     from analizator.scan_resume import Checkpoint
     from analizator.worker.digest_batch import feed
     from analizator.worker.tasks import scan_index

@@ -131,7 +131,7 @@ def test_cli_archive_engines_are_independent(tmp_path, capsys, monkeypatch):
         assert [row[0]["archive_pdf"]["engine"] for row in calls] == [None, "yara"]
 
         from analizator.detect import clamav_lib
-        from analizator.detect.yara_scan import RULES_FILE
+        from analizator.plugins.standard.yara_scan import RULES_FILE
 
         def scan(data, name):
             assert name == "archive-member.pdf" and data == PDF

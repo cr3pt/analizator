@@ -5,8 +5,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from analizator.artifacts.browsers import scan_browsers
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.browsers import scan_browsers
 
 UNIX = 1_700_000_000  # 2023-11-14T22:13:20Z
 COCOA = UNIX - 978_307_200
@@ -103,7 +103,7 @@ def test_plist_dates_do_not_depend_on_the_examiner_time_zone(monkeypatch):
     import time
     from datetime import datetime as _datetime
 
-    from analizator.artifacts.browsers import _dt
+    from analizator.plugins.standard.browsers import _dt
 
     monkeypatch.setenv("TZ", "Europe/Warsaw")
     time.tzset()

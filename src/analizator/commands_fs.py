@@ -20,7 +20,6 @@ from analizator.cli_output import structured_stdout
 from analizator.commands import EXIT_OK, EXIT_PARTIAL, _case
 from analizator.contracts.types import Artifact, FileEntry, Partition
 from analizator.detect.hashlist import HashDB
-from analizator.detect.yara_scan import Coverage, compile_rules, validate_coverage
 from analizator.fsbackend import InProcessFs, ScanResourceFailure, WorkerFs
 from analizator.imageio import open_image
 from analizator.isolated import IsolatedImage, open_evidence
@@ -34,6 +33,7 @@ from analizator.known import (  # noqa: F401 - digests_from re-exported
 )
 from analizator.parallel_scan_groups import Consumer
 from analizator.plugins.registry import CLI_SPECS, STAGE_BY_MODULE
+from analizator.plugins.standard.yara_scan import Coverage, compile_rules, validate_coverage
 from analizator.private_output import private_opener
 from analizator.progress_line import ProgressLine
 from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, use_lease, yara_rules

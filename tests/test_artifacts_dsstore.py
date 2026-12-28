@@ -3,8 +3,8 @@ import struct
 
 import pytest
 
-from analizator.artifacts.macos_dsstore import DsStoreError, parse, scan_dsstore
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_dsstore import DsStoreError, parse, scan_dsstore
 
 
 def rec(name: str, kind: bytes = b"bool", value: bytes = b"\x01") -> bytes:

@@ -212,7 +212,7 @@ def _validate_container(p: dict[str, Any]) -> None:
 
 
 def magic_type(fs: Any, entry: FileEntry) -> str:
-    from analizator.detect.signatures import HEADER_LEN, identify
+    from analizator.plugins.standard.signatures import HEADER_LEN, identify
 
     if entry.kind != "file" or not entry.allocated:
         return ""
@@ -498,7 +498,7 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
                 magic, content = describe(fs, e)
                 ch.artifact(Artifact(META_MODULE, "index_text", e.path, None, {"magic": magic, "text": content}))
     elif p["op"] == "history":
-        from analizator.artifacts.browsers import history
+        from analizator.plugins.standard.browsers import history
 
         entry = fs.stat(p["path"])
         if entry.kind != "file" or not entry.allocated:
@@ -513,7 +513,7 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         for e in entries:
             ch.entry(e)
     elif p["op"] == "tcc_candidates":
-        from analizator.artifacts.macos_tcc import candidate_entries
+        from analizator.plugins.standard.macos_tcc import candidate_entries
         from analizator.worker.tasks.fs_progress import EVERY
 
         last_time = float("-inf")

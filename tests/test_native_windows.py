@@ -6,11 +6,11 @@ from pathlib import Path
 from unittest import TestCase
 
 from analizator.artifacts.regf import Hive
-from analizator.artifacts.windows_activity import Source, scan_activity, shimcache, srum
 from analizator.artifacts.windows_records import browse
 from analizator.casedb import CaseDB
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.detect.evtx_rules import Pack, load
+from analizator.plugins.standard.windows_activity import Source, scan_activity, shimcache, srum
 from analizator.preview.plugin import Options
 from analizator.preview.registry import render
 from tests.ntfs_build import file_record, filetime
@@ -179,7 +179,7 @@ filter:
         self.assertIn("record output truncated at --limit", errors)
 
     def test_tau_against_security_fixture(self):
-        from analizator.artifacts.windows_evtx import scan_evtx
+        from analizator.plugins.standard.windows_evtx import scan_evtx
 
         path = "/Security.evtx"
         fs = Fs({path: gzip.decompress((DATA / "evtx" / "security.evtx.gz").read_bytes())})

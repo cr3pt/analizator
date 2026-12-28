@@ -4,10 +4,10 @@ import sqlite3
 
 import pytest
 
-from analizator.artifacts import macos_quarantine as mq
-from analizator.artifacts import macos_tcc as tcc
 from analizator.artifacts.sqlite_mem import ArtifactDbError, open_bytes
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard import macos_quarantine as mq
+from analizator.plugins.standard import macos_tcc as tcc
 from analizator.timeutil import COCOA_OFFSET_S, NS
 
 QDB = "/Users/anna/Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2"

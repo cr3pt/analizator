@@ -3,8 +3,8 @@
 from collections.abc import Iterator
 from typing import Any
 
-from analizator.artifacts import ntfs_logfile, ntfs_mft, ntfs_usn
 from analizator.artifacts.ntfs_record import attr_flags, record_size, ref_split
+from analizator.plugins.standard import ntfs_logfile, ntfs_mft, ntfs_usn
 from analizator.preview import blocks
 from analizator.preview.blocks import Block
 from analizator.preview.plugin import Options, Source

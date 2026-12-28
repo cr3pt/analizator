@@ -66,29 +66,29 @@ def candidate(name: str) -> Callable[[FileEntry], bool]:
     if (spec := BY_NAME.get(name)) is not None and spec.candidate:
         return getattr(import_module(spec.parser_module), spec.candidate)
     if name == "evtx":
-        from analizator.artifacts.windows_evtx import is_evtx
+        from analizator.plugins.standard.windows_evtx import is_evtx
 
         return is_evtx
     if name == "tcc":
-        from analizator.artifacts.macos_tcc import is_tcc_entry
+        from analizator.plugins.standard.macos_tcc import is_tcc_entry
 
         return is_tcc_entry
     if name == "dsstore":
         return lambda e: e.kind == "file" and e.allocated and e.path.endswith("/.DS_Store")
     if name == "knowledgec":
-        from analizator.artifacts.macos_knowledgec import KNOWLEDGE_DB
+        from analizator.plugins.standard.macos_knowledgec import KNOWLEDGE_DB
 
         return lambda e: e.kind == "file" and e.allocated and bool(KNOWLEDGE_DB.match(e.path))
     if name == "profiles":
-        from analizator.artifacts.macos_profiles import classify
+        from analizator.plugins.standard.macos_profiles import classify
 
         return lambda e: e.kind == "file" and e.allocated and classify(e.path) is not None
     if name == "biome":
-        from analizator.artifacts.macos_biome import _PATH
+        from analizator.plugins.standard.macos_biome import _PATH
 
         return lambda e: e.kind == "file" and e.allocated and e.size >= 32 and bool(_PATH.search(e.path))
     if name == "btm":
-        from analizator.artifacts.macos_btm import _BTM, _SFL
+        from analizator.plugins.standard.macos_btm import _BTM, _SFL
 
         return lambda e: e.kind == "file" and e.allocated and e.size > 0 and bool(_SFL.match(e.path) or _BTM.match(e.path))
     if name == "minidump":

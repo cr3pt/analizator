@@ -27,8 +27,8 @@ To nie jest parser logów serwerowych.
 1. **Ustal format i próbki testowe.** Dodaj przykłady poprawne, obcięte,
    z nietypowym kodowaniem i zbyt duże. Dla usługi działającej na kilku
    systemach oddziel rozpoznanie lokalizacji od odczytu formatu.
-2. **Przenieś kod do pakietu Analizatora**, do `src/analizator/artifacts/`
-   albo `src/analizator/detect/`. Dane z dowodu czytaj wyłącznie przez
+2. **Przenieś kod do pakietu Analizatora**, do `src/analizator/plugins/standard/`.
+   Dane z dowodu czytaj wyłącznie przez
    `fs` workera; nie otwieraj plików hosta, nie uruchamiaj próbek ani nie używaj
    sieci. Najpierw wybierz kandydatów bez odczytu zawartości, potem używaj
    ograniczonych odczytów i jawnie raportuj przekroczenie limitów.
@@ -50,7 +50,7 @@ być wykrywane w analizowanym obrazie ani w katalogu sprawy. Zobacz też
 
 ## Standard i Custom
 
-**Standard** to detektory dostarczane z Analizatorem. Ich rejestr, ustawienia
+**Standard** to detektory dostarczane z Analizatorem. Kod tych detektorów znajduje się w `src/analizator/plugins/standard/`. Ich rejestr, ustawienia
 i sposób skanowania są niezależne od Custom.
 
 **Custom** to reguły dostarczane z zewnątrz, używane na żądanie na jednym

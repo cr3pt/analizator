@@ -4,7 +4,7 @@ import pytest
 
 from analizator.contracts.types import FileEntry
 from analizator.detect.disguised_name import extensions
-from analizator.detect.signatures import scan_signatures
+from analizator.plugins.standard.signatures import scan_signatures
 
 
 @pytest.mark.parametrize("filename", ["CV.pdf.cmd", "CV.pdf .cmd", "CV.pdf/CV.PDF .CMD", r"folder\invoice.docx.lnk"])

@@ -5,8 +5,8 @@ import tracev3_build as tb
 
 from analizator.artifacts.macos_firehose import F_SUBSYSTEM
 from analizator.artifacts.macos_logresolve import uuidtext_path
-from analizator.artifacts.macos_unifiedlog import scan_unifiedlog
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_unifiedlog import scan_unifiedlog
 
 MAIN = str(tb.MAIN).upper()
 

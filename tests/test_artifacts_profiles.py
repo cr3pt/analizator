@@ -4,14 +4,14 @@ import random
 
 import pytest
 
-from analizator.artifacts.macos_profiles import (
+from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_profiles import (
     ProfileError,
     classify,
     load_plist,
     payloads,
     scan_profiles,
 )
-from analizator.contracts.types import FileEntry
 
 MDM = {"PayloadType": "com.apple.mdm", "PayloadIdentifier": "com.evil.mdm",
        "ServerURL": "https://mdm.evil.example/server", "Topic": "com.apple.mgmt.x"}

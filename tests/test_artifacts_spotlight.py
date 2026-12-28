@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from analizator.artifacts.macos_spotlight import STORE, cocoa_ns, paths, scan_spotlight
 from analizator.artifacts.macos_spotlight_format import SpotlightError, Store, varint
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_spotlight import STORE, cocoa_ns, paths, scan_spotlight
 
 DATA = gzip.decompress((Path(__file__).parent / "data" / "spotlight_store.db.gz").read_bytes())
 SRC = "/.Spotlight-V100/Store-V2/5D2A2C1E-0000-4000-8000-000000000000/store.db"

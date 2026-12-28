@@ -58,7 +58,7 @@ def run_memory(path: str, params: dict[str, Any], sink: Callable[[Artifact], Non
                counts: dict[str, int] | None = None, events: Callable[[Artifact], None] | None = None,
                memory_bytes: int = LIMITS.memory_bytes) -> tuple[dict[str, Any], list[str]]:
     """(memory_info, worker errors). Hits go to sink with source_path = the dump's absolute path."""
-    from analizator.detect.yara_scan import RULES_FILE
+    from analizator.plugins.standard.yara_scan import RULES_FILE
     from analizator.worker.supervisor import run_worker
 
     path = os.path.abspath(path)

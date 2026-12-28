@@ -201,7 +201,7 @@ def test_guest_reports_individual_archive_hashes_engine_coverage_and_bounds(monk
 
     from analizator import commands_fs
     from analizator.contracts.types import Artifact
-    from analizator.detect import clamav_scan
+    from analizator.plugins.standard import clamav_scan
     from analizator.vm import guest
 
     sample = zipped([("nested", zipped([("same.txt", b"one"), ("same2.txt", b"two")])),

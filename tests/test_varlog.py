@@ -5,10 +5,10 @@ import ipaddress
 import struct
 from typing import Any
 
-from analizator.artifacts import unix_logins, unix_packages, unix_syslog
 from analizator.contracts.types import FileEntry
 from analizator.detect import sigma_match
 from analizator.detect.sigma_rule import compile_rule
+from analizator.plugins.standard import unix_logins, unix_packages, unix_syslog
 
 MTIME = 1_765_000_000 * 10**9  # 2025-12-06
 

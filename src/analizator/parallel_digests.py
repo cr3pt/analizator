@@ -168,7 +168,7 @@ def run_ordered(
         raise ValueError("invalid digest or detector worker")
     header_bytes = None
     if engine is not None and module == "detect.signature":
-        from analizator.detect.signatures import HEADER_LEN
+        from analizator.plugins.standard.signatures import HEADER_LEN
 
         # This detector reads prefixes, not whole files. Keep the actual size
         # on each entry for detector eligibility and the resume digest.
@@ -340,7 +340,7 @@ def run_ordered(
             if seq < 0 or completed is not None:
                 raise ValueError("unexpected detector batch acknowledgement")
             if "yara_coverage" in meta:
-                from analizator.detect.yara_scan import validate_coverage
+                from analizator.plugins.standard.yara_scan import validate_coverage
 
                 value = validate_coverage(meta["yara_coverage"])
                 tally = ("files_scanned", "files_skipped_empty", "files_skipped_unallocated",
@@ -462,7 +462,7 @@ def run_ordered(
                             batch_warnings.update(dict.fromkeys(meta["warnings"]))
                             can_save = not meta["overflow"] and len(batch_warnings) <= 100
                             if "yara_coverage" in meta:
-                                from analizator.detect.yara_scan import Coverage
+                                from analizator.plugins.standard.yara_scan import Coverage
 
                                 value = meta["yara_coverage"]
                                 if coverage is None:

@@ -6,12 +6,12 @@ from datetime import UTC, datetime
 
 from test_artifacts_dsstore import build, leaf
 
-from analizator.artifacts.macos_dsstore import put_back
-from analizator.artifacts.macos_system import scan_system
 from analizator.artifacts.macos_timemachine import redact_url
-from analizator.artifacts.macos_trash import original_path, scan_trash, trash_owner
-from analizator.artifacts.unix_auth import scan_authlog
 from analizator.contracts.types import FileEntry
+from analizator.plugins.standard.macos_dsstore import put_back
+from analizator.plugins.standard.macos_system import scan_system
+from analizator.plugins.standard.macos_trash import original_path, scan_trash, trash_owner
+from analizator.plugins.standard.unix_auth import scan_authlog
 
 
 def ustr_rec(name: str, code: bytes, value: str) -> bytes:

@@ -8,9 +8,10 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from analizator.artifacts import ntfs_meta, ntfs_secure, ntfs_usn
+from analizator.artifacts import ntfs_meta, ntfs_secure
 from analizator.artifacts.ntfs_record import NtfsError
-from analizator.artifacts.windows_recyclebin import parse_i
+from analizator.plugins.standard import ntfs_usn
+from analizator.plugins.standard.windows_recyclebin import parse_i
 from analizator.preview import blocks
 from analizator.preview.blocks import Block
 from analizator.preview.ntfs_pages import logfile, mft, usn

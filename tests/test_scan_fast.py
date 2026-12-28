@@ -4,8 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from analizator.contracts.types import FileEntry
-from analizator.detect.signatures import SIGNATURES, _matches, identify, scan_signatures
 from analizator.fs.tsk import TskFileSystem
+from analizator.plugins.standard.signatures import SIGNATURES, _matches, identify, scan_signatures
 from analizator.scan_eta import ScanEta
 from analizator.worker.tasks.fs_progress import Tracker
 from analizator.worker.tasks.fs_scan import scan_artifacts
@@ -17,7 +17,7 @@ class FastScanTests(unittest.TestCase):
         items = [FileEntry(f"/{i}.pdf", i, "file", 100) for i in range(10)]
         for budget, expected in [(100_000, 1), (1024, 3)]:
             fs = SimpleNamespace(walk=Mock(side_effect=lambda: iter(items)), read=Mock(return_value=b"%PDF-"))
-            modules = {"signatures": ("analizator.detect.signatures", ("scan_signatures",) * 2)}
+            modules = {"signatures": ("analizator.plugins.standard.signatures", ("scan_signatures",) * 2)}
             with patch("analizator.worker.tasks.fs_scan.SIMPLE", modules):
                 params = {"detectors": ["signatures"], "index_bytes": budget}
                 self.assertEqual(list(scan_artifacts(fs, params, [], tracker=Tracker(lambda _: None))), [])

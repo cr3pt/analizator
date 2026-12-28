@@ -2,7 +2,7 @@
 """Preview of pagefile.sys / swapfile.sys (T-053): strings and PE headers, one window per page."""
 from collections.abc import Iterator
 
-from analizator.artifacts import windows_pagefile as pf
+from analizator.plugins.standard import windows_pagefile as pf
 from analizator.preview import blocks
 from analizator.preview.blocks import Block
 from analizator.preview.plugin import Options, Source

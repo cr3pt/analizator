@@ -74,7 +74,7 @@ class InProcessFs:
         return errors
 
     def history(self, path: str, sink: ArtifactSink) -> list[str]:
-        from analizator.artifacts.browsers import history
+        from analizator.plugins.standard.browsers import history
 
         errors: list[str] = []
         for i, record in enumerate(history(self._fs, self._fs.stat(path), errors)):
@@ -376,8 +376,8 @@ class WorkerFs:
 
     def inspect_archive_pdf(self, path: str, options: dict[str, Any], sink: ArtifactSink, *,
                             yara: bytes | None = None, clamav: dict[str, Any] | None = None) -> list[str]:
-        from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs
-        from analizator.detect.yara_scan import RULES_FILE
+        from analizator.plugins.standard.clamav_scan import TEMP_BYTES, read_dirs
+        from analizator.plugins.standard.yara_scan import RULES_FILE
 
         if not self._sandbox:
             raise ValueError("archive PDF inspection requires the filesystem worker sandbox")
@@ -482,8 +482,8 @@ class WorkerFs:
              read_lock: Any = None, file_resume: dict[str, Any] | None = None) -> list[str]:
         """clamav: {lib, db[, max_size]} (T-046): both directories become sandbox read paths, and the
         worker gets room for the signature set (memory) and for ClamAV's unpacked temp files."""
-        from analizator.detect.yara_scan import RULES_FILE
         from analizator.parallel_digests import FeedHandler
+        from analizator.plugins.standard.yara_scan import RULES_FILE
         from analizator.worker.tasks.scan_index import MAX_INDEX
 
         files = {RULES_FILE: yara_rules} if yara_rules is not None else {}
@@ -517,7 +517,7 @@ class WorkerFs:
 
         if clamav is None:
             return self._run(params, on_artifact=sink, files=files, on_progress=on_progress, wrap=wrap)
-        from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs
+        from analizator.plugins.standard.clamav_scan import TEMP_BYTES, read_dirs
 
         limits = replace(self._limits, memory_bytes=max(self._limits.memory_bytes, CLAMAV_MEMORY),
                          max_file_bytes=TEMP_BYTES)
@@ -749,10 +749,10 @@ class WorkerFs:
                       on_progress: ProgressSink, priority: tuple[str, bytes] | None, *, read_lock: Any = None,
                       preview: Callable[[Artifact], Artifact | None] | None = None,
                       file_cursor: list[Any] | None = None) -> list[str]:
-        from analizator.detect.clamav_scan import TEMP_BYTES, read_dirs
-        from analizator.detect.yara_scan import RULES_FILE, Coverage, validate_coverage
         from analizator.diagnostics import event
         from analizator.parallel_digests import FeedHandler, run_ordered
+        from analizator.plugins.standard.clamav_scan import TEMP_BYTES, read_dirs
+        from analizator.plugins.standard.yara_scan import RULES_FILE, Coverage, validate_coverage
         from analizator.scan_priority import FILE_ENGINES, SHARDABLE, key, stage, unpack
         from analizator.worker.tasks.scan_index import candidate
 

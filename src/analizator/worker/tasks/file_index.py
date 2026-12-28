@@ -2,7 +2,7 @@
 from typing import Any
 
 from analizator.contracts.types import FileEntry
-from analizator.detect.signatures import HEADER_LEN, identify
+from analizator.plugins.standard.signatures import HEADER_LEN, identify
 
 TEXT_LIMIT = 64 << 10
 TEXT_EXT = frozenset("txt md markdown log csv tsv json xml html htm ini cfg conf yaml yml rst".split())

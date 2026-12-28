@@ -9,9 +9,9 @@ import pytest
 from analizator import commands_fs
 from analizator.cli import main
 from analizator.contracts.types import FileEntry, Partition
-from analizator.detect import yara_scan as ys
 from analizator.detect.hashlist import CHUNK
 from analizator.fsbackend import InProcessFs
+from analizator.plugins.standard import yara_scan as ys
 
 yx = pytest.importorskip("yara_x")
 MARKER = b"dfir-synthetic-marker"
