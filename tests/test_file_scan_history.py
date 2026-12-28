@@ -5,6 +5,7 @@ import pytest
 
 from analizator.contracts.types import FileEntry
 from analizator.file_scan_history import Record, begin, file_history, finish, write
+from analizator.plugins.standard import signatures
 
 SOURCE = "1" * 64
 OTHER = "2" * 64
@@ -76,7 +77,7 @@ def test_paths_untrusted_metadata_and_route_validation():
         write(db, "run", [Record(e, "unknown", "yara", "skipped", "unallocated")])
         row, = file_history(db, source_id=SOURCE, path=path)
         assert row["inode"] == (1 << 64) - 1 and not row["allocated"] and row["path"] == path
-        for bad in (Record(e, "source contents"), Record(e, detector="not_selected", state="assigned"),
+        for bad in (Record(e, "source contents"), Record(e, "7z/raw-data"), Record(e, detector="not_selected", state="assigned"),
                     Record(e, state="assigned"), Record(e, detector="yara", state="checked", reason="raw bytes")):
             with pytest.raises(ValueError):
                 write(db, "run", [bad])
@@ -84,3 +85,15 @@ def test_paths_untrusted_metadata_and_route_validation():
             file_history(db, source_id=SOURCE, path=path, limit=1001)
         with pytest.raises(ValueError):
             file_history(db, source_id=SOURCE, path="/bad\0path")
+
+
+def test_history_accepts_every_canonical_signature_name():
+    db = sqlite3.connect(":memory:")
+    names = {signature.name for signature in signatures.SIGNATURES}
+    with db:
+        start(db, "run")
+        for inode, name in enumerate(sorted(names), 1):
+            entry = FileEntry(PATH, inode, "file", 400, True, 123)
+            write(db, "run", [Record(entry, name, "signatures", "checked")])
+        finish(db, "run", "complete")
+    assert {row["file_type"] for row in file_history(db, source_id=SOURCE, path=PATH)} == names

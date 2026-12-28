@@ -177,6 +177,7 @@ def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_p
         "/archive.jpg": minidump(["C:\\Windows\\lsass.exe"], []),
         "/log": decompress((Path(__file__).parent / "data" / "evtx" / "system.evtx.gz").read_bytes()),
         "/none.txt": b"N" * 8000,
+        "/renamed.bin": b"7z\xbc\xaf\x27\x1c" + bytes(58),
     }
     entries = [FileEntry(name, n, "file", len(body)) for n, (name, body) in enumerate(data.items(), 1)]
     part = Partition(0, 0, 15 << 30, "none", "")
@@ -242,6 +243,9 @@ def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_p
     untouched, = history("/none.txt")
     assert untouched["file_type"] == "unknown"
     assert {(route["detector"], route["state"]) for route in untouched["routes"]} == {("signatures", "checked")}
+    archive, = history("/renamed.bin")
+    assert archive["file_type"] == "7z"
+    assert {(route["detector"], route["state"]) for route in archive["routes"]} == {("signatures", "checked")}
     named, = history("/archive.jpg")
     assert named["file_type"] == "minidump"
     assert {route["detector"] for route in named["routes"]} == {"signatures", "minidump"}
