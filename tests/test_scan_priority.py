@@ -148,9 +148,12 @@ def test_hash_scan_finishes_unknown_files_before_revisiting_only_known(tmp_path,
         assert sum(a["kind"] == "ioc_hash_match" for a in recorded.artifacts()) == 1
 
 
-@pytest.mark.parametrize("interrupt_finalization", [False, True])
+@pytest.mark.parametrize("condition", ["normal", "interrupted", "missing", "malformed", "unreadable"])
 def test_review_checkpoint_separates_passes_and_rejects_changed_inputs(
-        tmp_path, monkeypatch, capsys, interrupt_finalization):
+        tmp_path, monkeypatch, capsys, condition):
+    from analizator.scan_live import CHANNEL
+
+    live = "hits-" + "0" * 32 + ":"
     source = tmp_path / "source.raw"
     source.write_bytes(b"synthetic volume")
     case = tmp_path / "case"
@@ -170,6 +173,8 @@ def test_review_checkpoint_separates_passes_and_rejects_changed_inputs(
 
         def read(self, path, offset, size):
             reads.append((path, offset, size))
+            if condition == "unreadable" and path == "/known.evtx":
+                raise OSError("fixture: unreadable")
             return bodies[path][offset:offset + size]
 
     def detect(_fs, selected, _errors):
@@ -183,8 +188,19 @@ def test_review_checkpoint_separates_passes_and_rejects_changed_inputs(
     monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [("windows.evtx", "evtx")])
     monkeypatch.setattr(windows_evtx, "scan_evtx", detect)
     args = ["scan", str(source), "--case", str(case), "--hashdb", str(db)]
+    if condition == "unreadable":
+        monkeypatch.setenv(CHANNEL, live)
     assert main([*args, "--gui-nsrl-review"]) == 0
-    key = scan_priority.review_key(capsys.readouterr().out.splitlines())
+    first = capsys.readouterr()
+    key = scan_priority.review_key(first.out.splitlines())
+    if condition == "unreadable":
+        assert key and events == ["/known.evtx", "/unknown.evtx"]
+        rows = [json.loads(line[len(live):]) for line in first.err.splitlines() if line.startswith(live)]
+        assert ["high", "file_digest_unreadable", "/known.evtx"] in [row[:3] for row in rows]
+        assert main([*args, "--gui-nsrl-resume", key]) == 0
+        assert "status=partial" in capsys.readouterr().out
+        assert len(reads) == 2
+        return
     assert key and events == ["/unknown.evtx"]
     with closing(CaseDB(str(case / "case.db"), readonly=True)) as partial:
         assert [art["source_path"] for art in partial.artifacts()] == ["/unknown.evtx"]
@@ -192,7 +208,28 @@ def test_review_checkpoint_separates_passes_and_rejects_changed_inputs(
     assert "checkpoint no longer matches" in capsys.readouterr().err
     assert events == ["/unknown.evtx"]
     assert len(reads) == 2  # one initial pass; the test detector itself doesn't read bytes
-    if interrupt_finalization:
+    if condition in ("missing", "malformed"):
+        monkeypatch.setenv(CHANNEL, live)
+        with closing(CaseDB(str(case / "case.db"))) as record, record._db:
+            if condition == "missing":
+                record._db.execute("DELETE FROM file_history_hashes WHERE sha256=?",
+                                   (hashlib.sha256(bodies["/known.evtx"]).hexdigest(),))
+            else:
+                record._db.execute("UPDATE file_history_hashes SET sha256=? WHERE sha256=?",
+                                   ("z" * 64, hashlib.sha256(bodies["/known.evtx"]).hexdigest()))
+        for _attempt in range(2):
+            assert main([*args, "--gui-nsrl-resume", key]) == 1
+            reply = capsys.readouterr()
+            live_rows = [json.loads(line[len(live):]) for line in reply.err.splitlines() if line.startswith(live)]
+            assert ["high", "file_digest_integrity", "/known.evtx"] in [row[:3] for row in live_rows]
+            assert "SHA-256 integrity error" in reply.err and "status=complete" not in reply.out
+        assert events == ["/unknown.evtx"] and len(reads) == 2
+        with closing(CaseDB(str(case / "case.db"), readonly=True)) as record:
+            alerts = [art for art in record.artifacts() if art["kind"] == "file_digest_integrity"]
+            assert len(alerts) == 1
+            assert alerts[0]["data"]["severity"] == "high"
+        return
+    if condition == "interrupted":
         def stop(*_a, **_kw):
             raise OSError("interrupted audit finalization")
 

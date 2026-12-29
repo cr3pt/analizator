@@ -25,6 +25,9 @@ def finding_key(module: str, kind: str, path: str, stamp: int | None, data: dict
     elif (module, kind) == ("windows.minidump", "minidump"):
         # A minidump parser emits one record for an allocated file in the scope.
         pass
+    elif module == "scan.integrity" and kind in ("file_digest_integrity", "file_digest_unreadable"):
+        if type(data.get("source_inode")) is not int or data.get("reason") not in ("missing", "invalid", "read"):
+            return None
     elif (module, kind) == ("windows.evtx", "evtx_event"):
         if (type(data.get("record_offset")) is not int or data["record_offset"] < 0
                 or type(data.get("source_inode")) is not int):

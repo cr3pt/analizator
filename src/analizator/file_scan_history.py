@@ -182,6 +182,22 @@ def cached_sha256(db: sqlite3.Connection, run_id: str, source_id: str, job_key: 
     return row[0] if row and type(row[0]) is str and _HASH.fullmatch(row[0]) else None
 
 
+def invalid_checked_digests(db: sqlite3.Connection, run_id: str, source_id: str, job_key: str,
+                            *, limit: int = 33) -> list[tuple[str, int, str]]:
+    """Inspect persisted metadata only; skips and read failures are not database inconsistencies."""
+    rows = db.execute("""SELECT f.path, f.inode, CASE WHEN h.identity IS NULL THEN 'missing' ELSE 'invalid' END
+        FROM file_history_routes route JOIN file_history_runs r USING(run_id)
+        JOIN file_history_files f USING(run_id, identity)
+        LEFT JOIN file_history_hashes h USING(run_id, identity)
+        WHERE route.run_id=? AND r.source_id=? AND r.job_key=? AND route.detector='hashes'
+          AND route.state='checked' AND (h.identity IS NULL OR typeof(h.sha256)!='text'
+              OR length(CAST(h.sha256 AS BLOB))!=64 OR instr(h.sha256, char(0))!=0
+              OR h.sha256 GLOB '*[^0-9a-f]*')
+        LIMIT ?""", (run_id, source_id, job_key, limit))
+    return [(path.decode("utf-8", "surrogatepass"), int.from_bytes(inode, "big"), reason)
+            for path, inode, reason in rows]
+
+
 @dataclass(frozen=True)
 class DigestCache:
     """Trusted, read-only view of the committed hashes from one exact scan checkpoint."""
