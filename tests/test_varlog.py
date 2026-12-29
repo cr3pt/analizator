@@ -81,6 +81,10 @@ class Fs:
             return bytes(out)
         return self.files[path][offset:offset + size]
 
+    def logical_data_ranges(self, entry):
+        assert entry.path == unix_logins.LASTLOG
+        return [(uid * 292, (uid + 1) * 292) for uid in sorted(LASTLOG_UIDS)]
+
     def entries(self, extra: dict[str, int] | None = None) -> list[FileEntry]:
         out = [FileEntry(p, i, "file", len(b), mtime_ns=MTIME) for i, (p, b) in enumerate(self.files.items())]
         return out + [FileEntry(p, 99, "file", n, mtime_ns=MTIME) for p, n in (extra or {}).items()]
@@ -120,7 +124,7 @@ def test_wtmp_btmp_utmp_lastlog() -> None:
              "/etc/passwd": b"root:x:0:0:root:/root:/bin/bash\njan:x:1000:1000::/home/jan:/bin/bash\n"})
     errors: list[str] = []
     arts = list(unix_logins.scan_logins(fs, fs.entries({unix_logins.LASTLOG: 2**32 * 292}), errors))  # type: ignore[arg-type]
-    assert not errors
+    assert errors == ["logins: /var/log/wtmp: incomplete record at decoded byte 1536 (100 bytes)"]
     wtmp = [a for a in arts if a.source_path == "/var/log/wtmp"]
     assert [a.data["event"] for a in wtmp] == ["boot", "login", "login", "dead"]
     root = wtmp[1]

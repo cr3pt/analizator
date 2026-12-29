@@ -370,8 +370,8 @@ class MainWindow(QMainWindow):
 
     def show_saved_scans(self) -> None:
         if self.case is not None:
-            self._read_saved_scans()
-            scan_history_view.show(self, self.saved_scans, self.saved_scans_verified, self.tz)
+            scans, verified = case_scans.read(self.case.dir, include_warning_details=True)
+            scan_history_view.show(self, scans, verified, self.tz)
 
     def _read_saved_scans(self) -> None:
         self.saved_scans, self.saved_scans_verified = case_scans.read(self.case.dir) if self.case else ((), True)
@@ -1881,11 +1881,17 @@ class MainWindow(QMainWindow):
         self._update_actions()
         title = bg.job.title
         disk_scan = bg.job.args[:1] == ("scan",)
+        from analizator.commands import EXIT_PARTIAL
         from analizator.scan_priority import review_key
 
         if code == 0 and "--gui-nsrl-review" in bg.job.args and review_key(bg.output) is not None:
             label = tr("First NSRL pass saved")
             self.scan_status.ended(f"{title}: {label}", same_case)
+            self.scan_progress.end(bg, "partial results", label)
+        elif bg.job.args[:1] == ("hashlist",) and code == EXIT_PARTIAL:
+            label = tr("Hash list saved with coverage warnings")
+            warnings = [line.removeprefix("warning: ") for line in displayed if line.startswith("warning: ")]
+            self.scan_status.ended(f"{title}: {label}", same_case, "\n".join(warnings))
             self.scan_progress.end(bg, "partial results", label)
         elif code == 0:
             m = re.search(r"artifacts=(\d+) errors=(\d+)", "\n".join(bg.output))

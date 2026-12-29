@@ -19,8 +19,8 @@ if TYPE_CHECKING:
 
 MODULE = "windows.mft"
 CHUNK = 1 << 20
-MAX_RECORDS = 8_000_000
-MAX_FINDINGS = 200_000
+MAX_PATH_RECORDS = 8_000_000
+FINDING_BUFFER = 4096
 ROOT = 5
 FIRST_USER = 24  # records 0-23 are metadata files or reserved
 NS = 1_000_000_000
@@ -28,16 +28,17 @@ Reader = Callable[[int, int], bytes]
 
 
 def iter_records(read: Reader, size: int, errors: list[str], start: int = 0,
-                 limit: int = MAX_RECORDS) -> Iterator[tuple[int, Record | None]]:
+                 limit: int | None = None) -> Iterator[tuple[int, Record | None]]:
     """(index, record) from `start`; None for an empty (never used) slot; bad records go to errors."""
     head = read(0, 64)
     rs = record_size(head)
     empty = bytes(rs)
-    total = min(size // rs, limit)
+    total = size // rs if limit is None else min(size // rs, limit)
     idx = start
     while idx < total:
         data = read(idx * rs, min(CHUNK, (total - idx) * rs))
         if len(data) < rs:
+            errors.append(f"$MFT: short read at record {idx}; records {idx}–{total - 1} could not be checked")
             break
         for k in range(len(data) // rs):
             raw = data[k * rs:(k + 1) * rs]
@@ -52,8 +53,10 @@ def iter_records(read: Reader, size: int, errors: list[str], start: int = 0,
                 errors.append(f"$MFT record {idx + k}: {exc}")
                 yield idx + k, None
         idx += len(data) // rs
-    if size // rs > limit:
-        errors.append(f"$MFT: only the first {limit} records read")
+    if limit is not None and size // rs > limit:
+        errors.append(f"$MFT: parent path index excludes records {limit}–{size // rs - 1}")
+    if size % rs:
+        errors.append(f"$MFT: {size % rs} trailing bytes do not form a complete record")
 
 
 @dataclass(slots=True)
@@ -196,8 +199,8 @@ def mft_paths(fs: FileSystem, errors: list[str]) -> Paths | None:
     except (OSError, LookupError, ValueError):
         return None
     rs = record_size(fs.read("/$MFT", 0, 64))
-    paths = Paths.sized(min(st.size // rs, MAX_RECORDS))
-    for _, rec in iter_records(lambda o, n: fs.read("/$MFT", o, n), st.size, []):
+    paths = Paths.sized(min(st.size // rs, MAX_PATH_RECORDS))
+    for _, rec in iter_records(lambda o, n: fs.read("/$MFT", o, n), st.size, errors, limit=MAX_PATH_RECORDS):
         if rec is not None:
             paths.add(rec)
     _remember(fs, paths)
@@ -216,30 +219,48 @@ def scan_mft(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) ->
     if st.kind != "file" or st.size < 1024:
         return
     rs = record_size(fs.read("/$MFT", 0, 64))
-    paths = Paths.sized(min(st.size // rs, MAX_RECORDS))
-    deleted: list[Record] = []
-    stomped: list[tuple[Record, list[str]]] = []
+    paths = Paths.sized(min(st.size // rs, MAX_PATH_RECORDS))
+
+    def read(o: int, n: int) -> bytes:
+        return fs.read("/$MFT", o, n)
+
+    def finding(idx: int, rec: Record | None) -> tuple[Record, list[str]] | None:
+        if rec is None or idx < FIRST_USER or rec.base:
+            return None
+        if not rec.in_use and rec.names:
+            return rec, []
+        if rec.in_use and (why := timestomp(rec)):
+            return rec, why
+        return None
+
+    # Usual case: one pass. If findings exceed this RAM buffer, rebuild them
+    # in a streaming second pass after the path index is available.
+    saved: list[tuple[Record, list[str]]] | None = []
     rec3 = None
-    for idx, rec in iter_records(lambda o, n: fs.read("/$MFT", o, n), st.size, errors):
-        if rec is None:
-            continue
-        paths.add(rec)
+    for idx, rec in iter_records(read, st.size, errors):
+        if rec is not None and idx < MAX_PATH_RECORDS:
+            paths.add(rec)
         if idx == 3:
             rec3 = rec
-        if idx < FIRST_USER or rec.base:
-            continue
-        if not rec.in_use and rec.names and len(deleted) < MAX_FINDINGS:
-            deleted.append(rec)
-        elif rec.in_use and len(stomped) < MAX_FINDINGS and (why := timestomp(rec)):
-            stomped.append((rec, why))
+        if saved is not None and (item := finding(idx, rec)) is not None:
+            if len(saved) == FINDING_BUFFER:
+                saved = None
+            else:
+                saved.append(item)
+    if st.size // rs > MAX_PATH_RECORDS:
+        errors.append(f"$MFT: parent path index excludes records {MAX_PATH_RECORDS}–{st.size // rs - 1}; "
+                      "record analysis was not restricted to the index")
     _remember(fs, paths)
-    yield _volume(fs, rec3, fs.read("/$MFT", 0, 4 * rs), errors)
-    for rec in deleted:
-        fn = rec.best_name()
-        parent = paths.parent_path(fn.parent) if fn else "/$OrphanFiles"
-        path = parent.rstrip("/") + "/" + (fn.name if fn else f"record-{rec.number}")
-        yield Artifact(MODULE, "mft_deleted", path, (rec.si or {}).get("c"), {"severity": "info", **_data(rec)})
-    for rec, why in stomped:
-        sev = "medium" if "si_created_before_fn_created" in why else "low"
-        yield Artifact(MODULE, "mft_timestomp", paths.path(rec.number), (rec.si or {}).get("b"),
-                       {"severity": sev, "reasons": why, **_data(rec)}, ("T1070.006",))
+    yield _volume(fs, rec3, read(0, 4 * rs), errors)
+    candidates = (iter(saved) if saved is not None else
+                  (item for i, rec in iter_records(read, st.size, errors) if (item := finding(i, rec)) is not None))
+    for rec, why in candidates:
+        if not rec.in_use:
+            fn = rec.best_name()
+            parent = paths.parent_path(fn.parent) if fn else "/$OrphanFiles"
+            path = parent.rstrip("/") + "/" + (fn.name if fn else f"record-{rec.number}")
+            yield Artifact(MODULE, "mft_deleted", path, (rec.si or {}).get("c"), {"severity": "info", **_data(rec)})
+        else:
+            sev = "medium" if "si_created_before_fn_created" in why else "low"
+            yield Artifact(MODULE, "mft_timestomp", paths.path(rec.number), (rec.si or {}).get("b"),
+                           {"severity": sev, "reasons": why, **_data(rec)}, ("T1070.006",))

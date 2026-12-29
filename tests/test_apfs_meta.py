@@ -133,3 +133,43 @@ def test_synthetic_image_live_and_snapshot_have_no_false_positives() -> None:
         errors: list[str] = []
         arts = list(scan_apfsmeta(fs, fs.walk(), errors))  # type: ignore[arg-type]
         assert not errors and not [a for a in arts if a.kind != "apfs_firmlink"]
+
+
+def test_firmlinks_past_the_former_one_mib_cap():
+    path = "/usr/share/firmlinks"
+    prefix = b"# comment\r\n" * ((1 << 20) // 11 + 1)
+    data = b"/Library\tLibrary\n" + prefix + "/Żółć\tŻółć".encode()
+
+    class Fs:
+        fs_type = "apfs"
+
+        def read(self, p, offset, size):
+            assert p == path and size <= 1 << 20
+            return data[offset:offset + min(size, 7 * 1024 + 1)]
+
+    errors = []
+    results = list(scan_apfsmeta(Fs(), [FileEntry(path, 1, "file", len(data))], errors))
+    assert [(a.data["path"], a.data["target"]) for a in results] == [
+        ("/Library", "Library"), ("/Żółć", "Żółć"),
+    ]
+    assert errors == []
+
+
+def test_firmlinks_warns_on_oversized_lines_and_short_reads(monkeypatch):
+    from analizator.plugins.standard import macos_apfsmeta
+
+    monkeypatch.setattr(macos_apfsmeta, "_MAX_LINE_BYTES", 32)
+    path = macos_apfsmeta.FIRMLINKS_FILE
+    data = b"x" * 100 + b"\n/a\ta\n/b\t"
+
+    class Fs:
+        fs_type = "apfs"
+
+        def read(self, _path, offset, size):
+            return data[offset:offset + min(size, 8)]
+
+    errors = []
+    results = list(scan_apfsmeta(Fs(), [FileEntry(path, 1, "file", len(data) + 10)], errors))
+    assert [a.data["path"] for a in results] == ["/a"]
+    assert [msg for msg in errors if "short read" in msg and path in msg]
+    assert [msg for msg in errors if "omitted 1 firmlink line" in msg and path in msg]

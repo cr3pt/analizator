@@ -26,6 +26,7 @@ class ScanRun:
     warnings: int | None
     timing: Timing | None = None
     source_id: str | None = None
+    warning_details: tuple[str, ...] | None = None
 
     def disk_source(self) -> list[Any] | None:
         if self.mode not in ("full", "preliminary") or self.partition is None:
@@ -75,7 +76,15 @@ def _count(value: object) -> int | None:
     return sum(value.values())
 
 
-def read(case: Path, *, latest_only: bool = False, ignore_supplements: bool = False) -> tuple[tuple[ScanRun, ...], bool]:
+def warning_texts(details: dict[str, Any]) -> tuple[str, ...] | None:
+    texts = details.get("warning_details")
+    if type(texts) is list and all(type(text) is str for text in texts):
+        return tuple(texts)
+    return None
+
+
+def read(case: Path, *, latest_only: bool = False, ignore_supplements: bool = False,
+         include_warning_details: bool = False) -> tuple[tuple[ScanRun, ...], bool]:
     """Newest saved runs. No evidence access, and no completion guessed from artifacts."""
     from analizator.commands_fs import SCAN_DETECTORS
 
@@ -104,7 +113,8 @@ def read(case: Path, *, latest_only: bool = False, ignore_supplements: bool = Fa
             finished.append(ScanRun(when, path, "memory", "partial" if errors else "complete",
                                     (), None, 0, None, None, _count(details.get("counts")), errors))
             return
-        if action not in ("scan_start", "scan_done"):
+        outcomes = ("scan_failed", "scan_cancelled") if include_warning_details and not latest_only else ()
+        if action not in ("scan_start", "scan_done", *outcomes):
             return
         ident = details.get("run_id")
         if type(ident) is not str or not 1 <= len(ident) <= 64:
@@ -123,7 +133,8 @@ def read(case: Path, *, latest_only: bool = False, ignore_supplements: bool = Fa
                 latest[loc] = key
             return
         scope = starts.pop(key, None)
-        if scope is None or (status := details.get("status")) not in ("complete", "partial"):
+        statuses = ("complete", "partial") if action == "scan_done" else ("failed", "cancelled")
+        if scope is None or (status := details.get("status")) not in statuses:
             return
         names = scope.get("detectors")
         detectors = (tuple(dict.fromkeys(n for n in names if type(n) is str and n in allowed))
@@ -134,12 +145,14 @@ def read(case: Path, *, latest_only: bool = False, ignore_supplements: bool = Fa
             scan_source = None
         mode = ("deep" if scope.get("deep_search") is True
                 else "preliminary" if scope.get("preliminary") is True else "full")
+        warning_details = warning_texts(details) if include_warning_details else None
         finished_keys.append(key)
         finished.append(ScanRun(when, path, mode,
                                 status, detectors, _integer(scope.get("partition")), _integer(scope.get("volume"), 0),
                                 snapshot if type(snapshot) is str and len(snapshot) <= 1024 else None,
                                 _integer(scope.get("shadow")), _count(details.get("artifacts")),
-                                _integer(details.get("errors")), decode_timing(details.get("timing")), scan_source))
+                                _integer(details.get("errors")), decode_timing(details.get("timing")), scan_source,
+                                warning_details))
 
     try:
         checked = verify(str(case / "audit.jsonl"), on_event=visit)

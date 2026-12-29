@@ -6,14 +6,13 @@ Lines are classic syslog ("Nov 14 22:13:20 host prog[pid]: msg", year
 suggested from the file mtime, no inferred offset) or RFC 3339 ("2023-11-14T22:13:20.123+01:00 host prog[pid]: msg").
 Recognised: sshd accepted/failed/invalid user, sudo commands, su, new users/groups.
 """
-import bz2
-import gzip
 import re
 import zlib
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from analizator.artifacts.unix_log_stream import lines
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.timeutil import parse_rfc3339_ns
 
@@ -22,8 +21,6 @@ if TYPE_CHECKING:
 
 MODULE = "linux.auth"
 MAC_MODULE = "macos.auth"
-MAX_FILE = 256 << 20
-MAX_EVENTS = 500_000
 AUTH_LOG = re.compile(r"^(?:/private)?/var/log/(?:auth\.log|secure|secure\.log|system\.log)(?:\.\d+)?"
                       r"(?:\.gz|\.bz2)?$")
 _MAC_LOG = re.compile(r"/(?:system|secure)\.log[^/]*$")
@@ -83,31 +80,12 @@ def classify(prog: str, msg: str) -> tuple[str, dict[str, str], tuple[str, ...],
     return None
 
 
-def _text(data: bytes, path: str) -> str:
-    if path.endswith(".gz"):
-        d = zlib.decompressobj(31)
-        data = d.decompress(data, MAX_FILE)
-    elif path.endswith(".bz2"):
-        data = bz2.BZ2Decompressor().decompress(data, MAX_FILE)
-    return data.decode("utf-8", "backslashreplace")
-
-
 def scan_authlog(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
-    left = MAX_EVENTS
     for e in entries:
         if e.kind != "file" or not e.allocated or not AUTH_LOG.match(e.path):
             continue
-        try:
-            if e.size > MAX_FILE:
-                raise OSError(f"{e.size} bytes exceeds {MAX_FILE}")
-            body = _text(fs.read(e.path, 0, e.size), e.path)
-        except (OSError, EOFError, zlib.error, gzip.BadGzipFile) as exc:
-            errors.append(f"{e.path}: {exc}")
-            continue
         ref = datetime.fromtimestamp((e.mtime_ns or 0) / 1e9, UTC)
-        for art in events(body.splitlines(), e.path, ref.year, ref.month):
-            yield art
-            left -= 1
-            if left <= 0:
-                errors.append(f"auth logs: limit of {MAX_EVENTS} events reached")
-                return
+        try:
+            yield from events(lines(fs, e, errors), e.path, ref.year, ref.month)
+        except (OSError, EOFError, ValueError, zlib.error) as exc:
+            errors.append(f"authlog: {e.path}: {exc}")

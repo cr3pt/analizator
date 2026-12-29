@@ -211,6 +211,51 @@ class TskFileSystem:
         n = min(size, max(0, total - offset))
         return self._read_stream(f, attr, offset, n)
 
+    def logical_data_ranges(self, entry: FileEntry) -> list[tuple[int, int]] | None:
+        """Verified non-hole logical byte ranges on ext; None requires a full logical read."""
+        if self.fs_type not in ("ext2", "ext3", "ext4") or not entry.allocated or entry.kind != "file":
+            return None
+        try:
+            file = self._open(entry.path)
+            meta = file.info.meta
+            if int(meta.addr) != entry.inode or int(meta.size) != entry.size:
+                return None
+            attrs = [a for a in file if a.info.type == self._tsk.TSK_FS_ATTR_TYPE_DEFAULT and not a.info.name]
+            if len(attrs) != 1 or int(attrs[0].info.size) != entry.size:
+                return None
+            attr = attrs[0]
+            if int(attr.info.flags) & int(self._tsk.TSK_FS_ATTR_NONRES) == 0:
+                return None
+            bs, total = int(self._fs.info.block_size), int(self._fs.info.block_count)
+            if bs <= 0 or total <= 0:
+                return None
+            covered = 0
+            ranges: list[tuple[int, int]] = []
+            for run in attr:
+                off, count, flags = int(run.offset), int(run.len), int(run.flags)
+                if off != covered or count <= 0:
+                    return None
+                if flags == 0:
+                    physical = int(run.addr)
+                    if physical < 0 or physical + count > total:
+                        return None
+                    start, end = off * bs, min(entry.size, (off + count) * bs)
+                    if ranges and ranges[-1][1] == start:
+                        ranges[-1] = ranges[-1][0], end
+                    elif start < end:
+                        ranges.append((start, end))
+                        if len(ranges) > 65_536:
+                            # Limit only this optional index. Read the logical stream instead.
+                            return None
+                elif flags != 0x2:  # explicit TSK_FS_ATTR_RUN_FLAG_SPARSE only
+                    return None
+                covered += count
+                if covered * bs >= entry.size:
+                    return ranges
+        except (AttributeError, OSError, TypeError, ValueError):
+            return None
+        return None
+
     def stream_chunks(self, path: str, size: int, chunk_size: int) -> Iterator[bytes]:
         """Resolve the path and its optional NTFS named stream once for sequential reading."""
         if chunk_size <= 0 or size < 0:

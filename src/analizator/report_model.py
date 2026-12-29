@@ -12,7 +12,7 @@ from analizator import __version__
 from analizator.audit import VerifyResult
 from analizator.detect.attack import summarize
 from analizator.report_conclusions import conclusion_blocks
-from analizator.report_parameters import scan_parameter_blocks
+from analizator.report_parameters import scan_parameter_blocks, scan_warning_blocks
 from analizator.timeutil import to_iso
 
 Block = tuple[Any, ...]
@@ -69,6 +69,7 @@ def blocks(*, case_name: str, examiner: str, generated_ns: int, evidence: list[d
             ("h2", "Recorded disk scan parameters"),
             ("p", "Not shown because the audit chain did not verify.", "bad"),
         ]),
+        *(scan_warning_blocks(audit, verify.entries, tz) if verify.ok else []),
         ("h2", "Evidence"),
         ("table", ["#", "Path", "Format", "Size", "MD5", "SHA-1", "SHA-256", "Added"],
          [[e["id"], e["path"], e["format"], e["size"], e["md5"], e["sha1"], e["sha256"],

@@ -22,7 +22,6 @@ PATH = "/$Extend/$UsnJrnl:$J"
 MAX_PATH = "/$Extend/$UsnJrnl:$Max"
 CHUNK = 4 << 20
 MAX_RECORD = 64 * 1024
-MAX_RECORDS = 2_000_000
 REASONS = ((0x1, "data_overwrite"), (0x2, "data_extend"), (0x4, "data_truncation"),
            (0x10, "named_data_overwrite"), (0x20, "named_data_extend"), (0x40, "named_data_truncation"),
            (0x100, "file_create"), (0x200, "file_delete"), (0x400, "ea_change"), (0x800, "security_change"),
@@ -105,12 +104,16 @@ def first_data(read: Reader, size: int, window: int = 64 * 1024) -> int:
     return lo * window
 
 
-def iter_usn(read: Reader, size: int, start: int = 0, limit: int = MAX_RECORDS) -> Iterator[UsnRecord]:
+def iter_usn(read: Reader, size: int, start: int = 0, limit: int | None = None,
+             *, errors: list[str] | None = None) -> Iterator[UsnRecord]:
     pos, count = start, 0
-    while pos < size and count < limit:
+    unsupported, first_unsupported = 0, None
+    while pos < size and (limit is None or count < limit):
         data = read(pos, min(CHUNK, size - pos))
         if not data:
-            return
+            if errors is not None:
+                errors.append(f"$UsnJrnl:$J short read: bytes {pos}–{size - 1} could not be checked")
+            break
         off = 0
         while off + 8 <= len(data):
             rec, n = parse_usn(data, off, pos)
@@ -124,15 +127,23 @@ def iter_usn(read: Reader, size: int, start: int = 0, limit: int = MAX_RECORDS) 
                 continue
             if off + n > len(data):
                 break
+            if rec is None and struct.unpack_from("<H", data, off + 4)[0] == 4:
+                first_unsupported = pos + off if first_unsupported is None else first_unsupported
+                unsupported += 1
             off += n
             if rec is not None:
                 yield rec
                 count += 1
-                if count >= limit:
+                if limit is not None and count >= limit:
                     return
-        if off == 0:  # a record longer than the rest of the stream
-            return
+        if off == 0:
+            if errors is not None and (len(data) < size - pos or data.strip(b"\0")):
+                errors.append(f"$UsnJrnl:$J incomplete record or read at byte {pos}; "
+                              f"bytes {pos}–{size - 1} could not be fully checked")
+            break
         pos += off
+    if errors is not None and unsupported:
+        errors.append(f"$UsnJrnl:$J: {unsupported} version 4 record(s) not decoded; first at byte {first_unsupported}")
 
 
 def file_number(ref: int) -> int:
@@ -165,10 +176,10 @@ def scan_usnjrnl(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]
     else:
         yield from _journal(fs, st.size, errors)
     paths = mft_paths(fs, errors)
-    n = 0
     read = lambda o, k: fs.read(PATH, o, k)  # noqa: E731
-    for r in iter_usn(read, st.size, first_data(read, st.size)):
-        n += 1
+    # Do not infer that the range before the first sampled nonzero window
+    # contains no evidence; images need not have the usual sparse layout.
+    for r in iter_usn(read, st.size, errors=errors):
         parent = paths.parent_path(r.parent_ref) if paths else "/$OrphanFiles"
         data = {"severity": "info", "usn": r.usn, "reasons": r.reasons(), "name": r.name, "version": r.version,
                 "file_record": file_number(r.file_ref), "file_sequence": (r.file_ref >> 48) & 0xFFFF,
@@ -176,5 +187,3 @@ def scan_usnjrnl(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]
                 "attributes": attr_flags(r.attributes),
                 "source_info": r.source_info, "offset": r.offset}
         yield Artifact(MODULE, "usn_record", parent.rstrip("/") + "/" + r.name, r.timestamp_ns, data)
-    if n >= MAX_RECORDS:
-        errors.append(f"$UsnJrnl: only the first {MAX_RECORDS} records reported")

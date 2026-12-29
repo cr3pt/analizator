@@ -501,6 +501,8 @@ PL: dict[str, str] = {
     "Saved media: {scope}": "Zapisany nośnik: {scope}",
     "Saved volume or snapshot unavailable. Select it before scanning.":
         "Zapisany wolumin lub migawka są niedostępne. Wybierz właściwy zakres przed skanowaniem.",
+    "Hash list saved with coverage warnings": "Lista hashy zapisana z ostrzeżeniami o pokryciu",
+    "This older result did not record individual scan warnings.": "Ten starszy wynik nie zawiera treści poszczególnych ostrzeżeń.",
     "Saved scans": "Zapisane skany",
     "Scan attempt time: {}": "Czas tej próby skanu: {}",
     "Stage times may overlap. Earlier attempts are not included.":

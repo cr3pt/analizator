@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 MODULE = "macos.system"
 MAX_FILE = 16 << 20
-MAX_EVENTS = 100_000
+PACKAGE_BATCH = 64  # per artifact, not a coverage limit
 _INSTALL = re.compile(r"^(/private)?/Library/Receipts/InstallHistory\.plist$")
 _LOGINWINDOW = re.compile(r"^(/Library|/Users/[^/]+/Library|/private/var/root/Library)/Preferences/"
                           r"com\.apple\.loginwindow\.plist$")
@@ -44,14 +44,22 @@ def _ns(v: Any) -> int | None:
 def install_events(path: str, root: Any) -> Iterator[Artifact]:
     if not isinstance(root, list):
         raise ValueError("InstallHistory root is not an array")
-    for d in root[:MAX_EVENTS]:
+    for idx, d in enumerate(root):
         if not isinstance(d, dict):
             continue
         pkgs = d.get("packageIdentifiers")
         data: dict[str, object] = {"severity": "info", "name": _s(d.get("displayName")), "version": _s(d.get("displayVersion"), 100),
                 "process": _s(d.get("processName"), 200), "content_type": _s(d.get("contentType"), 100),
-                "packages": [p[:300] for p in pkgs[:64] if isinstance(p, str)] if isinstance(pkgs, list) else []}
-        yield Artifact(MODULE, "install_event", path, _ns(d.get("date")), data)
+                "packages": [p[:300] for p in pkgs[:PACKAGE_BATCH] if isinstance(p, str)] if isinstance(pkgs, list) else []}
+        stamp = _ns(d.get("date"))
+        if isinstance(pkgs, list) and len(pkgs) > PACKAGE_BATCH:
+            data.update(packages_continued=True, install_index=idx)
+        yield Artifact(MODULE, "install_event", path, stamp, data)
+        if isinstance(pkgs, list):
+            for start in range(PACKAGE_BATCH, len(pkgs), PACKAGE_BATCH):
+                yield Artifact(MODULE, "install_packages_batch", path, stamp, {
+                    "severity": "info", "install_index": idx, "offset": start,
+                    "packages": [p[:300] for p in pkgs[start:start + PACKAGE_BATCH] if isinstance(p, str)]})
 
 
 def loginwindow(path: str, ts: int | None, root: Any) -> Iterator[Artifact]:
@@ -96,13 +104,15 @@ def scan_system(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] 
             if e.size > MAX_FILE:
                 raise OSError(f"plist larger than {MAX_FILE} bytes, skipped")
             raw = fs.read(e.path, 0, e.size)
+            if len(raw) != e.size:
+                raise OSError(f"incomplete plist read: {len(raw)} of {e.size} bytes")
         except OSError as exc:
             if errors is not None:
                 errors.append(f"{e.path}: {exc}")
             continue
         try:
-            arts = list(handler(e.path, ts, plistlib.loads(raw)))
+            yield from handler(e.path, ts, plistlib.loads(raw))
         except Exception as exc:  # noqa: BLE001 - hostile plist; any parser failure is a finding
+            if errors is not None:
+                errors.append(f"{e.path}: plist could not be fully analyzed: {str(exc)[:200]}")
             yield Artifact(MODULE, "plist_unparseable", e.path, ts, {"severity": "medium", "error": str(exc)[:200]})
-            continue
-        yield from arts

@@ -2,6 +2,8 @@
 import re
 from typing import Any
 
+from analizator.case_scans import warning_texts
+from analizator.cli_output import printable
 from analizator.timeutil import to_iso
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -67,3 +69,28 @@ def scan_parameter_blocks(audit: list[dict[str, Any]], verified_count: int, tz: 
                        "Enabled detectors", "Parser process", "YARA rules SHA-256", "ClamAV size limit (bytes)"],
              rows[:max(0, max_rows)], []),
             ("p", f"Scan configurations shown: {min(len(rows), max(0, max_rows))} of {len(rows)}.", "")]
+
+
+def scan_warning_blocks(audit: list[dict[str, Any]], verified_count: int, tz: str | None) -> list[tuple[Any, ...]]:
+    blocks = []
+    for event in audit[:verified_count]:
+        action = event.get("action")
+        if action not in ("scan_done", "scan_failed", "scan_cancelled", "hashlist_done"):
+            continue
+        details = _object(event.get("details"))
+        count = details.get("errors")
+        if type(count) is not int or count <= 0:
+            continue
+        ts = event.get("ts_ns")
+        when = to_iso(ts, tz) if type(ts) is int and 0 <= ts < 2**63 else _MISSING
+        target = event.get("target")
+        source = printable(target) if isinstance(target, str) else _MISSING
+        messages = warning_texts(details)
+        blocks.append(("p", f"{when} | {source}", ""))
+        if messages:
+            blocks.extend(("p", printable(message), "warn") for message in messages)
+        else:
+            blocks.append(("p", f"{count} warning(s); individual messages were not recorded.", "warn"))
+    title = ("h2", "Recorded scan and hash list warnings")
+    note = ("p", "These warnings describe gaps reported by the tool. No recorded warning does not prove complete coverage.", "")
+    return [title, note, *blocks]

@@ -3,7 +3,8 @@
 
 Finds <prefix>/var/db/diagnostics/<store>/*.tracev3 (format strings in <prefix>/var/db/uuidtext,
 clock in diagnostics/timesync) and <name>.logarchive/<store>/*.tracev3 (strings and timesync
-inside the archive). Volume is bounded: MAX_EVENTS per scan, files above the size limits skipped.
+inside the archive). Clock maps stream to a lookup index; tracev3 and format-string buffers
+retain explicit size guards because their parsers work on whole byte buffers.
 """
 import re
 import struct
@@ -17,12 +18,12 @@ from analizator.artifacts.macos_firehose import Arg
 from analizator.artifacts.macos_logresolve import Strings, resolve
 from analizator.artifacts.macos_tracev3 import MAX_FILE, iter_events
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.detect.hashlist import file_chunks
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "macos.unifiedlog"
-MAX_EVENTS = 500_000
 MAX_STRINGS_FILE = 192 << 20
 MAX_TEXT = 4000
 _DIAG = re.compile(r"^(?P<root>.*)/var/db/diagnostics/(?P<store>[^/]+)/[^/]+\.tracev3$")
@@ -39,15 +40,24 @@ def _roots(path: str) -> tuple[str, str, str] | None:
     return None
 
 
-def _reader(fs: FileSystem, root: str) -> Callable[[str], bytes | None]:
+def _reader(fs: FileSystem, root: str, errors: list[str] | None) -> Callable[[str], bytes | None]:
     def load(rel: str) -> bytes | None:
         path = f"{root}/{rel}"
         try:
             st = fs.stat(path)
-            if st.kind != "file" or st.size > MAX_STRINGS_FILE:
-                return None
-            return fs.read(path, 0, st.size)
-        except OSError:
+            if st.kind != "file":
+                raise OSError("format strings are not a regular file")
+            if st.size > MAX_STRINGS_FILE:
+                raise OSError(f"format strings exceed the {MAX_STRINGS_FILE} byte buffer limit")
+            raw = fs.read(path, 0, st.size)
+            if len(raw) != st.size:
+                raise OSError(f"short format-string read: {len(raw)} of {st.size} bytes")
+            return raw
+        except FileNotFoundError:
+            return None  # optional format files may legitimately be absent
+        except OSError as exc:
+            if errors is not None:
+                errors.append(f"{path}: {exc}")
             return None
     return load
 
@@ -61,7 +71,7 @@ def _arg(v: Arg) -> str | int | None:
 
 
 def scan_unifiedlog(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None,
-                    max_events: int = MAX_EVENTS) -> Iterator[Artifact]:
+                    max_events: int | None = None) -> Iterator[Artifact]:
     logs: list[FileEntry] = []
     clocks: dict[str, list[dict[str, macos_timesync.Boot]]] = {}
     for e in entries:
@@ -69,38 +79,46 @@ def scan_unifiedlog(fs: FileSystem, entries: Iterable[FileEntry], errors: list[s
             continue
         if e.path.endswith(".tracev3") and _roots(e.path):
             logs.append(e)
-        elif (m := _TIMESYNC.match(e.path)) and e.size <= macos_timesync.MAX_FILE:
+        elif m := _TIMESYNC.match(e.path):
+            warnings: list[str] = []
             try:
-                clocks.setdefault(m["root"], []).append(macos_timesync.parse(fs.read(e.path, 0, e.size), errors))
+                boots = macos_timesync.parse_chunks(file_chunks(fs, e), warnings)
+                clocks.setdefault(m["root"], []).append(boots)
             except OSError as exc:
-                if errors is not None:
-                    errors.append(f"{e.path}: {exc}")
+                warnings.append(str(exc))
+            if errors is not None:
+                errors.extend(f"{e.path}: {warning}" for warning in warnings)
+    boot_maps = {root: macos_timesync.merge(parts) for root, parts in clocks.items()}
     left = max_events
     strings: dict[str, Strings] = {}
     for e in sorted(logs, key=lambda x: x.path):
         store, text_root, clock_key = _roots(e.path)  # type: ignore[misc]
-        s = strings.setdefault(text_root, Strings(_reader(fs, text_root), max_files=64))
-        boots = macos_timesync.merge(clocks.get(clock_key, []))
+        s = strings.setdefault(text_root, Strings(_reader(fs, text_root, errors), max_files=64))
+        boots = boot_maps.get(clock_key, {})
         for art in _file(fs, e, store, s, boots, left, errors):
-            left -= 1
+            if left is not None:
+                left -= 1
             yield art
-        if left <= 0:
+        if left is not None and left <= 0:
             if errors is not None:
                 errors.append(f"unified logs: limit of {max_events} events reached at {e.path}")
             return
 
 
 def _file(fs: FileSystem, e: FileEntry, store: str, s: Strings, boots: dict[str, macos_timesync.Boot],
-          left: int, errors: list[str] | None) -> Iterator[Artifact]:
+          left: int | None, errors: list[str] | None) -> Iterator[Artifact]:
     stats: Counter[str] = Counter()
     try:
         if e.size > MAX_FILE:
             raise OSError(f"tracev3 larger than {MAX_FILE} bytes, skipped")
         data = fs.read(e.path, 0, e.size)
+        if len(data) != e.size:
+            raise OSError(f"short tracev3 read: {len(data)} of {e.size} bytes")
         for ev in iter_events(data, boots, stats):
-            if left <= 0:
-                return
-            left -= 1
+            if left is not None:
+                if left <= 0:
+                    break
+                left -= 1
             r = resolve(ev, s)
             d: dict[str, object] = {
                 "severity": "info", "store": store, "level": ev.level, "record": ev.record, "pid": ev.pid,
