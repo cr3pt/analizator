@@ -17,8 +17,6 @@ if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "linux.journal"
-MAX_FILE = 512 << 20
-MAX_EVENTS = 500_000
 MAX_VALUE = 2000
 JOURNAL = re.compile(r"^/(?:var|run)/log/journal/[^/]+/[^/]+\.journal~?$")
 _KEEP = {"MESSAGE": "message", "SYSLOG_IDENTIFIER": "identifier", "_COMM": "comm", "_EXE": "exe",
@@ -33,11 +31,17 @@ def _text(v: bytes) -> str:
 def to_artifact(path: str, e: Entry) -> Artifact:
     data: dict[str, object] = {"severity": "info", "seqnum": e.seqnum, "boot_id": e.boot_id,
                                "monotonic_us": e.monotonic_us}
+    clipped = []
     for k, name in _KEEP.items():
         if k in e.fields:
             data[name] = _text(e.fields[k])
+            if len(e.fields[k]) > MAX_VALUE:
+                clipped.append(name)
+    if clipped:
+        data["truncated_fields"] = clipped
     ts = e.realtime_us * 1000 if 0 < e.realtime_us < 1 << 62 else None
-    prog, msg = str(data.get("identifier") or data.get("comm") or ""), str(data.get("message") or "")
+    prog = (e.fields.get("SYSLOG_IDENTIFIER") or e.fields.get("_COMM") or b"").decode("utf-8", "backslashreplace")
+    msg = e.fields.get("MESSAGE", b"").decode("utf-8", "backslashreplace")
     hit = classify(prog, msg)
     if hit is None:
         return Artifact(MODULE, "journal_entry", path, ts, data)
@@ -49,12 +53,7 @@ def to_artifact(path: str, e: Entry) -> Artifact:
 def _journal_entries(fs: FileSystem, entry: FileEntry, errors: list[str], *,
                      discovered: bool = False) -> Iterator[Artifact]:
     try:
-        if entry.size > MAX_FILE:
-            raise OSError(f"{entry.size} bytes exceeds {MAX_FILE}")
-        data = fs.read(entry.path, 0, entry.size)
-        if len(data) != entry.size:
-            raise JournalError("short journal read")
-        journal = Journal(data)
+        journal = Journal(lambda off, n: fs.read(entry.path, off, n), entry.size)
         if discovered and (journal.h.state not in (0, 1, 2) or journal.h.header_size % 8):
             raise JournalError("invalid systemd journal header layout")
         for record in journal.entries():
@@ -71,16 +70,10 @@ def _journal_entries(fs: FileSystem, entry: FileEntry, errors: list[str], *,
 
 
 def scan_journal(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
-    left = MAX_EVENTS
     for entry in entries:
         if entry.kind != "file" or not entry.allocated or not JOURNAL.match(entry.path):
             continue
-        for artifact in _journal_entries(fs, entry, errors):
-            yield artifact
-            left -= 1
-            if left <= 0:
-                errors.append(f"journal: limit of {MAX_EVENTS} entries reached")
-                return
+        yield from _journal_entries(fs, entry, errors)
 
 
 def scan_relocated_journal(fs: FileSystem, entry: FileEntry, errors: list[str], *,
@@ -89,8 +82,4 @@ def scan_relocated_journal(fs: FileSystem, entry: FileEntry, errors: list[str], 
     if (entry.kind != "file" or not entry.allocated or entry.size < 208
             or (not include_standard and JOURNAL.match(entry.path))):
         return
-    for i, artifact in enumerate(_journal_entries(fs, entry, errors, discovered=True)):
-        if i >= MAX_EVENTS:
-            errors.append(f"{entry.path}: journal entry limit of {MAX_EVENTS} reached")
-            return
-        yield artifact
+    yield from _journal_entries(fs, entry, errors, discovered=True)

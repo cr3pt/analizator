@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "server.ssh"
-MAX_EVENTS = 25_000
 _MAX_MESSAGE = 8192
 _DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 _TIME = r"[0-9]{2}:[0-9]{2}:[0-9]{2}"
@@ -150,13 +149,11 @@ def scan(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Ite
     for e in entries:
         if not (e.allocated and e.kind == "file" and e.size > 0 and (layout := _layout(e.path))):
             continue
-        count = 0
         for number, line in iter_lines(fs, e, errors):
+            if len(line) > _MAX_MESSAGE:
+                errors.append(f"{e.path}:{number}: SSH record exceeds {_MAX_MESSAGE} decoded characters")
+                continue
             artifact = _event(e.path, layout, number, line)
             if artifact is None:
                 continue
-            if count >= MAX_EVENTS:
-                errors.append(f"{MODULE}: {e.path[:400]}: limit {MAX_EVENTS} zapisanych zdarzeń")
-                break
-            count += 1
             yield artifact

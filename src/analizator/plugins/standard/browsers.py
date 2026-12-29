@@ -14,6 +14,7 @@ import sqlite3
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
+from itertools import batched, groupby
 from typing import Any
 
 from analizator.artifacts.sqlite_mem import (
@@ -31,8 +32,6 @@ from analizator.timeutil import from_cocoa, from_filetime, from_unix_us, from_we
 
 MODULE = "browser"
 DEEP_MODULE = "browser.deep_search"
-MAX_ROWS = 500_000
-MAX_PLIST = 32 << 20
 _USER = r"(?P<user>/Users/[^/]+|/home/[^/]+|/root)"
 SAFARI_DB = re.compile(_USER + r"/Library/(?:Containers/com\.apple\.Safari/Data/Library/)?Safari/History\.db$")
 SAFARI_DL = re.compile(_USER + r"/Library/(?:Containers/com\.apple\.Safari/Data/Library/)?Safari/Downloads\.plist$")
@@ -68,24 +67,12 @@ def _visit(path: str, user: str, browser: str, profile: str | None, ts: int | No
         "url": text(url, 4096), "title": text(title, 1000), **extra})
 
 
-def _newest(values: str, source: str, stamp: str, tie: str) -> str:
-    """Rank valid numeric source timestamps before unknown or nonnumeric values."""
+def _ordered(values: str, source: str, stamp: str, tie: str) -> str:
+    """Keep source rows in ascending timestamp order with unknown values first."""
     # These are fixed expressions chosen here, never SQL assembled from DB values.
     when = f"CASE WHEN typeof({stamp}) IN ('integer', 'real') AND {stamp} > 0 AND {stamp} < {_DATE_MAX} THEN {stamp} END"
     return (f"SELECT {values}, {when} AS browser_stamp, {tie} AS browser_tie {source} "
-            f"ORDER BY browser_stamp DESC, browser_tie DESC LIMIT {MAX_ROWS}")
-
-
-def _recent(con: sqlite3.Connection, query: str, source: str, path: str, label: str,
-            errors: list[str]) -> Iterator[sqlite3.Row]:
-    # Emit the retained window in ascending time order, without holding result
-    # rows in Python. Probe for one extra joined row only when the cap was hit.
-    count = 0
-    for row in con.execute(f"SELECT * FROM ({query}) ORDER BY browser_stamp ASC, browser_tie ASC"):
-        count += 1
-        yield row
-    if count == MAX_ROWS and con.execute(f"SELECT 1 {source} LIMIT 1 OFFSET {MAX_ROWS}").fetchone() is not None:
-        errors.append(f"{path}: {label} exceeds {MAX_ROWS} records; only the newest records were read")
+            f"ORDER BY browser_stamp ASC, browser_tie ASC")
 
 
 def safari(con: sqlite3.Connection, path: str, user: str, errors: list[str]) -> Iterator[Artifact]:
@@ -96,8 +83,8 @@ def safari(con: sqlite3.Connection, path: str, user: str, errors: list[str]) -> 
     count = "i.visit_count" if "visit_count" in columns(con, "history_items") else "NULL"
     tie = "v.id" if "id" in visits else "v.history_item"
     source = "FROM history_visits v JOIN history_items i ON i.id = v.history_item"
-    query = _newest(f"v.visit_time, {title}, i.url, {count}", source, "v.visit_time", tie)
-    for r in _recent(con, query, source, path, "Safari visits", errors):
+    query = _ordered(f"v.visit_time, {title}, i.url, {count}", source, "v.visit_time", tie)
+    for r in con.execute(query):
         yield _visit(path, user, "safari", None, _ts(from_cocoa, r[0]), r[2], r[1], {"visit_count": r[3]})
 
 
@@ -112,8 +99,8 @@ def chromium(con: sqlite3.Connection, path: str, user: str, browser: str, profil
         tie = "v.id" if "id" in visits else "v.url"
         source = "FROM visits v JOIN urls u ON u.id = v.url"
         values = f"v.visit_time, u.url, {title}, {transition}, {count}"
-        query = _newest(values, source, "v.visit_time", tie)
-        for r in _recent(con, query, source, path, "Chromium visits", errors):
+        query = _ordered(values, source, "v.visit_time", tie)
+        for r in con.execute(query):
             yield _visit(path, user, browser, profile, _ts(from_webkit_us, r[0]), r[1], r[2],
                          {"transition": (r[3] & 0xFF) if isinstance(r[3], int) else None, "visit_count": r[4]})
     cols = columns(con, "downloads")
@@ -121,41 +108,35 @@ def chromium(con: sqlite3.Connection, path: str, user: str, browser: str, profil
         source = "FROM downloads"
         opt = [c for c in ("end_time", "received_bytes", "total_bytes", "state", "danger_type", "referrer",
                            "tab_url", "mime_type") if c in cols]
-        selected = _newest("id", source, "start_time", "id")
-        chains = _chains(con, selected, path, errors)
         values = ", ".join(["id", "target_path", "start_time", *opt])
-        query = _newest(values, source, "start_time", "id")
-        for r in _recent(con, query, source, path, "Chromium downloads", errors):
-            d = dict(zip(opt, r[3:3 + len(opt)], strict=True))
-            yield Artifact(MODULE, "browser_download", path, _ts(from_webkit_us, r[2]), {
-                "severity": "info", "browser": browser, "user": user.rsplit("/", 1)[-1], "profile": profile,
-                "target_path": text(r[1], 4096), "urls": chains.get(r[0], []),
-                "end_ns": _ts(from_webkit_us, d.pop("end_time", None)),
-                **{k: (text(v, 4096) if isinstance(v, str | bytes) else v) for k, v in d.items()}})
+        query = _ordered(values, source, "start_time", "id")
+        chain_start = 5 + len(opt)
+        if {"id", "chain_index", "url"} <= columns(con, "downloads_url_chains"):
+            query = (f"SELECT d.*, c.id, c.url FROM ({query}) d LEFT JOIN downloads_url_chains c ON c.id = d.id "
+                     f"ORDER BY d.browser_stamp, d.browser_tie, c.chain_index, c.url COLLATE BINARY")
+        for download_id, rows in groupby(con.execute(query), key=lambda row: row[0]):
+            r = next(rows)
+            opt_values = dict(zip(opt, r[3:3 + len(opt)], strict=True))
+            # The first row was consumed with next(); continue this same iterator.
+            pages = batched(_redirect_urls(r, rows, chain_start), 20, strict=False)  # noqa: B031
+            ts = _ts(from_webkit_us, r[2])
+            details = {"severity": "info", "browser": browser, "user": user.rsplit("/", 1)[-1],
+                       "profile": profile, "target_path": text(r[1], 4096), "download_id": download_id}
+            yield Artifact(MODULE, "browser_download", path, ts, {
+                **details, "urls": list(next(pages, ())),
+                "end_ns": _ts(from_webkit_us, opt_values.pop("end_time", None)),
+                **{k: (text(v, 4096) if isinstance(v, str | bytes) else v) for k, v in opt_values.items()}})
+            for i, page in enumerate(pages, 1):
+                yield Artifact(MODULE, "browser_download_redirects", path, ts, {
+                    **details, "urls": list(page), "redirect_offset": i * 20})
 
 
-def _chains(con: sqlite3.Connection, selected: str, path: str, errors: list[str]) -> dict[int, list[str]]:
-    if not {"id", "chain_index", "url"} <= columns(con, "downloads_url_chains"):
-        return {}
-    out: dict[int, list[str]] = {}
-    per_download_limited = False
-    # Old, unselected downloads must not consume the redirect budget for
-    # retained downloads. Keep chains in their source order within a download.
-    query = (f"SELECT c.id, c.url FROM ({selected}) d JOIN downloads_url_chains c ON c.id = d.id "
-             f"ORDER BY d.browser_stamp DESC, d.browser_tie DESC, c.chain_index, c.url COLLATE BINARY "
-             f"LIMIT {MAX_ROWS + 1}")
-    for i, r in enumerate(con.execute(query)):
-        if i >= MAX_ROWS:
-            errors.append(f"{path}: Chromium download redirect rows exceed {MAX_ROWS}; redirect coverage is partial")
-            break
-        chain = out.setdefault(r[0], [])
-        if len(chain) < 20:
-            chain.append(text(r[1], 4096) or "")
-        else:
-            per_download_limited = True
-    if per_download_limited:
-        errors.append(f"{path}: Chromium download redirect chain exceeds 20 rows; redirect coverage is partial")
-    return out
+def _redirect_urls(first: sqlite3.Row, others: Iterator[sqlite3.Row], index: int) -> Iterator[str]:
+    if len(first) <= index or first[index] is None:
+        return
+    yield text(first[index + 1], 4096) or ""
+    for row in others:
+        yield text(row[index + 1], 4096) or ""
 
 
 def firefox(con: sqlite3.Connection, path: str, user: str, profile: str, errors: list[str]) -> Iterator[Artifact]:
@@ -169,8 +150,8 @@ def firefox(con: sqlite3.Connection, path: str, user: str, profile: str, errors:
     tie = "v.id" if "id" in visits else "v.place_id"
     source = "FROM moz_historyvisits v JOIN moz_places p ON p.id = v.place_id"
     values = f"v.visit_date, p.url, {title}, {transition}, {count}"
-    query = _newest(values, source, "v.visit_date", tie)
-    for r in _recent(con, query, source, path, "Firefox visits", errors):
+    query = _ordered(values, source, "v.visit_date", tie)
+    for r in con.execute(query):
         yield _visit(path, user, "firefox", profile, _ts(from_unix_us, r[0]), r[1], r[2],
                      {"transition": r[3], "visit_count": r[4]})
 
@@ -181,9 +162,7 @@ def safari_downloads(data: bytes, path: str, user: str,
     items = root.get("DownloadHistory") if isinstance(root, dict) else None
     if not isinstance(items, list):
         raise ArtifactDbError("unknown Safari download history plist")
-    if errors is not None and len(items) > MAX_ROWS:
-        errors.append(f"{path}: Safari plist download history exceeds {MAX_ROWS}; results are partial")
-    for it in items[:MAX_ROWS]:
+    for it in items:
         if not isinstance(it, dict):
             continue
         added = it.get("DownloadEntryDateAddedKey")
@@ -265,8 +244,6 @@ def scan_browsers(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
 
         try:
             if m is not None:
-                if e.size > MAX_PLIST:
-                    raise ArtifactDbError(f"{e.size} bytes exceeds {MAX_PLIST}")
                 yield from safari_downloads(read_all(fs, e.path, e.size), e.path, m["user"], errors)
                 recognized = True
                 records = iter(())
@@ -362,9 +339,7 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool =
         items = root.get("WebHistoryDates") if isinstance(root, dict) else None
         if not isinstance(items, list):
             raise ArtifactDbError("unknown history plist")
-        if len(items) > MAX_ROWS:
-            errors.append(f"{path}: Safari plist visit history exceeds {MAX_ROWS}; results are partial")
-        for item in items[:MAX_ROWS]:
+        for item in items:
             if isinstance(item, dict) and item.get(""):
                 try:
                     date = float(item.get("lastVisitedDate", 0))
@@ -379,8 +354,13 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool =
     if data[18:20] == b"\x02\x02" and data.startswith(SQLITE_MAGIC):
         try:
             wal = fs.stat(path + "-wal")
-        except (OSError, AttributeError):
+        except FileNotFoundError:
             wal = None
+        except (OSError, AttributeError) as exc:
+            errors.append(f"{path}: main database only (WAL stat failed: {exc})")
+            wal = None
+        if wal and (wal.kind != "file" or not wal.allocated):
+            errors.append(f"{path}: main database only (WAL sidecar is not an allocated file)")
         if wal and wal.kind == "file" and wal.allocated and wal.size:
             try:
                 raw = read_all(fs, wal.path, wal.size, 64 << 20)
@@ -441,17 +421,20 @@ def webcache(fs: FileSystem, entry: FileEntry, user: str, errors: list[str]) -> 
     def records(key: str) -> Iterator[dict[str, Any]]:
         table = tables[key]
         names = [(col.name or "").casefold() for col in table.columns]
-        for count, values in enumerate(rows(pages, table, MAX_ROWS + 1)):
-            if count == MAX_ROWS:
-                errors.append(f"{entry.path}: WebCache table {key} exceeds {MAX_ROWS}; results are partial")
-                break
-            yield dict(zip(names, values, strict=True))
+        warnings: set[str] = set()
+        try:
+            for values in rows(pages, table, None, warnings=warnings):
+                yield dict(zip(names, values, strict=True))
+        finally:
+            errors.extend(f"{entry.path}: WebCache table {key}: {warning}; results are partial"
+                          for warning in sorted(warnings))
 
     for container in records("containers"):
         if str(container.get("name", "")).rstrip("\0").casefold() != "history":
             continue
         key = f"container_{container.get('containerid')}"
         if key not in tables:
+            errors.append(f"{entry.path}: missing WebCache history table {key}; results are partial")
             continue
         try:
             for item in records(key):

@@ -10,8 +10,6 @@ from analizator.plugins.standard.log_lines import iter_lines
 from analizator.timeutil import parse_rfc3339_ns
 
 MODULE = "server.exchange"
-_MAX_FIELDS = 192
-_MAX_RECIPIENTS = 32
 _NAME = r"[^/]+"
 _INSTALL = r"(?:^|/)exchange server/v1[45]"
 _ROTATION = r"(?:\.\d{1,4})?(?:\.(?:gz|bz2))?\Z"
@@ -118,10 +116,8 @@ def _tracking(row: dict[str, str]) -> dict[str, object] | None:
             data[key.replace("-", "_")] = ip
     if (sender := _mailbox(row.get("sender-address", ""))) is not None:
         data["sender"] = sender
-    recipients = row.get("recipient-address", "").split(";", _MAX_RECIPIENTS)
-    if len(recipients) > _MAX_RECIPIENTS:
-        data["recipients_truncated"] = True
-    listed = [mailbox for value in recipients[:_MAX_RECIPIENTS]
+    recipients = row.get("recipient-address", "").split(";")
+    listed = [mailbox for value in recipients
               if (mailbox := _mailbox(value)) is not None]
     if listed:
         data["recipients"] = listed
@@ -202,7 +198,7 @@ def _scan_file(
         if header or (kind == "exchange_http_proxy" and fields is None
                       and any(value.strip().casefold() == "datetime" for value in values)):
             declared = [value.strip().casefold() for value in values]
-            if (len(declared) <= _MAX_FIELDS and len(set(declared)) == len(declared)
+            if (len(set(declared)) == len(declared)
                     and all(declared) and _FIELDS[kind].issubset(declared)):
                 fields = declared
                 recognized = True

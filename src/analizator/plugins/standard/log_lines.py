@@ -10,10 +10,7 @@ from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import FileEntry
 
 READ_CHUNK = 1 << 20
-MAX_INPUT = 256 << 20
-MAX_OUTPUT = 512 << 20
 MAX_LINE = 64 << 10
-MAX_LINES = 500_000
 
 
 class _EvidenceFile(io.RawIOBase):
@@ -81,43 +78,25 @@ class _WithPrefix(io.RawIOBase):
 
 
 def _physical_lines(stream: IO[bytes], path: str, errors: list[str]) -> Iterator[tuple[int, str]]:
-    consumed = long_lines = 0
-    for number in range(1, MAX_LINES + 1):
-        block = stream.readline(MAX_LINE + 1)
-        if not block:
-            break
-        consumed += len(block)
-        if consumed > MAX_OUTPUT:
-            errors.append(f"{path}: server log decompressed-byte limit reached")
-            break
+    number = 0
+    while block := stream.readline(MAX_LINE + 1):
+        number += 1
         if number == 1 and block.startswith((b"\xff\xfe", b"\xfe\xff", b"\0\0\xfe\xff")):
-            errors.append(f"{path}: UTF-16/32 server logs are not supported")
-            break
+            errors.append(f"{path}: UTF-16/32 server logs are not supported; no lines analyzed")
+            return
         if len(block) > MAX_LINE:
-            long_lines += 1
+            errors.append(f"{path}:{number}: skipped oversized server log line (over {MAX_LINE} bytes)")
             while block and not block.endswith(b"\n"):
                 block = stream.readline(MAX_LINE + 1)
-                consumed += len(block)
-                if consumed > MAX_OUTPUT:
-                    errors.append(f"{path}: server log decompressed-byte limit reached")
-                    return
             continue
         yield number, block.rstrip(b"\r\n").decode("utf-8-sig" if number == 1 else "utf-8", errors="replace")
-    else:
-        if stream.read(1):
-            errors.append(f"{path}: server log line-count limit reached")
-    if long_lines:
-        errors.append(f"{path}: skipped {long_lines} oversized server log lines")
 
 
 def iter_lines(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[tuple[int, str]]:
     """One file at a time: raw UTF-8/ASCII, gzip or bzip2. No host paths or temporary files."""
     if entry.kind != "file" or not entry.allocated or entry.size <= 0:
         return
-    path = entry.path[:400]
-    if entry.size > MAX_INPUT:
-        errors.append(f"{path}: server log input-byte limit exceeded")
-        return
+    path = entry.path
     try:
         # The suffix is a path hint only. Use the actual prefix for gzip/bzip2,
         # then replay those bytes through the same stream (one evidence open).

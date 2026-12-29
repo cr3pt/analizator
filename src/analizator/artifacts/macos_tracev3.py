@@ -17,7 +17,8 @@ from analizator.artifacts.lz4block import LZ4Error, decompress_stream
 from analizator.artifacts.macos_firehose import Arg, FormatRef, parse_chunk
 from analizator.artifacts.macos_timesync import Boot
 
-MAX_FILE = 256 << 20
+MAX_CHUNK_BYTES = 64 << 20
+READ_BLOCK = 1 << 20
 TAG_HEADER, TAG_FIREHOSE, TAG_CATALOG, TAG_CHUNKSET = 0x1000, 0x6001, 0x600B, 0x600D
 NS = 1_000_000_000
 
@@ -85,6 +86,33 @@ def chunks(data: bytes, pos: int = 0) -> Iterator[tuple[int, bytes]]:
         pos += 16 + size + (-size % 8)
 
 
+def read_chunks(read: Callable[[int, int], bytes], size: int, warnings: list[str]) -> Iterator[tuple[int, bytes]]:
+    """Read each top-level chunk independently, without a whole-file buffer."""
+    pos = 0
+    while pos < size:
+        head = read(pos, min(16, size - pos))
+        if len(head) != 16:
+            raise OSError(f"incomplete tracev3 chunk header at byte {pos}")
+        tag, _, length = struct.unpack("<IIQ", head)
+        end = pos + 16 + length
+        if end > size:
+            raise OSError(f"incomplete tracev3 chunk {tag:#x} at byte {pos}: declared end {end}, file size {size}")
+        if tag in (TAG_HEADER, TAG_CATALOG, TAG_CHUNKSET):
+            if length > MAX_CHUNK_BYTES:
+                warnings.append(f"tracev3 chunk {tag:#x} at bytes {pos}–{end - 1} exceeds the chunk buffer; not decoded")
+                # Do not keep a catalog from before a missed catalog.
+                yield tag, b""
+            else:
+                pieces = []
+                for off in range(pos + 16, end, READ_BLOCK):
+                    count = min(READ_BLOCK, end - off)
+                    part = read(off, count)
+                    if len(part) != count:
+                        raise OSError(f"short tracev3 read at byte {off}: {len(part)} of {count}")
+                    pieces.append(part)
+                yield tag, b"".join(pieces)
+        pos = end + (-length % 8)
+
 def parse_header(payload: bytes) -> Header:
     numer, denom, start_ct, wall, _u1, _u2, tz, _dst, _flags = struct.unpack_from("<IIQiIIiII", payload, 0)
     f: dict[str, object] = {}
@@ -133,8 +161,12 @@ def parse_catalog(p: bytes) -> dict[tuple[int, int], Proc]:
 def iter_events(data: bytes, boots: dict[str, Boot] | None = None,
                 stats: Counter[str] | None = None) -> Iterator[Event]:
     """Every firehose tracepoint of one tracev3 file, in file order."""
+    yield from iter_chunk_events(chunks(data), boots, stats)
+
+
+def iter_chunk_events(it: Iterator[tuple[int, bytes]], boots: dict[str, Boot] | None = None,
+                      stats: Counter[str] | None = None) -> Iterator[Event]:
     stats = stats if stats is not None else Counter()
-    it = chunks(data)
     first = next(it, None)
     if first is None or first[0] != TAG_HEADER:
         raise ValueError("not a tracev3 file (no header chunk)")
@@ -145,12 +177,15 @@ def iter_events(data: bytes, boots: dict[str, Boot] | None = None,
     for tag, payload in it:
         stats[f"chunk_{tag:#x}"] += 1
         if tag == TAG_CATALOG:
+            if not payload:
+                procs = {}
+                continue
             try:
                 procs = parse_catalog(payload)
             except (struct.error, IndexError):
                 procs = {}
                 stats["bad_catalog"] += 1
-        elif tag == TAG_CHUNKSET:
+        elif tag == TAG_CHUNKSET and payload:
             try:
                 inner = decompress_stream(payload)
             except LZ4Error as exc:

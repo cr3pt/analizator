@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "server.redis"
-MAX_EVENTS_PER_FILE = 200_000
 _PATH = re.compile(
     r"(?:(?:/private)?/var/log/redis/(?:redis(?:-server|-sentinel)?|sentinel)"
     r"|(?:/opt/homebrew|/usr/local)?/var/log/redis)\.log"
@@ -82,9 +81,6 @@ def scan(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Ite
             nonblank = nonblank or bool(line.strip())
             if (data := _event(line)) is None:
                 continue
-            if count >= MAX_EVENTS_PER_FILE:
-                errors.append(f"{entry.path[:400]}: Redis log event limit reached")
-                break
             count += 1
             yield Artifact(MODULE, "redis_event", entry.path, None, {**data, "line": line_no})
         if nonblank and not count:

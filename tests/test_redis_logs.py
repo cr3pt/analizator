@@ -74,10 +74,9 @@ def test_event_limit_and_bad_structure():
     assert "no supported Redis log records" in errors[0] and "credential" not in str(errors)
 
 
-def test_event_limit(monkeypatch):
-    monkeypatch.setattr(redis_logs, "MAX_EVENTS_PER_FILE", 1)
+def test_all_recognized_events_in_file():
     data = ROW * 2
     errors = []
     assert len(list(redis_logs.scan(Memory(data),
-                                    [FileEntry("/var/log/redis/redis.log", 1, "file", len(data))], errors))) == 1
-    assert errors == ["/var/log/redis/redis.log: Redis log event limit reached"]
+                                    [FileEntry("/var/log/redis/redis.log", 1, "file", len(data))], errors))) == 2
+    assert not errors

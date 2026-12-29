@@ -13,15 +13,15 @@ import zlib
 from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
+from analizator.artifacts.unix_log_stream import blocks
 from analizator.contracts.types import Artifact, FileEntry
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "macos.fsevents"
-MAX_GZ = 16 << 20
-MAX_PLAIN = 64 << 20
-MAX_RECORDS = 1_000_000
+MAX_PLAIN = 64 << 20  # bounded in-memory helper, not used by the scan
+PATH_BYTES = 64 << 10
 _FILE = re.compile(r"/\.fseventsd/([0-9a-fA-F]{16})$")
 _TAIL = {b"1SLD": 12, b"2SLD": 20, b"3SLD": 24}
 # Bit = 1 << FSE_* constant from sys/fsevents.h, plus item-type bits (libyal/dtformats "MacOS File
@@ -84,30 +84,85 @@ def _page(data: bytes, pos: int, end: int, magic: bytes) -> Iterator[dict[str, A
         pos = nul + 1 + tail
 
 
+
+class _Stream:
+    def __init__(self, chunks: Iterable[bytes]) -> None:
+        self.chunks = iter(chunks)
+        self.data = b""
+        self.i = self.offset = 0
+
+    def _available(self) -> bool:
+        while self.i == len(self.data):
+            self.data = next(self.chunks, b"")
+            self.i = 0
+            if not self.data:
+                return False
+        return True
+
+    def take(self, n: int, *, eof: bool = False) -> bytes:
+        out = bytearray()
+        while len(out) < n and self._available():
+            count = min(n - len(out), len(self.data) - self.i)
+            out.extend(self.data[self.i:self.i + count])
+            self.i += count
+            self.offset += count
+        if len(out) != n and (out or not eof):
+            raise FsEventsError(f"truncated FSEvents structure ending at decompressed byte {self.offset}")
+        return bytes(out)
+
+    def path(self, end: int) -> tuple[str, bool]:
+        data = bytearray()
+        start = self.offset
+        clipped = False
+        while self.offset < end and self._available():
+            stop = min(len(self.data), self.i + end - self.offset)
+            nul = self.data.find(b"\0", self.i, stop)
+            length = (nul if nul >= 0 else stop) - self.i
+            keep = min(length, PATH_BYTES - len(data))
+            data.extend(self.data[self.i:self.i + keep])
+            clipped |= keep < length
+            advance = length + (nul >= 0)
+            self.i += advance
+            self.offset += advance
+            if nul >= 0:
+                return "/" + data.decode("utf-8", "replace").lstrip("/"), clipped
+        raise FsEventsError(f"unterminated FSEvents path at decompressed byte {start}")
+
+
+def stream_records(chunks: Iterable[bytes]) -> Iterator[dict[str, Any]]:
+    data = _Stream(chunks)
+    while head := data.take(12, eof=True):
+        pos = data.offset - 12
+        magic, size = head[:4], struct.unpack_from("<I", head, 8)[0]
+        if magic not in _TAIL or size < 12:
+            raise FsEventsError(f"invalid FSEvents page at decompressed byte {pos}")
+        end, tail = pos + size, _TAIL[magic]
+        while data.offset < end:
+            offset = data.offset
+            path, clipped = data.path(end - tail)
+            raw = data.take(tail)
+            event_id, flags = struct.unpack_from("<QI", raw, 0)
+            rec: dict[str, Any] = {"path": path, "event_id": event_id, "flags": flags, "flag_names": flag_names(flags),
+                                   "version": int(magic[:1]), "source_offset": offset}
+            if clipped:
+                rec["path_truncated"] = True
+            if tail >= 20:
+                rec["node_id"] = struct.unpack_from("<Q", raw, 12)[0]
+            yield rec
+
 def scan_fsevents(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None) -> Iterator[Artifact]:
-    total = 0
     for e in entries:
         if not _FILE.search(e.path) or e.kind != "file" or not e.allocated or e.size == 0:
             continue
-        try:
-            if e.size > MAX_GZ:
-                raise OSError(f"FSEvents file larger than {MAX_GZ} bytes, skipped")
-            data = gunzip(fs.read(e.path, 0, e.size))
-        except (OSError, FsEventsError) as exc:
-            if errors is not None:
-                errors.append(f"{e.path}: {exc}")
-            continue
         n = 0
         try:
-            for rec in records(data):
-                if total >= MAX_RECORDS:
-                    raise FsEventsError(f"more than {MAX_RECORDS} records in total, rest skipped")
+            for rec in stream_records(blocks(fs, e, force_gzip=True)):
+                if rec.get("path_truncated") and errors is not None:
+                    errors.append(f"{e.path}: path field truncated at decompressed byte {rec['source_offset']}")
                 yield Artifact(MODULE, "fsevent", e.path, e.mtime_ns,
                                {"severity": "info", "time_source": "log_file_mtime", **rec})
                 n += 1
-                total += 1
-        except FsEventsError as exc:
+        except (OSError, EOFError, FsEventsError, zlib.error) as exc:
             if errors is not None:
-                errors.append(f"{e.path}: {exc} (after {n} records)")
-            if total >= MAX_RECORDS:
-                return
+                context = "gzip: " if isinstance(exc, (EOFError, zlib.error)) else ""
+                errors.append(f"{e.path}: {context}{exc} (after {n} records)")

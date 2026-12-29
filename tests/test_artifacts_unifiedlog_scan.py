@@ -105,3 +105,15 @@ def test_unifiedlog_reports_unreadable_format_buffer_without_dropping_events(mon
     events, errors = _run({trace: _tracev3(), strings: b"x" * 9})
     assert len(events) == 1 and events[0].data["message"] is None
     assert errors == [f"{strings}: format strings exceed the 8 byte buffer limit"]
+
+
+def test_tracev3_continues_after_chunk_too_large_for_parser_buffer(monkeypatch):
+    from analizator.artifacts import macos_tracev3
+
+    a, b = tb.header(), tb.chunkset(b"", compress=False)
+    payload = struct.pack("<IIQ", macos_tracev3.TAG_CHUNKSET, 0, 4096) + bytes(4096)
+    monkeypatch.setattr(macos_tracev3, "MAX_CHUNK_BYTES", 2048)
+    data = a + payload + _tracev3()[len(a):] + b
+    events, errors = _run({"/var/db/diagnostics/Persist/trace.tracev3": data})
+    assert len(events) == 1
+    assert any("exceeds the chunk buffer; not decoded" in msg for msg in errors)

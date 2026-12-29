@@ -155,3 +155,21 @@ Punkty odniesienia: [IIS W3C](https://learn.microsoft.com/windows/desktop/Http/w
 [NGINX](https://nginx.org/en/docs/http/ngx_http_log_module.html),
 [Exchange Message Tracking](https://learn.microsoft.com/en-us/exchange/mail-flow/transport-logs/message-tracking)
 i [Exchange Protocol Logging](https://learn.microsoft.com/en-us/exchange/mail-flow/connectors/protocol-logging).
+
+### Pokrycie dzienników i historii przeglądarek
+
+Skan nie kończy odczytu dozwolonego formatu po osiągnięciu domyślnej liczby
+zdarzeń. EVTX, systemd journal, FSEvents, tracev3 i logi serwerowe są czytane
+porcjami. Wymogi formatu i bezpieczny rozmiar pojedynczej struktury nadal
+obowiązują: nieodczytane wpisy i zbyt duże struktury zgłaszają ostrzeżenia,
+z nazwą pliku oraz wierszem lub pozycją, gdzie parser potrafi ją wskazać.
+Skrócenie zapisywanego pola odróżniamy od ograniczenia liczby sprawdzonych wpisów.
+
+Skan przeglądarek nie ma już ogólnego progu liczby wierszy historii ani
+liczby wpisów magazynu Chromium. Nadal obowiązują zgłaszane progi buforów
+konkretnych struktur, w tym 256 MiB głównej bazy SQLite / 64 MiB jej WAL
+i limity wartości ESE. Brak lub błąd zastosowania potrzebnego WAL nie
+potwierdza pełnej analizy bazy. Przekierowania pobrania Chromium są
+zapisywane w kolejnych powiązanych artefaktach zamiast obcinania listy.
+Wcześniejszy wynik nie jest uzupełniany przez samą aktualizację: ponów
+dotknięte etapy w zachowanej sprawie, jeśli były analizowane starszą wersją.

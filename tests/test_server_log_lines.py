@@ -47,22 +47,17 @@ def test_log_reader_preserves_line_numbers_and_marks_bounds(monkeypatch):
     entry = FileEntry("/x", 1, "file", len(body))
     errors = []
     assert [n for n, _ in log_lines.iter_lines(fs, entry, errors)] == [1, 3, 4]
-    assert errors == ["/x: skipped 1 oversized server log lines"]
-    monkeypatch.setattr(log_lines, "MAX_LINES", 1)
-    errors.clear()
-    assert list(log_lines.iter_lines(fs, entry, errors)) == [(1, "first")]
-    assert "line-count limit" in errors[0]
+    assert errors == ["/x:2: skipped oversized server log line (over 8 bytes)"]
 
 
-def test_log_reader_stops_on_decompression_budget_and_ignores_deleted_files(monkeypatch):
-    monkeypatch.setattr(log_lines, "MAX_OUTPUT", 20)
-    body = gzip.compress(b"event\n" * 100)
+def test_log_reader_streams_past_former_line_quota_and_ignores_deleted_files():
+    rows = 500_001
+    body = gzip.compress(b"event\n" * rows)
     fs = SimpleNamespace(read=lambda _, o, n: body[o:o + n])
     errors = []
     entry = FileEntry("/x.gz", 1, "file", len(body))
-    assert len(list(log_lines.iter_lines(fs, entry, errors))) == 3
-    assert errors == ["/x.gz: server log decompressed-byte limit reached"]
-    errors.clear()
+    assert sum(1 for _ in log_lines.iter_lines(fs, entry, errors)) == rows
+    assert not errors
     deleted = FileEntry("/x.gz", 1, "file", len(body), False)
     fs.read = lambda *_: pytest.fail("deleted log accessed")
     assert list(log_lines.iter_lines(fs, deleted, errors)) == [] and not errors

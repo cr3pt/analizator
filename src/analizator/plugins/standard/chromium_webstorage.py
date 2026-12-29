@@ -3,8 +3,7 @@
 (Chrome, Edge, Brave, Opera, Vivaldi) and Electron apps (Slack, Teams, Discord, Signal, VS Code...).
 
 A LevelDB directory is recognised by its place: `Local Storage/leveldb`, `Session Storage`,
-`IndexedDB/<origin>.indexeddb.leveldb`. Every *.log/*.ldb in it is read in full (bounded by
-MAX_FILE), so deleted and overwritten values still in the logs come back (`recovered`).
+`IndexedDB/<origin>.indexeddb.leveldb`. Every *.log/*.ldb in it is read in full, so deleted and overwritten values still in the logs come back (`recovered`).
 """
 import re
 from collections.abc import Iterable, Iterator
@@ -18,8 +17,6 @@ if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "browser.webstorage"
-MAX_FILE = 512 << 20
-MAX_ITEMS = 200_000
 _PROFILE = re.compile(r"^(Default|Profile \d+|Guest Profile|System Profile)$")
 _SECRET = re.compile(r"token|passw|secret|session|auth|cookie|bearer|jwt|credential|api[_-]?key", re.I)
 
@@ -48,20 +45,19 @@ def app_name(directory: str) -> str:
     return parts[-1] if parts else ""
 
 
-def _read_dir(fs: Any, files: list[FileEntry], errors: list[str]) -> list[Record]:
-    out: list[Record] = []
+def _read_dir(fs: Any, files: list[FileEntry], errors: list[str]) -> Iterator[Record]:
     for e in sorted(files, key=lambda f: f.path):
-        if e.size > MAX_FILE:
-            errors.append(f"{e.path}: {e.size} bytes, over the {MAX_FILE} limit; skipped")
-            continue
         def read(o: int, n: int, p: str = e.path) -> bytes:
             return bytes(fs.read(p, o, n))
 
         try:
-            out.extend(iter_file(e.path, read, e.size, errors))
+            warnings: list[str] = []
+            try:
+                yield from iter_file(e.path, read, e.size, warnings)
+            finally:
+                errors.extend(f"{e.path}: {warning}" for warning in warnings)
         except (LevelDBError, OSError) as exc:
             errors.append(f"{e.path}: {exc}")
-    return out
 
 
 def _artifact(item: cs.Item, directory: str, app: str) -> Artifact:
@@ -93,8 +89,5 @@ def scan_webstorage(fs: FileSystem, entries: Iterable[FileEntry], errors: list[s
         else:
             items = cs.indexeddb(records, directory.rsplit("/", 1)[-1].removesuffix(".indexeddb.leveldb"))
         app = app_name(directory)
-        for n, item in enumerate(items):
-            if n >= MAX_ITEMS:
-                errors.append(f"{directory}: only the first {MAX_ITEMS} items reported")
-                break
+        for item in items:
             yield _artifact(item, directory, app)

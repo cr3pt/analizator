@@ -19,7 +19,6 @@ if TYPE_CHECKING:
 
 MODULE = "windows.evtx"
 KIND = "evtx_event"
-MAX_EVENTS = 5_000_000  # per file
 # (channel lower-case, event id) -> (ATT&CK, severity); only what is notable on its own
 NOTABLE: dict[tuple[str, int], tuple[tuple[str, ...], str]] = {
     ("security", 1102): (("T1070.001",), "high"), ("system", 104): (("T1070.001",), "high"),
@@ -156,6 +155,8 @@ def scan_evtx_file(fs: FileSystem, entry: FileEntry, errors: list[str], *,
     """Read an EVTX entry already selected by extension or by a separate signature probe."""
     before = len(errors), len(getattr(fs, "errors", ()))
     head = header
+    incomplete = 0
+    first_incomplete = None
 
     def read(off: int, n: int) -> bytes:
         if off == 0 and n <= len(head):
@@ -180,10 +181,11 @@ def scan_evtx_file(fs: FileSystem, entry: FileEntry, errors: list[str], *,
                 raise ValueError("unsupported EVTX file layout")
             # Retain recoverable named records, but do not claim clean coverage.
             errors.append(f"evtx: {entry.path}: nonstandard file header; record coverage is partial"[:300])
-        for i, ev in enumerate(iter_file(read, entry.size, errors, entry.path, with_offsets=True)):
-            if i >= MAX_EVENTS:
-                errors.append(f"evtx: {entry.path}: more than {MAX_EVENTS} events, rest skipped")
-                break
+        for ev in iter_file(read, entry.size, errors, entry.path, with_offsets=True):
+            if ev.get("coverage_warnings"):
+                if not incomplete:
+                    first_incomplete = ev.get("record_offset")
+                incomplete += 1
             attack, sev = NOTABLE.get((str(ev["channel"]).lower(), ev["event_id"] or -1), ((), "info"))
             ts = ev.pop("time_ns")
             provenance = {"discovery": discovery} if discovered else {}
@@ -194,6 +196,9 @@ def scan_evtx_file(fs: FileSystem, entry: FileEntry, errors: list[str], *,
                            {**ev, "severity": sev, "source_inode": entry.inode, **provenance}, attack)
     except (OSError, ValueError, RuntimeError, struct.error) as exc:
         errors.append(f"evtx: {entry.path}: {exc}"[:300])
+    if incomplete:
+        errors.append(f"{entry.path}: {incomplete} EVTX event(s) have incomplete fields or source values; "
+                      f"first event at byte {first_incomplete}. See coverage_warnings on each event.")
     if trace is not None:
         if before == (len(errors), len(getattr(fs, "errors", ()))):
             trace.record(entry, detector="evtx", state="checked")

@@ -101,12 +101,12 @@ def test_short_read_does_not_emit_source_bytes():
     assert "unreadable server log" in errors[0] and "secret" not in repr(errors)
 
 
-def test_entry_selection_is_specific_and_limits_are_reused(monkeypatch):
+def test_entry_selection_is_specific_and_long_lines_are_reported(monkeypatch):
     path = "/var/log/postgresql/postgresql-18-main.log"
     assert not postgresql_logs.is_postgresql_log(FileEntry("/home/x/postgresql-18-main.log", 1, "file", 10))
     assert not postgresql_logs.is_postgresql_log(FileEntry("/var/log/postgresql/other.log", 1, "file", 10))
     assert not postgresql_logs.is_postgresql_log(FileEntry(path, 1, "file", 10, allocated=False))
     assert postgresql_logs.is_postgresql_log(FileEntry(path, 1, "file", 10))
-    monkeypatch.setattr(log_lines, "MAX_INPUT", 3)
+    monkeypatch.setattr(log_lines, "MAX_LINE", 3)
     hits, errors = _scan(path, b"long")
-    assert not hits and "input-byte limit exceeded" in errors[0]
+    assert not hits and "oversized server log line" in errors[0]

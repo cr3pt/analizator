@@ -5,15 +5,15 @@ from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from analizator.artifacts.mysql_binlog import MAGIC, MAX_RECORDS, events
+from analizator.artifacts.mysql_binlog import MAGIC, events
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.plugins.standard.log_lines import iter_lines
 from analizator.preview.run import FsSource
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "mysql"
-MAX_LOG = 32 << 20
 MAX_IBD = 512 << 20
 UUID = re.compile(r"(?im)^\s*server-uuid\s*=\s*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$")
 STAMP = r"(?:\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?|\d{6}\s+\d?\d:\d\d:\d\d)"
@@ -33,11 +33,13 @@ def _ns(stamp: str) -> int | None:
     return None  # preserve server-local timestamps without inventing a timezone
 
 
-def _logs(text: str) -> Iterator[tuple[str, int | None, dict[str, Any]]]:
+def _logs(lines: Iterable[tuple[int, str]] | str) -> Iterator[tuple[str, int | None, dict[str, Any]]]:
     slow: dict[str, Any] | None = None
     pending: dict[str, Any] | None = None
-    for line_no, line in enumerate(io.StringIO(text), 1):
-        line = line[:8192].rstrip("\r\n")
+    if isinstance(lines, str):
+        lines = enumerate(io.StringIO(lines), 1)
+    for line_no, line in lines:
+        line = line.rstrip("\r\n")
         if line.startswith("# Time:"):
             if slow and slow["sql"]:
                 yield "slow_log", slow.pop("time_ns"), slow
@@ -52,16 +54,22 @@ def _logs(text: str) -> Iterator[tuple[str, int | None, dict[str, Any]]]:
             elif m := re.match(r"SET timestamp=(\d{1,10});", line):
                 if slow["time_ns"] is None and int(m[1]) <= 0xFFFFFFFF:
                     slow["time_ns"] = int(m[1]) * 1_000_000_000
-            elif not line.startswith("#") and len(slow["sql"]) < 8192:
-                slow["sql"] = (slow["sql"] + "\n" + line).strip()[:8192]
+            elif not line.startswith("#"):
+                value = (slow["sql"] + "\n" + line).strip()
+                if len(value) > 8192:
+                    slow["text_truncated"] = True
+                slow["sql"] = value[:8192]
         elif m := ERROR.match(line):
             yield "error_log", _ns(m[1]), {"line": line_no, "timestamp": m[1], "level": m[2], "message": m[3]}
         elif m := GENERAL.match(line):
             if pending:
                 yield "general_log", _ns(pending["timestamp"]), pending
             pending = {"line": line_no, "timestamp": m[1] or "", "thread": m[2], "command": m[3], "argument": m[4]}
-        elif pending and len(pending["argument"]) < 8192:
-            pending["argument"] = (pending["argument"] + "\n" + line)[:8192]
+        elif pending:
+            value = pending["argument"] + "\n" + line
+            if len(value) > 8192:
+                pending["text_truncated"] = True
+            pending["argument"] = value[:8192]
     if pending:
         yield "general_log", _ns(pending["timestamp"]), pending
     if slow and slow["sql"]:
@@ -94,11 +102,11 @@ def _accounts(src: FsSource) -> Iterator[dict[str, Any]]:
     raise ValueError("mysql.user table definition unavailable")
 
 
-def _records(src: FsSource, path: str, errors: list[str]) -> Iterator[Artifact]:
+def _records(src: FsSource, path: str, errors: list[str], lines: Iterable[tuple[int, str]]) -> Iterator[Artifact]:
     name = src.name.lower()
     if src.read(0, 4) == MAGIC:
         warnings: list[str] = []
-        for event in events(src, warnings):
+        for event in events(src, warnings, limit=None):
             ts = event.pop("time_ns")
             yield Artifact(MODULE, "binlog_" + event["op"].lower(), path, ts, event)
         errors.extend(f"mysql: {path}: {msg}" for msg in warnings)
@@ -110,11 +118,7 @@ def _records(src: FsSource, path: str, errors: list[str]) -> Iterator[Artifact]:
         if m:
             yield Artifact(MODULE, "server_uuid", path, None, {"server_uuid": m[1]})
     elif name.endswith((".log", ".err")):
-        data = src.read(0, MAX_LOG)
-        if src.size > len(data):
-            errors.append(f"mysql: {path}: log truncated at {len(data)} bytes")
-            data = data.rpartition(b"\n")[0]
-        for kind, ts, fields in _logs(data.decode("utf-8", "replace")):
+        for kind, ts, fields in _logs(lines):
             yield Artifact(MODULE, kind, path, ts, fields)
 
 
@@ -152,10 +156,7 @@ def scan_mysql(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str], 
                     if trace is not None:
                         trace.record(e, detector="mysql", state="skipped", reason="not_mysql_error_log")
                     continue
-            for i, art in enumerate(_records(src, e.path, errors)):
-                if i >= MAX_RECORDS:
-                    errors.append(f"mysql: {e.path}: record limit reached")
-                    break
+            for art in _records(src, e.path, errors, iter_lines(fs, e, errors)):
                 found = True
                 yield art
         except (OSError, ValueError, RuntimeError, LookupError, TypeError, ArithmeticError) as exc:

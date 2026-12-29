@@ -26,7 +26,7 @@ def _query(r: Reader) -> dict[str, Any]:
             "truncated": len(r.data) - r.pos > 8192}
 
 
-def _events(src: Source, errors: list[str]) -> Iterator[dict[str, Any]]:
+def _events(src: Source, errors: list[str], *, max_errors: int | None = 50) -> Iterator[dict[str, Any]]:
     if src.read(0, 4) != MAGIC:
         raise ValueError("not a MySQL/MariaDB binary log")
     if src.size == 4:
@@ -125,14 +125,14 @@ def _events(src: Source, errors: list[str]) -> Iterator[dict[str, Any]]:
             errors.append(f"{start}: event {code}: {exc}")
             tables.clear()
             gtid = ""
-        if len(errors) >= 50:
+        if max_errors is not None and len(errors) >= max_errors:
             errors.append("too many errors, parsing stopped")
             return
 
 
-def events(src: Source, errors: list[str]) -> Iterator[dict[str, Any]]:
-    for n, event in enumerate(_events(src, errors)):
-        if n >= MAX_RECORDS:
-            errors.append(f"limit of {MAX_RECORDS} records reached")
+def events(src: Source, errors: list[str], *, limit: int | None = MAX_RECORDS) -> Iterator[dict[str, Any]]:
+    for n, event in enumerate(_events(src, errors, max_errors=50 if limit is not None else None)):
+        if limit is not None and n >= limit:
+            errors.append(f"limit of {limit} records reached")
             return
         yield event

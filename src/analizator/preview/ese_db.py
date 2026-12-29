@@ -49,7 +49,7 @@ def catalog(pages: Pages) -> list[Table]:
     return list(tables.values())
 
 
-def long_values(pages: Pages, t: Table) -> dict[bytes, bytes]:
+def long_values(pages: Pages, t: Table, *, warnings: set[str] | None = None) -> dict[bytes, bytes]:
     """Long value id (as stored in records, 4 bytes LE) -> assembled data."""
     segs: dict[bytes, list[tuple[int, bytes]]] = {}
     total = 0
@@ -60,6 +60,8 @@ def long_values(pages: Pages, t: Table) -> dict[bytes, bytes]:
             segs.setdefault(e.key[:4][::-1], []).append((int.from_bytes(e.key[4:], "big"), e.data))
             total += len(e.data)
             if total > MAX_LV_BYTES:
+                if warnings is not None:
+                    warnings.add(f"long-value tree exceeds {MAX_LV_BYTES} bytes")
                 break
     return {k: b"".join(d for _o, d in sorted(v)) for k, v in segs.items()}
 
@@ -73,27 +75,34 @@ def _multi(c: Column, raw: bytes) -> str:
     return "; ".join(str(convert(c, p)) for p in parts)
 
 
-def _tagged_value(c: Column, raw: bytes, flags: int, lvs: dict[bytes, bytes] | None) -> Any:
+def _tagged_value(c: Column, raw: bytes, flags: int, lvs: dict[bytes, bytes] | None,
+                  warnings: set[str] | None) -> Any:
     lead = None
     if flags & TAG_LONG_VALUE:
         if lvs is None or raw[:4] not in lvs:
+            if warnings is not None:
+                warnings.add("referenced long value is unavailable")
             return f"<long value {raw[:8].hex()} not found>"
+        if warnings is not None and len(lvs[raw[:4]]) > MAX_VALUE:
+            warnings.add(f"long value exceeds {MAX_VALUE} bytes")
         raw = lvs[raw[:4]][:MAX_VALUE]
     if flags & TAG_COMPRESSED and raw:
         lead = raw[0]
         try:
             raw = decompress(raw)
         except ValueError:
+            if warnings is not None:
+                warnings.add("compressed value could not be decoded")
             return raw
     if flags & TAG_MULTI:
         return _multi(c, raw)
     return convert(c, raw, lead)
 
 
-def rows(pages: Pages, t: Table, limit: int) -> Iterator[list[Any]]:
+def rows(pages: Pages, t: Table, limit: int | None, *, warnings: set[str] | None = None) -> Iterator[list[Any]]:
     lvs: dict[bytes, bytes] | None = None
     for n, e in enumerate(pages.leaf_entries(t.fdp)):
-        if n >= limit:
+        if limit is not None and n >= limit:
             return
         fixed, other = fixed_values(e.data, t.columns), fields(e.data, pages.h.big)
         row: list[Any] = []
@@ -105,8 +114,8 @@ def rows(pages: Pages, t: Table, limit: int) -> Iterator[list[Any]]:
             elif c.id in other:
                 raw, flags = other[c.id]
                 if flags & TAG_LONG_VALUE and lvs is None:
-                    lvs = long_values(pages, t)
-                row.append(_tagged_value(c, raw, flags, lvs))
+                    lvs = long_values(pages, t, warnings=warnings)
+                row.append(_tagged_value(c, raw, flags, lvs, warnings))
             else:
                 row.append(None)
         yield row
