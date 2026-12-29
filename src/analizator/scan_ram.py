@@ -23,12 +23,25 @@ class Plan:
     logical: int
     capacity: int
     loaders: int
+    compact: bool = False
+
+    def reservation(self, available: int) -> int:
+        """Charge image and compact-mode headroom before any parser pool is sized."""
+        if not self.compact:
+            return self.capacity
+        budget = available * 4 // 5
+        # Leave space for the two loaders, IPC copies and native decoder scratch.
+        return max(self.capacity + (512 << 20), budget - available // 4)
 
 
 def plan(logical: int, available: int, cpus: int) -> Plan:
     # Preserve room for parser processes, queues, and decoder scratch inside the 80% target.
     budget = max(0, available) * 4 // 5
     usable = max(0, budget - max(2 * GIB, budget // 3))
+    # Prefer a complete image when it needs at least a third of available RAM.
+    # Keep 4 GiB for loaders and analysis even when the image almost fits.
+    if logical > 0 and available <= 3 * logical and logical + 4 * GIB <= budget:
+        return Plan(logical, logical, min(2, (logical + BLOCK - 1) // BLOCK), compact=True)
     if logical <= 0 or (logical > usable and usable < 8 * BLOCK):
         return Plan(logical, 0, 0)
     capacity = logical if logical <= usable else usable // BLOCK * BLOCK
@@ -182,12 +195,14 @@ def scan_ram(fs: Any) -> Iterator[None]:
         available = 0
     config = plan(info.size, available, os.process_cpu_count() or 1)
     mode = "off" if not config.capacity else "full" if config.capacity == info.size else "rolling"
-    event("image_ram", mode=mode, logical=info.size, available=available, capacity=config.capacity, loaders=config.loaders)
+    charge = config.reservation(available)
+    event("image_ram", mode=mode, logical=info.size, available=available, capacity=config.capacity,
+          loaders=config.loaders, compact=config.compact, analysis_budget=max(0, available * 4 // 5 - charge))
     if not config.capacity:
         yield
         return
     with ExitStack() as stack:
-        stack.enter_context(reserve_image(available, config.capacity))
+        stack.enter_context(reserve_image(available, charge))
         decoders = None
         if ewf:
             from analizator.ewf_ram import Decoders
