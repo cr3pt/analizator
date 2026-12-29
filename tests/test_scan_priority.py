@@ -262,16 +262,20 @@ def test_worker_gets_only_bounded_path_keys_and_validates_second_phase(monkeypat
         scan_priority.unpack(packed[:-1])
 
 
-def test_priority_limit_falls_back_to_full_first_pass(monkeypatch):
-    monkeypatch.setattr(scan_priority, "MAX_KEYS", 1)
-    paths = [FileEntry(f"/{n}", n, "file", 3) for n in range(2)]
-    order = scan_priority.KnownOrder()
-    for entry in paths:
-        order.add(entry.path)
-    keys = scan_priority.unpack(order.pack())
-    assert order.overflow
-    assert list(scan_priority.select(paths, keys, "unrecognized")) == paths
-    assert not list(scan_priority.select(paths, keys, "recognized"))
+def test_priority_spill_preserves_both_passes(monkeypatch):
+    import sqlite3
+
+    monkeypatch.setattr(scan_priority, "MEMORY_KEYS", 1)
+    paths = [FileEntry(f"/{n}", n, "file", 3) for n in range(3)]
+    with closing(sqlite3.connect(":memory:")) as db:
+        order = scan_priority.KnownOrder(db)
+        for entry in (paths[1], paths[0], paths[1]):
+            order.add(entry.path)
+        packed = order.pack()
+        assert len(packed) == 2 * scan_priority.KEY_BYTES
+        keys = scan_priority.unpack(packed)
+        assert list(scan_priority.select(paths, keys, "unrecognized")) == paths[2:]
+        assert list(scan_priority.select(paths, keys, "recognized")) == paths[:2]
 
 
 def test_scan_job_can_opt_into_preliminary():

@@ -294,11 +294,21 @@ przyspieszenia: pozostała część jest ponownie wyliczana po sprawdzeniu
 dotychczasowego początku listy. Wybrane detektory ścieżek i metadanych
 systemowych nadal wykonują własne, wyspecjalizowane odczyty.
 
-W świeżym pełnym skanie **Sygnatury** kończą klasyfikację nagłówków,
-zanim ruszą pozostałe wybrane detektory. Równoległe pule wykorzystują do
-80% procesorów logicznych (co najmniej jeden proces); wspólny budżet RAM
-nadal zależy od dostępnej pamięci. We wstępnym skanie, jeśli został wybrany,
-najpierw działa haszowanie według NSRL. Po klasyfikacji EVTX i minidump
+Gdy NSRL działa na początku nowego skanu, po zapisie pierwszych partii
+nierozpoznanych plików mogą wystartować YARA i ClamAV. Na obsługiwanych
+źródłach od 1 GiB program przydziela wspólny budżet procesów i pamięci.
+Jeśli nie zmieszczą się obie pule, może rozpocząć od samego YARA.
+Przy wznowieniu i bez wystarczających zasobów detektory czekają na koniec
+klasyfikacji. Każdy zachowuje własny punkt wznowienia.
+
+Pamięć podręczna działa w obrębie jednego skanu i okna obrazu. Kluczem jest
+numer segmentu, pozycja i długość odczytu. Błędy i niepełne odczyty nie
+trafiają do pamięci podręcznej. W trybie równoległym program rezerwuje
+do 1/16 dostępnej pamięci, najwyżej 1 GiB. Statystyki `scan_read_cache`
+podają liczbę trafień i liczbę ponownie wykorzystanych bajtów.
+Program nie zapisuje bloków obrazu w bazie sprawy.
+
+Po klasyfikacji EVTX i minidump
 czytają kolejki dopasowanych plików, także przemianowanych; przeglądarki
 dostają kandydatów z rozpoznanych profili i sprawdzają schemat SQLite.
 Brak dostępnej klasyfikacji przy starszym lub przerwanym skanie uruchamia

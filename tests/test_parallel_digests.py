@@ -188,3 +188,54 @@ def test_multiformat_detector_accepts_only_registered_result_modules():
     assert [a.module for a in go(make_engine(allowed))] == list(allowed)
     with pytest.raises(ValueError, match="outside its assigned scan batch"):
         go(make_engine((allowed[0], "unexpected", allowed[2])))
+
+
+def test_feed_cache_separates_segments_skips_short_reads_and_evicts():
+    from analizator.ipc.messages import ReadRequest
+    from analizator.parallel_digests import FeedHandler, ReadCache
+
+    requests = []
+
+    def source(req):
+        requests.append(req)
+        if req.offset == 9:
+            raise OSError("read failed")
+        if req.offset == 8:
+            return b"x"
+        return bytes([req.file]) * req.length
+
+    cache = ReadCache(388)
+    first, second = (FeedHandler(source, Lock(), cache=cache) for _ in range(2))
+    assert first(ReadRequest(0, 0, 4)) == second(ReadRequest(1, 0, 4)) == bytes(4)
+    assert len(requests) == 1
+    assert second(ReadRequest(2, 0, 4, 1)) == bytes([1]) * 4
+    assert first(ReadRequest(3, 0, 4)) == bytes(4)
+    for i in range(2):
+        assert first(ReadRequest(i, 8, 4)) == b"x"
+        with pytest.raises(OSError):
+            second(ReadRequest(i, 9, 4))
+    assert len(requests) == 7
+    assert cache.used <= cache.budget and cache.hits == 1 and cache.reused == 4
+
+
+def test_dispatch_with_delayed_checkpoint_and_cancellation():
+    import sqlite3
+    from contextlib import closing
+
+    from analizator.scan_pipeline import Pipeline
+
+    entries = [FileEntry(f"/{i}", i, "file", 100) for i in range(2050)]
+    with closing(sqlite3.connect(":memory:")) as db:
+        received = []
+        pipe = Pipeline(db)
+        with pipe.run({"one": lambda: pipe.walk("one", pipe.forward(received.append))}, []):
+            for entry in entries:
+                pipe.stage(entry)
+            assert not received
+            pipe.publish()
+        assert received == entries
+
+        pipe = Pipeline(db)
+        with pytest.raises(KeyboardInterrupt), pipe.run({"one": lambda: pipe.walk("one", received.append)}, []):
+            raise KeyboardInterrupt
+        assert all(job.done() for job in pipe.jobs)

@@ -1,8 +1,10 @@
 """Prioritize, never exclude, files recognized by the current hash-list pass."""
 import hashlib
 import json
+import mmap
 import re
-from collections.abc import Iterable, Iterator
+import sqlite3
+from collections.abc import Container, Iterable, Iterator
 from pathlib import Path
 from typing import Final
 
@@ -51,7 +53,7 @@ def review_options_stamp(disabled: Iterable[str], hashdb: str | None, yara: str 
 
 
 KEY_BYTES: Final = 32
-MAX_KEYS: Final = 524_288
+MEMORY_KEYS: Final = 65_536
 
 
 HEADER_ROUTES: Final = ("evtx", "minidump")
@@ -66,24 +68,61 @@ def key(path: str) -> bytes:
 
 
 class KnownOrder:
-    def __init__(self) -> None:
+    """Sort/deduplicate in the case connection, keeping only a small insert buffer."""
+
+    def __init__(self, db: sqlite3.Connection | None = None) -> None:
+        self.db = db
         self.keys: set[bytes] = set()
-        self.overflow = False
+        if db is not None:
+            db.execute("CREATE TEMP TABLE IF NOT EXISTS nsrl_order (k BLOB PRIMARY KEY) WITHOUT ROWID")
+            db.execute("DELETE FROM temp.nsrl_order")
 
     def add(self, path: str) -> None:
-        if not self.overflow:
-            self.keys.add(key(path))
-            if len(self.keys) > MAX_KEYS:
-                self.keys.clear()
-                self.overflow = True
+        self.keys.add(key(path))
+        if self.db is not None and len(self.keys) >= MEMORY_KEYS:
+            self._flush()
+
+    def _flush(self) -> None:
+        assert self.db is not None
+        self.db.executemany("INSERT OR IGNORE INTO temp.nsrl_order VALUES (?)", ((k,) for k in self.keys))
+        self.keys.clear()
 
     def pack(self) -> bytes:
-        return b"".join(sorted(self.keys))
+        if self.db is None:
+            return b"".join(sorted(self.keys))
+        self._flush()
+        # One compact IPC snapshot shared by all parallel readers.
+        result = bytearray()
+        for row in self.db.execute("SELECT k FROM temp.nsrl_order ORDER BY k"):
+            result.extend(row[0])
+        return bytes(result)
 
 
-def unpack(data: bytes) -> set[bytes]:
-    if len(data) % KEY_BYTES or len(data) > KEY_BYTES * MAX_KEYS:
+class _SortedKeys:
+    def __init__(self, data: bytes | mmap.mmap) -> None:
+        self.data = data
+
+    def __contains__(self, value: object) -> bool:
+        if not isinstance(value, bytes):
+            return False
+        lo, hi = 0, len(self.data) // KEY_BYTES
+        while lo < hi:
+            mid = (lo + hi) // 2
+            item = self.data[mid * KEY_BYTES:(mid + 1) * KEY_BYTES]
+            if item == value:
+                return True
+            if item < value:
+                lo = mid + 1
+            else:
+                hi = mid
+        return False
+
+
+def unpack(data: bytes | mmap.mmap) -> Container[bytes]:
+    if len(data) % KEY_BYTES:
         raise ValueError("invalid scan priority list")
+    if len(data) > KEY_BYTES * MEMORY_KEYS:
+        return _SortedKeys(data)
     return {data[i:i + KEY_BYTES] for i in range(0, len(data), KEY_BYTES)}
 
 
@@ -91,7 +130,7 @@ def stage(name: str, phase: str | None) -> str:
     return f"{name}_{phase}" if phase and name in FILE_ENGINES else name
 
 
-def select(entries: Iterable[FileEntry], keys: set[bytes], phase: str) -> Iterator[FileEntry]:
+def select(entries: Iterable[FileEntry], keys: Container[bytes], phase: str) -> Iterator[FileEntry]:
     recognized = phase == "recognized"
     for entry in entries:
         # Other entry types retain their ordinary coverage/skip accounting in the first phase.

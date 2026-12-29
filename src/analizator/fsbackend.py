@@ -7,7 +7,7 @@ never run in the main process. The in-process backend exists for tests with fake
 """
 import base64
 import binascii
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import nullcontext
 from dataclasses import replace
 from threading import Lock
@@ -20,7 +20,7 @@ from analizator.worker.limits import Limits
 
 if TYPE_CHECKING:
     from analizator.file_scan_history import DigestCache
-    from analizator.parallel_digests import Plan
+    from analizator.parallel_digests import Plan, ReadCache
     from analizator.parallel_scan_groups import Consumer, ElasticGroup, Group
 
 TASK = "analizator.worker.tasks.fs"
@@ -281,10 +281,12 @@ class WorkerFs:
         self._sandbox = sandbox
         self.fs_type = "unknown"
         self.digest_workers = 1
+        self.digest_pool: tuple[Plan, Any] | None = None
+        self.feed_cache: ReadCache | None = None
         self._catalog: Any = None
         self.file_history_sink: Callable[[list[Any]], None] | None = None
         self.digest_cache: DigestCache | None = None
-        self.type_routes: dict[str, tuple[FileEntry, ...]] | None = None
+        self.type_routes: dict[str, Iterable[FileEntry]] | None = None
 
     def prepare_scan_catalog(self) -> None:
         from analizator.scan_catalog import ScanCatalog
@@ -432,6 +434,10 @@ class WorkerFs:
             params = {**params, "size": handler.size}
         if wrap is not None:
             handler = wrap(handler)
+        elif self.feed_cache is not None and params["op"] in ("digests", "scan"):
+            from analizator.parallel_digests import FeedHandler
+
+            handler = FeedHandler(handler, Lock(), cache=self.feed_cache)
         if on_progress is not None:
             params = {**params, "progress": True}
         from analizator.file_scan_history import DIGEST_CACHE_DETECTORS
@@ -621,7 +627,7 @@ class WorkerFs:
             params["scan_no_precount"] = True
         if read_lock is not None:
             def wrap(source: Any) -> Any:
-                return FeedHandler(source, read_lock)
+                return FeedHandler(source, read_lock, cache=self.feed_cache)
 
         catalog_warnings: list[str] = []
         typed = self.type_routes.get(detectors[0]) if self.type_routes is not None and len(detectors) == 1 else None
@@ -646,7 +652,7 @@ class WorkerFs:
                 return pack(batch, None, catalog=True) if batch else b""
 
             def wrap(source: Any) -> Any:
-                return FeedHandler(source, lock, get_batch)
+                return FeedHandler(source, lock, get_batch, self.feed_cache)
 
             params.update(index_bytes=0, scan_catalog=True)
         if clamav is None:
@@ -690,6 +696,27 @@ class WorkerFs:
         else:
             config = plan(self._part.length, self._limits.memory_bytes)
         return config
+
+    def pipeline_plan(self, engines: list[str]) -> tuple[dict[str, Plan], int]:
+        import os
+
+        from analizator.parallel_digests import available_memory, together
+
+        if not self._eligible_parallel_source():
+            return {}, 0
+        try:
+            available = available_memory()
+        except (ImportError, OSError):
+            return {}, 0
+        cpus = os.process_cpu_count() or 1
+        # Reserve cache space before splitting the 80% budget among processes.
+        budget = min(1 << 30, max(0, available) // 16)
+        for selected in ([engines, ["yara"]] if len(engines) > 1 else [engines]):
+            pools = together(self._part.length, cpus, available - (budget * 5 + 3) // 4,
+                             self._limits.memory_bytes, CLAMAV_MEMORY, cpus, tuple(selected))
+            if pools:
+                return pools, budget
+        return {}, 0
 
     def mixed_plan(self, structural: int, engines: list[str]) -> dict[str, Plan]:
         import os
@@ -805,6 +832,7 @@ class WorkerFs:
             lane._catalog = self._catalog
             lane.file_history_sink = self.file_history_sink
             lane.digest_cache = self.digest_cache
+            lane.feed_cache = self.feed_cache
             lane.type_routes = self.type_routes
             lane.fs_type, lane.bitlocker = self.fs_type, self.bitlocker
         phase = priority[0] if priority else None
@@ -843,6 +871,7 @@ class WorkerFs:
             worker._catalog = self._catalog
             worker.file_history_sink = self.file_history_sink
             worker.digest_cache = self.digest_cache
+            worker.feed_cache = self.feed_cache
             worker.type_routes = self.type_routes
             worker.fs_type, worker.bitlocker = self.fs_type, self.bitlocker
             return worker
@@ -901,7 +930,8 @@ class WorkerFs:
                       on_progress: ProgressSink, priority: tuple[str, bytes] | None, *, read_lock: Any = None,
                       preview: Callable[[Artifact], Artifact | None] | None = None,
                       file_cursor: list[Any] | None = None, header_routes: tuple[str, ...] = (),
-                      deep_covered: tuple[str, ...] = ()) -> list[str]:
+                      deep_covered: tuple[str, ...] = (),
+                      feed: Callable[[EntrySink], list[str]] | None = None) -> list[str]:
         from analizator.diagnostics import event
         from analizator.parallel_digests import FeedHandler, run_ordered
         from analizator.plugins.standard.clamav_scan import TEMP_BYTES, read_dirs
@@ -942,6 +972,7 @@ class WorkerFs:
                               snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
             worker.file_history_sink = self.file_history_sink
             worker.digest_cache = self.digest_cache
+            worker.feed_cache = self.feed_cache
             return worker
 
         walker = lane()
@@ -978,6 +1009,8 @@ class WorkerFs:
                 if (event := check(d)) is not None and event["phase"] == "count":
                     visited = max(visited, event["files"])
 
+            if feed is not None:
+                return feed(route)
             if not targeted:
                 return self._walk_scan_files(walker, route, read_lock)
             return walker._run({"op": "tcc_candidates", "path": "/", "recursive": True}, on_entry=route,
@@ -1030,7 +1063,7 @@ class WorkerFs:
             if clamav is not None:
                 params["clamav"] = clamav
             errors = lane()._run(params, on_artifact=consume, files=files, read_dirs=dirs, on_progress=report,
-                                 wrap=lambda source: FeedHandler(source, read_lock, get))
+                                 wrap=lambda source: FeedHandler(source, read_lock, get, self.feed_cache))
             if not completed:
                 raise ValueError("parallel detector did not report completion")
             return errors
@@ -1065,7 +1098,7 @@ class WorkerFs:
         from analizator.parallel_digests import FeedHandler, run_ordered
 
         limits = replace(self._limits, memory_bytes=config.lane_bytes)
-        read_lock = Lock()
+        read_lock = self.digest_pool[1] if self.digest_pool else Lock()
         event("digest_workers", workers=config.workers, lane_bytes=config.lane_bytes)
 
         def lane() -> WorkerFs:
@@ -1073,6 +1106,7 @@ class WorkerFs:
                               snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
             worker.file_history_sink = self.file_history_sink
             worker.digest_cache = self.digest_cache
+            worker.feed_cache = self.feed_cache
             return worker
 
         walker = lane()
@@ -1085,12 +1119,12 @@ class WorkerFs:
         def digest(get: Callable[[], bytes], consume: ArtifactSink) -> list[str]:
             return lane()._run({"op": "digests", "max_size": max_size, "count_first": False, "digest_feed": True,
                                 **({"digest_classify": True} if classify else {})},
-                               on_artifact=consume, wrap=lambda source: FeedHandler(source, read_lock, get))
+                               on_artifact=consume, wrap=lambda source: FeedHandler(source, read_lock, get, self.feed_cache))
 
         self.digest_workers = config.workers
         errors = run_ordered(workers=config.workers, max_size=max_size, walk=walk, digest=digest,
                              sink=sink, progress=on_progress, hash_checkpoint=hash_checkpoint,
-                             hash_cursor=hash_cursor, classify=classify)
+                             hash_cursor=hash_cursor, classify=classify, dispatch=self.digest_pool is not None)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         return errors
 
@@ -1100,7 +1134,7 @@ class WorkerFs:
                 classify: bool = False) -> list[str]:
         self.digest_workers = 1
         if not count_first and path == "/":
-            config = self._parallel_plan()
+            config = self.digest_pool[0] if self.digest_pool else self._parallel_plan()
             if config is not None:
                 if hash_checkpoint:
                     return self._digests_parallel(max_size, sink, on_progress, config,
