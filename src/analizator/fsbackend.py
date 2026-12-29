@@ -288,6 +288,11 @@ class WorkerFs:
         self.digest_cache: DigestCache | None = None
         self.type_routes: dict[str, Iterable[FileEntry]] | None = None
 
+    def _share_reads(self, child: WorkerFs) -> None:
+        """Keep the store in the broker. Children only receive validated range replies."""
+        child._scan_blocks = self._scan_blocks
+        child.feed_cache = self.feed_cache if self._scan_blocks is None else None
+
     def prepare_scan_catalog(self) -> None:
         from analizator.scan_catalog import ScanCatalog
 
@@ -833,7 +838,7 @@ class WorkerFs:
             lane._catalog = self._catalog
             lane.file_history_sink = self.file_history_sink
             lane.digest_cache = self.digest_cache
-            lane.feed_cache = self.feed_cache
+            self._share_reads(lane)
             lane.type_routes = self.type_routes
             lane.fs_type, lane.bitlocker = self.fs_type, self.bitlocker
         phase = priority[0] if priority else None
@@ -872,7 +877,7 @@ class WorkerFs:
             worker._catalog = self._catalog
             worker.file_history_sink = self.file_history_sink
             worker.digest_cache = self.digest_cache
-            worker.feed_cache = self.feed_cache
+            self._share_reads(worker)
             worker.type_routes = self.type_routes
             worker.fs_type, worker.bitlocker = self.fs_type, self.bitlocker
             return worker
@@ -973,7 +978,7 @@ class WorkerFs:
                               snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
             worker.file_history_sink = self.file_history_sink
             worker.digest_cache = self.digest_cache
-            worker.feed_cache = self.feed_cache
+            self._share_reads(worker)
             return worker
 
         walker = lane()
@@ -1107,7 +1112,7 @@ class WorkerFs:
                               snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
             worker.file_history_sink = self.file_history_sink
             worker.digest_cache = self.digest_cache
-            worker.feed_cache = self.feed_cache
+            self._share_reads(worker)
             return worker
 
         walker = lane()

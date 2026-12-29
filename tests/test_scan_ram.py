@@ -72,3 +72,36 @@ def test_failed_block_retries_only_requested_bytes(tmp_path, monkeypatch):
             assert not cache.blocks
     finally:
         cache.close()
+
+
+def test_parser_lanes_share_only_one_read_only_store(tmp_path):
+    from analizator.worker.evidence import EvidenceReadError
+
+    path = tmp_path / "source.dd"
+    path.write_bytes(b"abcdefgh")
+    calls = []
+    with RawImage(str(path)) as img:
+        def read(start, length):
+            calls.append((start, length))
+            return img.read_at(start, length)
+
+        part = Partition(1, 2, 4, "test", "")
+        parent = WorkerFs(img, part)
+        cache = parent._scan_blocks = ram.Blocks(ram.Plan(8, 8, 1), read)
+        cache.start()
+        try:
+            for index in range(3):
+                lane = WorkerFs(img, part)
+                parent._share_reads(lane)
+                assert lane._scan_blocks is cache and lane.feed_cache is None
+                handler = image_handler(img, offset=2, length=4, cache=lane._scan_blocks)
+                data = handler(ReadRequest(1, index, 2))
+                assert memoryview(data).readonly and data == b"cdef"[index:index+2]
+                with pytest.raises(EvidenceReadError):
+                    handler(ReadRequest(2, 3, 2))
+                with pytest.raises(EvidenceReadError):
+                    handler(ReadRequest(3, 0, 1, file=1))
+            assert calls == [(0, 8)]
+            assert WorkerFs(img, part)._scan_blocks is None
+        finally:
+            cache.close()
