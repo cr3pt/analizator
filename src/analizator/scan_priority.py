@@ -1,7 +1,9 @@
 """Prioritize, never exclude, files recognized by the current hash-list pass."""
 import hashlib
+import json
 import re
 from collections.abc import Iterable, Iterator
+from pathlib import Path
 from typing import Final
 
 from analizator.contracts.types import FileEntry
@@ -31,6 +33,20 @@ _REVIEW_KEY = re.compile(r"scan:[0-9a-f]{64}", re.ASCII)
 def review_key(output: Iterable[str]) -> str | None:
     tokens = [line.removeprefix(REVIEW_MARKER) for line in output if line.startswith(REVIEW_MARKER)]
     return tokens[0] if len(tokens) == 1 and _REVIEW_KEY.fullmatch(tokens[0]) else None
+
+
+def review_scope_key(image: str, partition: int | None, volume: int, snapshot: str | None,
+                     shadow: int | None) -> str:
+    fields = [str(Path(image).absolute()), partition or 0, volume, snapshot, shadow]
+    return "nsrl-review:" + hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
+def review_options_stamp(disabled: Iterable[str], hashdb: str | None, yara: str | None,
+                         clamav: str | None, preliminary: bool) -> str:
+    # Only a normalized stamp is saved to the case; the GUI uses its locally
+    # approved settings, never paths or credentials read back from case.db.
+    fields = [sorted(set(disabled)), hashdb, yara, clamav, preliminary]
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 
 KEY_BYTES: Final = 32

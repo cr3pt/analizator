@@ -48,6 +48,8 @@ from analizator.scan_priority import (
     REVIEW_MARKER,
     SHARDABLE,
     KnownOrder,
+    review_options_stamp,
+    review_scope_key,
     stage,
 )
 from analizator.scan_resume import checkpoint, fingerprint, sqlite_fingerprint
@@ -331,6 +333,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             raise ValueError("no supported EVTX rules, see evtx-rules --show-skipped")
     diagnostics.event("scan_config", partition=getattr(a, "partition", None), hashdb=bool(a.hashdb),
                       yara=bool(getattr(a, "yara", None)), clamav=bool(getattr(a, "clamav", None)))
+    requested_hashdb = a.hashdb
     if is_keyword(a.hashdb):
         a.hashdb = hashdb_path(a.hashdb)[0]
     if a.hashdb and not Path(a.hashdb).is_file():
@@ -609,7 +612,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             eta, metrics = ScanEta(estimate=not preliminary), ScanMetrics()
             tick = _progress(line, shown_counts, eta, metrics)
 
-            def publish_lane(lane: int, **extra: Any) -> None:
+            def publish_lane(lane: int, *, review_handoff: tuple[str, str, bool] | None = None,
+                             **extra: Any) -> None:
                 nonlocal scan_fs_type
                 file_history_buffer.drain(force=True)
                 if fs.fs_type != "unknown":
@@ -618,7 +622,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 severity.update(pending_severity.pop(lane, {}))
                 warnings = list(dict.fromkeys([*errors, *(w for items in stage_warnings.values() for w in items)]))
                 state = saved_state(warnings, **extra)
-                if lane:
+                if review_handoff is not None:
+                    job.publish(state, lane=lane, review_handoff=review_handoff)
+                elif lane:
                     job.publish(state, lane=lane)
                 else:
                     job.publish(state)
@@ -1041,7 +1047,11 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         raise ValueError("the unrecognized file pass did not finish")
                     line.show("preliminary: first analysis ready", force=True)
                     if review and review_resume is None:
-                        publish_lane(0, nsrl_review=True)
+                        handoff_scope = review_scope_key(a.image, part.index, *source[5:])
+                        handoff_stamp = review_options_stamp(
+                            (name for _, name in SCAN_DETECTORS if getattr(a, f"no_{name}", False)),
+                            requested_hashdb, getattr(a, "yara", None), clam_spec, preliminary_requested)
+                        publish_lane(0, nsrl_review=True, review_handoff=(handoff_scope, handoff_stamp, skip_clam))
                         case.audit.append(case.examiner, "scan_nsrl_review", a.image,
                                           details={"run_id": run_id, "source_id": source_id,
                                                    "artifacts": sum(counts.values()), "deferred": len(packed) // KEY_BYTES})

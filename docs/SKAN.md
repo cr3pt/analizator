@@ -142,9 +142,10 @@ skrót wskazanego pliku w izolowanym procesie.
 Gdy używasz NSRL na początku skanu, Analizator po zapisaniu analizy plików
 nierozpoznanych proponuje **Etap 3: Skanuj znane pliki (NSRL)…**. Możesz odmówić
 i wznowić ten etap później z menu przycisku **Skanuj**, także po ponownym
-otwarciu programu na tym samym komputerze. Wznowienie korzysta z zapisanego
-punktu kontrolnego, a po zmianie dowodu, wybranego widoku lub baz nie kontynuuje
-dawnego skanu. Propozycja nie wysyła niczego do LLM bez odrębnej zgody.
+otwarciu programu na tym samym komputerze. Jeśli program zamknął się tuż
+po zapisie pierwszych wyników, menu odzyska etap z punktu kontrolnego oraz
+wcześniej zapisanych lokalnych ustawień skanu. Po zmianie dowodu, wybranego
+widoku lub baz program nie kontynuuje dawnego skanu. Propozycja nie wysyła niczego do LLM bez odrębnej zgody.
 
 Po zapisaniu wyniku etapu 3 program proponuje **Etap 4: DEEP SEARCH…**; możesz
 też wybrać ten etap później pod **Skanuj** lub **Analiza**. Obie pozycje są

@@ -105,16 +105,45 @@ class KnownPass:
 
     @classmethod
     def ready(cls, case: Path, target: Target) -> KnownPass | None:
+        from analizator.scan_priority import (
+            REVIEW_MARKER,
+            review_key,
+            review_options_stamp,
+            review_scope_key,
+        )
+
         pending = cls.load(case, target)
-        if pending is None:
-            return None
         try:
             with closing(sqlite3.connect((case / "case.db").resolve().as_uri() + "?mode=ro",
                                          uri=True, timeout=0.25)) as db:
+                scope = review_scope_key(target.image, target.partition, target.volume, target.snapshot, target.shadow)
+                handoff = db.execute("SELECT value FROM case_meta WHERE key=?", (scope,)).fetchone()
+                if handoff is not None:
+                    raw = handoff[0]
+                    if not isinstance(raw, str) or len(raw) > 1024:
+                        return None
+                    token, stamp, skipped = json.loads(raw)
+                    if (not isinstance(token, str) or not review_key([REVIEW_MARKER + token])
+                            or type(skipped) is not bool):
+                        return None
+                    if pending is None or pending.token != token:
+                        options = ScanOptions.load(settings_key(case, target))
+                        if options is None and target.partition in (0, None):
+                            other = replace(target, partition=None if target.partition == 0 else 0)
+                            options = ScanOptions.load(settings_key(case, other))
+                        if not options or not options.hashdb or options.supplement or options.hashdb_last:
+                            return None
+                        pending = cls(token, replace(options, clamav=None) if skipped else options, skipped)
+                    options = pending.options
+                    if review_options_stamp(options.disabled, options.hashdb, options.yara, options.clamav,
+                                            options.preliminary) != stamp or pending.clamav_skipped != skipped:
+                        return None
+                if pending is None:
+                    return None
                 row = db.execute("""SELECT 1 FROM case_meta WHERE key IN (?,?)
                     AND CASE WHEN json_valid(value) THEN json_type(value,'$.nsrl_review')='true' ELSE 0 END
                     LIMIT 1""", (pending.token, "final:" + pending.token)).fetchone()
-        except (OSError, sqlite3.Error):
+        except (OSError, sqlite3.Error, ValueError, TypeError):
             return None
         return pending if row is not None else None
 
