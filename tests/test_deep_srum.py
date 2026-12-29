@@ -62,24 +62,28 @@ def test_other_genuine_ese_catalogs_are_not_srum(name, monkeypatch):
 
     monkeypatch.setattr(ds, "srum_tables", fail)
     assert detect(fs) == ([], [])
-    assert 668 < fs.bytes_read <= ds.MAX_PROBE_READ
+    assert 668 < fs.bytes_read < len(fs.data)
 
 
-def test_known_filename_unallocated_and_oversize_are_excluded_before_reads():
+def test_known_filename_and_unallocated_are_excluded_before_reads():
     fs = Evidence(fixture("SRUDB.dat"))
     assert detect(fs, path="/Windows/System32/sru/SRUDB.DAT") == ([], [])
-    assert detect(fs, size=ds.MAX_FILE + 1) == ([], [])
     assert detect(fs, allocated=False) == ([], [])
     assert fs.bytes_read == 0
 
 
-def test_recognized_srum_respects_cumulative_read_budget(monkeypatch):
+def test_recognized_srum_in_large_sparse_file():
     fs = Evidence(fixture("SRUDB.dat"))
-    # Allow catalog verification, then exhaust the combined read budget on a data page.
-    monkeypatch.setattr(ds, "MAX_SCAN_READ", 1 << 20)
-    _, errors = detect(fs)
-    assert errors and "read budget exhausted" in errors[-1]
-    assert fs.bytes_read <= 1 << 20
+    recovered, errors = detect(fs, size=(512 << 20) + len(fs.data))
+    assert not errors and len(recovered) == 18_354
+    assert 1 << 20 < fs.bytes_read < 512 << 20
+
+
+def test_unreadable_catalog_is_reported():
+    fs = Evidence(fixture("SRUDB.dat")[:668])
+    recovered, errors = detect(fs, size=1 << 20)
+    assert not recovered and RENAMED in errors[0] and "catalog" in errors[0]
+
 
 def test_named_srum_is_fallback_only_without_confirmed_activity_stage(monkeypatch):
     fs = Evidence(fixture("SRUDB.dat"))

@@ -1,18 +1,15 @@
 """Recognize renamed SRUM databases by ESE header and validated catalog schema."""
 import struct
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.plugins.standard.windows_activity import TABLES, Source, srum_tables
 from analizator.preview.ese_db import catalog
-from analizator.preview.ese_pages import SIGNATURE, EseError, Pages, read_header
+from analizator.preview.ese_pages import SIGNATURE, Pages, read_header
 from analizator.preview.ese_record import CATALOG_ROOT, Table
 
-MAX_FILE = 512 << 20
-MAX_SCAN_READ = 512 << 20  # Includes repeated reads through ESE catalog/data B-trees.
-MAX_PROBE_READ = 8 << 20
 ESE_VERSION = (0x620).to_bytes(4, "little")
 _ID_TABLE = "srudbidmaptable"
 _I32 = (4, 14)
@@ -24,17 +21,6 @@ _REQUIRED = {
     "srum_resources": {"foregroundcycletime": _I64, "backgroundcycletime": _I64},
     "srum_connectivity": {"connectedtime": (*_I32, *_I64), "connectstarttime": (8, *_I64)},
 }
-
-
-@dataclass
-class _BoundedSource(Source):
-    read_left: int = MAX_PROBE_READ
-
-    def read(self, offset: int, length: int) -> bytes:
-        if length > self.read_left:
-            raise EseError("renamed SRUM read budget exhausted")
-        self.read_left -= length
-        return super().read(offset, length)
 
 
 def _matches(table: Table, expected: dict[str, tuple[int, ...]], pages: Pages) -> bool:
@@ -64,7 +50,7 @@ def is_renamed_srum_candidate(entry: FileEntry, header: bytes, *, include_standa
     return (
         entry.kind == "file"
         and entry.allocated
-        and 6 * 2048 <= entry.size <= MAX_FILE
+        and 6 * 2048 <= entry.size
         and (include_standard or entry.path.replace("\\", "/").rsplit("/", 1)[-1].casefold() != "srudb.dat")
         and header[4:12] == SIGNATURE + ESE_VERSION
     )
@@ -75,18 +61,18 @@ def scan_renamed_srum(
 ) -> Iterator[Artifact]:
     if not is_renamed_srum_candidate(entry, header, include_standard=include_standard):
         return
-    src = _BoundedSource(fs, entry.path, entry.size)
+    src = Source(fs, entry.path, entry.size)
     try:
         pages = Pages(src, read_header(src))
         if (pages.h.version != int.from_bytes(ESE_VERSION, "little")
                 or entry.size < (CATALOG_ROOT + 2) * pages.h.page_size):
             return
         tables = _srum_tables(catalog(pages), pages)
-    except (ValueError, OSError, LookupError, OverflowError, TypeError, struct.error):
-        return  # Not yet identified as SRUM; damaged/generic ESE are not findings.
+    except (ValueError, OSError, LookupError, OverflowError, TypeError, struct.error) as exc:
+        errors.append(f"{entry.path}: ESE catalog unreadable during SRUM identification: {exc}")
+        return
     if not tables:
         return
-    src.read_left += MAX_SCAN_READ - MAX_PROBE_READ
     try:
         for artifact in srum_tables(src, pages, tables):
             stamp = artifact.timestamp_ns
@@ -97,3 +83,5 @@ def scan_renamed_srum(
             })
     except (ValueError, OSError, LookupError, OverflowError, TypeError, struct.error) as exc:
         errors.append(f"{entry.path}: renamed SRUM: {exc}"[:480])
+    finally:
+        errors.extend(f"{entry.path}: SRUM: {w}; partial results" for w in sorted(pages.warnings))
