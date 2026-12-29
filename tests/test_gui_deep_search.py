@@ -54,7 +54,7 @@ def test_menu_requires_standard_run_for_selected_volume(qtbot, monkeypatch, tmp_
     button.menu().aboutToShow.emit()
     assert not known.isEnabled() and menu.isEnabled()  # a preference alone is not a checkpoint
     with closing(Case(str(win.case.dir), "test", False)) as case, case.db._db:
-        case.db._db.execute("INSERT INTO case_meta VALUES (?,?)", (pending.token, '{"nsrl_review":true}'))
+        case.db._db.execute("INSERT INTO case_meta VALUES (?,?)", (pending.token, '{"nsrl_review":true,"hash_policy":"nsrl-priority-v4-all-allocated"}'))
     button.menu().aboutToShow.emit()
     assert known.isEnabled() and not menu.isEnabled()
     win.deep_search()

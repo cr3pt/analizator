@@ -26,6 +26,7 @@ SPARSE_SHARDS: Final = frozenset(spec.id for spec in BUILTINS if spec.pool == "s
 FEED_ENGINES: Final = frozenset(spec.id for spec in BUILTINS if spec.priority) | SHARDABLE.keys()
 PHASES: Final = ("unrecognized", "recognized")
 FILE: Final = "scan-priority.bin"
+FUSED_HASH_POLICY: Final = "nsrl-priority-v4-all-allocated"
 REVIEW_MARKER: Final = "nsrl-review-ready: "
 _REVIEW_KEY = re.compile(r"scan:[0-9a-f]{64}", re.ASCII)
 

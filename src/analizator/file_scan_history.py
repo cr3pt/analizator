@@ -268,7 +268,7 @@ def write(db: sqlite3.Connection, run_id: str, records: Iterable[Record]) -> Non
         files.append((run_id, key, path, inode, entry.size, entry.allocated, entry.mtime_ns, record.file_type))
         if record.sha256 is not None:
             _scope(record.sha256)
-            if record.detector != "hashes" or record.state != "checked" or not entry.allocated or not entry.size:
+            if record.detector != "hashes" or record.state != "checked" or not entry.allocated:
                 raise ValueError("invalid file history digest coverage")
             digests.append((run_id, key, record.sha256))
         if record.detector is not None:

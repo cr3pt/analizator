@@ -34,15 +34,16 @@ def test_file_batches_keep_coverage_metadata_and_allow_multiple_hits(monkeypatch
             take(entry)
         return []
 
-    def scan(get, take):
+    def scan(get, take, ack):
         while batch := get():
             for e in unpack(batch, None):
                 for _ in range(2):
                     take(Artifact("detect.yara", "yara_match", e.path))
+            ack({"warnings": [], "overflow": False})
         return []
 
     assert parallel_digests.run_ordered(workers=3, max_size=None, module="detect.yara", step="yara",
-                                        walk=walk, digest=scan, sink=received.append, progress=reports.append) == []
+                                        walk=walk, engine=scan, sink=received.append, progress=reports.append) == []
     assert [a.source_path for a in received] == [e.path for e in entries for _ in range(2)]
     assert reports[0]["process_slots"] == 3 and reports[0]["steps"] == ["yara"]
     assert reports[-1]["files"] == len(entries)

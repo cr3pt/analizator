@@ -80,7 +80,7 @@ def _record_hash(folder, target, members, part, entry, digest, run_id):
     source_id = hashlib.sha256(json.dumps(source).encode()).hexdigest()
     with closing(CaseDB(str(folder / "case.db"))) as db, db._db:
         begin(db._db, run_id=run_id, source_id=source_id, job_key="scan:test", detectors=("hashes",), origin={})
-        write(db._db, run_id, [Record(entry, detector="hashes", state="checked", sha256=digest)])
+        write(db._db, run_id, [Record(entry, detector="hashes", state="checked", reason="digest_saved", sha256=digest)])
 
 
 def test_copy_sha_reuses_durable_hash_without_worker_read_and_falls_back(qtbot, monkeypatch, tmp_path):
@@ -124,9 +124,17 @@ def test_copy_sha_reuses_durable_hash_without_worker_read_and_falls_back(qtbot, 
         win.copy_file_sha256(entry.path, (entry.inode, entry.size))
         assert not calls and errors == [tr("SHA256_HISTORY_INTEGRITY").format(path=entry.path)] * 2
         assert QApplication.clipboard().text() == digest
-        win.copy_file_sha256("/not-hashed.txt", (99, 13))
-        assert calls == [("/not-hashed.txt", (99, 13))]
+        with closing(CaseDB(str(win.case.dir / "case.db"))) as record, record._db:
+            record._db.execute("UPDATE file_history_routes SET reason=NULL WHERE detector='hashes'")
+        win.copy_file_sha256(entry.path, (entry.inode, entry.size))  # legacy history did not promise a saved digest
+        assert calls == [(entry.path, (entry.inode, entry.size))]
         assert QApplication.clipboard().text() == "c" * 64
+        empty = FileEntry("/empty", 8, "file", 0)
+        empty_hash = hashlib.sha256(b"").hexdigest()
+        _record_hash(win.case.dir, target, [target.image], part, empty, empty_hash, "empty")
+        win.copy_file_sha256(empty.path, (empty.inode, empty.size))
+        assert len(calls) == 1 and len(errors) == 2
+        assert QApplication.clipboard().text() == empty_hash
 
 
 def test_segment_validation_rejects_replaced_member_even_with_saved_hash_for_replacement(tmp_path, monkeypatch):

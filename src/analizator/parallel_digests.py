@@ -157,9 +157,10 @@ def run_ordered(
         raise ValueError("a parallel digest plan requires at least two workers")
     from analizator.worker.tasks import scan_index
 
-    if classify and (max_size is None or digest is None):
+    hashing = digest is not None
+    if classify and not hashing:
         raise ValueError("classification needs a digest worker")
-    if hash_checkpoint and (max_size is None or progress is None):
+    if hash_checkpoint and (not hashing or progress is None):
         raise ValueError("hash checkpoints require digest progress")
     if (engine is None) == (digest is None) or (engine is not None and (max_size is not None or progress is None)):
         raise ValueError("invalid digest or detector worker")
@@ -222,7 +223,9 @@ def run_ordered(
             nonlocal size, wire, batch_mark
             if control.cancelled():
                 raise RuntimeError("digest walk cancelled")
-            if e.kind != "file" or e.path == "/" or (not classify and max_size is not None and (not e.allocated or not e.size)):
+            if e.kind != "file" or e.path == "/":
+                return
+            if hashing and not classify and (not e.allocated or (max_size is not None and not e.size)):
                 return
             if not classify and max_size is not None and e.size > max_size:
                 if len(skipped) < MAX_WARNINGS:
@@ -279,11 +282,11 @@ def run_ordered(
             nonlocal missing
             if seq < 0:
                 return
-            if max_size is not None:
+            if hashing:
                 missing += len(entries) - len(got)
             if engine is not None and completed is None:
                 raise ValueError("worker requested more input before acknowledging its batch")
-            safe = not batch_failed and (max_size is None or len(entries) == len(got))
+            safe = not batch_failed and (not hashing or len(entries) == len(got))
             result = seq, len(entries), got.copy(), mark if safe else None, completed
             if stream is None:
                 results.put(result)
@@ -313,7 +316,7 @@ def run_ordered(
             nonlocal index, result_bytes, batch_failed
             if seq < 0 or completed is not None or a.module not in permitted_modules or a.source_path not in paths:
                 raise ValueError("result outside its assigned scan batch")
-            if max_size is None:
+            if not hashing:
                 if preview is not None:
                     a = preview(a) or a
                 if stream is not None:
@@ -467,7 +470,7 @@ def run_ordered(
                                 size += int(d["size"])
                             elif isinstance(prefix, str):
                                 size += len(prefix) // 2
-                        elif max_size is not None:
+                        elif hashing:
                             size += int(a.data["size"])
                         sink(a)
                     seen += count

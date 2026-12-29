@@ -327,9 +327,10 @@ pełnego skanu, również przy wznawianiu jego wcześniejszego checkpointu.
 1. Analizator oblicza skrót pliku i zachowuje do 512 pierwszych bajtów z tego
    samego odczytu. Po sprawdzeniu skrótu w NSRL odkłada pliki rozpoznane do drugiej
    kolejki. Następnie określa typ z zachowanego nagłówka i zapisuje klasyfikację,
-   bez ponownego odczytu nagłówka na tym etapie. Pliki powyżej 256 MiB nie są tu
-   haszowane: odczytywany jest tylko ich nagłówek i nie są odkładane jako znane.
-   Błąd odczytu lub dopasowanie do listy ostrzegawczej również nie odracza pliku.
+   bez ponownego odczytu nagłówka na tym etapie. Haszowanie obejmuje dostępne
+   pliki zaalokowane bez limitu rozmiaru. Pusty plik otrzymuje skrót, ale nie jest
+   odraczany na podstawie wspólnego skrótu wszystkich pustych plików. Błąd
+   odczytu lub dopasowanie do listy ostrzegawczej również nie odracza pliku.
    Historia pliku w bazie sprawy zachowuje SHA-256, wynik porównania i typ.
    Surowy nagłówek nie jest zapisywany. Samo dopasowanie do NSRL nie dowodzi
    bezpieczeństwa.

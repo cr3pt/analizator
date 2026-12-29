@@ -66,6 +66,8 @@ def validate(params: Any) -> dict[str, Any]:
     if type(p["length"]) is not int or not 0 <= p["length"] <= MAX_READ_OP:
         raise TaskParamsError(f"length must be 0..{MAX_READ_OP}")
     for name in ("size", "max_size", "volume", "offset"):
+        if name == "max_size" and p["op"] == "digests" and p[name] is None:
+            continue
         if type(p[name]) is not int or p[name] < 0:
             raise TaskParamsError(f"{name} must be a non-negative integer")
     if type(p["path"]) is not str or not p["path"].startswith("/") or type(p["recursive"]) is not bool:
@@ -354,10 +356,13 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
                     if e.kind == "file" and e.path != "/":
                         yield e
                     continue
-                if e.kind != "file" or not e.allocated or not e.size:
+                if e.kind != "file" or e.path == "/" or not e.allocated:
                     continue
-                if e.size <= p["max_size"]:
+                limit = p["max_size"]
+                if limit is None or 0 < e.size <= limit:
                     yield e
+                elif not e.size:
+                    continue
                 elif len(skipped) < 1000:
                     skipped.append(f"{e.path}: skipped, size {e.size} exceeds {p['max_size']}")
                 elif len(skipped) == 1000:
