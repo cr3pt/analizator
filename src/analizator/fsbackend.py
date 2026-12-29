@@ -694,6 +694,16 @@ class WorkerFs:
             return None
         from analizator.parallel_digests import plan
 
+        if detector is None:
+            import os
+
+            from analizator.parallel_digests import available_memory, classification_plan
+
+            try:
+                return classification_plan(self._part.length, os.process_cpu_count() or 1,
+                                           available_memory(), self._limits.memory_bytes)
+            except (ImportError, OSError):
+                return None
         if detector == "clamav":
             # Each worker holds the engine and a private volatile workspace.
             config = plan(self._part.length, CLAMAV_MEMORY, minimum_lane=CLAMAV_MEMORY,
@@ -719,12 +729,20 @@ class WorkerFs:
         except (ImportError, OSError):
             return {}, 0
         cpus = os.process_cpu_count() or 1
-        # Reserve cache space before splitting the 80% budget among processes.
+        # A RAM-backed scan has no disk latency to hide by interleaving engines.
+        # Let classification use its full pool, then run all pending detectors.
+        if self._scan_blocks is not None:
+            return {}, 0
         budget = min(1 << 30, max(0, available) // 16)
+        from analizator.parallel_digests import classification_plan
+
+        dedicated = classification_plan(self._part.length, cpus, available, self._limits.memory_bytes)
         for selected in ([engines, ["yara"]] if len(engines) > 1 else [engines]):
             pools = together(self._part.length, cpus, available - (budget * 5 + 3) // 4,
                              self._limits.memory_bytes, CLAMAV_MEMORY, cpus, tuple(selected))
-            if pools:
+            # For disk-backed scans overlap only if classification retains
+            # at least half its slots, including more than a single consumer.
+            if pools and dedicated and pools["groups"].workers >= max(3, (dedicated.workers + 1) // 2):
                 return pools, budget
         return {}, 0
 
@@ -769,8 +787,7 @@ class WorkerFs:
         spec = BY_NAME.get(detector)
         if spec is None or spec.pool == "none":
             return None
-        config = self._parallel_plan(detector)
-        return replace(config, workers=min(2, config.workers)) if config is not None and spec.pool == "sparse" else config
+        return self._parallel_plan(detector)
 
     def group_plan(self) -> Plan | None:
         return self._parallel_plan("groups")
@@ -806,7 +823,7 @@ class WorkerFs:
 
         # A sparse stage must never hold up the next jobs just to get a second
         # slot. If only one slot is free, start it with the serial parser.
-        return (ElasticGroup(make, minimum=1), min(2, config.workers)) if name in SPARSE_SHARDS else (
+        return (ElasticGroup(make, minimum=1), config.workers) if name in SPARSE_SHARDS else (
             ElasticGroup(make), config.workers)
 
     def _ready_lane(self, lane: WorkerFs, consumer: Consumer) -> Consumer:

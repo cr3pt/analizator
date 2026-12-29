@@ -28,6 +28,7 @@ from analizator.gui.background import BackgroundJob, describe_progress, elapsed,
 from analizator.gui.case_panel import label
 from analizator.gui.current_files import CurrentFiles
 from analizator.gui.i18n import tr
+from analizator.gui.image_feedback import RamBar
 from analizator.gui.scan_health import REPORT_LATE, ScanHealth
 from analizator.scan_scope import GROUP_LABELS, detector_group
 from analizator.scan_timing import StageTimes
@@ -119,6 +120,7 @@ class Scan:
     summary: str = ""
     current: str = ""
     stage_key: str = ""
+    ram: dict[str, int] | None = None
     checklist: dict[str, str] = field(default_factory=dict)
     process_slots: dict[str, int] = field(default_factory=dict)
     queue_by_lane: dict[int, str] = field(default_factory=dict)
@@ -148,7 +150,9 @@ class Scan:
     def observe_checklist(self, event: dict) -> None:
         if self.ended is not None:
             return
-        if "lane" in event:
+        if "ram_used" in event:
+            self.ram = event
+        elif "lane" in event:
             if event["waiting"] and (name := event.get("name")) in self.checklist:
                 self.queue_by_lane[event["lane"]] = name
             else:
@@ -208,6 +212,7 @@ class ScanProgressWindow(QDialog):
         self.metrics = label("", "muted")
         self.health_status = label("", "heading")
         self.health_status.hide()
+        self.ram_bar = RamBar()
         self.bar = QProgressBar()
         self.bar.hide()
         self.checklist_title = label("", "heading")
@@ -252,7 +257,7 @@ class ScanProgressWindow(QDialog):
         layout.addWidget(self.active_summary)
         layout.addWidget(label(tr("Closing this window does not stop the scan. History is kept for this session."), "muted"))
         layout.addWidget(self.table, 1)
-        for widget in (self.summary, self.bar, self.metrics, self.health_status):
+        for widget in (self.summary, self.bar, self.ram_bar, self.metrics, self.health_status):
             layout.addWidget(widget)
         layout.addWidget(self.checklist_title)
         layout.addWidget(self.checklist, 3)
@@ -432,6 +437,7 @@ class ScanProgressWindow(QDialog):
         else:
             headline = scan.summary or tr(scan.status)
         self.summary.setText(headline)
+        self.ram_bar.display(scan.ram if active else None)
         self.bar.setVisible(active)
         self.metrics.setText(metrics if active else "")
         self.health_status.setVisible(active)

@@ -43,6 +43,12 @@ def decode(text: str) -> dict[str, Any] | None:
     def valid_pair(name: Any, state: Any) -> bool:
         return type(name) is str and bool(_NAME.fullmatch(name)) and type(state) is str and state in _STATES
 
+    if set(event) == {"ram_used", "ram_capacity", "ram_size", "ram_failures"}:
+        if (all(type(v) is int and 0 <= v < 2**63 for v in event.values())
+                and 0 < event["ram_capacity"] <= event["ram_size"]
+                and event["ram_used"] <= event["ram_capacity"]):
+            return event
+        return None
     if event == {"work": True} and type(event["work"]) is bool:
         return event
     if (set(event) in ({"lane", "waiting"}, {"lane", "waiting", "name"})
@@ -89,6 +95,10 @@ class Checklist:
     def _emit(self, event: dict[str, Any]) -> None:
         if self.enabled:
             stderr_line(self.prefix + json.dumps(event, separators=(",", ":"), ensure_ascii=True))
+
+    def image_ram(self, used: int, capacity: int, logical: int, failures: int) -> None:
+        with self._lock:
+            self._emit({"ram_used": used, "ram_capacity": capacity, "ram_size": logical, "ram_failures": failures})
 
     def plan(self, names: Iterable[str], *, done: Iterable[str] = (), skipped: Iterable[str] = ()) -> None:
         finished, absent = set(done), set(skipped)

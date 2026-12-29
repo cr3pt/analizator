@@ -1,7 +1,7 @@
 """Read the application case database after SQLite has resolved any interrupted commit."""
 import sqlite3
 from collections.abc import Iterable, Iterator
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -24,12 +24,13 @@ def _recover(path: Path) -> None:
         db.execute("PRAGMA schema_version").fetchone()
 
 
-def case_rows(directory: str | Path, sql: str, args: Iterable[Any] = ()) -> Iterator[sqlite3.Row]:
+@contextmanager
+def case_snapshot(directory: str | Path) -> Iterator[sqlite3.Connection]:
+    """Resolve a hot journal before exposing a stable read-only transaction."""
     path = Path(directory) / "case.db"
     if not path.is_file():
         raise ValueError(f"no case database in {directory}")
     uri = path.resolve().as_uri() + "?mode=ro"
-    params = tuple(args)
     for attempt in range(2):
         started = False
         try:
@@ -37,9 +38,10 @@ def case_rows(directory: str | Path, sql: str, args: Iterable[Any] = ()) -> Iter
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA trusted_schema=OFF")
                 db.execute("PRAGMA query_only=ON")
-                cursor = db.execute(sql, params)
+                db.execute("BEGIN")
+                db.execute("PRAGMA schema_version").fetchone()
                 started = True
-                yield from cursor
+                yield db
                 return
         except sqlite3.Error as exc:
             if started or attempt or getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_READONLY_ROLLBACK:
@@ -52,3 +54,8 @@ def case_rows(directory: str | Path, sql: str, args: Iterable[Any] = ()) -> Iter
                 f"Check write access to the case folder and database. Keep case.db-journal with case.db. "
                 f"Recovery failed: {exc}"
             ) from exc
+
+
+def case_rows(directory: str | Path, sql: str, args: Iterable[Any] = ()) -> Iterator[sqlite3.Row]:
+    with case_snapshot(directory) as db:
+        yield from db.execute(sql, tuple(args))

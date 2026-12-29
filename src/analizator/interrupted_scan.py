@@ -7,6 +7,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
+from analizator.case_reader import case_snapshot
 from analizator.private_output import check_destination, private_file
 from analizator.scan_live import COLUMNS
 
@@ -41,10 +42,7 @@ def _store(directory: Path, *, write: bool):
 
 def remember(directory: Path, title: str, rows: Iterable[dict[str, Any]]) -> int:
     """Archive only previews whose exact key is absent from authoritative case results."""
-    database = directory / "case.db"
-    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as case:
-        case.execute("PRAGMA trusted_schema = OFF")
-
+    with case_snapshot(directory) as case:
         def unsaved():
             for row in rows:
                 payload = json.dumps([*(row[k] for k in COLUMNS), row["module"], row["review_key"], row["detail"]],

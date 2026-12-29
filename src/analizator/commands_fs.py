@@ -475,7 +475,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             if isinstance(fs, WorkerFs):
                 from analizator.scan_ram import scan_ram
 
-                image_stack.enter_context(scan_ram(fs))
+                image_stack.enter_context(scan_ram(fs, checklist.image_ram if checklist.enabled else None))
             job.identify_disk_findings(source_id)
             run_id = str(uuid4())
             from analizator import file_scan_history
