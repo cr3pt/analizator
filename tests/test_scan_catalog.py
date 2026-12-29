@@ -297,3 +297,116 @@ def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_p
     previous_and_current = history("/log")
     assert len(previous_and_current) == 2
     assert {route["detector"] for route in previous_and_current[0]["routes"]} == {"evtx"}
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_engines_share_reads_before_last_digest_and_defer_known(tmp_path, monkeypatch, capsys, interrupt):
+    import hashlib
+    import json
+    from contextlib import closing
+
+    from analizator.detect import clamav_lib
+    from analizator.detect.hashlist import HashDB
+    from analizator.ipc.messages import ReadRequest
+    from analizator.plugins.standard import clamav_scan
+    from analizator.plugins.standard.yara_scan import RULES_FILE
+    from analizator.worker.bootstrap import TMP_ENV
+    from analizator.worker.tasks.fs import digest_artifacts
+
+    pytest.importorskip("yara_x")
+    source = tmp_path / "source.raw"
+    source.write_bytes(b"fixture")
+    rules = tmp_path / "test.yar"
+    rules.write_text('rule fixture { strings: $a = "example" condition: $a }')
+    bodies = {f"/{n}": f"example {n}".encode() for n in range(5)}
+    entries = [FileEntry(path, n, "file", len(body)) for n, (path, body) in enumerate(bodies.items(), 1)]
+    db = tmp_path / "nsrl.db"
+    with closing(HashDB(str(db))) as hashes:
+        hashes.import_lines("nsrl", "good", [hashlib.sha256(bodies["/1"]).hexdigest()])
+    part = Partition(0, 0, 15 << 30, "none", "")
+    fs = WorkerFs(SimpleNamespace(info=lambda: SimpleNamespace(path=str(source))), part)
+    started = {"clamav": Event(), "yara": Event()}
+    reads = {"clamav": [], "yara": []}
+    physical = Counter()
+    hashed = []
+    image = b"".join(bodies.values())
+
+    def fetch(req):
+        physical[req.offset] += 1
+        return image[req.offset:req.offset + req.length]
+
+    def worker(lane, params, *, on_entry=None, on_artifact=None, on_progress=None, files=None, wrap=None, **_):
+        if params["op"] == "walk":
+            for entry in entries:
+                on_entry(entry)
+            return []
+        handler = wrap(fetch)
+        channel = SimpleNamespace(read=lambda *_: handler.get())
+        warnings = []
+
+        def read(path, offset, n):
+            if params["op"] == "digests":
+                hashed.append(path)
+                if path == "/4":
+                    assert all(event.wait(5) for event in started.values()), "engine waited for all hashes"
+                    if interrupt and hashed.count(path) == 1:
+                        raise KeyboardInterrupt
+            else:
+                name, = params["detectors"]
+                reads[name].append(path)
+                started[name].set()
+            return handler(ReadRequest(1, int(path[1:]) * 9 + offset, n))
+
+        if params["op"] == "digests":
+            payload = validate({**params, "size": part.length})
+            results = digest_artifacts(SimpleNamespace(read=read), payload, warnings, ch=channel)
+        else:
+            assert params["scan_feed"]
+            payload = validate({**params, "size": part.length, "progress": True})
+            results = scan_artifacts(SimpleNamespace(read=read), payload, warnings, files.get(RULES_FILE),
+                                     Tracker(on_progress), feed_entries=lambda done: feed(channel, None, done))
+        for art in results:
+            on_artifact(art)
+        return warnings
+
+    plan = parallel_digests.Plan(2, 1 << 30)
+    monkeypatch.setattr(WorkerFs, "_run", worker)
+    monkeypatch.setattr(WorkerFs, "pipeline_plan", lambda _, names: (dict.fromkeys(["groups", *names], plan), 8192))
+    monkeypatch.setattr(WorkerFs, "mixed_plan", lambda *_: {})
+    monkeypatch.setenv(TMP_ENV, str(tmp_path))
+    signatures = tmp_path / "clam"
+    signatures.mkdir()
+    config = {"lib": str(source), "db": str(signatures)}
+    monkeypatch.setattr(commands_fs, "_clamav", lambda *_: (config, {"dir": str(signatures)}))
+    monkeypatch.setattr(clamav_scan, "read_dirs", lambda *_: ())
+
+    def scan(data, name):
+        assert data == bodies["/" + name]
+        return "Test.Fixture"
+
+    monkeypatch.setattr(clamav_lib, "Engine", lambda *_: SimpleNamespace(
+        version="test", signatures=1, scan=scan, close=lambda: None))
+    monkeypatch.setattr(WorkerFs, "detector_plan", lambda *_: plan)
+    monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((fs._img, fs, part)))
+    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [("detect.signature", "signatures")])
+    monkeypatch.setattr(parallel_digests, "BATCH_ENTRIES", 1)
+    args = ["scan", str(source), "--case", str(tmp_path / "case"), "--hashdb", str(db),
+            "--yara", str(rules), "--clamav", str(signatures), "--progress", "--json"]
+    if interrupt:
+        monkeypatch.setattr(WorkerFs, "_parallel_plan", lambda *_: plan)
+        monkeypatch.setattr(scan_index, "SAVE_INTERVAL", 0)
+        with pytest.raises(KeyboardInterrupt):
+            main(args)
+        assert fs.feed_cache is None
+        capsys.readouterr()
+    assert main(args) == 0, capsys.readouterr().err
+    counts = json.loads(capsys.readouterr().out)["artifacts"]
+    for engine in started:
+        assert reads[engine][-1] == "/1" and set(reads[engine]) == set(bodies)
+        assert counts[engine] == len(entries)
+    # Both engines reused the digest bytes, including in the deferred pass.
+    if interrupt:
+        assert hashed.count("/0") == 1 and hashed.count("/4") == 2
+    else:
+        assert physical == {i * 9: 1 for i in range(len(entries))}
+    assert fs.feed_cache is None

@@ -1,7 +1,8 @@
 # FILE: src/analizator/worker/tasks/fs_scan.py
 """Detector dispatch of the fs task's `scan` op (split from fs.py): artifact detectors, YARA, ClamAV."""
+import mmap
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
 from typing import Any
 
 from analizator.contracts.types import Artifact, FileEntry
@@ -12,7 +13,7 @@ from analizator.scan_priority import (
     FILE,
     FILE_ENGINES,
     KEY_BYTES,
-    MAX_KEYS,
+    MEMORY_KEYS,
     select,
     stage,
     unpack,
@@ -41,7 +42,7 @@ def scan_steps(dets: list[str], phase: str | None = None) -> list[str]:
 
 def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                    rules: bytes | None = None, tracker: Any = None, *,
-                   priority_data: bytes | None = None,
+                   priority_data: bytes | mmap.mmap | None = None,
                    selected: Iterator[FileEntry] | None = None,
                    feed_entries: Callable[[Callable[[], None]], Iterator[FileEntry]] | None = None,
                    activity: Activity | None = None,
@@ -58,13 +59,18 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
     dets = p["detectors"]
     t = tracker or NoTracker()
     phase = p.get("priority_phase")
-    keys: set[bytes] = set()
+    keys: Container[bytes] = set()
     if phase is not None:
         if priority_data is None:
             from analizator.worker.bootstrap import TMP_ENV
 
             with open(os.path.join(os.environ[TMP_ENV], FILE), "rb") as stream:
-                priority_data = stream.read(MAX_KEYS * KEY_BYTES + 1)
+                size = os.fstat(stream.fileno()).st_size
+                if size > MEMORY_KEYS * KEY_BYTES:
+                    # Read-only, worker-private snapshot. Mapping lifetime follows the scan iterator.
+                    priority_data = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
+                else:
+                    priority_data = stream.read(size)
         keys = unpack(priority_data)
     steps = scan_steps(dets, phase)
     inventory_done = False

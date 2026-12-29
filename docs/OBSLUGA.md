@@ -349,10 +349,10 @@ pełnego skanu, również przy wznawianiu jego wcześniejszego checkpointu.
 5. Po poprawnym zakończeniu obu przebiegów GUI proponuje osobny **DEEP SEARCH**.
    W CLI uruchom go osobno w tej samej sprawie, dla tego samego obrazu i woluminu.
 
-Odczyty metadanych i skrótów nie zastępują odczytu zawartości przez poszczególne
-detektory. Jeśli lista odłożonych plików przekroczy 524 288 wpisów, skan zgłasza
-to i zachowuje pełne pokrycie w pierwszej kolejce. Ta kolejność ma przyspieszyć
-pierwsze użyteczne wyniki, nie gwarantuje krótszego czasu całego skanu. Stare
+Rozmiar listy NSRL nie wyłącza już odkładania znanych plików. Duże kolejki
+typów pobierają metadane partiami z bazy sprawy. Procesy skanujące mogą
+ponownie wykorzystać bloki obrazu dostępne w pamięci RAM. Po usunięciu
+bloku z pamięci program odczytuje go ponownie z obrazu. Stare
 checkpointy trybu priorytetowego nie są zgodne z nowym podziałem detektorów;
 zapisane wcześniej wyniki pozostają w sprawie.
 

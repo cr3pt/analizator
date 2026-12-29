@@ -2,11 +2,12 @@
 import json
 import os
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from queue import Empty, Full, Queue, SimpleQueue
-from threading import Semaphore
+from threading import Lock, Semaphore
 from typing import Any
 
 from analizator.contracts.types import Artifact, FileEntry
@@ -106,10 +107,48 @@ def together(size: int, cpus: int, available: int, worker_limit: int, clam_limit
             for name, (minimum, limit, _, _) in reservations.items()}
 
 
+class ReadCache:
+    """One immutable image window, one live classification, no IPC control data."""
+
+    def __init__(self, budget: int) -> None:
+        self.budget = budget
+        self.lock = Lock()
+        self.blocks: OrderedDict[tuple[int, int, int], bytes] = OrderedDict()
+        self.used = self.hits = self.reused = 0
+
+    def read(self, source: Any, req: Any) -> bytes:
+        # Only exact, previously authorized reads. Never widen a worker request
+        # or cache short reads/errors. Different segments have separate keys.
+        key = req.file, req.offset, req.length
+        charge = req.length + 384
+        if not req.length or charge > self.budget:
+            return bytes(source(req))
+        with self.lock:
+            data = self.blocks.get(key)
+            if data is not None:
+                self.blocks.move_to_end(key)
+                self.hits += 1
+                self.reused += len(data)
+                return data
+        # Preserve parallel pread. Simultaneous misses may independently read.
+        data = bytes(source(req))
+        if len(data) == req.length:
+            with self.lock:
+                if key not in self.blocks:
+                    while self.used + charge > self.budget:
+                        _, old = self.blocks.popitem(last=False)
+                        self.used -= len(old) + 384
+                    self.blocks[key] = data
+                    self.used += charge
+        return data
+
+
 class FeedHandler:
     """The feed exposes only queued metadata through a reserved IPC file index."""
 
-    def __init__(self, source: Any, lock: Any, get: Callable[[], bytes] | None = None) -> None:
+    def __init__(self, source: Any, lock: Any, get: Callable[[], bytes] | None = None,
+                 cache: ReadCache | None = None) -> None:
+        self.cache = cache
         from contextlib import nullcontext
 
         self.source, self.get = source, get
@@ -124,7 +163,7 @@ class FeedHandler:
         if req.file != CONTROL_FILE:
             self.requests += 1
             with self.lock:
-                data = bytes(self.source(req))
+                data = self.cache.read(self.source, req) if self.cache is not None else bytes(self.source(req))
             self.bytes_served += len(data)
             return data
         if self.get is None or req.offset != 0 or req.length != MAX_BATCH_BYTES:
@@ -145,6 +184,7 @@ def run_ordered(
     preview: Callable[[Artifact], Artifact | None] | None = None,
     hash_checkpoint: bool = False,
     classify: bool = False,
+    dispatch: bool = False,
     hash_cursor: list[Any] | None = None,
     engine: Callable[[Callable[[], bytes], Callable[[Artifact], None], Callable[[dict[str, Any]], None]], list[str]] | None = None,
     engine_cursor: list[Any] | None = None,
@@ -397,6 +437,8 @@ def run_ordered(
         batch_warnings: dict[str, None] = {}
         coverage: dict[str, Any] | None = None
         save_after = time.monotonic() + scan_index.SAVE_INTERVAL
+        next_bytes = BATCH_DATA
+        next_dispatch = BATCH_ENTRIES
         can_save = resumable
         next_seq = size = 0
         seen = cursor[0] if cursor else 0
@@ -491,7 +533,10 @@ def run_ordered(
                                     coverage = Coverage().summary()
                                 for field in Coverage.__dataclass_fields__:
                                     coverage[field] = int(coverage[field]) + int(value[field])
-                        if can_save and time.monotonic() >= save_after:
+                        if can_save and (time.monotonic() >= save_after or
+                                         (dispatch and (seen >= next_dispatch or size >= next_bytes))):
+                            next_bytes = size + (64 << 20)
+                            next_dispatch = seen + 1024
                             if engine is None:
                                 progress({"phase": "hash_cursor", "cursor": mark})
                             else:

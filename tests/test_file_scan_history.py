@@ -97,3 +97,23 @@ def test_history_accepts_every_canonical_signature_name():
             write(db, "run", [Record(entry, name, "signatures", "checked")])
         finish(db, "run", "complete")
     assert {row["file_type"] for row in file_history(db, source_id=SOURCE, path=PATH)} == names
+
+
+def test_disk_routes_replay_in_path_order_without_blocking_writer(tmp_path):
+    from contextlib import closing
+
+    from analizator.file_scan_history import routed_files
+
+    with closing(sqlite3.connect(tmp_path / "case.db", timeout=0.1)) as db:
+        entries = [FileEntry(f"/{i:04}", i, "file", 4096) for i in range(515)]
+        with db:
+            start(db, "large")
+            write(db, "large", (Record(e, "evtx") for e in reversed(entries)))
+            queues = routed_files(db, "large", source_id=SOURCE, job_key="disk:plan", limit=1)
+        stream = iter(queues["evtx"])
+        assert next(stream) == entries[0]
+        with db:
+            write(db, "large", [Record(ENTRY, "unknown")])
+        assert list(stream) == entries[1:]
+        assert list(queues["evtx"]) == entries
+        assert not list(queues["minidump"])

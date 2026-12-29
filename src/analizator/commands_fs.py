@@ -506,8 +506,6 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             if header_run is not None and isinstance(fs, WorkerFs):
                 saved_routes = file_scan_history.routed_files(job.db, header_run, source_id=source_id, job_key=job.key,
                                                                server_stages=server_stages)
-                if saved_routes is None:
-                    raise ValueError("the saved header routing queue exceeds the current bound")
                 fs.type_routes = saved_routes
 
             counts.update(job.state.get("counts", {}))
@@ -719,12 +717,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                     file_history_buffer.drain(force=True)
                                     routes = file_scan_history.routed_files(job.db, run_id, source_id=source_id,
                                                                             job_key=job.key, server_stages=server_stages)
-                                    if routes is not None:
-                                        file_scan_history.freeze_classification(job.db, run_id)
-                                        header_run = run_id
-                                        fs.type_routes = routes
-                                    else:
-                                        errors.append("Header routing queue exceeded its bound; type-directed queues not used")
+                                    file_scan_history.freeze_classification(job.db, run_id)
+                                    header_run = run_id
+                                    fs.type_routes = routes
                         stage_warnings[name] = warnings
                         publish_lane(lane)
                         if kind == "complete":
@@ -759,6 +754,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     tick(name)
                 return sink
 
+            from analizator.scan_pipeline import Pipeline
+
+            pipeline: Pipeline | None = None
             classified_rows: list[file_scan_history.Record] = []
 
             def flush_classification() -> None:
@@ -779,16 +777,15 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     if isinstance(fs, WorkerFs):
                         routes = file_scan_history.routed_files(job.db, run_id, source_id=source_id,
                                                                 job_key=job.key, server_stages=server_stages)
-                        if routes is not None:
-                            if not errors:
-                                file_scan_history.freeze_classification(job.db, run_id)
-                            header_run = run_id
-                            fs.type_routes = routes
-                        else:
-                            errors.append("Header routing queue exceeded its bound; type-directed queues not used")
+                        if not errors:
+                            file_scan_history.freeze_classification(job.db, run_id)
+                        header_run = run_id
+                        fs.type_routes = routes
                 if mark is not None:
                     hash_state["hash_cursor"] = mark
                 publish_lane(0, **({"cursor": cursor} if cursor is not None else {}))
+                if pipeline is not None:
+                    pipeline.publish()
 
             def digest_alert(sink: Callable[[Artifact], None], path: str, inode: int, reason: str) -> None:
                 # SQLite TEXT cannot represent a lone UTF-16 surrogate in an evidence path.
@@ -829,7 +826,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 eta, metrics = ScanEta(estimate=False), ScanMetrics()
                 tick = _progress(line, shown_counts, eta, metrics)
                 assert hdb is not None
-                order = KnownOrder()
+                order = KnownOrder(job.db)
                 scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), scope_view(a))
                 line.show("preliminary: hash database and file types in one pass", force=True)
                 checklist.mark("hashes", "active")
@@ -840,6 +837,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
                 def classified(packet: Packet, recognized: bool) -> None:
                     remember_digest(packet, recognized)
+                    if pipeline is not None and not recognized:
+                        pipeline.stage(packet.entry)
                     Record = file_scan_history.Record
 
                     def remember(e: FileEntry, *, file_type: str | None = None, detector: str | None = None,
@@ -865,18 +864,74 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     line.show(f"preliminary: classification completed with {digest_workers} workers", force=True)
                 packed = order.pack()
                 classification = {"known": known, "order_sha256": hashlib.sha256(packed).hexdigest(),
-                                  "deferred": len(packed) // KEY_BYTES, "limit_exceeded": order.overflow}
+                                  "deferred": len(packed) // KEY_BYTES, "limit_exceeded": False}
                 if preliminary_info is not None and preliminary_info != classification:
                     raise ValueError("preliminary file classification changed; use Rescan")
                 if preliminary_info is None:
                     preliminary_info = classification
-                    if order.overflow:
-                        print("warning: preliminary priority list limit exceeded; all files retain normal coverage",
-                              file=sys.stderr)
                     publish_lane(0)
                 checklist.mark("hashes", "done")
                 if primary_headers:
                     checklist.mark("signatures", "done")
+
+            def classify_and_dispatch() -> None:
+                nonlocal pipeline
+                from copy import copy
+                from functools import partial
+                from threading import Lock
+
+                from analizator.parallel_digests import ReadCache, available_memory
+
+                if not isinstance(fs, WorkerFs) or not fs._sandbox:
+                    classify_known()
+                    return
+                engines: list[str] = [n for n in ("clamav", "yara") if n in after_headers]
+                # After interruption the normal phase replays the full catalog
+                # against each detector's own validated prefix, including any backlog.
+                fresh = engines and not (hash_state or completed or file_resumes or cursor)
+                pools, budget = fs.pipeline_plan(engines) if fresh else ({}, 0)
+                if not pools:
+                    with contextlib.suppress(ImportError, OSError):
+                        budget = min(64 << 20, max(0, available_memory()) // 64)
+                cache = ReadCache(budget)
+                fs.feed_cache = cache
+
+                def release_cache() -> None:
+                    fs.feed_cache = None
+                    cache.blocks.clear()
+                    diagnostics.event("scan_read_cache", hits=cache.hits, reused_bytes=cache.reused)
+
+                stack.callback(release_cache)
+                if not pools:
+                    classify_known()
+                    return
+                lock = Lock()
+                pipe = Pipeline(job.db)
+                tasks: dict[str, Callable[[], list[str]]] = {}
+                for lane, name in enumerate((n for n in engines if n in pools), 1):
+                    step = stage(name, PHASES[0])
+                    engine = copy(fs)
+                    engine._catalog = None
+                    engine.type_routes = None
+                    status = ScanEta(estimate=False), ScanMetrics()
+                    progress = report(0, lane=lane, stages=[step],
+                                      lane_status=(*status, _progress(line, shown_counts, *status)))
+                    tasks[name] = partial(
+                        engine.scan_parallel, name, pools[name], pipe.forward(store(name, lane=lane)),
+                        rules[0] if name == "yara" and rules else None,
+                        clam[0] if name == "clamav" and clam else None,
+                        pipe.forward(progress), (PHASES[0], b""), read_lock=lock,
+                        feed=partial(pipe.walk, name))
+                fs.digest_pool = pools["groups"], lock
+                pipeline = pipe
+                try:
+                    with pipe.run(tasks, errors):
+                        classify_known()
+                finally:
+                    fs.digest_pool = None
+                    pipeline = None
+                # Subsequent pools budget against currently available memory.
+                cache.budget = cache.used
 
             def require_valid_digests(digest_run: str) -> None:
                 # The classifier has just published its committed history, including on resume.
@@ -1074,7 +1129,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             for phase, requested in phases:
                 if preliminary and phase == "unrecognized":
                     check_priority_inputs()
-                    classify_known()
+                    classify_and_dispatch()
                     digest_run = hash_state.get("fused_run")
                     if not isinstance(digest_run, str) or hash_state.get("hash_done") is not True:
                         raise ValueError("the fused scan did not confirm its saved SHA-256 history")

@@ -11,6 +11,7 @@ import re
 import sqlite3
 import struct
 import time
+from array import array
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -349,9 +350,65 @@ def latest_classification(db: sqlite3.Connection, source_id: str) -> str | None:
     return row[0] if row is not None else None
 
 
+@dataclass(frozen=True)
+class _Replay:
+    database: Path
+    run_id: str
+    ids: array[int]
+
+    def __iter__(self) -> Iterator[FileEntry]:
+        # Release the SQLite read lock before yielding. The writer must be able
+        # to publish checkpoints even while a parser is waiting for input.
+        db = sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True, autocommit=True)
+        try:
+            db.execute("PRAGMA trusted_schema = OFF")
+            db.execute("PRAGMA query_only = ON")
+            for offset in range(0, len(self.ids), 512):
+                page = self.ids[offset:offset + 512]
+                placeholders = ",".join("?" for _ in page)
+                rows = db.execute(
+                    "SELECT file_id,path,inode,size,allocated,mtime_ns FROM file_history_files "
+                    f"WHERE run_id=? AND file_id IN ({placeholders})", (self.run_id, *page))
+                entries = {i: _entry(*values) for i, *values in rows}
+                if len(entries) != len(page):
+                    raise ValueError("incomplete saved file queue")
+                for i in page:
+                    yield entries[i]
+        finally:
+            db.close()
+
+
 def routed_files(db: sqlite3.Connection, run_id: str, *, source_id: str, job_key: str | None = None,
-                 limit: int = 32768, server_stages: tuple[str, ...] = ()) -> dict[str, tuple[FileEntry, ...]] | None:
+                 limit: int = 32768, server_stages: tuple[str, ...] = ()) -> dict[str, Iterable[FileEntry]]:
     """Load queues from one completed header pass, under one audited scan checkpoint."""
+    _run_id(run_id)
+    _scope(source_id)
+    if db.execute("""SELECT 1 FROM file_history_runs r
+                     LEFT JOIN file_history_classifications c USING(run_id)
+                     WHERE r.run_id=? AND r.source_id=? AND (r.job_key=? OR c.policy IN (1,?))""",
+                  (run_id, source_id, job_key, _CLASSIFICATION_POLICY)).fetchone() is None:
+        raise ValueError("the saved header classification belongs to another scan")
+    stages = ("evtx", "minidump", "browsers", *server_stages)
+    queues: dict[str, list[FileEntry]] = {name: [] for name in stages}
+    ids = {name: array("q") for name in stages}
+    database = db.execute("PRAGMA database_list").fetchone()[2]
+    for name, file_id, entry in _targets(db, run_id, server_stages):
+        ids[name].append(file_id)
+        if not database or len(ids[name]) <= limit:
+            queues[name].append(entry)
+        elif len(ids[name]) == limit + 1:
+            queues[name].clear()
+    return {name: _Replay(Path(database), run_id, ids[name]) if database and len(ids[name]) > limit
+            else tuple(queues[name]) for name in stages}
+
+
+def _entry(path: bytes, inode: bytes, size: int, allocated: int, stamp: int | None) -> FileEntry:
+    return FileEntry(path.decode("utf-8", "surrogatepass"), int.from_bytes(inode, "big"),
+                     "file", size, bool(allocated), stamp)
+
+
+def _targets(db: sqlite3.Connection, run_id: str,
+             server_stages: tuple[str, ...]) -> Iterator[tuple[str, int, FileEntry]]:
     from analizator.plugins.standard.browsers import classified_candidate, standard_candidate
     from analizator.plugins.standard.mysql import is_mysql_file
     from analizator.server_coverage import TEXT_SERVER_STAGES
@@ -361,15 +418,8 @@ def routed_files(db: sqlite3.Connection, run_id: str, *, source_id: str, job_key
         raise ValueError("invalid server routing stage")
     server = {n: (is_mysql_file if n == "mysql" else candidate(n)) for n in server_stages}
 
-    _run_id(run_id)
-    _scope(source_id)
-    if db.execute("""SELECT 1 FROM file_history_runs r
-                     LEFT JOIN file_history_classifications c USING(run_id)
-                     WHERE r.run_id=? AND r.source_id=? AND (r.job_key=? OR c.policy IN (1,?))""",
-                  (run_id, source_id, job_key, _CLASSIFICATION_POLICY)).fetchone() is None:
-        raise ValueError("the saved header classification belongs to another scan")
     rows = db.execute(
-        """SELECT path,inode,size,allocated,mtime_ns,file_type FROM file_history_files
+        """SELECT file_id,path,inode,size,allocated,mtime_ns,file_type FROM file_history_files
             WHERE run_id=?
             AND (? OR file_type IN ('evtx','minidump','unallocated_evtx','sqlite','bplist','unavailable')
                 OR instr(lower(cast(path AS TEXT)), 'webcachev') > 0
@@ -377,35 +427,25 @@ def routed_files(db: sqlite3.Connection, run_id: str, *, source_id: str, job_key
                 OR instr(lower(cast(path AS TEXT)), 'downloads.plist') > 0)
             ORDER BY path,inode,size,allocated,mtime_ns""", (run_id, bool(server)),
     )
-    queues: dict[str, list[FileEntry]] = {"evtx": [], "minidump": [], "browsers": [],
-                                          **{n: [] for n in server}}
-
-    def add(stage: str, entry: FileEntry) -> bool:
-        queues[stage].append(entry)
-        return len(queues[stage]) <= limit
-
-    for path, inode, size, allocated, stamp, kind in rows:
+    for file_id, path, inode, size, allocated, stamp, kind in rows:
         stage = "evtx" if kind == "unallocated_evtx" else kind
-        entry = FileEntry(path.decode("utf-8", "surrogatepass"), int.from_bytes(inode, "big"),
-                          "file", size, bool(allocated), stamp)
+        entry = _entry(path, inode, size, allocated, stamp)
         if stage in ("evtx", "minidump"):
-            if size >= (4096 if stage == "evtx" else 32) and not add(stage, entry):
-                return None
+            if size >= (4096 if stage == "evtx" else 32):
+                yield stage, file_id, entry
         elif kind == "unavailable":
             # A failed first read is not a negative classification. Keep these
             # entries eligible for the parsers which could inspect them again.
             for fallback in ("evtx", "minidump", "browsers"):
                 eligible = standard_candidate if fallback == "browsers" else candidate(fallback)
-                if eligible(entry) and not add(fallback, entry):
-                    return None
-        elif classified_candidate(entry, kind or "") and not add("browsers", entry):
-            return None
+                if eligible(entry):
+                    yield fallback, file_id, entry
+        elif classified_candidate(entry, kind or ""):
+            yield "browsers", file_id, entry
         for name, usable in server.items():
             detected_binlog = name == "mysql" and kind == "mysql-binlog"
-            if (detected_binlog or usable(entry)) and not add(name, entry):
-                return None
-    return {stage: tuple(items) for stage, items in queues.items()}
-
+            if detected_binlog or usable(entry):
+                yield name, file_id, entry
 
 
 def sources(db: sqlite3.Connection, path: str, *, origin: dict[str, Any] | None = None,
