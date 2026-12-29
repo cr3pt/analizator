@@ -75,11 +75,21 @@ def image_handler(source: ImageSource, *, offset: int = 0, length: int | None = 
                 return cache.read_at(offset + o, n)
             except (OSError, RuntimeError, MemoryError):
                 # Retry only the authorized range. A bad adjacent sector must not hide good bytes.
-                pass
+                try:
+                    retry = cache.logical_retry or source.read_at
+                    data = retry(offset + o, n)
+                    if len(data) != n:
+                        raise OSError("short logical retry")
+                    return data
+                except (OSError, RuntimeError, MemoryError):
+                    with cache.lock:
+                        cache.unreadable.add((offset + o, n))
+                    raise
         return source.read_at(offset + o, n)
 
     return EvidenceReadHandler(length, read, max_read,
-                               parallel_reads=type(source) is RawImage and source.parallel_reads)
+                               parallel_reads=(cache is not None and cache.logical_retry is not None)
+                               or (type(source) is RawImage and source.parallel_reads))
 
 
 def file_handler(fs: FileSystem, path: str, *, max_read: int = MAX_READ) -> EvidenceReadHandler:

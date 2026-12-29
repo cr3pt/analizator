@@ -39,7 +39,7 @@ MAX_NAME = 1024
 _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "offset", "length", "patterns",
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
-         "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed", "scan_catalog", "scan_header_routes", "scan_history", "scan_typed_routes",
+         "count_first", "logical_sector", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed", "scan_catalog", "scan_header_routes", "scan_history", "scan_typed_routes",
          "scan_cached_sha256",
          "scan_no_precount", "hash_cursor", "hash_checkpoint", "digest_classify", "file_resume", "archive_pdf", "file_identity", "scan_layout", "deep_covered"}
 MAX_SNAP_NAME = 255
@@ -209,6 +209,10 @@ def validate(params: Any) -> dict[str, Any]:
         if not check_params(p["plugin"], p["page"], p["offset"], p["query"]):
             raise TaskParamsError("preview: unknown plugin, bad page, offset or query")
     _validate_container(p)
+    if "logical_sector" in p:
+        sector = p["logical_sector"]
+        if p["container"] is not None or type(sector) is not int or not 512 <= sector <= 65536:
+            raise TaskParamsError("invalid logical sector size")
     if "ewf_cache_bytes" in p:
         from analizator.scan_resources import MAX_EWF_CACHE
 
@@ -504,9 +508,9 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         # Small random header reads otherwise fetch 256 KiB per miss. Keep the same 32 MiB LRU.
         header_passes = {"signatures", "deep_formats", "deep_browsers"}
         if p["op"] == "index" or (p["op"] == "scan" and header_passes.intersection(p["detectors"])):
-            image = RemoteImage(ch, p["size"], window=64 << 10, cache_windows=512)
+            image = RemoteImage(ch, p["size"], p.get("logical_sector", 512), window=64 << 10, cache_windows=512)
         else:
-            image = RemoteImage(ch, p["size"])
+            image = RemoteImage(ch, p["size"], p.get("logical_sector", 512))
     if p["op"] == "bitlocker":
         stage("metadata")
         return bitlocker.info(ch, image)

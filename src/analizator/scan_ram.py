@@ -5,7 +5,7 @@ import stat
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from threading import Condition, Thread
 from typing import Any
@@ -59,6 +59,8 @@ class Blocks:
         self.waiting: dict[int, Future[bytes]] = {}
         self.urgent: OrderedDict[int, None] = OrderedDict()
         self.closed = False
+        self.unreadable: set[tuple[int, int]] = set()
+        self.logical_retry: Callable[[int, int], bytes] | None = None
         self.used = self.hits = self.loaded = self.failures = 0
         count = (config.logical + BLOCK - 1) // BLOCK
         self.evictions = 0
@@ -146,13 +148,15 @@ class Blocks:
             length -= n
         return b"".join(pieces)
 
-    def close(self) -> None:
+    def close(self, cancel: Callable[[], None] | None = None) -> None:
         with self.lock:
             self.closed = True
             for index in self.urgent:
                 self.waiting.pop(index).set_exception(OSError("image cache closed"))
             self.urgent.clear()
             self.lock.notify_all()
+        if cancel is not None:
+            cancel()
         for thread in self.threads:
             thread.join()
         self.blocks.clear()
@@ -163,7 +167,12 @@ class Blocks:
 @contextmanager
 def scan_ram(fs: Any) -> Iterator[None]:
     img = fs._img
-    if type(img) is not RawImage or not stat.S_ISREG(img.stat().st_mode):
+    ewf = False
+    if type(img) is not RawImage:
+        from analizator.isolated import IsolatedImage
+
+        ewf = isinstance(img, IsolatedImage) and img.kind in ("e01", "ex01") and img.sandbox and fs._sandbox
+    if not ewf and (type(img) is not RawImage or not stat.S_ISREG(img.stat().st_mode)):
         yield
         return
     info = img.info()
@@ -177,17 +186,34 @@ def scan_ram(fs: Any) -> Iterator[None]:
     if not config.capacity:
         yield
         return
-    origin = identity(img.stat())
-    with (reserve_image(available, config.capacity),
-          ProcessPoolExecutor(config.loaders, mp_context=multiprocessing.get_context("spawn")) as pool):
-        def read(start: int, length: int) -> bytes:
-            return pool.submit(_raw, info.path, origin, start, length).result()
+    with ExitStack() as stack:
+        stack.enter_context(reserve_image(available, config.capacity))
+        decoders = None
+        if ewf:
+            from analizator.ewf_ram import Decoders
 
-        cache = Blocks(config, read, fs._part.offset)
+            decoders = Decoders(img, config.loaders)
+            stack.callback(decoders.close)
+            if not decoders.start():
+                event("image_ram_fallback", reason="sandboxed EWF decoder unavailable")
+                stack.close()
+                yield
+                return
+            reader = decoders.read
+        else:
+            origin = identity(img.stat())
+            pool = stack.enter_context(ProcessPoolExecutor(config.loaders, mp_context=multiprocessing.get_context("spawn")))
+
+            def reader(start: int, length: int) -> bytes:
+                return pool.submit(_raw, info.path, origin, start, length).result()
+
+        cache = Blocks(config, reader, fs._part.offset)
+        if decoders:
+            cache.logical_retry = decoders.read
         try:
             cache.start()
             fs._scan_blocks = cache
             yield
         finally:
             fs._scan_blocks = None
-            cache.close()
+            cache.close(decoders.close if decoders else None)
