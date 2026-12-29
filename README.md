@@ -6,11 +6,32 @@ W polskim lub angielskim interfejsie możesz przejść od podejrzanego pliku do 
 na osi czasu, dodać notatkę i przygotować raport HTML lub PDF. Te same zadania
 możesz wykonywać w terminalu.
 
-[Pierwsza sprawa](docs/OBSLUGA.md) · [Instalacja](docs/INSTALL.md) · [Akwizycja](docs/ACQUISITION.md) · [Katalog detektorów i formatów](docs/KATALOG.md) · [Pełna dokumentacja](docs/README.md)
+[Schemat skanowania z NSRL](#jak-przebiega-skan-z-nsrl) · [Pierwsza sprawa](docs/OBSLUGA.md) · [Instalacja](docs/INSTALL.md) · [Akwizycja](docs/ACQUISITION.md) · [Katalog detektorów i formatów](docs/KATALOG.md) · [Pełna dokumentacja](docs/README.md)
 
 ![Panel incydentu w sprawie demonstracyjnej APFS z podziałem na wagi i techniki ATT&CK](docs/screenshots/incydent.png)
 
 *Przykład z syntetycznego obrazu macOS. Spośród 614 artefaktów detektory przypisały sześciu wysoką wagę. Każde takie wskazanie wymaga weryfikacji.*
+
+## Jak przebiega skan z NSRL
+
+Przy włączonej opcji **Skanuj pliki znane z NSRL dopiero po nierozpoznanych**
+Analizator podczas jednego odczytu pliku liczy trzy skróty i zachowuje w RAM
+do 512 bajtów nagłówka. Po porównaniu skrótów z bazą rozpoznaje typ z tych
+bajtów. W historii sprawy zapisuje SHA-256, wynik porównania i typ pliku.
+
+![Schemat skanowania z NSRL](docs/skan-nsrl.svg)
+
+Na początku nowego skanu YARA i ClamAV mogą pracować równolegle z hashowaniem
+kolejnych plików. Zależy to od źródła, liczby rdzeni i dostępnego RAM.
+Przy wznowieniu lub mniejszym budżecie zasobów program może wykonać etapy
+kolejno. Puste pliki i dopasowania do list ostrzegawczych pozostają w pierwszym
+przebiegu. Analizy całego woluminu zachowują pełny kontekst.
+
+Procesy skanujące korzystają ze wspólnej pamięci podręcznej obrazu w RAM.
+Identyczne żądanie odczytu może zostać obsłużone bez ponownego sięgania do
+źródła. Po usunięciu bloku z pamięci, przy innym zakresie bajtów lub po
+ponownym uruchomieniu programu detektor może odczytać dane ponownie.
+[Szczegóły skanowania i wznawiania](docs/SKAN.md#schemat-skanowania-z-nsrl).
 
 ## Wymagania i zakres analizy
 
@@ -60,41 +81,6 @@ analizator audit-verify APFS-Demo.noindex/audit.jsonl
 ```
 
 [Instrukcja ze zrzutami ekranu](docs/OBSLUGA.md) opisuje wybór detektorów, przegląd wyników, analizę RAM i kontrolę raportu. [Wnioski analityka](docs/WNIOSKI-RAPORT.md) można zapisać osobno od alertów narzędzia.
-
-## Jak przebiega skan z NSRL
-
-Przy włączonej opcji **Skanuj pliki znane z NSRL dopiero po nierozpoznanych**
-Analizator podczas jednego odczytu pliku liczy trzy skróty i zachowuje w RAM
-do 512 bajtów nagłówka. Po porównaniu skrótów z bazą rozpoznaje typ z tych
-bajtów. W historii sprawy zapisuje SHA-256, wynik porównania i typ pliku.
-
-```mermaid
-flowchart TD
-    A[Plik] --> B[MD5, SHA-1, SHA-256 i nagłówek]
-    B --> C{Wyłącznie znany dobry plik?}
-    C -->|Tak| D[Odłóż do drugiego przebiegu]
-    C -->|Nie| E[Rozpoznaj typ z nagłówka]
-    D --> F[Zapisz typ i skrót znanego pliku]
-    E --> G[Zapisz wyniki i punkt wznowienia]
-    G --> H[YARA i ClamAV dla zatwierdzonej partii]
-    G --> I[Po klasyfikacji kolejki EVTX, minidump i innych parserów]
-    H --> J[Zakończ pierwszy przebieg]
-    I --> J
-    J --> K[Analiza odłożonych plików]
-    F --> K
-```
-
-Na początku nowego skanu YARA i ClamAV mogą pracować równolegle z hashowaniem
-kolejnych plików. Zależy to od źródła, liczby rdzeni i dostępnego RAM.
-Przy wznowieniu lub mniejszym budżecie zasobów program może wykonać etapy
-kolejno. Puste pliki i dopasowania do list ostrzegawczych pozostają w pierwszym
-przebiegu. Analizy całego woluminu zachowują pełny kontekst.
-
-Procesy skanujące korzystają ze wspólnej pamięci podręcznej obrazu w RAM.
-Identyczne żądanie odczytu może zostać obsłużone bez ponownego sięgania do
-źródła. Po usunięciu bloku z pamięci, przy innym zakresie bajtów lub po
-ponownym uruchomieniu programu detektor może odczytać dane ponownie.
-[Szczegóły skanowania i wznawiania](docs/SKAN.md).
 
 ## Praca ze sprawą
 

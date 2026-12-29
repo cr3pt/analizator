@@ -8,6 +8,12 @@
 2. Jeśli masz urządzenie lub katalog, [przygotuj kopię do analizy](ACQUISITION.md). Jeśli masz już obraz, przejdź do następnego kroku.
 3. [Otwórz obraz, wybierz detektory i przygotuj raport](OBSLUGA.md). Instrukcja zawiera zrzuty ekranu i przykład dla macOS.
 
+## Schemat skanowania z NSRL
+
+![Kolejność analizy plików i odraczanie plików znanych z NSRL](skan-nsrl.svg)
+
+[Zasady klasyfikacji i ponownego użycia skrótów](SKAN.md#schemat-skanowania-z-nsrl)
+
 ## Praca z istniejącą sprawą
 
 | Co chcesz zrobić? | Gdzie zajrzeć |

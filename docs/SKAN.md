@@ -142,6 +142,14 @@ ostrzeżenie. Niepełna rekonstrukcja ścieżki z MFT nie ogranicza analizy
 pozostałych rekordów. Aby uzupełnić wyniki ze starszych skanów, zachowaj
 sprawę i ponów dotknięte etapy; aktualizacja nie zmienia poprzednich wyników.
 
+## Schemat skanowania z NSRL
+
+![Od obliczenia skrótów do skanowania odłożonych plików](skan-nsrl.svg)
+
+Przy włączonym odraczaniu plików znanych z NSRL YARA i ClamAV mogą rozpocząć
+analizę zapisanej partii podczas hashowania kolejnych plików. Wznowienie
+skanu lub ograniczone zasoby mogą wymagać wykonania etapów po kolei.
+
 ## Ponowne użycie skrótów plików
 
 Gdy skan zaczyna od NSRL, haszowanie i zachowanie nagłówka zwykłego pliku
