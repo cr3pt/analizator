@@ -10,7 +10,8 @@ import sqlite3
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from analizator.artifacts.sqlite_mem import ArtifactDbError, columns, open_bytes, read_all, text
+from analizator.artifacts.sqlite_evidence import open_evidence
+from analizator.artifacts.sqlite_mem import ArtifactDbError, QueryDb, columns, text
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.timeutil import from_cocoa, from_unix_s
@@ -94,7 +95,7 @@ def scan_xattrs(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str])
             yield art
 
 
-def _events(con: sqlite3.Connection, db_path: str) -> Iterator[Artifact]:
+def _events(con: QueryDb, db_path: str) -> Iterator[Artifact]:
     cols = columns(con, "LSQuarantineEvent")
     if "LSQuarantineTimeStamp" not in cols:
         raise ArtifactDbError("LSQuarantineEvent table missing")
@@ -110,7 +111,7 @@ def _events(con: sqlite3.Connection, db_path: str) -> Iterator[Artifact]:
 
 def _events_file(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[Artifact]:
     try:
-        con = open_bytes(read_all(fs, entry.path, entry.size))
+        con = open_evidence(fs, entry, errors)
     except (OSError, ArtifactDbError) as exc:
         errors.append(f"{entry.path}: {exc}")
         return

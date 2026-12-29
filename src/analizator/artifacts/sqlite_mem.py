@@ -5,7 +5,8 @@ Hostile databases: defensive=ON, trusted_schema=OFF, query_only=ON, temp_store=M
 A "-wal" sidecar is NOT applied (uncommitted rows are missed; documented limitation).
 """
 import sqlite3
-from typing import Any
+from collections.abc import Iterable
+from typing import Any, Protocol
 
 from analizator.contracts.protocols import FileSystem
 
@@ -48,7 +49,11 @@ def open_bytes(data: bytes) -> sqlite3.Connection:
     return con
 
 
-def columns(con: sqlite3.Connection, table: str) -> set[str]:
+class QueryDb(Protocol):
+    def execute(self, query: str, /) -> Iterable[Any]: ...
+
+
+def columns(con: QueryDb, table: str) -> set[str]:
     return {r[1] for r in con.execute(f"PRAGMA table_info({table!r})")}
 
 

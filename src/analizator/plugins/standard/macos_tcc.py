@@ -7,8 +7,10 @@ sensitive services to non-Apple clients are flagged "medium" for review.
 import re
 import sqlite3
 from collections.abc import Callable, Iterable, Iterator
+from typing import Any
 
-from analizator.artifacts.sqlite_mem import ArtifactDbError, columns, open_bytes, read_all, text
+from analizator.artifacts.sqlite_evidence import open_evidence
+from analizator.artifacts.sqlite_mem import ArtifactDbError, QueryDb, columns, text
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.timeutil import from_unix_s
@@ -111,7 +113,7 @@ SENSITIVE = frozenset({
 _OPTIONAL = ("client_type", "auth_reason", "indirect_object_identifier", "last_modified")
 
 
-def _decision(row: sqlite3.Row, cols: set[str]) -> str:
+def _decision(row: Any, cols: set[str]) -> str:
     if "auth_value" in cols:
         v = row["auth_value"]
         return AUTH.get(v, f"other:{v}") if isinstance(v, int) else "unknown"
@@ -125,7 +127,7 @@ def _severity(service: str | None, client: str | None, decision: str) -> str:
     return "info"
 
 
-def _rows(con: sqlite3.Connection, db_path: str) -> Iterator[Artifact]:
+def _rows(con: QueryDb, db_path: str) -> Iterator[Artifact]:
     cols = columns(con, "access")
     if not {"service", "client"} <= cols or not ({"auth_value", "allowed"} & cols):
         raise ArtifactDbError("access table missing or unknown schema")
@@ -151,7 +153,7 @@ def scan_tcc(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) ->
         if not is_tcc_entry(e):
             continue
         try:
-            con = open_bytes(read_all(fs, e.path, e.size))
+            con = open_evidence(fs, e, errors)
         except (OSError, ArtifactDbError) as exc:
             errors.append(f"{e.path}: {exc}")
             continue

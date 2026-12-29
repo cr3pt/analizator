@@ -3,14 +3,15 @@
 
 System: /private/var/db/CoreDuet/Knowledge/knowledgeC.db; per user:
 ~/Library/Application Support/Knowledge/knowledgeC.db. Rows of ZOBJECT become one artifact each
-(time = ZSTARTDATE, Mac Absolute Time). The -wal sidecar is not applied (see sqlite_mem).
+(time = ZSTARTDATE, Mac Absolute Time). Committed WAL frames are applied read-only.
 """
 import re
 import sqlite3
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from analizator.artifacts.sqlite_mem import ArtifactDbError, columns, open_bytes, read_all, text
+from analizator.artifacts.sqlite_evidence import open_evidence
+from analizator.artifacts.sqlite_mem import ArtifactDbError, QueryDb, columns, text
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.timeutil import from_cocoa
@@ -29,13 +30,13 @@ def _date(v: Any) -> int | None:
     return from_cocoa(v) if isinstance(v, int | float) and 0 < v < _DATE_MAX else None
 
 
-def _source_bundles(con: sqlite3.Connection) -> dict[int, str]:
+def _source_bundles(con: QueryDb) -> dict[int, str]:
     if not {"Z_PK", "ZBUNDLEID"} <= columns(con, "ZSOURCE"):
         return {}
     return {r["Z_PK"]: text(r["ZBUNDLEID"], 300) or "" for r in con.execute("SELECT Z_PK, ZBUNDLEID FROM ZSOURCE")}
 
 
-def rows(con: sqlite3.Connection, db_path: str) -> Iterator[Artifact]:
+def rows(con: QueryDb, db_path: str) -> Iterator[Artifact]:
     cols = columns(con, "ZOBJECT")
     if not _REQUIRED <= cols:
         raise ArtifactDbError("ZOBJECT table missing or unknown schema")
@@ -64,7 +65,7 @@ def scan_knowledgec(fs: FileSystem, entries: Iterable[FileEntry], errors: list[s
         if e.kind != "file" or not e.allocated or not KNOWLEDGE_DB.match(e.path):
             continue
         try:
-            con = open_bytes(read_all(fs, e.path, e.size))
+            con = open_evidence(fs, e, errors)
         except (OSError, ArtifactDbError) as exc:
             errors.append(f"{e.path}: {exc}")
             continue

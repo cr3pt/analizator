@@ -166,10 +166,13 @@ z nazwą pliku oraz wierszem lub pozycją, gdzie parser potrafi ją wskazać.
 Skrócenie zapisywanego pola odróżniamy od ograniczenia liczby sprawdzonych wpisów.
 
 Skan przeglądarek nie ma już ogólnego progu liczby wierszy historii ani
-liczby wpisów magazynu Chromium. Nadal obowiązują zgłaszane progi buforów
-konkretnych struktur, w tym 256 MiB głównej bazy SQLite / 64 MiB jej WAL
-i limity wartości ESE. Brak lub błąd zastosowania potrzebnego WAL nie
-potwierdza pełnej analizy bazy. Przekierowania pobrania Chromium są
+liczby wpisów magazynu Chromium. Analizatory SQLite (przeglądarki, DEEP SEARCH
+oraz Messages, Notes, KnowledgeC, TCC i kwarantanna macOS) nie ograniczają
+rozmiaru głównej bazy ani powiązanego WAL. Odczytują strony z dowodu bez zapisu
+i uwzględniają tylko ramki WAL do ostatniej transakcji z prawidłową sumą
+kontrolną. Brak lub błąd odczytu potrzebnego WAL jest raportowany, a analiza
+samej bazy nie potwierdza pełnego pokrycia. Nadal obowiązują oddzielne limity
+wartości ESE, podglądu pliku i zasobów procesu. Przekierowania pobrania Chromium są
 zapisywane w kolejnych powiązanych artefaktach zamiast obcinania listy.
 Wcześniejszy wynik nie jest uzupełniany przez samą aktualizację: ponów
 dotknięte etapy w zachowanej sprawie, jeśli były analizowane starszą wersją.
