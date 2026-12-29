@@ -1,18 +1,19 @@
 # FILE: src/analizator/gui/casedata.py
 """Qt-free read-only view of a case directory for the GUI (T-040a).
 
-The database is opened with mode=ro, so the GUI never creates or changes a case by reading it; all
-changes go through CLI jobs (gui/jobs.py). Strings from evidence pass through printable().
+Queries always run with mode=ro. SQLite alone may recover a pending rollback
+before the query is retried. Strings from evidence pass through printable().
 """
 import hashlib
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from analizator.audit import VerifyResult, verify
+from analizator.case_reader import case_rows
 from analizator.commands_fs import _check_tz, printable
 from analizator.live_review import FOR_EXPORT, IMPORTANT
 from analizator.timeline import artifact_clock, clock_basis, clock_columns, evtx_record_status
@@ -48,13 +49,11 @@ class CaseView:
         return self.dir.name
 
     def _query(self, sql: str, args: Iterable[Any] = ()) -> list[sqlite3.Row]:
+        return list(self._rows(sql, args))
+
+    def _rows(self, sql: str, args: Iterable[Any] = ()) -> Iterator[sqlite3.Row]:
         try:
-            con = sqlite3.connect(self.db_path.resolve().as_uri() + "?mode=ro", uri=True)
-            con.row_factory = sqlite3.Row
-            try:
-                return con.execute(sql, tuple(args)).fetchall()
-            finally:
-                con.close()
+            yield from case_rows(self.dir, sql, args)
         except sqlite3.Error as exc:
             raise ValueError(f"cannot read case database: {exc}") from exc
 
@@ -68,7 +67,7 @@ class CaseView:
         tags = self.tags_by_target()
         noted = {r[0] for r in self._query("SELECT DISTINCT target FROM notes WHERE target_type='artifact'")}
         out = []
-        for r in self._query("SELECT * FROM artifacts"):
+        for r in self._rows("SELECT * FROM artifacts"):
             data = _loads(r["data"], {})
             attack = _loads(r["attack"], [])
             sev = str(data.get("severity", "-")) if isinstance(data, dict) else "-"

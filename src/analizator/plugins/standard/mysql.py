@@ -14,7 +14,6 @@ if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "mysql"
-MAX_IBD = 512 << 20
 UUID = re.compile(r"(?im)^\s*server-uuid\s*=\s*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$")
 STAMP = r"(?:\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?|\d{6}\s+\d?\d:\d\d:\d\d)"
 GENERAL = re.compile(rf"^(?:({STAMP})\s+)?\s*(\d+)\s+(Query|Execute|Connect|Quit|Init DB|Prepare|Close stmt)\b\s*(.*)", re.I)
@@ -36,11 +35,21 @@ def _ns(stamp: str) -> int | None:
 def _logs(lines: Iterable[tuple[int, str]] | str) -> Iterator[tuple[str, int | None, dict[str, Any]]]:
     slow: dict[str, Any] | None = None
     pending: dict[str, Any] | None = None
+    sql: list[str] = []
+    arguments: list[str] = []
     if isinstance(lines, str):
         lines = enumerate(io.StringIO(lines), 1)
     for line_no, line in lines:
         line = line.rstrip("\r\n")
         if line.startswith("# Time:"):
+            if pending:
+                pending["argument"] = "\n".join(arguments)
+                yield "general_log", _ns(pending["timestamp"]), pending
+                pending = None
+                arguments.clear()
+            if slow:
+                slow["sql"] = "\n".join(sql).strip()
+                sql.clear()
             if slow and slow["sql"]:
                 yield "slow_log", slow.pop("time_ns"), slow
             stamp = line[7:].strip()
@@ -55,23 +64,22 @@ def _logs(lines: Iterable[tuple[int, str]] | str) -> Iterator[tuple[str, int | N
                 if slow["time_ns"] is None and int(m[1]) <= 0xFFFFFFFF:
                     slow["time_ns"] = int(m[1]) * 1_000_000_000
             elif not line.startswith("#"):
-                value = (slow["sql"] + "\n" + line).strip()
-                if len(value) > 8192:
-                    slow["text_truncated"] = True
-                slow["sql"] = value[:8192]
+                sql.append(line)
         elif m := ERROR.match(line):
             yield "error_log", _ns(m[1]), {"line": line_no, "timestamp": m[1], "level": m[2], "message": m[3]}
         elif m := GENERAL.match(line):
             if pending:
+                pending["argument"] = "\n".join(arguments)
                 yield "general_log", _ns(pending["timestamp"]), pending
             pending = {"line": line_no, "timestamp": m[1] or "", "thread": m[2], "command": m[3], "argument": m[4]}
+            arguments = [m[4]]
         elif pending:
-            value = pending["argument"] + "\n" + line
-            if len(value) > 8192:
-                pending["text_truncated"] = True
-            pending["argument"] = value[:8192]
+            arguments.append(line)
     if pending:
+        pending["argument"] = "\n".join(arguments)
         yield "general_log", _ns(pending["timestamp"]), pending
+    if slow:
+        slow["sql"] = "\n".join(sql).strip()
     if slow and slow["sql"]:
         yield "slow_log", slow.pop("time_ns"), slow
 
@@ -81,8 +89,6 @@ def _accounts(src: FsSource) -> Iterator[dict[str, Any]]:
     from analizator.preview.innodb_rows import LIVE, Stats, rows
     from analizator.preview.innodb_sdi import tables
 
-    if src.size > MAX_IBD:
-        raise ValueError("mysql.ibd exceeds 512 MiB scan limit")
     space = Space(src)
     for tab in tables(space):
         if tab.name.lower() != "user":
@@ -93,9 +99,11 @@ def _accounts(src: FsSource) -> Iterator[dict[str, Any]]:
             continue
         leaves, _ = scan_leaves(space)
         stats = Stats()
-        for row in rows(space, tab, leaves, 4096, stats):
+        for row in rows(space, tab, leaves, src.size, stats):
             if row.source == LIVE:
-                yield {k: str(row.values[i])[:256] for k, i in fields.items()}
+                yield {k: str(row.values[i]) for k, i in fields.items()}
+        if stats.notes:
+            raise ValueError("incomplete account fields: " + ", ".join(stats.notes))
         if stats.damaged:
             raise ValueError(f"{stats.damaged} damaged account records")
         return
@@ -114,9 +122,9 @@ def _records(src: FsSource, path: str, errors: list[str], lines: Iterable[tuple[
         for fields in _accounts(src):
             yield Artifact(MODULE, "account", path, None, fields)
     elif name == "auto.cnf":
-        m = UUID.search(src.read(0, 65536).decode("utf-8", "replace"))
-        if m:
-            yield Artifact(MODULE, "server_uuid", path, None, {"server_uuid": m[1]})
+        for _, line in lines:
+            if m := UUID.search(line):
+                yield Artifact(MODULE, "server_uuid", path, None, {"server_uuid": m[1]})
     elif name.endswith((".log", ".err")):
         for kind, ts, fields in _logs(lines):
             yield Artifact(MODULE, kind, path, ts, fields)
@@ -160,7 +168,7 @@ def scan_mysql(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str], 
                 found = True
                 yield art
         except (OSError, ValueError, RuntimeError, LookupError, TypeError, ArithmeticError) as exc:
-            errors.append(f"mysql: {e.path}: {exc}"[:300])
+            errors.append(f"mysql: {e.path}: {exc}")
         if trace is not None:
             if before != (len(errors), len(getattr(fs, "errors", ()))):
                 trace.record(e, detector="mysql", state="failed", reason="parser_warning")

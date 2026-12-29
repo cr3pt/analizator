@@ -7,11 +7,11 @@ import json
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from analizator import commands_fs
 from analizator.case_index import Volume
+from analizator.case_reader import case_rows
 from analizator.commands_fs import _check_tz, printable, resolve_partition
 from analizator.contracts.types import FileEntry, Partition
 from analizator.fsbackend import InProcessFs, WorkerFs
@@ -287,29 +287,21 @@ class Session:
 
 def load_artifacts(case_dir: str, tz: str | None = None) -> list[dict[str, str]]:
     """Artifacts of a case, most severe first. The database is opened read-only (never created)."""
-    db = Path(case_dir) / "case.db"
-    if not db.is_file():
-        raise ValueError(f"no case database in {case_dir}")
+    sql = "SELECT module, kind, source_path, timestamp_ns, data, attack FROM artifacts"
+    out = []
     try:
-        con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
-        try:
-            rows = con.execute(
-                "SELECT module, kind, source_path, timestamp_ns, data, attack FROM artifacts").fetchall()
-        finally:
-            con.close()
+        for module, kind, path, ts, data, attack in case_rows(case_dir, sql):
+            try:
+                parsed = json.loads(data)
+                techniques = json.loads(attack)
+            except ValueError:
+                parsed, techniques = {}, []
+            sev = str(parsed.get("severity", "-")) if isinstance(parsed, dict) else "-"
+            out.append({"severity": sev, "module": printable(str(module)), "kind": printable(str(kind)),
+                        "path": printable(str(path)), "time": "" if ts is None else to_iso(ts, tz),
+                        "attack": ", ".join(printable(str(x)) for x in techniques)})
     except sqlite3.Error as exc:
         raise ValueError(f"cannot read case database: {exc}") from exc
-    out = []
-    for module, kind, path, ts, data, attack in rows:
-        try:
-            parsed = json.loads(data)
-            techniques = json.loads(attack)
-        except ValueError:
-            parsed, techniques = {}, []
-        sev = str(parsed.get("severity", "-")) if isinstance(parsed, dict) else "-"
-        out.append({"severity": sev, "module": printable(str(module)), "kind": printable(str(kind)),
-                    "path": printable(str(path)), "time": "" if ts is None else to_iso(ts, tz),
-                    "attack": ", ".join(printable(str(x)) for x in techniques)})
     out.sort(key=lambda r: (_SEVERITY_ORDER.get(r["severity"], 3), r["time"]))
     return out
 

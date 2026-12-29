@@ -33,8 +33,10 @@ def kv(text: str) -> dict[str, str]:
 def sdi_objects(space: Space) -> list[dict[str, Any]]:
     """Every live SDI record of the tablespace as parsed JSON (ibd2sdi objects)."""
     out = []
-    for no in range(min(space.pages, 1 << 22)):
+    for no in range(space.pages):
         head = space.src.read(no * space.page_size + 24, 2)
+        if len(head) != 2:
+            raise InnoDBError(f"short SDI page header at page {no}")
         if int.from_bytes(head, "big") != T_SDI:
             continue
         p = space.page(no)

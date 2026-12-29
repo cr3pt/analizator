@@ -14,7 +14,7 @@ MAX_RECORDS = 100_000
 HEADER = struct.Struct("<IBIIIH")
 
 
-def _query(r: Reader) -> dict[str, Any]:
+def _query(r: Reader, *, preview: bool) -> dict[str, Any]:
     thread, duration, n = r.uint(4), r.uint(4), r.uint(1)
     error = r.uint(2)
     r.take(r.uint(2))
@@ -22,11 +22,12 @@ def _query(r: Reader) -> dict[str, Any]:
     if r.uint(1):
         raise ValueError("unterminated database name")
     return {"database": db, "thread": thread, "duration_s": duration, "error_code": error,
-            "sql": r.data[r.pos:r.pos + 8192].decode("utf-8", "replace"),
-            "truncated": len(r.data) - r.pos > 8192}
+            "sql": r.data[r.pos:r.pos + 8192 if preview else None].decode("utf-8", "replace"),
+            "truncated": preview and len(r.data) - r.pos > 8192}
 
 
 def _events(src: Source, errors: list[str], *, max_errors: int | None = 50) -> Iterator[dict[str, Any]]:
+    preview = max_errors is not None
     if src.read(0, 4) != MAGIC:
         raise ValueError("not a MySQL/MariaDB binary log")
     if src.size == 4:
@@ -50,12 +51,20 @@ def _events(src: Source, errors: list[str], *, max_errors: int | None = 50) -> I
             errors.append(f"{start}: invalid or truncated event ({size} bytes)")
             return
         offset += size
-        if size > MAX_EVENT:
+        if preview and size > MAX_EVENT:
             errors.append(f"{start}: event exceeds {MAX_EVENT} bytes")
             return
         event = window[pos:pos + size]
         if len(event) < size:
-            event += src.read(start + len(event), size - len(event))
+            # Honor short transport windows without requesting a whole event at once.
+            pieces = bytearray(event)
+            while len(pieces) < size:
+                part = src.read(start + len(pieces), min(1 << 20, size - len(pieces)))
+                if not part:
+                    break
+                pieces.extend(part)
+            event = bytes(pieces)
+            del pieces
         if len(event) != size:
             errors.append(f"{start}: short read")
             return
@@ -68,13 +77,15 @@ def _events(src: Source, errors: list[str], *, max_errors: int | None = 50) -> I
             tables.clear()
         if checksum:
             # The server clears LOG_EVENT_BINLOG_IN_USE_F after closing the file.
-            raw = event[:-4]
+            raw = memoryview(event)[:-4]
             if code == 15 and flags & 1:
-                raw = raw[:17] + bytes([raw[17] & 254]) + raw[18:]
+                raw = bytes(raw[:17]) + bytes([raw[17] & 254]) + bytes(raw[18:])
             if size < 23 or zlib.crc32(raw) != int.from_bytes(event[-4:], "little"):
                 errors.append(f"{start}: CRC32 mismatch, remaining events skipped")
                 return
+            del raw
         r = Reader(event[HEADER.size:-4] if checksum else event[HEADER.size:])
+        del event
         base: dict[str, Any] = {"offset": start, "server_id": server, "event_type": code,
                                 "time_ns": ts * 1_000_000_000 if ts else None, "gtid": gtid}
         try:
@@ -91,7 +102,7 @@ def _events(src: Source, errors: list[str], *, max_errors: int | None = 50) -> I
                     gtid = f"{sid}:{seq}" if code == 33 else "ANONYMOUS"
                 yield {**base, "op": "GTID", "gtid": gtid}
             elif code == 2:
-                query = _query(r)
+                query = _query(r, preview=preview)
                 yield {**base, "op": "QUERY", **query}
                 if query["sql"].strip().upper() in ("COMMIT", "ROLLBACK"):
                     tables.clear()
@@ -99,14 +110,14 @@ def _events(src: Source, errors: list[str], *, max_errors: int | None = 50) -> I
             elif code == 19:
                 tid = r.uint(6)
                 tables.pop(tid, None)
-                if len(tables) >= 512 or sum(len(t.types) for t in tables.values()) > 32768:
+                if preview and (len(tables) >= 512 or sum(len(t.types) for t in tables.values()) > 32768):
                     raise ValueError("too many active table maps")
                 tables[tid] = table_map(r)
             elif code in OPS:
                 tid = r.uint(6)
                 if tid not in tables:
                     raise ValueError(f"missing table map {tid}")
-                for row in changes(r, code, tables[tid]):
+                for row in changes(r, code, tables[tid], preview=preview):
                     yield {**base, "op": OPS[code], **row}
                 if r.data[6] & 1:
                     tables.clear()
