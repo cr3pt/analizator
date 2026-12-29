@@ -2,7 +2,7 @@ import struct
 from unittest import TestCase
 
 from analizator.artifacts.windows_links import CLSID, Cursor, custom, shell_link
-from analizator.artifacts.windows_prefetch import MAX_PF, _unpack, prefetch
+from analizator.artifacts.windows_prefetch import _unpack, prefetch
 from analizator.worker.tasks.fs_scan import scan_artifacts
 from tests.test_native_windows import Fs
 
@@ -90,7 +90,7 @@ class Recent(TestCase):
         self.assertEqual(_unpack(Cursor(b"\x99" * 256 + words), 85), b"A" * 85)
 
     def test_corruption(self):
-        for raw in [pf()[:-1], pf(99), mam(pf())[:-8], b"MAM\x04" + struct.pack("<I", MAX_PF + 1),
+        for raw in [pf()[:-1], pf(99), mam(pf())[:-8], b"MAM\x04" + struct.pack("<I", (4 << 20) + 1),
                     b"MAM\x04" + struct.pack("<I", 296) + bytes(260)]:
             with self.assertRaises(ValueError):
                 prefetch(raw)

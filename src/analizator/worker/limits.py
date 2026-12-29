@@ -20,19 +20,25 @@ class UnsupportedPlatform(RuntimeError):
 @dataclass(frozen=True, slots=True)
 class Limits:
     memory_bytes: int = 1 << 30
-    cpu_seconds: int = 60
-    wall_seconds: float = 120.0
+    cpu_seconds: int | None = 60
+    wall_seconds: float | None = 120.0
     max_open_files: int = 64
-    max_artifacts: int = 100_000
+    max_artifacts: int | None = 100_000
     max_stderr: int = 64 * 1024
     address_space_limit: bool = True
     rss_poll_seconds: float = 0.1
     max_file_bytes: int = 0  # RLIMIT_FSIZE; >0 only for tasks whose library needs temp files (ClamAV)
 
+    # For long FS scans memory_bytes is a scheduling budget, not a kill threshold.
+    enforce_memory: bool = True
+    stream_results: bool = False
+
     def __post_init__(self) -> None:
         for f in fields(self):
             v = getattr(self, f.name)
-            if f.name == "address_space_limit":
+            if v is None and f.name in ("cpu_seconds", "wall_seconds", "max_artifacts"):
+                continue
+            if f.name in ("address_space_limit", "enforce_memory", "stream_results"):
                 ok = type(v) is bool
             elif f.name == "max_file_bytes":
                 ok = type(v) is int and v >= 0
@@ -63,10 +69,11 @@ def rlimit_plan(limits: Limits, platform: str = sys.platform) -> list[tuple[str,
         ("RLIMIT_CORE", 0, 0),
         ("RLIMIT_FSIZE", limits.max_file_bytes, limits.max_file_bytes),
         ("RLIMIT_NOFILE", limits.max_open_files, limits.max_open_files),
-        ("RLIMIT_CPU", limits.cpu_seconds, limits.cpu_seconds + 1),
         ("RLIMIT_NPROC", 0, 0),
     ]
-    if platform.startswith("linux") and limits.address_space_limit:
+    if limits.cpu_seconds is not None:
+        plan.append(("RLIMIT_CPU", limits.cpu_seconds, limits.cpu_seconds + 1))
+    if platform.startswith("linux") and limits.enforce_memory and limits.address_space_limit:
         plan.append(("RLIMIT_AS", limits.memory_bytes, limits.memory_bytes))
     return plan
 

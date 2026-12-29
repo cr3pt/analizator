@@ -142,19 +142,12 @@ def test_entry_past_old_item_and_byte_limits(compact):
 
 
 @pytest.mark.parametrize("compression", [None, "xz", "zstd"])
-def test_full_message_across_transport_parts(compression):
-    import json
-
+def test_full_message_in_single_artifact(compression):
     message = "ą" * (1 << 20) + "marker"
     raw = build([(T0, {"MESSAGE": message.encode()}), (T0 + 1, {"MESSAGE": b"next"})], True, compression)
     arts, errors = run({"/var/log/journal/x/a.journal": raw})
     assert not errors and arts[-1].data["message"] == "next"
-    result = arts[0].data["message"]
-    for part in arts[1:-1]:
-        assert part.kind == "journal_field_part" and part.data["offset_chars"] == len(result)
-        assert len(json.dumps(part.data)) < 512 * 1024
-        result += part.data["text"]
-    assert result == message
+    assert len(arts) == 2 and arts[0].data["message"] == message
 
 
 def test_scan_large_journal_uses_bounded_random_reads():

@@ -4,16 +4,12 @@ import ipaddress
 import re
 from urllib.parse import urlsplit
 
-MAX_URL_FILE = 64 << 10
-MAX_TARGET = 4096
 _SCHEME = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]{0,31}:")
 _HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _NETWORK = frozenset({"http", "https", "ftp"})
 
 
 def _target(raw: bytes) -> str:
-    if len(raw) > MAX_URL_FILE:
-        raise ValueError("Internet Shortcut byte limit")
     try:
         if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
             raise ValueError("unsupported UTF-32 Internet Shortcut")
@@ -42,7 +38,7 @@ def _target(raw: bytes) -> str:
                 target = value.strip()
     if not target:
         raise ValueError("missing Internet Shortcut URL")
-    if len(target) > MAX_TARGET or any(ord(char) < 32 or ord(char) == 127 for char in target):
+    if any(ord(char) < 32 or ord(char) == 127 for char in target):
         raise ValueError("invalid Internet Shortcut URL")
     return target
 

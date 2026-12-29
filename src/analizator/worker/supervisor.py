@@ -126,7 +126,7 @@ def _watch_memory(guard: _Guard, limits: Limits, stop: threading.Event,
         rss = rss_bytes(guard.proc.pid)
         if rss is not None:
             guard.peak_rss = max(guard.peak_rss, rss)
-        if rss is not None and rss > limits.memory_bytes:
+        if limits.enforce_memory and rss is not None and rss > limits.memory_bytes:
             guard.kill("memory")
             return
 
@@ -156,16 +156,18 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _
     progress = current_progress()
     arts: list[Artifact] = []
     n_arts = n_current = n_hashes = 0
-    current_limit = min(scan_activity.MAX_EVENTS, max(32, int(limits.wall_seconds * 12)))
+    current_limit = scan_activity.MAX_EVENTS
+    if limits.wall_seconds is not None:
+        current_limit = min(current_limit, max(32, int(limits.wall_seconds * 12)))
     errors: list[str] = []
     hello: Hello | None = None
     done, detail = False, ""
     try:
-        while (raw := read_frame(proc.stdout)) is not None:  # type: ignore[arg-type]
+        while (raw := read_frame(proc.stdout, results=limits.stream_results and hello is not None)) is not None:  # type: ignore[arg-type]
             if progress is not None and progress.cancelled():
                 guard.kill("cancelled")
                 break
-            msg = decode(raw, WORKER_TO_PARENT)
+            msg = decode(raw, WORKER_TO_PARENT, results=limits.stream_results)
             if hello is None and not isinstance(msg, Hello):
                 raise ProtocolError("first message must be hello")
             match msg:
@@ -190,11 +192,11 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _
                 case ArtifactMsg(artifact):
                     if (artifact.module, artifact.kind) == ("worker.fs", scan_activity.KIND):
                         n_current += 1
-                        if activity is None or n_current > current_limit:
+                        if activity is None or (not limits.stream_results and n_current > current_limit):
                             raise ProtocolError("unexpected or excessive current file telemetry")
                         activity.emit(proc.pid, artifact.data)
                         continue
-                    if n_arts >= limits.max_artifacts:
+                    if limits.max_artifacts is not None and n_arts >= limits.max_artifacts:
                         guard.kill("artifacts")
                         break
                     n_arts += 1
@@ -207,7 +209,7 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _
                         raise ProtocolError("entry messages not expected")
                     sinks.on_entry(entry)
                 case ErrorMsg(message=text):
-                    if len(errors) > MAX_ERRORS:  # an honest worker sends MAX_ERRORS + 1 at most
+                    if not limits.stream_results and len(errors) > MAX_ERRORS:  # an honest worker sends MAX_ERRORS + 1 at most
                         raise ProtocolError("too many error messages")
                     errors.append(text)
                 case Done():
@@ -239,7 +241,7 @@ def run_worker(
 
     task = (params or {}).get("op")
     event("worker_start", module=module, op=task, container=(params or {}).get("container"), sandbox=sandbox,
-          memory_limit=limits.memory_bytes, index_budget=(params or {}).get("index_bytes"))
+          memory_limit=limits.memory_bytes if limits.enforce_memory else None, index_budget=(params or {}).get("index_bytes"))
     require_worker_sandbox()  # even with sandbox=False: the flag never unlocks an unsandboxed host
     refuse_unsandboxed_windows(sandbox)
     if sys.platform.startswith("linux") and (0 in os.getresuid() or 0 in os.getresgid()):
@@ -357,11 +359,13 @@ def _run(
         raise
     guard, stop = _Guard(proc), threading.Event()
     tail = _StderrTail(proc.stderr, limits.max_stderr)
-    timer = threading.Timer(limits.wall_seconds, guard.kill, ("timeout",))
+    timer = (threading.Timer(limits.wall_seconds, guard.kill, ("timeout",))
+             if limits.wall_seconds is not None else None)
     watcher = threading.Thread(target=_watch_memory, args=(guard, limits, stop, progress, activity), daemon=True)
     for t in (tail, watcher):
         t.start()
-    timer.start()
+    if timer is not None:
+        timer.start()
     try:
         arts, errors, hello, done, detail = _pump(proc, guard, limits, sinks, activity)
         try:
@@ -375,7 +379,8 @@ def _run(
             detail = detail or "worker did not exit after done"
             proc.wait()
     finally:
-        timer.cancel()
+        if timer is not None:
+            timer.cancel()
         stop.set()
         guard.kill(guard.reason or "cleanup")  # reap stragglers in the group
         proc.wait()

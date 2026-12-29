@@ -25,10 +25,9 @@ if TYPE_CHECKING:
 
 TASK = "analizator.worker.tasks.fs"
 META_MODULE = "worker.fs"
-DAY = 24 * 3600
-# Long jobs on big images: generous time, bounded memory; artifacts are streamed, not kept.
-FS_LIMITS = Limits(memory_bytes=2 << 30, cpu_seconds=DAY, wall_seconds=float(DAY),
-                   max_artifacts=50_000_000)
+# RAM guides lane/cache planning. Long filesystem jobs end on completion or cancellation.
+FS_LIMITS = Limits(memory_bytes=2 << 30, enforce_memory=False, cpu_seconds=None, wall_seconds=None,
+                   max_artifacts=None, stream_results=True)
 
 CLAMAV_MEMORY = 6 << 30  # full official signature set: ~1.5 GB resident, more address space
 
@@ -553,7 +552,7 @@ class WorkerFs:
             nonlocal pending
             if pending is not None:
                 raise WorkerFailed("index: missing file metadata")
-            if len(e.path) <= 4096 and e.kind == "file" and e.allocated and e.size:
+            if (len(e.path) <= 4096 or self._limits.stream_results) and e.kind == "file" and e.allocated and e.size:
                 pending = e
             else:
                 sink(e, "", "")
@@ -1077,7 +1076,7 @@ class WorkerFs:
         allowed = (*spec.artifact_modules, *(m for route in header_routes for m in BY_NAME[route].artifact_modules))
         warnings = run_ordered(workers=config.workers, max_size=None, walk=walk, engine=scan, sink=sink,
                                progress=progress if header_routes else on_progress, module=module, step=step, preview=preview,
-                               allowed_modules=allowed, engine_cursor=file_cursor, stream_results=detector in SHARDABLE or bool(header_routes),
+                               allowed_modules=allowed, engine_cursor=file_cursor, stream_results=True,
                                discovery=(lambda: (max(visited, assigned), assigned)) if detector in SHARDABLE else None)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         details: dict[str, Any] = {}

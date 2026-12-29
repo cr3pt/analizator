@@ -426,7 +426,6 @@ def test_evtx_files_run_in_one_pool_and_checkpoint_resumes_without_replaying(tmp
     monkeypatch.setattr(WorkerFs, "detector_plan", lambda _, _det: parallel_digests.Plan(3, 1 << 30))
     monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((None, fs, part)))
     monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [("windows.evtx", "evtx")])
-    monkeypatch.setattr(parallel_digests, "MAX_BATCH_RESULTS", 1)  # EVTX may exceed the buffered cap
     monkeypatch.setattr(scan_index, "SAVE_INTERVAL", 0)
     original = Checkpoint.publish
 

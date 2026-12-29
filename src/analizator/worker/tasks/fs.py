@@ -564,7 +564,7 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
 
         for e in fs.walk():
             ch.entry(e)
-            if len(e.path) <= 4096 and e.kind == "file" and e.allocated and e.size:
+            if (len(e.path) <= 4096 or ch.stream_results) and e.kind == "file" and e.allocated and e.size:
                 magic, content = describe(fs, e)
                 ch.artifact(Artifact(META_MODULE, "index_text", e.path, None, {"magic": magic, "text": content}))
     elif p["op"] == "history":

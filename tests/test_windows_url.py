@@ -58,7 +58,7 @@ def test_local_and_other_payloads_are_not_reported(url, scheme, category):
     b"[InternetShortcut]\nURL=https://example.test:\x00/",
     b"[InternetShortcut]\nURL=https:///no-host",
     b"[InternetShortcut]\nURL=https://abc%40private.test/",
-    b"x" * (windows_url.MAX_URL_FILE + 1),
+    b"x" * ((64 << 10) + 1),
 ])
 def test_bad_or_oversized_shortcuts_are_rejected_without_storing_values(data):
     with pytest.raises(ValueError) as error:

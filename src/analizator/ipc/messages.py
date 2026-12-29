@@ -112,6 +112,12 @@ def _str(v: Any, name: str) -> str:
     return v
 
 
+def _result_text(value: Any, name: str, results: bool) -> str:
+    if results and type(value) is str:
+        return value
+    return _str(value, name)
+
+
 def _keys(obj: dict[str, Any], required: set[str], optional: frozenset[str] = frozenset()) -> None:
     keys = set(obj) - {"v", "type"}
     if not required <= keys or keys - required - optional:
@@ -151,7 +157,7 @@ def encode(msg: Message) -> dict[str, Any]:
     return {"v": PROTOCOL_VERSION, **body}
 
 
-def decode(obj: dict[str, Any], allowed: frozenset[str]) -> Message:
+def decode(obj: dict[str, Any], allowed: frozenset[str], *, results: bool = False) -> Message:
     if obj.get("v") != PROTOCOL_VERSION or type(obj.get("v")) is not int:
         raise ProtocolError(f"unsupported protocol version {obj.get('v')!r}")
     kind = obj.get("type")
@@ -184,13 +190,13 @@ def decode(obj: dict[str, Any], allowed: frozenset[str]) -> Message:
     if kind == "error":
         _keys(obj, {"id", "message"})
         ident = obj["id"]
-        return ErrorMsg(None if ident is None else _int(ident, "id"), _str(obj["message"], "message"))
+        return ErrorMsg(None if ident is None else _int(ident, "id"), _result_text(obj["message"], "message", results))
     if kind == "done":
         _keys(obj, {"count"})
         return Done(_int(obj["count"], "count"))
     if kind == "entry":
-        return _decode_entry(obj)
-    return _decode_artifact(obj)
+        return _decode_entry(obj, results)
+    return _decode_artifact(obj, results)
 
 
 def _sha256(v: Any) -> str:
@@ -211,22 +217,23 @@ def _decode_data(v: Any) -> bytes:
     return raw
 
 
-def _decode_artifact(obj: dict[str, Any]) -> ArtifactMsg:
+def _decode_artifact(obj: dict[str, Any], results: bool) -> ArtifactMsg:
     _keys(obj, {"module", "kind", "source_path", "timestamp_ns", "data", "attack"})
     ts = obj["timestamp_ns"]
     data, attack = obj["data"], obj["attack"]
     if type(data) is not dict or type(attack) is not list:
         raise ProtocolError("data must be an object and attack a list")
-    if len(attack) > MAX_ATTACK_ITEMS:
+    if not results and len(attack) > MAX_ATTACK_ITEMS:
         raise ProtocolError(f"attack holds more than {MAX_ATTACK_ITEMS} entries")
-    try:
-        blob = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
-    except (TypeError, ValueError, RecursionError) as exc:
-        raise ProtocolError(f"data is not serializable: {type(exc).__name__}") from exc
-    if len(blob) > MAX_ARTIFACT_JSON:
-        raise ProtocolError(f"data exceeds {MAX_ARTIFACT_JSON} serialized characters")
+    if not results:
+        try:
+            blob = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise ProtocolError(f"data is not serializable: {type(exc).__name__}") from exc
+        if len(blob) > MAX_ARTIFACT_JSON:
+            raise ProtocolError(f"data exceeds {MAX_ARTIFACT_JSON} serialized characters")
     return ArtifactMsg(Artifact(
-        _str(obj["module"], "module"), _str(obj["kind"], "kind"), _str(obj["source_path"], "source_path"),
+        _str(obj["module"], "module"), _str(obj["kind"], "kind"), _result_text(obj["source_path"], "source_path", results),
         None if ts is None else _int(ts, "timestamp_ns", -(1 << 63), (1 << 63) - 1),
         data, tuple(_str(x, "attack") for x in attack),
     ))
@@ -236,13 +243,13 @@ def _ts(v: Any, name: str) -> int | None:
     return None if v is None else _int(v, name, -(1 << 63), (1 << 63) - 1)
 
 
-def _decode_entry(obj: dict[str, Any]) -> EntryMsg:
+def _decode_entry(obj: dict[str, Any], results: bool) -> EntryMsg:
     _keys(obj, {"path", "inode", "kind", "size", "allocated", *TIME_FIELDS})
     kind, alloc = obj["kind"], obj["allocated"]
     if kind not in ENTRY_KINDS or type(alloc) is not bool:
         raise ProtocolError("invalid entry kind or allocated flag")
     return EntryMsg(FileEntry(
-        _str(obj["path"], "path"), _int(obj["inode"], "inode", 0, (1 << 64) - 1), kind,
+        _result_text(obj["path"], "path", results), _int(obj["inode"], "inode", 0, (1 << 64) - 1), kind,
         _int(obj["size"], "size", 0, (1 << 63) - 1), alloc,
         *(_ts(obj[f], f) for f in TIME_FIELDS),
     ))

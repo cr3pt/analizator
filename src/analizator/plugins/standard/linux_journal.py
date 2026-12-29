@@ -17,7 +17,6 @@ if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "linux.journal"
-PART_CHARS = 32 * 1024
 JOURNAL = re.compile(r"^/(?:var|run)/log/journal/[^/]+/[^/]+\.journal~?$")
 _KEEP = {"MESSAGE": "message", "SYSLOG_IDENTIFIER": "identifier", "_COMM": "comm", "_EXE": "exe",
          "_CMDLINE": "cmdline", "_PID": "pid", "_UID": "uid", "_SYSTEMD_UNIT": "unit", "_HOSTNAME": "host",
@@ -45,26 +44,6 @@ def to_artifact(path: str, e: Entry) -> Artifact:
                                                      **fields}, attack)
 
 
-def _transport(artifact: Artifact) -> Iterator[Artifact]:
-    """Keep JSON frames small even for escaped Unicode. Retain every text segment."""
-    data = artifact.data
-    lengths = {k: len(v) for k, v in data.items() if isinstance(v, str)}
-    if sum(lengths.values()) <= PART_CHARS:
-        yield artifact
-        return
-    # Keep short metadata and the start of each large field on the event.
-    width = PART_CHARS // len(lengths)
-    large = {k: v for k, v in data.items() if isinstance(v, str) and len(v) > width}
-    first = {k: v[:width] for k, v in large.items()}
-    yield replace(artifact, data={**data, **first, "continued_fields": {k: len(v) for k, v in large.items()}})
-    for name, value in large.items():
-        for offset in range(width, len(value), PART_CHARS):
-            yield Artifact(MODULE, "journal_field_part", artifact.source_path, artifact.timestamp_ns, {
-                "seqnum": data["seqnum"], "boot_id": data["boot_id"], "field": name,
-                "offset_chars": offset, "total_chars": len(value), "text": value[offset:offset + PART_CHARS],
-                "severity": "info", **({"discovery": data["discovery"]} if "discovery" in data else {})})
-
-
 def _journal_entries(fs: FileSystem, entry: FileEntry, errors: list[str], *,
                      discovered: bool = False) -> Iterator[Artifact]:
     journal = None
@@ -76,7 +55,7 @@ def _journal_entries(fs: FileSystem, entry: FileEntry, errors: list[str], *,
             artifact = to_artifact(entry.path, record)
             if discovered:
                 artifact = replace(artifact, data={**artifact.data, "discovery": "deep_signature"})
-            yield from _transport(artifact)
+            yield artifact
     except (OSError, JournalError) as exc:
         errors.append(f"{entry.path}: {exc}")
     if journal is None:

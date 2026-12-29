@@ -1,5 +1,4 @@
 """One filesystem walk and bounded, ordered digest work across isolated processes."""
-import json
 import os
 import time
 from collections import OrderedDict
@@ -24,8 +23,6 @@ BATCH_DATA = 8 << 20
 HOST_RESERVE = (32 << 20) + MAX_CATALOG
 LANE_RESERVE = 16 << 20
 STRUCTURAL_RESERVE = 64 << 20
-MAX_WARNINGS = 1000
-MAX_BATCH_RESULTS = 4 << 20
 
 STREAM_QUEUE = 4
 SINGLE_FILE_BATCHES = frozenset({
@@ -222,7 +219,6 @@ def run_ordered(
     streams: Queue[BatchStream] = Queue()  # bounded by the same unpublished-batch semaphore
     slots = Semaphore(2 * workers)
     warnings: list[str] = []
-    notices = 0
 
     def tracked(fn: Callable[[], Any]) -> Any:
         with control.track():
@@ -268,10 +264,7 @@ def run_ordered(
             if hashing and not classify and (not e.allocated or (max_size is not None and not e.size)):
                 return
             if not classify and max_size is not None and e.size > max_size:
-                if len(skipped) < MAX_WARNINGS:
-                    skipped.append(f"{e.path}: skipped, size {e.size} exceeds {max_size}")
-                elif len(skipped) == MAX_WARNINGS:
-                    skipped.append("further oversized files skipped")
+                skipped.append(f"{e.path}: skipped, size {e.size} exceeds {max_size}")
                 return
             if position is not None and not position.advance(e):
                 return
@@ -304,7 +297,6 @@ def run_ordered(
         batch_failed = False
         mark: list[Any] | None = None
         completed: dict[str, Any] | None = None
-        result_bytes = 0
         paths: set[str] = set()
         stream: BatchStream | None = None
 
@@ -335,10 +327,10 @@ def run_ordered(
             got.clear()
 
         def request() -> bytes:
-            nonlocal seq, entries, index, result_bytes, paths, mark, completed, stream, batch_failed
+            nonlocal seq, entries, index, paths, mark, completed, stream, batch_failed
             finish()
             batch_failed = False
-            seq, entries, index, result_bytes = -1, [], 0, 0
+            seq, entries, index = -1, [], 0
             paths = set()
             completed = None
             while not control.cancelled():
@@ -353,7 +345,7 @@ def run_ordered(
             return b""
 
         def accept(a: Artifact) -> None:
-            nonlocal index, result_bytes, batch_failed
+            nonlocal index, batch_failed
             if seq < 0 or completed is not None or a.module not in permitted_modules or a.source_path not in paths:
                 raise ValueError("result outside its assigned scan batch")
             if not hashing:
@@ -362,11 +354,6 @@ def run_ordered(
                 if stream is not None:
                     emit(a)
                     return
-                from analizator.fsbackend import ScanResourceFailure
-
-                result_bytes += len(json.dumps(a.data, ensure_ascii=True)) + len(a.source_path) * 4 + 1024
-                if result_bytes > MAX_BATCH_RESULTS:
-                    raise ScanResourceFailure("parallel detector produced too many results in a single batch")
                 got.append(a)
                 return
             if classify:
@@ -455,7 +442,7 @@ def run_ordered(
                     raise RuntimeError("digest pool cancelled")
                 if expected is None and producer.done():
                     errors, expected = producer.result()
-                    warnings.extend(errors[:MAX_WARNINGS])
+                    warnings.extend(errors)
                     if not stream_results and not ready.empty():
                         start_consumer()
                 if discovery is not None and progress is not None:
@@ -473,8 +460,7 @@ def run_ordered(
                     future = finished.get_nowait()
                     active.remove(future)
                     errors = future.result()
-                    notices += len(errors)
-                    warnings.extend(errors[:max(0, MAX_WARNINGS - len(warnings))])
+                    warnings.extend(errors)
                 if stream_results:
                     # Don't even start parser processes for a volume with no
                     # candidate files. The reader itself counts as one slot.
@@ -548,6 +534,4 @@ def run_ordered(
                 raise ValueError("parallel digest coverage could not be confirmed")
         finally:
             control.cancel()
-    if notices > MAX_WARNINGS:
-        warnings.append("further digest warnings omitted")
     return warnings

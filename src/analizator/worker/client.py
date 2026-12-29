@@ -37,6 +37,8 @@ class RemoteReadError(OSError):
 
 
 class Channel:
+    stream_results = False
+
     def __init__(self, inp: BinaryIO, out: BinaryIO) -> None:
         self._inp, self._out, self._next_id = inp, out, 1
         self.sent = 0
@@ -44,7 +46,7 @@ class Channel:
         self.errors_suppressed = 0
 
     def _send(self, msg: Hello | ReadRequest | Stat | CachedSha256 | ErrorMsg | ArtifactMsg | EntryMsg | Done) -> None:
-        write_frame(self._out, encode(msg))
+        write_frame(self._out, encode(msg), results=self.stream_results)
         self._out.flush()
 
     def hello(self, module: str, version: str) -> None:
@@ -94,7 +96,7 @@ class Channel:
         self.sent += 1
 
     def entry(self, e: FileEntry) -> None:
-        if len(e.path) > MAX_STR:
+        if not self.stream_results and len(e.path) > MAX_STR:
             self.error(f"path too long, skipped: {e.path[:200]}...")
             return
         invalid = [key for key in TIME_FIELDS if (v := getattr(e, key)) is not None
@@ -107,11 +109,11 @@ class Channel:
         self.sent += 1
 
     def error(self, message: str) -> None:
-        if self.errors_sent >= MAX_ERRORS:
+        if not self.stream_results and self.errors_sent >= MAX_ERRORS:
             self.errors_suppressed += 1
             return
         self.errors_sent += 1
-        self._send(ErrorMsg(None, message[:MAX_STR]))
+        self._send(ErrorMsg(None, message if self.stream_results else message[:MAX_STR]))
 
     def done(self) -> None:
         if self.errors_suppressed:

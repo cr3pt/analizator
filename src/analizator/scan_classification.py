@@ -80,7 +80,7 @@ def unpack(art: Artifact, limit: int | None) -> Packet:
             or set(data) != {"entry", "prefix", "sibling_dir", "hash_reason", "digest"}
             or type(data["entry"]) is not dict or type(data["sibling_dir"]) is not bool):
         raise ValueError("invalid file classification record")
-    msg = decode(data["entry"], frozenset({"entry"}))
+    msg = decode(data["entry"], frozenset({"entry"}), results=True)
     if (not isinstance(msg, EntryMsg) or msg.entry.kind != "file" or msg.entry.path == "/"
             or msg.entry.path != art.source_path or msg.entry.mtime_ns != art.timestamp_ns):
         raise ValueError("invalid file classification identity")

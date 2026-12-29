@@ -74,7 +74,7 @@ class ZircolitePlans(TestCase):
         root = Node("Event", children=[Node("Data", {"Name": "Z"}, ["last"]),
                                        Node("Data", {"Name": "A"}, [True, "needle"])])
         self.assertEqual(source_values(root), "true\nneedle\nlast")
-        self.assertIsNone(source_values(Node("Data", children=["x" * 65536])))
+        self.assertEqual(source_values(Node("Data", children=["x" * 65536])), "x" * 65536)
         pack = Pack()
         pack.add(keyword(), "keyword")
         self.assertFalse(pack.skipped)
