@@ -177,7 +177,8 @@ class Checkpoint:
         return self.db.execute("SELECT 1 FROM pending WHERE lane=? LIMIT 1", (lane,)).fetchone() is not None
 
     def publish(self, state: dict[str, Any] | None = None, *,
-                finalization: dict[str, Any] | None = None, lane: int = 0) -> None:
+                finalization: dict[str, Any] | None = None, lane: int = 0,
+                review_handoff: tuple[str, str, bool] | None = None) -> None:
         with self.db:
             insert = "INSERT INTO artifacts SELECT id,module,kind,source_path,timestamp_ns,data,attack,review_key "
             if self.finding_scope is None:
@@ -191,6 +192,10 @@ class Checkpoint:
                 self.db.execute("INSERT OR IGNORE INTO scan_finding_keys SELECT ?,finding_key "
                                 "FROM pending WHERE lane=? AND finding_key IS NOT NULL", (self.finding_scope, lane))
             self.db.execute("DELETE FROM pending WHERE lane=?", (lane,))
+            if review_handoff is not None:
+                scope, stamp, skipped = review_handoff
+                self.db.execute("INSERT OR REPLACE INTO case_meta VALUES (?,?)",
+                                (scope, json.dumps([self.key, stamp, skipped])))
             if finalization is not None:
                 self._save_finalization(finalization)
             if state is None:
