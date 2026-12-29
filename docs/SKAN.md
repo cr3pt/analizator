@@ -124,7 +124,20 @@ nie ma zapisanego podsumowania czasów.
 
 ## DEEP SEARCH
 
-Po wykonanym standardowym skanie wybierz **Analiza → DEEP SEARCH…**.
+Gdy używasz NSRL na początku skanu, Analizator po zapisaniu analizy plików
+nierozpoznanych proponuje **Etap 3: Skanuj znane pliki (NSRL)…**. Możesz odmówić
+i wznowić ten etap później z menu przycisku **Skanuj**, także po ponownym
+otwarciu programu na tym samym komputerze. Wznowienie korzysta z zapisanego
+punktu kontrolnego, a po zmianie dowodu, wybranego widoku lub baz nie kontynuuje
+dawnego skanu. Propozycja nie wysyła niczego do LLM bez odrębnej zgody.
+
+Po zapisaniu wyniku etapu 3 program proponuje **Etap 4: DEEP SEARCH…**; możesz
+też wybrać ten etap później pod **Skanuj** lub **Analiza**. Obie pozycje są
+widoczne, ale nie można uruchomić etapu bez ukończenia poprzedniego dla danego
+woluminu. Gdy nie ma odłożonego etapu NSRL, do uruchomienia DEEP SEARCH
+wystarcza zapisany wynik skanu standardowego. Ostrzeżenia o pokryciu pozostają
+w raporcie i nie są dowodem zakończenia poszczególnych detektorów bez błędów.
+
 W terminalu uruchom `analizator scan --case sprawa.noindex obraz.E01 --partition 2 --deep-search`
 (z tą samą partycją, woluminem i migawką co wcześniej). Program sprawdza
 zapis standardowego skanu w zweryfikowanym audycie tej sprawy. Jeżeli ten

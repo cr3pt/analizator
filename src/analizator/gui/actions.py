@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import QApplication, QStyle, QToolBar
+from PySide6.QtWidgets import QApplication, QMenu, QStyle, QToolBar, QToolButton
 
 from analizator.gui import archive_pdf, known_view, scan_awake, theme
 from analizator.gui.dialogs import message
@@ -46,7 +46,9 @@ def _specs(win: MainWindow) -> dict[str, list]:
                   ("examiner", "Examiner...", SP.SP_DirHomeIcon, None, win.set_examiner), SEP,
                   ("quit", "Quit", SP.SP_BrowserStop, QKeySequence.StandardKey.Quit, win.close)],
         "&Analysis": [("scan", "Scan...", SP.SP_FileDialogContentsView, "Ctrl+R", win.scan),
-                      ("deep_search", "DEEP SEARCH…", SP.SP_FileDialogContentsView, None, win.deep_search),
+                      ("known_files", "Stage 3: Scan known files (NSRL)…", SP.SP_FileDialogContentsView,
+                       None, win.run_known_files),
+                      ("deep_search", "Stage 4: DEEP SEARCH…", SP.SP_FileDialogContentsView, None, win.deep_search),
                       ("scan_presets", "Scan presets…", SP.SP_FileDialogDetailedView, None, lambda: show_scan_presets(win)),
                       ("interesting", "Interesting files", SP.SP_FileDialogDetailedView, None, win.documents.show_files),
                       ("index", "Case index", SP.SP_DirOpenIcon, None, win.show_index),
@@ -101,6 +103,8 @@ def build(win: MainWindow) -> dict[str, QAction]:
             name, text, icon, shortcut, slot = item
             actions[name] = _action(win, text, icon, shortcut, slot)
             menu.addAction(actions[name])
+        if title == "&Analysis":
+            menu.aboutToShow.connect(win.refresh_scan_followups)
         if title == "&Analysis" and scan_awake.supported():
             menu.addSeparator()
             awake = menu.addAction(tr("Prevent automatic sleep during scans"))
@@ -144,6 +148,13 @@ def _toolbar(win: MainWindow, actions: dict[str, QAction]) -> None:
         else:
             tool.addAction(actions[name])
             button = tool.widgetForAction(actions[name])
+            if isinstance(button, QToolButton) and name == "scan":
+                menu = QMenu(button)
+                for key in ("scan", "known_files", "deep_search"):
+                    menu.addAction(actions[key])
+                menu.aboutToShow.connect(win.refresh_scan_followups)
+                button.setMenu(menu)
+                button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
             if button is not None and name == "wizard":
                 button.setProperty("role", "primary")
     win.addToolBar(tool)

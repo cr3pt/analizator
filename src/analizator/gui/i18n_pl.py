@@ -477,6 +477,10 @@ PL: dict[str, str] = {
     "Defer known files until after the first NSRL pass": "Skanuj pliki znane z NSRL dopiero po nierozpoznanych",
     "This hash-database order requires a full scan with a hash database.": "Ta kolejność wymaga pełnego skanu z bazą skrótów.",
     "First NSRL pass saved": "Zapisano pierwszy przebieg NSRL",
+    "Stage 3: Scan known files (NSRL)…": "Etap 3: Skanuj znane pliki (NSRL)…",
+    "Stage 4: DEEP SEARCH…": "Etap 4: DEEP SEARCH…",
+    "NSRL_KNOWN_OFFER": "Zeskanować teraz znane pliki? Ten etap możesz też uruchomić później z menu Skanuj.",
+    "NSRL_KNOWN_NEEDS_FIRST": "Przed skanowaniem znanych plików ukończ analizę nierozpoznanych plików tego woluminu.",
     "NSRL_REVIEW_LLM": "Wyniki analizy nierozpoznanych plików zapisano. Otworzyć lokalnego asystenta LLM przed przejściem do plików znanych? Nic nie zostanie wysłane bez zgody w oknie asystenta.",
     "Label this as a preliminary scan. With a hash database, both full and preliminary scans analyze unrecognized files before known files.": "Oznacz ten przebieg jako skan wstępny. Z bazą skrótów oba tryby analizują najpierw nierozpoznane, potem znane pliki.",
     "Preliminary scan": "Skanowanie wstępne",
@@ -551,7 +555,7 @@ PL: dict[str, str] = {
     "Rescan memory dump...": "Skanuj zrzut pamięci od początku...",
     "Deep search: file formats": "DEEP SEARCH: rozpoznawanie formatów",
     "Deep search: browser history": "DEEP SEARCH: historia przeglądarek",
-    "DEEP_SEARCH_NEEDS_STANDARD": "Przed DEEP SEARCH wykonaj standardowe skanowanie tego dowodu i woluminu.",
+    "DEEP_SEARCH_NEEDS_STANDARD": "Przed DEEP SEARCH ukończ standardowe skanowanie tego woluminu, wraz z etapem odłożonych znanych plików, jeśli dotyczy.",
     "DEEP_SEARCH_CONFIRM": "Poszukać przeniesionych plików i uzupełnić analizę obsługiwanych formatów, "
                            "jeśli zwykłego etapu nie potwierdzono? Program nie powtórzy całego standardowego skanu.",
     "RESCAN_CONFIRM": "Rozpocząć skan od początku dla {path}? Program wyzeruje postęp dla tych ustawień. "

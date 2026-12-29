@@ -75,7 +75,7 @@ def _count(value: object) -> int | None:
     return sum(value.values())
 
 
-def read(case: Path, *, latest_only: bool = False) -> tuple[tuple[ScanRun, ...], bool]:
+def read(case: Path, *, latest_only: bool = False, ignore_supplements: bool = False) -> tuple[tuple[ScanRun, ...], bool]:
     """Newest saved runs. No evidence access, and no completion guessed from artifacts."""
     from analizator.commands_fs import SCAN_DETECTORS
 
@@ -114,7 +114,8 @@ def read(case: Path, *, latest_only: bool = False) -> tuple[tuple[ScanRun, ...],
             if len(starts) >= _MAX_STARTS:
                 del starts[next(iter(starts))]
             starts[key] = details
-            if latest_only and details.get("deep_search") is not True:
+            if (latest_only and details.get("deep_search") is not True
+                    and not (ignore_supplements and details.get("gui_supplement") is True)):
                 loc = source(path, details)
                 latest.pop(loc, None)
                 if len(latest) >= _MAX_STARTS:

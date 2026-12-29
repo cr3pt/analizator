@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from analizator.gui import actions
@@ -30,7 +32,10 @@ class ScanOptions:
 
     @classmethod
     def load(cls, key: str) -> ScanOptions | None:
-        raw = actions.settings().value(key)
+        return cls.decode(actions.settings().value(key))
+
+    @classmethod
+    def decode(cls, raw: object) -> ScanOptions | None:
         if not isinstance(raw, str) or len(raw) > 32768:
             return None
         try:
@@ -52,14 +57,74 @@ class ScanOptions:
         except (ValueError, TypeError):
             return None
 
+    def encode(self) -> str:
+        return json.dumps([self.disabled, self.hashdb, self.yara, self.clamav, self.preliminary,
+                           self.supplement, 2, self.hashdb_last])
+
     def remember(self, key: str) -> None:
         prefs = actions.settings()
-        prefs.setValue(key, json.dumps([self.disabled, self.hashdb, self.yara, self.clamav, self.preliminary,
-                                       self.supplement, 2, self.hashdb_last]))
+        prefs.setValue(key, self.encode())
         prefs.sync()
 
     def forget(self, key: str) -> None:
         if self.load(key) == self:
             prefs = actions.settings()
             prefs.remove(key)
+            prefs.sync()
+
+
+@dataclass(frozen=True)
+class KnownPass:
+    """GUI continuation for a durable worker checkpoint; never saves unlock credentials."""
+    token: str
+    options: ScanOptions
+    clamav_skipped: bool = False
+
+    @staticmethod
+    def key(case: Path, target: Target) -> str:
+        # A whole raw volume is partition zero in the scan audit.
+        return "nsrl-review/" + settings_key(case, replace(target, partition=target.partition or 0))
+
+    @classmethod
+    def load(cls, case: Path, target: Target) -> KnownPass | None:
+        from analizator.scan_priority import REVIEW_MARKER, review_key
+
+        raw = actions.settings().value(cls.key(case, target))
+        if not isinstance(raw, str) or len(raw) > 65536:
+            return None
+        try:
+            token, raw_opts, skipped = json.loads(raw)
+            options = ScanOptions.decode(raw_opts)
+            if (not isinstance(token, str) or not review_key([REVIEW_MARKER + token])
+                    or type(skipped) is not bool or not options or not options.hashdb
+                    or options.hashdb_last or options.supplement or (skipped and options.clamav)):
+                return None
+            return cls(token, options, skipped)
+        except (ValueError, TypeError):
+            return None
+
+    @classmethod
+    def ready(cls, case: Path, target: Target) -> KnownPass | None:
+        pending = cls.load(case, target)
+        if pending is None:
+            return None
+        try:
+            with closing(sqlite3.connect((case / "case.db").resolve().as_uri() + "?mode=ro",
+                                         uri=True, timeout=0.25)) as db:
+                row = db.execute("""SELECT 1 FROM case_meta WHERE key IN (?,?)
+                    AND CASE WHEN json_valid(value) THEN json_type(value,'$.nsrl_review')='true' ELSE 0 END
+                    LIMIT 1""", (pending.token, "final:" + pending.token)).fetchone()
+        except (OSError, sqlite3.Error):
+            return None
+        return pending if row is not None else None
+
+    def remember(self, case: Path, target: Target) -> None:
+        prefs = actions.settings()
+        prefs.setValue(self.key(case, target), json.dumps([self.token, self.options.encode(), self.clamav_skipped]))
+        prefs.sync()
+
+    def forget(self, case: Path, target: Target) -> None:
+        if self.load(case, target) == self:
+            prefs = actions.settings()
+            prefs.remove(self.key(case, target))
             prefs.sync()

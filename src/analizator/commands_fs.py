@@ -438,9 +438,12 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 inputs.append("nsrl-priority-v3-fused")
             rescan = getattr(a, "rescan", False)
             job = stack.enter_context(checkpoint(case, "disk", inputs, rescan=rescan))
-            if review_resume is not None and (review_resume != job.key or job.state.get("nsrl_review") is not True):
+            pending = job.pending_finalization()
+            if review_resume is not None and (review_resume != job.key or (
+                    job.state.get("nsrl_review") is not True
+                    and (pending is None or pending.get("nsrl_review") is not True))):
                 raise ValueError("NSRL review checkpoint no longer matches the evidence, rules or scan options")
-            if pending := job.pending_finalization():
+            if pending:
                 checklist.plan(["open_source", "finalize"], done=["open_source"])
                 checklist.mark("finalize", "active")
                 finalizing = True
@@ -533,6 +536,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                               details={"partition": part.index, "offset": part.offset, "resumed": list(completed),
                                        "run_id": run_id, "source_id": source_id,
                                        **({"deep_search": True, "deep_standard_covered": list(covered_by_standard)} if deep else {}),
+                                       **({"gui_supplement": True} if getattr(a, "gui_supplement", False) else {}),
                                        "rescan": rescan, "signature_cursor": job.state.get("cursor"),
                                        "hash_cursor": job.state.get("hash_cursor"),
                                        "file_cursor": job.state.get("file_cursor"),
@@ -1030,9 +1034,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     if not first_phase.issubset(completed):
                         raise ValueError("the unrecognized file pass did not finish")
                     line.show("preliminary: first analysis ready", force=True)
-                    if review and not any(
-                        n.endswith("_recognized") for n in [*completed, *file_resumes]
-                    ):
+                    if review and review_resume is None:
                         publish_lane(0, nsrl_review=True)
                         case.audit.append(case.examiner, "scan_nsrl_review", a.image,
                                           details={"run_id": run_id, "source_id": source_id,
@@ -1120,6 +1122,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             severity.update(pending_severity.pop(0, {}))
             final = {"run_id": run_id, "rules_pending": pack is not None, "warnings": errors,
                      "result": _disk_summary(fs_type, counts, severity, errors, coverage)}
+            if review_resume is not None:
+                final["nsrl_review"] = True
             if pack is None:
                 checklist.mark("finalize", "active")
             final["timing"] = checklist.timing()

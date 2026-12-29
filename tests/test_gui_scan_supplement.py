@@ -1,5 +1,6 @@
 """A follow-up runs only missing detectors and never moves to a different source."""
 import os
+from contextlib import closing
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -11,10 +12,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
+from analizator.commands import Case
 from analizator.gui import actions, jobs, runner, scan_supplement
 from analizator.gui.app import MainWindow
 from analizator.gui.i18n import tr
-from analizator.gui.scan_options import ScanOptions, settings_key
+from analizator.gui.scan_options import KnownPass, ScanOptions, settings_key
+
+
+def _case_checkpoint(case, token):
+    with closing(Case(str(case.dir), "test", False)) as writer, writer.db._db:
+        writer.db._db.execute("INSERT OR REPLACE INTO case_meta VALUES (?,?)", (token, '{"nsrl_review":true}'))
 
 
 @pytest.fixture
@@ -141,33 +148,70 @@ def test_prompt_displays_exact_detectors_and_defaults_to_no(window):
     QTimer.singleShot(0, choose_no)
     assert not scan_supplement.ask(window, ["macho"])
 
-@pytest.mark.parametrize("change_view", [False, True])
-def test_nsrl_gui_reviews_saved_results_then_offers_deep(window, monkeypatch, change_view):
+@pytest.mark.parametrize("choice", ["accept", "later", "change-view"])
+def test_nsrl_gui_reviews_saved_results_then_offers_deep(window, monkeypatch, choice):
     from analizator.gui import app
 
     events = []
     token = "scan:" + "a" * 64
+    original_target = window.target()
+    window.session = window.files.session
 
     def assistant():
         events.append("llm-dialog")
-        if change_view:
+        if choice == "change-view":
             window.selected = replace(window.selected, shadow=3)
 
-    monkeypatch.setattr(app, "ask_yes", lambda *_: True)
+    def ask(_window, title, _text, *, default_no=False):
+        assert default_no
+        if title == tr("First NSRL pass saved"):
+            return True
+        events.append("known-offer")
+        return choice == "accept"
+
+    monkeypatch.setattr(app, "ask_yes", ask)
     window.assistant_dialog = assistant
     window.deep_search = lambda: events.append("deep-offer")
     window.run_scan([], "installed", then=lambda code: events.append(code), rescan=True)
     first, finish = window.started.pop(0)
     assert "--gui-nsrl-review" in first.job.args
     first.output = ["nsrl-review-ready: " + token]
+    _case_checkpoint(window.case, token)
     finish(0)
-    assert events == ["llm-dialog"]
-    if change_view:
+    pending = KnownPass.load(window.case.dir, original_target)
+    assert pending is not None and pending.token == token
+    if choice == "change-view":
+        assert events == ["llm-dialog"]
+        assert KnownPass.load(window.case.dir, window.target()) is None
         assert window.started == []
         return
+    assert events == ["llm-dialog", "known-offer"]
+    if choice == "later":
+        assert not window.started
+        MainWindow.run_known_files(window)
     second, finish_second = window.started.pop(0)
     assert second.job.args[-2:] == ("--gui-nsrl-resume", token)
     assert "--rescan" not in second.job.args and second.job.scan_target == first.job.scan_target
     second.output = ["fs_type=ntfs artifacts=7 errors=0 status=complete"]
     finish_second(0)
-    assert events == ["llm-dialog", 0, "deep-offer"]
+    assert KnownPass.load(window.case.dir, original_target) is None
+    assert events == ["llm-dialog", "known-offer", *([0] if choice == "accept" else []), "deep-offer"]
+
+
+def test_cancelled_known_pass_can_resume(window, monkeypatch):
+    from analizator.gui import app
+
+    window.session = window.files.session
+    monkeypatch.setattr(app, "ask_yes", lambda *_a, **_kw: False)
+    window.run_scan([], "installed")
+    first, finish = window.started.pop()
+    token = "scan:" + "a" * 64
+    first.output = ["nsrl-review-ready: " + token]
+    _case_checkpoint(window.case, token)
+    finish(0)
+    MainWindow.run_known_files(window)
+    second, finish_second = window.started.pop()
+    finish_second(runner.CANCELLED)
+    MainWindow.run_known_files(window)
+    third, _ = window.started.pop()
+    assert second.job.args == third.job.args
