@@ -376,7 +376,7 @@ def test_fused_cursor_never_rereads_confirmed_prefix_and_retains_types(tmp_path,
             JOIN file_history_hashes h ON h.run_id=f.run_id AND h.identity=f.identity
             WHERE r.status='complete' AND s.detector='hashes' ORDER BY f.path"""))
     assert rows == [(b"/first", "pdf", "reference_known", hashlib.sha256(bodies["/first"]).hexdigest()),
-                    (b"/next", "zip", None, hashlib.sha256(bodies["/next"]).hexdigest())]
+                    (b"/next", "zip", "digest_saved", hashlib.sha256(bodies["/next"]).hexdigest())]
 
 
 def test_fused_file_above_hash_limit_reads_only_a_header_and_is_not_known():

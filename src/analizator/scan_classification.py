@@ -24,7 +24,7 @@ class Packet:
     hash_reason: str | None
 
 
-def read(fs: Any, e: FileEntry, limit: int, errors: list[str], activity: Any = None) -> Artifact:
+def read(fs: Any, e: FileEntry, limit: int | None, errors: list[str], activity: Any = None) -> Artifact:
     prefix = bytearray()
     digest = None
     reason = None
@@ -36,9 +36,11 @@ def read(fs: Any, e: FileEntry, limit: int, errors: list[str], activity: Any = N
                 prefix.extend(block[:length - len(prefix)])
             yield block
 
-    if not e.allocated or not e.size:
-        reason = "unallocated" if not e.allocated else "empty"
-    elif e.size > limit:
+    if not e.allocated:
+        reason = "unallocated"
+    elif limit is not None and not e.size:
+        reason = "empty"
+    elif limit is not None and e.size > limit:
         reason = "file_limit"
         reader = getattr(fs, "read_header", None)
         try:
@@ -70,7 +72,7 @@ def read(fs: Any, e: FileEntry, limit: int, errors: list[str], activity: Any = N
     return Artifact(MODULE, KIND, e.path, e.mtime_ns, data)
 
 
-def unpack(art: Artifact, limit: int) -> Packet:
+def unpack(art: Artifact, limit: int | None) -> Packet:
     from analizator.known import digests_from
 
     data = art.data
@@ -92,7 +94,11 @@ def unpack(art: Artifact, limit: int) -> Packet:
             raise ValueError("invalid file classification header")
         prefix = bytes.fromhex(prefix)
     d = None
-    expected = "unallocated" if not e.allocated else "empty" if not e.size else "file_limit" if e.size > limit else None
+    expected = None
+    if not e.allocated:
+        expected = "unallocated"
+    elif limit is not None:
+        expected = "empty" if not e.size else "file_limit" if e.size > limit else None
     if data["digest"] is not None:
         if (expected is not None or reason is not None or type(data["digest"]) is not dict
                 or set(data["digest"]) != {"size", "md5", "sha1", "sha256"} or prefix is None):

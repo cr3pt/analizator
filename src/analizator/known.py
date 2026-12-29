@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from analizator.casedb import CaseDB
 from analizator.contracts.types import Artifact
-from analizator.detect.hashlist import MAX_SIZE, HashDB, match_digests
+from analizator.detect.hashlist import HashDB, match_digests
 from analizator.hashing import Digests
 
 if TYPE_CHECKING:
@@ -92,7 +92,7 @@ def record_hashes(case_db: CaseDB, scope: Scope, fs: Any, db: HashDB, sink: Call
         if d is None:
             errors.append(f"invalid digest record for {art.source_path}")
             return
-        hits = list(match_digests(db, art.source_path, art.timestamp_ns, d, include_good=True))
+        hits = list(match_digests(db, art.source_path, art.timestamp_ns, d, include_good=True)) if d.size else []
         if [h.kind for h in hits] == [GOOD_KIND]:
             matches: list[dict[str, str]] = hits[0].data["matches"]  # type: ignore[assignment]
             batch.append((art.source_path, d.sha256, [m["list"] for m in matches]))
@@ -107,7 +107,7 @@ def record_hashes(case_db: CaseDB, scope: Scope, fs: Any, db: HashDB, sink: Call
             if hit.kind != GOOD_KIND:
                 sink(hit)
 
-    errors += fs.digests(MAX_SIZE, match, on_progress=on_progress, count_first=count_first)
+    errors += fs.digests(None, match, on_progress=on_progress, count_first=count_first)
     case_db.add_known(scope.key(), batch)
     return total
 
@@ -166,14 +166,16 @@ def record_hashes_resumable(job: Any, scope: Scope, fs: Any, db: HashDB, sink: C
         if on_classification is not None:
             from analizator.scan_classification import unpack
 
-            packet = unpack(art, MAX_SIZE)
+            packet = unpack(art, None)
             d = packet.digest
         else:
             d = digests_from(art)
             if d is None:
                 raise ValueError("invalid digest record in resumable scan")
         delivered += 1
-        hits = list(match_digests(db, art.source_path, art.timestamp_ns, d, include_good=True)) if d is not None else []
+        # Empty files have a valid digest, but all empty files match that digest.
+        # It is not identifying content and must not hide a file or defer it.
+        hits = list(match_digests(db, art.source_path, art.timestamp_ns, d, include_good=True)) if d and d.size else []
         recognized = [h.kind for h in hits] == [GOOD_KIND]
         if recognized and d is not None:
             matches = hits[0].data["matches"]
@@ -202,7 +204,7 @@ def record_hashes_resumable(job: Any, scope: Scope, fs: Any, db: HashDB, sink: C
         save(cursor, total)
         last = cursor[0]
 
-    errors.extend(fs.digests(MAX_SIZE, match, on_progress=report, count_first=False,
+    errors.extend(fs.digests(None, match, on_progress=report, count_first=False,
                              hash_checkpoint=True, hash_cursor=mark,
                              **({"classify": True} if on_classification is not None else {})))
     persist()

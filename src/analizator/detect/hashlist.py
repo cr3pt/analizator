@@ -260,11 +260,13 @@ def compare_streams(path: str, digests: dict[int, Digests],
 
 
 def file_chunks(fs: FileSystem, e: FileEntry) -> Iterator[bytes]:
+    if e.size == 0:
+        return
     sequential = getattr(fs, "stream_chunks", None)
     if sequential is not None:
         offset = 0
         for data in sequential(e.path, e.size, CHUNK):
-            if not data or len(data) > e.size - offset:
+            if not data or len(data) > min(CHUNK, e.size - offset):
                 raise OSError(f"invalid stream length at {offset}, expected {e.size} bytes")
             offset += len(data)
             yield data
@@ -285,13 +287,13 @@ def file_chunks(fs: FileSystem, e: FileEntry) -> Iterator[bytes]:
 
 def digest_files(
     fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None,
-    max_size: int = MAX_SIZE, *, activity: Activity | None = None,
+    max_size: int | None = MAX_SIZE, *, activity: Activity | None = None,
 ) -> Iterator[tuple[FileEntry, Digests]]:
-    """MD5/SHA-1/SHA-256 of every allocated, non-empty regular file up to max_size."""
+    """Stream allocated files; a bounded caller keeps its historical nonempty/file-size filters."""
     for e in entries:
-        if e.kind != "file" or e.size == 0 or not e.allocated:
+        if e.kind != "file" or e.path == "/" or not e.allocated or (max_size is not None and not e.size):
             continue
-        if e.size > max_size:
+        if max_size is not None and e.size > max_size:
             if errors is not None:
                 errors.append(f"{e.path}: skipped, size {e.size} exceeds {max_size}")
             continue

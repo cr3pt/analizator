@@ -21,7 +21,7 @@ from analizator.gui.scan_options import KnownPass, ScanOptions, settings_key
 
 def _case_checkpoint(case, token):
     with closing(Case(str(case.dir), "test", False)) as writer, writer.db._db:
-        writer.db._db.execute("INSERT OR REPLACE INTO case_meta VALUES (?,?)", (token, '{"nsrl_review":true}'))
+        writer.db._db.execute("INSERT OR REPLACE INTO case_meta VALUES (?,?)", (token, '{"nsrl_review":true,"hash_policy":"nsrl-priority-v4-all-allocated"}'))
 
 
 @pytest.fixture

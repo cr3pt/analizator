@@ -165,7 +165,7 @@ class InProcessFs:
                 sink(a)
         return self._errors(errors)
 
-    def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
+    def digests(self, max_size: int | None, sink: ArtifactSink, path: str = "/",
                 on_progress: ProgressSink | None = None, *, count_first: bool = True,
                 hash_checkpoint: bool = False, hash_cursor: list[Any] | None = None,
                 classify: bool = False) -> list[str]:
@@ -1058,7 +1058,7 @@ class WorkerFs:
                      **({"header_routes": list(header_routes)} if header_routes else {}), **details})
         return warnings
 
-    def _digests_parallel(self, max_size: int, sink: ArtifactSink, on_progress: ProgressSink | None,
+    def _digests_parallel(self, max_size: int | None, sink: ArtifactSink, on_progress: ProgressSink | None,
                           config: Plan, *, hash_checkpoint: bool = False,
                           hash_cursor: list[Any] | None = None, classify: bool = False) -> list[str]:
         from analizator.diagnostics import event
@@ -1094,7 +1094,7 @@ class WorkerFs:
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         return errors
 
-    def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
+    def digests(self, max_size: int | None, sink: ArtifactSink, path: str = "/",
                 on_progress: ProgressSink | None = None, *, count_first: bool = True,
                 hash_checkpoint: bool = False, hash_cursor: list[Any] | None = None,
                 classify: bool = False) -> list[str]:

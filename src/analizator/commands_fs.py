@@ -43,6 +43,7 @@ from analizator.scan_live import LiveHits
 from analizator.scan_metrics import ScanMetrics
 from analizator.scan_priority import (
     FILE_ENGINES,
+    FUSED_HASH_POLICY,
     KEY_BYTES,
     PHASES,
     REVIEW_MARKER,
@@ -438,7 +439,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 # A changed coverage filter can no longer resume from the old routing boundary.
                 inputs.append(["deep-formats-v3", list(covered_by_standard)])
             if preliminary:
-                inputs.append("nsrl-priority-v3-fused")
+                inputs.append(FUSED_HASH_POLICY)
+            elif hash_input is not None:
+                inputs.append("nsrl-last-v2-all-allocated")
             rescan = getattr(a, "rescan", False)
             job = stack.enter_context(checkpoint(case, "disk", inputs, rescan=rescan))
             pending = job.pending_finalization()
@@ -573,6 +576,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     state["preliminary"] = preliminary_info
                 if review_resume is not None or job.state.get("nsrl_review") is True:
                     state["nsrl_review"] = True
+                if state.get("nsrl_review") is True:
+                    state["hash_policy"] = FUSED_HASH_POLICY
                 if len(file_resumes) == 1:
                     state["file_cursor"] = next(iter(file_resumes.values()))
                 elif file_resumes:
@@ -758,23 +763,22 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 nonlocal header_run
                 hash_state.clear()
                 hash_state.update(hash_known=total, hash_done=mark is None)
-                if preliminary:
-                    flush_classification()
-                    hash_state["fused_run"] = run_id
-                    if mark is None:
-                        check_priority_inputs()
-                        if primary_headers:
-                            completed.insert(0, "signatures")
-                        if isinstance(fs, WorkerFs):
-                            routes = file_scan_history.routed_files(job.db, run_id, source_id=source_id,
-                                                                    job_key=job.key, server_stages=server_stages)
-                            if routes is not None:
-                                if not errors:
-                                    file_scan_history.freeze_classification(job.db, run_id)
-                                header_run = run_id
-                                fs.type_routes = routes
-                            else:
-                                errors.append("Header routing queue exceeded its bound; type-directed queues not used")
+                flush_classification()
+                hash_state["fused_run"] = run_id
+                if preliminary and mark is None:
+                    check_priority_inputs()
+                    if primary_headers:
+                        completed.insert(0, "signatures")
+                    if isinstance(fs, WorkerFs):
+                        routes = file_scan_history.routed_files(job.db, run_id, source_id=source_id,
+                                                                job_key=job.key, server_stages=server_stages)
+                        if routes is not None:
+                            if not errors:
+                                file_scan_history.freeze_classification(job.db, run_id)
+                            header_run = run_id
+                            fs.type_routes = routes
+                        else:
+                            errors.append("Header routing queue exceeded its bound; type-directed queues not used")
                 if mark is not None:
                     hash_state["hash_cursor"] = mark
                 publish_lane(0, **({"cursor": cursor} if cursor is not None else {}))
@@ -786,6 +790,30 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 kind = "file_digest_unreadable" if reason == "read" else "file_digest_integrity"
                 sink(Artifact("scan.integrity", kind, path, None,
                               {"severity": "high", "reason": reason, "source_inode": inode}))
+
+            def resume_digest_history() -> None:
+                if hash_state.get("hash_cursor") is None:
+                    return
+                previous = hash_state.get("fused_run")
+                if not isinstance(previous, str) or hash_state.get("hash_done") is True:
+                    raise ValueError("classification checkpoint lacks its committed file history")
+                file_scan_history.carry_classification(job.db, previous, run_id)
+
+            read_alerts = 0
+
+            def remember_digest(packet: Packet, recognized: bool) -> None:
+                nonlocal read_alerts
+                reason = packet.hash_reason
+                if reason == "read" and read_alerts < 32:
+                    digest_alert(store("hashes"), packet.entry.path, packet.entry.inode, reason)
+                    read_alerts += 1
+                classified_rows.append(file_scan_history.Record(
+                    packet.entry, detector="hashes",
+                    state="checked" if reason is None else "failed" if reason == "read" else "skipped",
+                    reason="reference_known" if recognized else reason or "digest_saved",
+                    sha256=packet.digest.sha256 if packet.digest is not None else None))
+                if len(classified_rows) >= 256:
+                    flush_classification()
 
             packed = b""
 
@@ -800,28 +828,12 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 checklist.mark("hashes", "active")
                 hash_sink = store("hashes")
                 signature_sink = store("signatures")
-                previous = hash_state.get("fused_run")
                 fused_in_progress = True
-                if hash_state.get("hash_cursor") is not None:
-                    if not isinstance(previous, str) or hash_state.get("hash_done") is True:
-                        raise ValueError("classification checkpoint lacks its committed file history")
-                    file_scan_history.carry_classification(job.db, previous, run_id)
-
-                read_alerts = 0
+                resume_digest_history()
 
                 def classified(packet: Packet, recognized: bool) -> None:
-                    nonlocal read_alerts
-                    entry = packet.entry
-                    reason = packet.hash_reason
-                    if reason == "read" and read_alerts < 32:
-                        digest_alert(hash_sink, entry.path, entry.inode, reason)
-                        read_alerts += 1
+                    remember_digest(packet, recognized)
                     Record = file_scan_history.Record
-                    classified_rows.append(Record(
-                        entry, detector="hashes",
-                        state="checked" if reason is None else "failed" if reason == "read" else "skipped",
-                        reason="reference_known" if recognized else reason,
-                        sha256=packet.digest.sha256 if packet.digest is not None else None))
 
                     def remember(e: FileEntry, *, file_type: str | None = None, detector: str | None = None,
                                  state: Any = None, reason: str | None = None) -> None:
@@ -1145,8 +1157,15 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 tick("hashes", force=True)
                 checklist.mark("hashes", "active")
                 scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), scope_view(a))
+                fused_in_progress = True
+                resume_digest_history()
                 known = record_hashes_resumable(job, scope, fs, hdb, store("hashes"), errors,
-                                                report(0), save_hash)
+                                                report(0), save_hash, on_classification=remember_digest)
+                fused_in_progress = False
+                digest_run = hash_state.get("fused_run")
+                if not isinstance(digest_run, str) or hash_state.get("hash_done") is not True:
+                    raise ValueError("the scan did not confirm its saved SHA-256 history")
+                require_valid_digests(digest_run)
                 checklist.mark("hashes", "processed")
             if preliminary:
                 if completed != groups:
@@ -1171,6 +1190,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                      "result": _disk_summary(fs_type, counts, severity, errors, coverage)}
             if review_resume is not None:
                 final["nsrl_review"] = True
+                final["hash_policy"] = FUSED_HASH_POLICY
             if pack is None:
                 checklist.mark("finalize", "active")
             final["timing"] = checklist.timing()

@@ -60,12 +60,15 @@ def find(case: Path, backend: object, target: Target, path: str, identity: tuple
         if source is None or not 0 <= identity[1] < 2**63:
             return None
         with closing(CaseDB(str(case / "case.db"), readonly=True)) as case_db:
+            # Some old checkpoints recorded that an engine calculated a hash
+            # without promising a stored SHA-256. Do not flag those as missing.
             matches = case_db._db.execute("""SELECT DISTINCT h.sha256
                 FROM file_history_files f JOIN file_history_runs r USING(run_id)
                 JOIN file_history_routes route USING(run_id, identity)
                 LEFT JOIN file_history_hashes h USING(run_id, identity)
                 WHERE f.path=? AND f.inode=? AND f.size=? AND f.allocated=1 AND r.source_id=?
                     AND route.detector='hashes' AND route.state='checked'
+                    AND (h.identity IS NOT NULL OR route.reason IN ('digest_saved','reference_known'))
                 LIMIT 2""", (path.encode("utf-8", "surrogatepass"), identity[0].to_bytes(8, "big"),
                              identity[1], source)).fetchall()
         if matches and _source_id(backend, target) == source:

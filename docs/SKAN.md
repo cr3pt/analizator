@@ -125,7 +125,12 @@ nie ma zapisanego podsumowania czasów.
 ## Ponowne użycie skrótów plików
 
 Gdy skan zaczyna od NSRL, haszowanie i zachowanie nagłówka zwykłego pliku
-odbywają się w jednym odczycie. Limit tego haszowania to 256 MiB na plik.
+odbywają się w jednym odczycie. Wszystkie czytelne zaalokowane pliki są
+haszowane bez limitu rozmiaru, małymi porcjami. Puste pliki mają skrót, lecz
+nie trafiają do kolejki znanych. Nie zmienia to limitów rozmiaru w modułach
+analizy. Punkty wznowienia skanów rozpoczętych ze starym limitem nie są
+używane w nowym trybie: aby sprawdzić pokrycie bez limitu, uruchom zwykły
+skan ponownie bez usuwania sprawy.
 ClamAV i parser launchd korzystają w swoich wynikach z zapisanego SHA-256
 tego samego pliku z bieżącego skanu lub poprawnie wznowionego punktu
 kontrolnego. Jeśli nie ma pasującego skrótu, używają już odczytanych danych.

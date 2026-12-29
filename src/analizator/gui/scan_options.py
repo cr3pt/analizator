@@ -106,6 +106,7 @@ class KnownPass:
     @classmethod
     def ready(cls, case: Path, target: Target) -> KnownPass | None:
         from analizator.scan_priority import (
+            FUSED_HASH_POLICY,
             REVIEW_MARKER,
             review_key,
             review_options_stamp,
@@ -141,8 +142,9 @@ class KnownPass:
                 if pending is None:
                     return None
                 row = db.execute("""SELECT 1 FROM case_meta WHERE key IN (?,?)
-                    AND CASE WHEN json_valid(value) THEN json_type(value,'$.nsrl_review')='true' ELSE 0 END
-                    LIMIT 1""", (pending.token, "final:" + pending.token)).fetchone()
+                    AND CASE WHEN json_valid(value) THEN json_type(value,'$.nsrl_review')='true'
+                        AND json_extract(value,'$.hash_policy')=? ELSE 0 END
+                    LIMIT 1""", (pending.token, "final:" + pending.token, FUSED_HASH_POLICY)).fetchone()
         except (OSError, sqlite3.Error, ValueError, TypeError):
             return None
         return pending if row is not None else None
