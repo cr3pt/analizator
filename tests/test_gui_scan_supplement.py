@@ -32,6 +32,7 @@ def window(qtbot, tmp_path, monkeypatch):
     win.tz = None
     win.files = SimpleNamespace(session=object())
     win.started = []
+    win.deep_search = lambda: None
 
     def start(job, callback, **_):
         win.scan_job = SimpleNamespace(job=job, output=[])
@@ -139,3 +140,34 @@ def test_prompt_displays_exact_detectors_and_defaults_to_no(window):
 
     QTimer.singleShot(0, choose_no)
     assert not scan_supplement.ask(window, ["macho"])
+
+@pytest.mark.parametrize("change_view", [False, True])
+def test_nsrl_gui_reviews_saved_results_then_offers_deep(window, monkeypatch, change_view):
+    from analizator.gui import app
+
+    events = []
+    token = "scan:" + "a" * 64
+
+    def assistant():
+        events.append("llm-dialog")
+        if change_view:
+            window.selected = replace(window.selected, shadow=3)
+
+    monkeypatch.setattr(app, "ask_yes", lambda *_: True)
+    window.assistant_dialog = assistant
+    window.deep_search = lambda: events.append("deep-offer")
+    window.run_scan([], "installed", then=lambda code: events.append(code), rescan=True)
+    first, finish = window.started.pop(0)
+    assert "--gui-nsrl-review" in first.job.args
+    first.output = ["nsrl-review-ready: " + token]
+    finish(0)
+    assert events == ["llm-dialog"]
+    if change_view:
+        assert window.started == []
+        return
+    second, finish_second = window.started.pop(0)
+    assert second.job.args[-2:] == ("--gui-nsrl-resume", token)
+    assert "--rescan" not in second.job.args and second.job.scan_target == first.job.scan_target
+    second.output = ["fs_type=ntfs artifacts=7 errors=0 status=complete"]
+    finish_second(0)
+    assert events == ["llm-dialog", 0, "deep-offer"]

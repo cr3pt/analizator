@@ -29,6 +29,23 @@ def fingerprint(path: str) -> str:
     return digest.hexdigest()
 
 
+def sqlite_fingerprint(path: str) -> str | list[str | None]:
+    """A read-only SQLite connection may read committed data from WAL, not just the main file."""
+    base = Path(path).resolve()
+    stamp = fingerprint(str(base))
+    sidecars = []
+    for suffix in ("-wal", "-journal"):
+        try:
+            sibling = base.with_name(base.name + suffix)
+            # Merely opening a clean WAL-mode database can create an empty WAL.
+            # It carries no pages and must not break reuse of the same snapshot.
+            sidecars.append(fingerprint(str(sibling)) if sibling.stat().st_size else None)
+        except FileNotFoundError:
+            sidecars.append(None)
+    # Preserve the old job identity for databases with no sidecars.
+    return [stamp, *sidecars] if any(sidecars) else stamp
+
+
 @contextmanager
 def checkpoint(case: Any, kind: str, inputs: Any, *, rescan: bool = False) -> Iterator[Checkpoint]:
     raw = json.dumps([1, __version__, kind, inputs], sort_keys=True)

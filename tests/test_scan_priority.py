@@ -19,7 +19,9 @@ from analizator.worker.tasks.fs import TaskParamsError, validate
 
 
 @pytest.mark.parametrize("interrupt", [False, True])
-def test_preliminary_scan_finishes_unknown_files_before_revisiting_only_known(tmp_path, monkeypatch, capsys, interrupt):
+@pytest.mark.parametrize("explicit_preliminary", [False, True])
+def test_hash_scan_finishes_unknown_files_before_revisiting_only_known(tmp_path, monkeypatch, capsys,
+                                                                      interrupt, explicit_preliminary):
     pytest.importorskip("yara_x")
     image = tmp_path / "source.raw"
     image.write_bytes(b"synthetic volume")
@@ -105,7 +107,9 @@ def test_preliminary_scan_finishes_unknown_files_before_revisiting_only_known(tm
     monkeypatch.setattr(yara_scan, "scan_yara", traced_yara)
     monkeypatch.setenv(TMP_ENV, str(tmp_path))
     args = ["scan", str(image), "--case", str(case), "--hashdb", str(db), "--yara", str(rules),
-            "--clamav", str(signatures), "--preliminary", "--progress", "--json"]
+            "--clamav", str(signatures), "--progress", "--json"]
+    if explicit_preliminary:
+        args.append("--preliminary")
     if interrupt:
         with pytest.raises(KeyboardInterrupt):
             main(args)
@@ -115,6 +119,8 @@ def test_preliminary_scan_finishes_unknown_files_before_revisiting_only_known(tm
     output = capsys.readouterr()
     assert "counting files" not in output.err
     assert "hashes · 0 entries" in output.err
+    assert "preliminary: first analysis ready" in output.err
+    assert output.err.index("preliminary: first analysis ready") < output.err.index("preliminary: recognized files")
     data = json.loads(output.out)
     assert data["known_files"] == 1
     assert data["preliminary_scan"] == {"deferred": 1, "limit_exceeded": False}
@@ -123,16 +129,64 @@ def test_preliminary_scan_finishes_unknown_files_before_revisiting_only_known(tm
     expected = [(op, path) for path in bodies for op in ("entry", "read")]
     assert hash_walk == expected
     assert [e for e in events if e[0] != "hash"] == [
-        ("signature", unknown), ("signature", disputed), ("evtx", known), ("evtx", unknown), ("evtx", disputed),
+        ("signature", known), ("signature", unknown), ("signature", disputed),
+        ("evtx", unknown), ("evtx", disputed),
         ("clam", unknown), ("clam", disputed), ("yara", unknown), ("yara", disputed),
-        ("signature", known), ("clam", known), ("yara", known),
+        ("evtx", known), ("clam", known), ("yara", known),
     ]
-    assert [e[0] for e in events[:3]] == ["hash"] * 3
+    assert [e[0] for e in events[:6]] == ["signature"] * 3 + ["hash"] * 3
     assert image.read_bytes() == b"synthetic volume"
     with closing(CaseDB(str(case / "case.db"), readonly=True)) as recorded:
         assert sum(a["kind"] == "yara_match" for a in recorded.artifacts()) == 3
         assert sum(a["kind"] == "test_match" for a in recorded.artifacts()) == 3
         assert sum(a["kind"] == "ioc_hash_match" for a in recorded.artifacts()) == 1
+
+
+def test_review_checkpoint_separates_passes_and_rejects_changed_inputs(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "source.raw"
+    source.write_bytes(b"synthetic volume")
+    case = tmp_path / "case"
+    db = tmp_path / "nsrl.db"
+    bodies = {"/known.evtx": b"installed file".ljust(4096, b"\0"),
+              "/unknown.evtx": b"unrecognized file".ljust(4096, b"\0")}
+    with closing(HashDB(str(db))) as hashes:
+        hashes.import_lines("nsrl", "good", [hashlib.sha256(bodies["/known.evtx"]).hexdigest()])
+    events = []
+
+    class Files:
+        fs_type = "ntfs"
+
+        def walk(self, path="/"):
+            for i, (name, data) in enumerate(bodies.items(), 1):
+                yield FileEntry(name, i, "file", len(data))
+
+        def read(self, path, offset, size):
+            return bodies[path][offset:offset + size]
+
+    def detect(_fs, selected, _errors):
+        for e in selected:
+            events.append(e.path)
+            yield Artifact("windows.evtx", "test_marker", e.path)
+
+    fs = InProcessFs(Files())
+    part = Partition(0, 0, source.stat().st_size, "none", "")
+    monkeypatch.setattr(commands_fs, "opened", lambda _a: nullcontext((None, fs, part)))
+    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [("windows.evtx", "evtx")])
+    monkeypatch.setattr(windows_evtx, "scan_evtx", detect)
+    args = ["scan", str(source), "--case", str(case), "--hashdb", str(db)]
+    assert main([*args, "--gui-nsrl-review"]) == 0
+    key = scan_priority.review_key(capsys.readouterr().out.splitlines())
+    assert key and events == ["/unknown.evtx"]
+    with closing(CaseDB(str(case / "case.db"), readonly=True)) as partial:
+        assert [art["source_path"] for art in partial.artifacts()] == ["/unknown.evtx"]
+    assert main([*args, "--gui-nsrl-resume", "scan:" + "0" * 64]) == 1
+    assert "checkpoint no longer matches" in capsys.readouterr().err
+    assert events == ["/unknown.evtx"]
+    assert main([*args, "--gui-nsrl-resume", key]) == 0
+    assert "status=complete" in capsys.readouterr().out
+    assert events == ["/unknown.evtx", "/known.evtx"]
+    assert main([*args, "--hashdb-last"]) == 0
+    assert events[-2:] == ["/known.evtx", "/unknown.evtx"]
 
 
 def test_worker_gets_only_bounded_path_keys_and_validates_second_phase(monkeypatch):
@@ -147,7 +201,7 @@ def test_worker_gets_only_bounded_path_keys_and_validates_second_phase(monkeypat
     assert validate({**params, "size": 123})["priority_phase"] == "recognized"
     assert kwargs["files"][scan_priority.FILE] == packed and b"/ordinary" not in packed
     with pytest.raises(TaskParamsError):
-        validate({**params, "size": 123, "detectors": ["evtx"]})
+        validate({**params, "size": 123, "detectors": ["mft"]})
     with pytest.raises(ValueError):
         scan_priority.unpack(packed[:-1])
 
@@ -183,3 +237,36 @@ def test_worker_digest_can_stream_without_pre_count(monkeypatch):
         validate({**params, "count_first": 0})
     with pytest.raises(TaskParamsError):
         validate({**params, "op": "scan"})
+
+def test_nsrl_snapshot_fingerprint_detects_changes_in_sqlite_wal(tmp_path):
+    import sqlite3
+
+    from analizator.scan_resume import fingerprint, sqlite_fingerprint
+
+    path = str(tmp_path / "nsrl.db")
+    with closing(sqlite3.connect(path)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        writer.execute("CREATE TABLE example (name TEXT)")
+        writer.commit()
+        original_main = fingerprint(path)
+        original_db = sqlite_fingerprint(path)
+        writer.execute("INSERT INTO example VALUES ('second snapshot')")
+        writer.commit()
+        assert fingerprint(path) == original_main
+        assert sqlite_fingerprint(path) != original_db
+
+def test_nsrl_snapshot_fingerprint_accepts_empty_wal_created_by_reader(tmp_path):
+    import sqlite3
+
+    from analizator.scan_resume import sqlite_fingerprint
+
+    db = tmp_path / "nsrl.db"
+    with closing(sqlite3.connect(db)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        writer.execute("CREATE TABLE example (name TEXT)")
+        writer.commit()
+    assert not db.with_name("nsrl.db-wal").exists()
+    before = sqlite_fingerprint(str(db))
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as reader:
+        assert reader.execute("SELECT count(*) FROM example").fetchone() == (0,)
+        assert sqlite_fingerprint(str(db)) == before

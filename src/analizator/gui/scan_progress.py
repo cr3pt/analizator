@@ -289,7 +289,7 @@ class ScanProgressWindow(QDialog):
     def track(self, job: BackgroundJob) -> None:
         if not is_scan(job.job):
             return
-        scan = Scan(job.job.title[:MAX_LINE], job.started, "--preliminary" in job.job.args, job.health)
+        scan = Scan(job.job.title[:MAX_LINE], job.started, "--hashdb" in job.job.args and "--hashdb-last" not in job.job.args, job.health)
         self._history.appendleft(scan)
         self._running[id(job)] = scan
         job.progress.connect(scan.observe)

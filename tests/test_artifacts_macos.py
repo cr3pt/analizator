@@ -129,3 +129,42 @@ def test_in_memory_db_is_read_only(tmp_path):
         con.execute("INSERT INTO t VALUES (2)")
     with pytest.raises(ArtifactDbError):
         open_bytes(b"nope")
+
+
+@pytest.mark.parametrize(("fs_type", "attrs", "kind"), [
+    ("apfs", {mq.QUARANTINE: b"0081;6553f100;Safari;"}, "quarantine_xattr"),
+    ("ext4", {"user.xdg.origin.url": b"https://example.test/download"}, "xdg_origin_xattr"),
+])
+def test_quarantine_one_pass_matches_both_legacy_passes(tmp_path, fs_type, attrs, kind):
+    from unittest.mock import Mock
+
+    from analizator.worker.tasks.fs_scan import scan_artifacts
+
+    files = {"/download": b"metadata", **{f"/clean/{i}": b"data" for i in range(64)},
+             QDB: quarantine_db(tmp_path)}
+    fs = FakeFs(files, fs_type, {"/download": attrs})
+    fs.walk = Mock(side_effect=lambda: iter(fs.entries()))
+    fs.xattrs = Mock(wraps=fs.xattrs)
+    baseline_errors = []
+    baseline = [*mq.scan_events_db(fs, fs.walk(), baseline_errors),
+                *mq.scan_xattrs(fs, fs.walk(), baseline_errors)]
+    assert fs.walk.call_count == 2 and fs.xattrs.call_count == len(files)
+    fs.walk.reset_mock()
+    fs.xattrs.reset_mock()
+    params = {"detectors": ["quarantine"], "index_bytes": 0, "scan_no_precount": True}
+    errors = []
+    ordinary = list(scan_artifacts(fs, params, errors))
+    assert fs.walk.call_count == 1 and fs.xattrs.call_count == len(files)
+    assert [a.kind for a in ordinary] == [kind, "quarantine_event", "quarantine_event"]
+    assert sorted(ordinary, key=lambda a: a.kind) == sorted(baseline, key=lambda a: a.kind)
+    assert errors == baseline_errors == []
+
+    # The supervisor feeds batches via one iterator. Requesting the catalog
+    # twice after consuming it would not fail; it would silently lose xattrs.
+    fs.walk.reset_mock()
+    fs.xattrs.reset_mock()
+    catalog = iter(fs.entries())
+    replay = Mock(return_value=catalog)
+    assert list(scan_artifacts(fs, params, errors, catalog_entries=replay)) == ordinary
+    assert replay.call_count == 1 and fs.walk.call_count == 0
+    assert fs.xattrs.call_count == len(files) and errors == []

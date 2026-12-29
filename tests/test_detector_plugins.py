@@ -17,7 +17,7 @@ CLI_ORDER = """
     mysql ransomware iis apache nginx exchange postgresql redis ssh
 """.split()
 WORKER_ORDER = """
-    signatures launchd quarantine quarantine tcc dsstore macho profiles btm system fsevents knowledgec
+    signatures launchd quarantine tcc dsstore macho profiles btm system fsevents knowledgec
     biome unifiedlog browsers deep_browsers deep_formats messages notes keychain spotlight authlog journal mft usnjrnl logfile recyclebin
     pagefile ntfsindex webstorage mail apfsmeta winactivity evtx syslog logins packages minidump mysql ransomware
     iis apache nginx exchange postgresql redis ssh binids shellhistory trash clamav yara
@@ -34,7 +34,7 @@ def test_builtin_registry_preserves_execution_and_cli_identity():
     assert set(DETECTORS) == set(CLI_ORDER) | {"binids", "clamav", "yara", "deep_browsers", "deep_formats"}
     assert scan_steps(sorted(DETECTORS)) == WORKER_ORDER
     assert scan_steps(["cron", "shellhistory", "clamav", "macho", "yara", "binids"], "recognized") == [
-        "macho_recognized", "binids_recognized", "shellhistory", "clamav_recognized", "yara_recognized",
+        "macho_recognized", "binids_recognized", "shellhistory_recognized", "clamav_recognized", "yara_recognized",
     ]
     assert scan_steps(["cron"]) == ["cron"]
 

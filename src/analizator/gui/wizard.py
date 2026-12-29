@@ -301,7 +301,9 @@ class OptionsPage(Page):
         quick = self.quick.isChecked()
         may_preview = disk and self._standalone_allowed()
         standalone = quick and may_preview and not self.register_preview.isChecked()
-        self.preliminary.setEnabled(disk and bool(plan.hashdb))
+        if plan.hashdb_last and self.preliminary.isChecked():
+            self.full.setChecked(True)
+        self.preliminary.setEnabled(disk and bool(plan.hashdb) and not plan.hashdb_last)
         self.preliminary_hint.setText(tr(
             "Hash database first, then unrecognized files. Recognized files are scanned afterward in the background."
             if plan.hashdb else "Set a hash database below to enable preliminary scan."))
@@ -332,12 +334,14 @@ class OptionsPage(Page):
             for name, box in dlg.boxes.items():
                 box.setChecked(name not in self.plan.disabled)
             dlg.hashdb.setText(self.plan.hashdb or "")
+            dlg.defer_known.setChecked(not self.plan.hashdb_last)
             dlg.yara.setText(self.plan.yara or "")
             dlg.clamav.setText(self.plan.clamav or "")
             dlg.configure_scope(self.plan.detector_scope, preserve=True)
             if dlg.exec():
                 self.plan.disabled, self.plan.hashdb, self.plan.yara = dlg.disabled(), dlg.hashdb_path(), dlg.yara_path()
                 self.plan.clamav = dlg.clamav_db()
+                self.plan.hashdb_last = dlg.hashdb_last()
                 self._show_scan_options()
                 self._controls()
         finally:
@@ -357,7 +361,7 @@ class OptionsPage(Page):
             return False
         p = self.plan
         if p.scan:
-            options = ScanOptions(tuple(p.disabled), p.hashdb, p.yara, p.clamav, p.preliminary)
+            options = ScanOptions(tuple(p.disabled), p.hashdb, p.yara, p.clamav, p.preliminary, hashdb_last=p.hashdb_last)
             reviewed = scan_scope.review(self, p.detector_scope, options)
             if reviewed is None:
                 return False

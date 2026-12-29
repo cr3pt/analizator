@@ -1,19 +1,38 @@
 """Prioritize, never exclude, files recognized by the current hash-list pass."""
 import hashlib
+import re
 from collections.abc import Iterable, Iterator
 from typing import Final
 
 from analizator.contracts.types import FileEntry
 from analizator.plugins.registry import BUILTINS
 
-FILE_ENGINES: Final = tuple(spec.id for spec in BUILTINS if spec.priority)
+# These stages need the intact volume, or aggregate several files into one finding.
+# A split would lose cross-file context or reset a volume-wide result limit.
+WHOLE_SCOPE: Final = frozenset({
+    "mft", "usnjrnl", "logfile", "ntfsindex", "apfsmeta", "pagefile",
+    "ransomware", "mail", "trash", "webstorage", "winactivity", "unifiedlog",
+    "fsevents", "journal", "authlog", "syslog", "packages",
+})
+FILE_ENGINES: Final = tuple(spec.id for spec in BUILTINS
+                            if spec.strategy != "parent" and spec.id not in WHOLE_SCOPE
+                            and not spec.id.startswith("deep_"))
 # These parsers do not aggregate across input files or share a global result cap.
 SHARDABLE: Final = {spec.id: spec.artifact_modules[0] for spec in BUILTINS if spec.pool in ("sparse", "files")}
 # Sparse path-selected artifacts usually have only a handful of inputs.
 SPARSE_SHARDS: Final = frozenset(spec.id for spec in BUILTINS if spec.pool == "sparse")
-FEED_ENGINES: Final = frozenset(FILE_ENGINES) | SHARDABLE.keys()
+FEED_ENGINES: Final = frozenset(spec.id for spec in BUILTINS if spec.priority) | SHARDABLE.keys()
 PHASES: Final = ("unrecognized", "recognized")
 FILE: Final = "scan-priority.bin"
+REVIEW_MARKER: Final = "nsrl-review-ready: "
+_REVIEW_KEY = re.compile(r"scan:[0-9a-f]{64}", re.ASCII)
+
+
+def review_key(output: Iterable[str]) -> str | None:
+    tokens = [line.removeprefix(REVIEW_MARKER) for line in output if line.startswith(REVIEW_MARKER)]
+    return tokens[0] if len(tokens) == 1 and _REVIEW_KEY.fullmatch(tokens[0]) else None
+
+
 KEY_BYTES: Final = 32
 MAX_KEYS: Final = 524_288
 

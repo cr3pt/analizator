@@ -165,9 +165,14 @@ def test_cli_resumes_legacy_shared_header_pass(tmp_path, monkeypatch, capsys, mo
     assert {a["source_path"] for a in artifacts if a["module"] == "windows.evtx"} == {"/log"}
 
 
-def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("with_nsrl", [False, True])
+def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_path, monkeypatch, capsys, with_nsrl):
+    import hashlib
     import json
+    from contextlib import closing
 
+    from analizator.contracts.types import Artifact
+    from analizator.detect.hashlist import HashDB
     from analizator.scan_history_trace import Trace, unpack
 
     source = tmp_path / "source.raw"
@@ -213,8 +218,12 @@ def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_p
                 completed_signature.set()
             on_progress(update)
 
+        if params.get("scan_catalog"):
+            routes = {"catalog_entries": lambda: feed(channel, None, catalog=True)}
+        else:
+            routes = {"feed_entries": lambda done: feed(channel, None, done)}
         for artifact in scan_artifacts(SimpleNamespace(read=read), payload, errors, None, Tracker(progress),
-                                       trace=trace, feed_entries=lambda done: feed(channel, None, done)):
+                                       trace=trace, priority_data=(files or {}).get("scan-priority.bin"), **routes):
             on_artifact(artifact)
         trace.flush()
         return errors
@@ -227,7 +236,24 @@ def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_p
         ("detect.signature", "signatures"), ("windows.evtx", "evtx"), ("windows.minidump", "minidump"),
     ])
     args = ["scan", str(source), "--case", str(case), "--progress", "--json"]
-    assert main(args) == 0, capsys.readouterr().err
+    if with_nsrl:
+        path = tmp_path / "nsrl.db"
+        # This EVTX has no extension; it must still be routed in the later pass.
+        with closing(HashDB(str(path))) as hdb:
+            hdb.import_lines("nsrl", "good", [hashlib.sha256(data["/log"]).hexdigest()])
+
+        def digests(_fs, _max_size, sink, **_):
+            assert completed_signature.is_set()
+            for entry in entries:
+                raw = data[entry.path]
+                sink(Artifact("detect.hashlist", "file_digest", entry.path, None,
+                              {"size": len(raw), "md5": hashlib.md5(raw, usedforsecurity=False).hexdigest(),
+                               "sha1": hashlib.sha1(raw, usedforsecurity=False).hexdigest(),
+                               "sha256": hashlib.sha256(raw).hexdigest()}))
+            return []
+
+        monkeypatch.setattr(WorkerFs, "digests", digests)
+    assert main([*args, *(["--hashdb", str(path)] if with_nsrl else [])]) == 0, capsys.readouterr().err
     assert stages[0] == "signatures" and set(stages) == {"signatures", "evtx", "minidump"}
     assert reads["walk"] == 1
     assert reads["evtx", "/log"] > 0 and reads["minidump", "/archive.jpg"] > 0

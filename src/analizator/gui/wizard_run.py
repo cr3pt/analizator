@@ -86,11 +86,12 @@ def _execute(win: MainWindow, plan: Plan, expected: tuple[int, int] | None = Non
         if plan.source == "device":
             # The acquired filesystem was not available on the wizard's settings page.
             approved = win.acquired_scan_options(ScanOptions(tuple(plan.disabled), plan.hashdb, plan.yara,
-                                                             plan.clamav, plan.preliminary))
+                                                             plan.clamav, plan.preliminary, hashdb_last=plan.hashdb_last))
             if approved is None:
                 return False
             plan.disabled, plan.hashdb, plan.yara = list(approved.disabled), approved.hashdb, approved.yara
             plan.clamav, plan.preliminary = approved.clamav, approved.preliminary
+            plan.hashdb_last = approved.hashdb_last
             plan.detector_scope = getattr(win.files.session, "_scan_scope", None)
         case, session, target = win.case, win.session, win.target()
 
@@ -99,6 +100,8 @@ def _execute(win: MainWindow, plan: Plan, expected: tuple[int, int] | None = Non
                 _after_scan(win, plan, code)
 
         options = {"preliminary": True} if plan.preliminary else {}
+        if plan.hashdb_last:
+            options = {**options, "hashdb_last": True}
         if plan.detector_scope is not None:
             options = {**options, "detector_scope": plan.detector_scope}
         return win.run_scan(plan.disabled, plan.hashdb, plan.yara, plan.clamav, then=complete, **options) == 0

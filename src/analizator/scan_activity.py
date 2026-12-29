@@ -9,7 +9,7 @@ from time import monotonic
 from typing import Any
 
 from analizator.cli_output import stderr_line
-from analizator.scan_priority import FILE_ENGINES
+from analizator.plugins.registry import BUILTINS
 
 GATE_ENV = "ANALIZATOR_SCAN_ACTIVITY_GATE"
 CHANNEL = "ANALIZATOR_SCAN_ACTIVITY"
@@ -21,7 +21,7 @@ MAX_MESSAGE = 10_000
 EVERY = 0.2
 MAX_EVENTS = 1_000_000
 _INACTIVE = nullcontext()
-ENGINES = frozenset((*FILE_ENGINES, "hashes"))
+ENGINES = frozenset({"hashes", *(spec.id for spec in BUILTINS if spec.activity)})
 _PREFIX = re.compile(r"files-[0-9a-f]{32}:")
 
 

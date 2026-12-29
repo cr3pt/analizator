@@ -115,3 +115,33 @@ def test_small_file_with_full_prefix_does_not_warn():
     errors = []
     assert list(scan_signatures(FakeFs({path: data}), [FileEntry(path, 1, "file", len(data))], errors)) == []
     assert errors == []
+
+@pytest.mark.parametrize("size", [0, 8, 31])
+def test_standalone_minidump_short_read_is_not_a_negative(size):
+    from analizator.plugins.standard.windows_minidump import scan_minidump
+
+    path = "/candidate.dmp"
+    errors = []
+    entries = [FileEntry(path, 1, "file", 4096)]
+    assert list(scan_minidump(FakeFs({path: b"M" * size}), entries, errors)) == []
+    assert errors == [f"{path}: minidump: header read: expected 32 bytes, got {size}"]
+
+def test_signature_history_reuses_type_already_computed_for_alert(monkeypatch):
+    from analizator.plugins.standard import signatures
+    from analizator.scan_history_trace import Trace, unpack
+
+    path = "/picture.png"
+    observed, inspected = [], []
+    original = signatures.identify
+
+    def identify_once(header):
+        inspected.append(header)
+        return original(header)
+
+    monkeypatch.setattr(signatures, "identify", identify_once)
+    trace = Trace(lambda value: observed.extend(unpack(value, frozenset({"signatures"}))))
+    entry = FileEntry(path, 1, "file", len(ZIP))
+    hit, = scan_signatures(FakeFs({path: ZIP}), [entry], trace=trace)
+    trace.flush()
+    assert inspected == [ZIP]
+    assert hit.data["detected"] == observed[-1].file_type == "zip"

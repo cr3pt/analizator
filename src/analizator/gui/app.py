@@ -1107,8 +1107,8 @@ class MainWindow(QMainWindow):
             if self.case is not case or self.target() != target or self.files.session is not session or self.scanning:
                 return None
             if (resume and set(options.disabled) == set(resume.disabled)
-                    and (options.hashdb, options.yara, options.clamav, options.preliminary)
-                    == (resume.hashdb, resume.yara, resume.clamav, resume.preliminary)):
+                    and (options.hashdb, options.yara, options.clamav, options.preliminary, options.hashdb_last)
+                    == (resume.hashdb, resume.yara, resume.clamav, resume.preliminary, resume.hashdb_last)):
                 return resume
             if not probed:
                 try:
@@ -1179,7 +1179,8 @@ class MainWindow(QMainWindow):
         if scope is not None:
             extra = {**extra, "detector_scope": scope}
         self.run_scan(list(reviewed.disabled), reviewed.hashdb, reviewed.yara, reviewed.clamav,
-                      rescan=rescan, preliminary=reviewed.preliminary, **extra)
+                      rescan=rescan, preliminary=reviewed.preliminary,
+                      **({"hashdb_last": True} if reviewed.hashdb_last else {}), **extra)
 
     @property
     def scanning(self) -> bool:
@@ -1206,6 +1207,7 @@ class MainWindow(QMainWindow):
     def run_scan(self, disabled: list[str], hashdb: str | None = None, yara: str | None = None,
                  clamav: str | None = None, then: Callable[[int], object] | None = None,
                  *, rescan: bool = False, preliminary: bool = False, supplement: bool = False,
+                 hashdb_last: bool = False,
                  detector_scope: Scope | None = None) -> int:
         """Starts the scan in the background (T-050): the disk stays browsable while it runs.
 
@@ -1216,38 +1218,63 @@ class MainWindow(QMainWindow):
         if self.scanning:
             self._error(tr("A scan is already running. Wait for it or cancel it first."))
             return 1
+        from analizator.scan_priority import review_key
+
         clamav_token = secrets.token_hex(16) if clamav else None
         try:
             # A follow-up uses only detector switches, never the first run's bases
             # or Rescan even if the primary run was explicitly restarted.
-            if supplement and (hashdb or yara or clamav or preliminary or rescan):
+            if supplement and (hashdb or yara or clamav or preliminary or rescan or hashdb_last):
                 raise ValueError("a supplementary scan runs only the unselected detectors")
             job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz, clamav,
-                                rescan=rescan, clamav_preflight=clamav_token, preliminary=preliminary)
+                                rescan=rescan, clamav_preflight=clamav_token, preliminary=preliminary,
+                                hashdb_last=hashdb_last)
         except ValueError as exc:
             self._error(str(exc))
             return 1
         if supplement:
             job = replace(job, title=f"{tr('Supplementary scan')} {Path(target.image).name}")
+        if hashdb and not hashdb_last and not supplement:
+            job = replace(job, args=(*job.args, "--gui-nsrl-review"))
+        active_job = job
         case = self.case
         session = self.files.session
         scan_case = case.dir
         key = settings_key(scan_case, target)
         last_key = settings_key(scan_case, target, finished=True)
-        options = ScanOptions(tuple(disabled), hashdb, yara, clamav, preliminary, supplement)
+        options = ScanOptions(tuple(disabled), hashdb, yara, clamav, preliminary, supplement, hashdb_last)
         options.remember(key)
 
         def same_scope() -> bool:
             return self.case is case and self.files.session is session and self.target() == target
 
+        def offer_deep(code: int, bg: BackgroundJob | None) -> None:
+            if (hashdb and not hashdb_last and not supplement and not code and bg is not None
+                    and same_scope() and not self.scanning and scan_supplement.completed(bg.output)):
+                self.deep_search()
+
         def complete(code: int) -> None:
+            nonlocal active_job
+            bg = getattr(self, "scan_job", None)
+            if (not code and bg is not None and bg.job is active_job and "--gui-nsrl-review" in active_job.args
+                    and (token := review_key(bg.output)) is not None):
+                if not same_scope() or self.scanning:
+                    return
+                if ask_yes(self, tr("First NSRL pass saved"), tr("NSRL_REVIEW_LLM")):
+                    if same_scope() and not self.scanning:
+                        self.assistant_dialog()
+                if same_scope() and not self.scanning:
+                    args = tuple(arg for arg in active_job.args if arg not in ("--gui-nsrl-review", "--rescan"))
+                    active_job = replace(active_job, args=(*args, "--gui-nsrl-resume", token))
+                    self.run_background(active_job, complete, intercept=retry_without_clamav if clamav_token else None)
+                return
             if code == 0:
                 if not supplement:
                     options.remember(last_key)
                 options.forget(key)
             bg = getattr(self, "scan_job", None)
             if (not supplement and not code and disabled and session is not None
-                    and bg is not None and bg.job is job and same_scope() and not self.scanning
+                    and bg is not None and bg.job is active_job and same_scope() and not self.scanning
                     and scan_supplement.completed(bg.output)):
                 missing = scan_supplement.missing(options.disabled, detector_scope)
                 if (missing and scan_supplement.ask(self, missing)
@@ -1260,6 +1287,7 @@ class MainWindow(QMainWindow):
                             called = True
                             if then and same_scope():
                                 then(result)
+                            offer_deep(result, self.scan_job)
 
                     result = self.run_scan(scan_supplement.complement(missing), then=after_supplement, supplement=True)
                     if result:
@@ -1272,8 +1300,13 @@ class MainWindow(QMainWindow):
                 self.documents.start(None)
             if then and same_scope():
                 then(code)
+            if bg is not None and bg.job is active_job:
+                offer_deep(code, bg)
 
         def retry_without_clamav(bg: BackgroundJob, code: int) -> bool:
+            nonlocal active_job
+            if "--gui-nsrl-resume" in bg.job.args:
+                return False  # Changed engine inputs must not continue a reviewed checkpoint.
             marker = "clamav-preflight-failed: " + json.dumps(clamav_token)
             if code <= 0 or clamav_token is None or bg.output.count(marker) != 1:
                 return False
@@ -1281,12 +1314,16 @@ class MainWindow(QMainWindow):
                 return False
             try:
                 fallback = jobs.scan_job(str(scan_case), target, disabled, self.examiner, hashdb, yara, self.tz,
-                                         rescan=rescan, clamav_skipped=True, preliminary=preliminary)
+                                         rescan=rescan, clamav_skipped=True, preliminary=preliminary,
+                                         hashdb_last=hashdb_last)
             except ValueError:
                 return False  # no remaining detector: show the original failure, never run an empty scan
             detail = "\n".join(line for line in bg.output[-15:] if line != marker)[-1500:]
             self._error(tr("SCAN_WITHOUT_CLAMAV") + ("\n\n" + detail if detail else ""))
             if same_scope() and not self.scanning:
+                if hashdb and not hashdb_last:
+                    fallback = replace(fallback, args=(*fallback.args, "--gui-nsrl-review"))
+                active_job = fallback
                 self.run_background(fallback, complete)
             elif then:
                 then(code)
@@ -1725,7 +1762,7 @@ class MainWindow(QMainWindow):
                         self.scan_status.show_btn.show()
 
             bg.live_hit.connect(show_hit)
-        if job.args[:1] == ("scan",) and "--preliminary" in job.args:
+        if job.args[:1] == ("scan",) and "--hashdb" in job.args:
             def show_preliminary(text: str) -> None:
                 if (text == "preliminary: recognized files" and self.scan_job is bg
                         and self.case is not None and self.case.dir == self.scan_case):
@@ -1773,7 +1810,13 @@ class MainWindow(QMainWindow):
         self._update_actions()
         title = bg.job.title
         disk_scan = bg.job.args[:1] == ("scan",)
-        if code == 0:
+        from analizator.scan_priority import review_key
+
+        if code == 0 and "--gui-nsrl-review" in bg.job.args and review_key(bg.output) is not None:
+            label = tr("First NSRL pass saved")
+            self.scan_status.ended(f"{title}: {label}", same_case)
+            self.scan_progress.end(bg, "partial results", label)
+        elif code == 0:
             m = re.search(r"artifacts=(\d+) errors=(\d+)", "\n".join(bg.output))
             count = int(m[2]) if m else 0
             found = f": {m[1]} {tr('artifacts')}" if m else ""

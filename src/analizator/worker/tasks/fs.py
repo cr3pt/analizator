@@ -318,7 +318,8 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
 
         if ch is None:
             raise ValueError("digest feed requires the supervisor channel")
-        entries = feed(ch, p["max_size"])
+        # Requesting the next batch lets the parent commit this batch's cursor.
+        entries = feed(ch, p["max_size"], trace.flush if trace is not None else None)
     else:
         entries = fs.walk(p["path"])
     if trace is not None:
@@ -346,6 +347,8 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
 
         def save(count: int, digest: str) -> None:
             if not errors and not getattr(fs, "errors", []):
+                if trace is not None:
+                    trace.flush()
                 t.emit({"phase": "hash_cursor", "cursor": [count, digest]})
 
         entries = signature_entries(candidates(entries), p.get("hash_cursor"), save)
