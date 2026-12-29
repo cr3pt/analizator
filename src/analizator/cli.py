@@ -142,6 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
     review = sc.add_mutually_exclusive_group()
     review.add_argument("--gui-nsrl-review", action="store_true", help=argparse.SUPPRESS)
     review.add_argument("--gui-nsrl-resume", help=argparse.SUPPRESS)
+    sc.add_argument("--gui-supplement", action="store_true", help=argparse.SUPPRESS)
     from analizator.plugins.registry import CLI_SPECS
 
     for plugin in CLI_SPECS:

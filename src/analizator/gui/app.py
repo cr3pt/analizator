@@ -104,7 +104,7 @@ from analizator.gui.open_task import OpenCancelled, run_open
 from analizator.gui.partition_dialog import PartitionDialog
 from analizator.gui.program_updates import ProgramUpdates
 from analizator.gui.scan_dialog import ScanDialog
-from analizator.gui.scan_options import ScanOptions, settings_key
+from analizator.gui.scan_options import KnownPass, ScanOptions, settings_key
 from analizator.gui.scan_progress import ScanProgressWindow
 from analizator.gui.tables import FilterTable
 from analizator.imageio import sniff
@@ -139,6 +139,7 @@ class MainWindow(QMainWindow):
         self._restoring_saved_disk = False
         self.saved_scans: tuple[case_scans.ScanRun, ...] = ()
         self.saved_scans_verified = True
+        self._followup_scans: tuple[case_scans.ScanRun, ...] = ()
         self.unlocks: dict[str, jobs.Unlock] = {}  # image -> password/key, in memory only
         self._session_recovery: dict[int | None, jobs.Unlock] = {}
         self.key_file: CaseKeyFile | None = None
@@ -312,7 +313,11 @@ class MainWindow(QMainWindow):
         disk_open = self.session is not None and self.files.session is self.session
         pending = None if disk_open else self._saved_disk_item()
         self.actions_by_name["scan"].setEnabled(can_rescan and (disk_open or pending is not None))
-        self.actions_by_name["deep_search"].setEnabled(can_rescan and not logical and (disk_open or pending is not None))
+        followup = self._followup_target() if can_rescan and not logical else None
+        known = KnownPass.ready(self.case.dir, followup) if self.case and followup else None
+        self.actions_by_name["known_files"].setEnabled(known is not None)
+        self.actions_by_name["deep_search"].setEnabled(bool(
+            followup and not known and MainWindow._deep_ready(self._followup_scans, followup)))
         self.panel.open_saved.setVisible(pending is not None)
         self.panel.open_saved.setEnabled(can_rescan)
         if pending is None:
@@ -396,6 +401,7 @@ class MainWindow(QMainWindow):
         self.parts.clear()
         self.mail.image_changed()
         self.case = view
+        self._followup_scans = ()
         self._read_saved_scans()
         self.status.setToolTip("")
         self.status.setText(tr("Ready"))
@@ -1186,6 +1192,42 @@ class MainWindow(QMainWindow):
     def scanning(self) -> bool:
         return getattr(self, "scan_job", None) is not None and self.scan_job.running  # type: ignore[union-attr]
 
+    def _followup_target(self) -> jobs.Target | None:
+        if self.session is not None and self.files.session is self.session:
+            return self.target()
+        saved = self._saved_disk_item()
+        scope = self.deferred_source
+        if saved is not None and scope is not None and saved.data(EVIDENCE_ROLE) == scope[0]:
+            return jobs.Target(scope[0], scope[1], scope[2], snapshot=scope[3], shadow=scope[4])
+        return None
+
+    @staticmethod
+    def _deep_ready(runs: tuple[case_scans.ScanRun, ...], target: jobs.Target) -> bool:
+        scope = [target.image, target.partition or 0, target.volume, target.snapshot, target.shadow]
+        # A finalized run may report coverage warnings. A paused or cancelled
+        # run has no scan_done, so cannot qualify or inherit an older completion.
+        return any(run.detectors and run.disk_source() == scope for run in runs)
+
+    def refresh_scan_followups(self) -> None:
+        if not self.scanning and self.case is not None:
+            self._followup_scans, _ = case_scans.read(self.case.dir, latest_only=True, ignore_supplements=True)
+        self._update_actions()
+
+    def run_known_files(self) -> None:
+        if self.case is None or self.scanning:
+            return
+        target = self.target()
+        if target is None or self.files.session is not self.session:
+            if not self.open_saved_evidence() or (target := self.target()) is None:
+                return
+        pending = KnownPass.ready(self.case.dir, target)
+        if pending is None:
+            self._error(tr("NSRL_KNOWN_NEEDS_FIRST"))
+            return
+        options = pending.options
+        self.run_scan(list(options.disabled), options.hashdb, options.yara, options.clamav,
+                      preliminary=options.preliminary, known_pass=pending)
+
     def deep_search(self) -> None:
         if self.case is None or self.scanning:
             return
@@ -1194,12 +1236,12 @@ class MainWindow(QMainWindow):
             if not self.open_saved_evidence() or (target := self.target()) is None:
                 return
         case, session = self.case, self.files.session
-        self._read_saved_scans()
-        scope = (target.image, target.partition or 0, target.volume, target.snapshot, target.shadow)
-        if not self.saved_scans_verified or not case_scans.standard_for_scope(self.saved_scans, scope):
+        runs, verified = case_scans.read(case.dir, latest_only=True, ignore_supplements=True)
+        if (not verified or KnownPass.ready(case.dir, target) is not None
+                or not MainWindow._deep_ready(runs, target)):
             self._error(tr("DEEP_SEARCH_NEEDS_STANDARD"))
             return
-        if not ask_yes(self, "DEEP SEARCH", tr("DEEP_SEARCH_CONFIRM")):
+        if not ask_yes(self, tr("Stage 4: DEEP SEARCH…"), tr("DEEP_SEARCH_CONFIRM"), default_no=True):
             return
         if self.case is case and self.files.session is session and self.target() == target and not self.scanning:
             self.run_background(jobs.deep_search_job(str(case.dir), target, self.examiner, self.tz))
@@ -1208,7 +1250,7 @@ class MainWindow(QMainWindow):
                  clamav: str | None = None, then: Callable[[int], object] | None = None,
                  *, rescan: bool = False, preliminary: bool = False, supplement: bool = False,
                  hashdb_last: bool = False,
-                 detector_scope: Scope | None = None) -> int:
+                 detector_scope: Scope | None = None, known_pass: KnownPass | None = None) -> int:
         """Starts the scan in the background (T-050): the disk stays browsable while it runs.
 
         Returns 0 once started (or the exit code when it ended at once); then(code) runs at its end.
@@ -1220,7 +1262,7 @@ class MainWindow(QMainWindow):
             return 1
         from analizator.scan_priority import review_key
 
-        clamav_token = secrets.token_hex(16) if clamav else None
+        clamav_token = secrets.token_hex(16) if clamav and known_pass is None else None
         try:
             # A follow-up uses only detector switches, never the first run's bases
             # or Rescan even if the primary run was explicitly restarted.
@@ -1228,13 +1270,18 @@ class MainWindow(QMainWindow):
                 raise ValueError("a supplementary scan runs only the unselected detectors")
             job = jobs.scan_job(str(self.case.dir), target, disabled, self.examiner, hashdb, yara, self.tz, clamav,
                                 rescan=rescan, clamav_preflight=clamav_token, preliminary=preliminary,
-                                hashdb_last=hashdb_last)
+                                hashdb_last=hashdb_last,
+                                clamav_skipped=bool(known_pass and known_pass.clamav_skipped))
         except ValueError as exc:
             self._error(str(exc))
             return 1
         if supplement:
-            job = replace(job, title=f"{tr('Supplementary scan')} {Path(target.image).name}")
-        if hashdb and not hashdb_last and not supplement:
+            job = replace(job, title=f"{tr('Supplementary scan')} {Path(target.image).name}",
+                          args=(*job.args, "--gui-supplement"))
+        if known_pass is not None:
+            job = replace(job, title=f"{tr('Stage 3: Scan known files (NSRL)…').rstrip('…')} · {Path(target.image).name}",
+                          args=(*job.args, "--gui-nsrl-resume", known_pass.token))
+        elif hashdb and not hashdb_last and not supplement:
             job = replace(job, args=(*job.args, "--gui-nsrl-review"))
         active_job = job
         case = self.case
@@ -1250,24 +1297,36 @@ class MainWindow(QMainWindow):
 
         def offer_deep(code: int, bg: BackgroundJob | None) -> None:
             if (hashdb and not hashdb_last and not supplement and not code and bg is not None
-                    and same_scope() and not self.scanning and scan_supplement.completed(bg.output)):
+                    and same_scope() and not self.scanning and scan_supplement.finalized(bg.output)):
                 self.deep_search()
 
         def complete(code: int) -> None:
-            nonlocal active_job
             bg = getattr(self, "scan_job", None)
             if (not code and bg is not None and bg.job is active_job and "--gui-nsrl-review" in active_job.args
                     and (token := review_key(bg.output)) is not None):
+                skipped = "--gui-clamav-skipped" in active_job.args
+                pending = KnownPass(token, replace(options, clamav=None) if skipped else options, skipped)
+                pending.remember(scan_case, target)
                 if not same_scope() or self.scanning:
                     return
-                if ask_yes(self, tr("First NSRL pass saved"), tr("NSRL_REVIEW_LLM")):
+                if ask_yes(self, tr("First NSRL pass saved"), tr("NSRL_REVIEW_LLM"), default_no=True):
                     if same_scope() and not self.scanning:
                         self.assistant_dialog()
-                if same_scope() and not self.scanning:
-                    args = tuple(arg for arg in active_job.args if arg not in ("--gui-nsrl-review", "--rescan"))
-                    active_job = replace(active_job, args=(*args, "--gui-nsrl-resume", token))
-                    self.run_background(active_job, complete, intercept=retry_without_clamav if clamav_token else None)
+                if (same_scope() and not self.scanning and self.scan_job is bg
+                        and ask_yes(self, tr("Stage 3: Scan known files (NSRL)…"),
+                                    tr("NSRL_KNOWN_OFFER"), default_no=True)
+                        and same_scope() and not self.scanning and self.scan_job is bg
+                        and KnownPass.load(scan_case, target) == pending):
+                    next_opts = pending.options
+                    self.run_scan(list(next_opts.disabled), next_opts.hashdb, next_opts.yara, next_opts.clamav,
+                                  then=then, preliminary=next_opts.preliminary,
+                                  detector_scope=detector_scope, known_pass=pending)
                 return
+            if (not supplement and not code and bg is not None and bg.job is active_job
+                    and scan_supplement.finalized(bg.output)):
+                pending = known_pass or KnownPass.load(scan_case, target)
+                if pending is not None:
+                    pending.forget(scan_case, target)
             if code == 0:
                 if not supplement:
                     options.remember(last_key)
@@ -1287,7 +1346,7 @@ class MainWindow(QMainWindow):
                             called = True
                             if then and same_scope():
                                 then(result)
-                            offer_deep(result, self.scan_job)
+                            offer_deep(0, bg)
 
                     result = self.run_scan(scan_supplement.complement(missing), then=after_supplement, supplement=True)
                     if result:

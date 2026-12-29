@@ -148,7 +148,9 @@ def test_hash_scan_finishes_unknown_files_before_revisiting_only_known(tmp_path,
         assert sum(a["kind"] == "ioc_hash_match" for a in recorded.artifacts()) == 1
 
 
-def test_review_checkpoint_separates_passes_and_rejects_changed_inputs(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("interrupt_finalization", [False, True])
+def test_review_checkpoint_separates_passes_and_rejects_changed_inputs(
+        tmp_path, monkeypatch, capsys, interrupt_finalization):
     source = tmp_path / "source.raw"
     source.write_bytes(b"synthetic volume")
     case = tmp_path / "case"
@@ -157,7 +159,7 @@ def test_review_checkpoint_separates_passes_and_rejects_changed_inputs(tmp_path,
               "/unknown.evtx": b"unrecognized file".ljust(4096, b"\0")}
     with closing(HashDB(str(db))) as hashes:
         hashes.import_lines("nsrl", "good", [hashlib.sha256(bodies["/known.evtx"]).hexdigest()])
-    events = []
+    events, reads = [], []
 
     class Files:
         fs_type = "ntfs"
@@ -167,6 +169,7 @@ def test_review_checkpoint_separates_passes_and_rejects_changed_inputs(tmp_path,
                 yield FileEntry(name, i, "file", len(data))
 
         def read(self, path, offset, size):
+            reads.append((path, offset, size))
             return bodies[path][offset:offset + size]
 
     def detect(_fs, selected, _errors):
@@ -188,7 +191,17 @@ def test_review_checkpoint_separates_passes_and_rejects_changed_inputs(tmp_path,
     assert main([*args, "--gui-nsrl-resume", "scan:" + "0" * 64]) == 1
     assert "checkpoint no longer matches" in capsys.readouterr().err
     assert events == ["/unknown.evtx"]
+    assert len(reads) == 2  # one initial pass; the test detector itself doesn't read bytes
+    if interrupt_finalization:
+        def stop(*_a, **_kw):
+            raise OSError("interrupted audit finalization")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(commands_fs, "_audit_disk_done", stop)
+            assert main([*args, "--gui-nsrl-resume", key]) == 1
+        assert "interrupted audit finalization" in capsys.readouterr().err
     assert main([*args, "--gui-nsrl-resume", key]) == 0
+    assert len(reads) == 2  # Stage 3 and finalization recovery never redo the hash pass
     assert "status=complete" in capsys.readouterr().out
     assert events == ["/unknown.evtx", "/known.evtx"]
     assert main([*args, "--hashdb-last"]) == 0

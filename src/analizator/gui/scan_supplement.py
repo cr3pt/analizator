@@ -11,6 +11,12 @@ from analizator.gui.scan_progress import stage_label
 from analizator.scan_scope import GROUP_LABELS, Scope, detector_group, mismatches
 
 _SUMMARY = re.compile(r"fs_type=[a-zA-Z0-9_+-]+ artifacts=[0-9]+ errors=0 status=complete")
+_FINAL = re.compile(r"fs_type=[a-zA-Z0-9_+-]+ artifacts=[0-9]+ errors=[0-9]+ status=(?:complete|partial)")
+
+
+def finalized(output: Iterable[str]) -> bool:
+    """A partial final result also consumes its continuation checkpoint."""
+    return any(_FINAL.fullmatch(line) for line in output)
 
 
 def completed(output: Iterable[str]) -> bool:

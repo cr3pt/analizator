@@ -131,12 +131,12 @@ def message(parent: QWidget, text: str, warning: bool = True) -> None:
     box.exec()
 
 
-def ask_yes(parent: QWidget, title: str, text: str) -> bool:
+def ask_yes(parent: QWidget, title: str, text: str, *, default_no: bool = False) -> bool:
     box = QMessageBox(QMessageBox.Icon.Question, title, "",
                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
     box.setText(printable(text).replace("\\u000a", "\n"))
-    box.setDefaultButton(QMessageBox.StandardButton.Yes)
+    box.setDefaultButton(QMessageBox.StandardButton.No if default_no else QMessageBox.StandardButton.Yes)
     return box.exec() == QMessageBox.StandardButton.Yes
 
 

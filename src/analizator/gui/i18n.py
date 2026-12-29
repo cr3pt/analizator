@@ -38,7 +38,9 @@ EN = {
     "CASE_KEYS_FORGET": "Remove the saved recovery key for this volume from the encrypted case key file? The open view will stay unlocked for this session.",
     "BADCLUS_LOGICAL_SIZE": "This NTFS system stream spans the logical volume. Its size does not measure bad clusters or errors reading the image.",
     "CORRELATION_NOTE": "A shared value is a lead. Check the host, time and sources across the case.",
-    "DEEP_SEARCH_NEEDS_STANDARD": "Run a standard scan of this evidence and volume before starting DEEP SEARCH.",
+    "DEEP_SEARCH_NEEDS_STANDARD": "Complete the standard scan of this volume, including the deferred known-file pass if applicable, before starting DEEP SEARCH.",
+    "NSRL_KNOWN_OFFER": "Scan the known files now? You can also start this stage later from the Scan menu.",
+    "NSRL_KNOWN_NEEDS_FIRST": "Finish the unrecognized-file pass for this volume before scanning known files.",
     "NSRL_REVIEW_LLM": "Results from the unrecognized file pass are saved. Open the local LLM assistant before scanning recognized files? Nothing is sent without consent in the assistant.",
     "DEEP_SEARCH_CONFIRM": "Look for relocated browser histories, renamed Windows event logs and registry copies? "
                            "This analyses matching file formats without repeating the standard scan.",
