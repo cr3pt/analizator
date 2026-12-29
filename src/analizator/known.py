@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from analizator.case_reader import case_rows
 from analizator.casedb import CaseDB
 from analizator.contracts.types import Artifact
 from analizator.detect.hashlist import HashDB, match_digests
@@ -42,21 +43,14 @@ class Scope:
 
 def read_known(case_dir: str | Path, scope: Scope) -> set[str]:
     """Known-good paths of scope, read-only; empty for a case without them (or an older schema)."""
-    db = Path(case_dir) / "case.db"
-    if not db.is_file():
-        raise ValueError(f"no case database in {case_dir}")
     try:
-        con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
-        try:
-            rows = con.execute("SELECT path FROM known_files WHERE image = ? AND partition = ? AND volume = ?"
-                               " AND snapshot = ?", scope.key()).fetchall()
-        finally:
-            con.close()
+        sql = ("SELECT path FROM known_files WHERE image = ? AND partition = ? AND volume = ?"
+               " AND snapshot = ?")
+        return {r[0] for r in case_rows(case_dir, sql, scope.key())}
     except sqlite3.OperationalError as exc:
         if "no such table" in str(exc):
             return set()
         raise ValueError(f"cannot read case database: {exc}") from exc
-    return {r[0] for r in rows}
 
 
 _HEX = {"md5": 32, "sha1": 40, "sha256": 64}

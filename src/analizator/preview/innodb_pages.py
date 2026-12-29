@@ -159,15 +159,15 @@ def is_index(p: bytes) -> bool:
     return 2 <= slots < 8192 and SUP_COMPACT < top <= 65536 and heap >= 2
 
 
-def scan_leaves(space: Space, limit: int = 1 << 22) -> tuple[list[Leaf], Counter[int]]:
+def scan_leaves(space: Space, limit: int | None = None) -> tuple[list[Leaf], Counter[int]]:
     """Leaf pages of every index (one short read per page), live or freed but not overwritten,
     and a tally of page types (encrypted / compressed pages are reported, not decoded)."""
     out: list[Leaf] = []
     kinds: Counter[int] = Counter()
-    for no in range(min(space.pages, limit)):
+    for no in range(space.pages if limit is None else min(space.pages, limit)):
         p = space.src.read(no * space.page_size, SUP_REDUNDANT + 8)
         if len(p) < SUP_REDUNDANT + 8:
-            break
+            raise InnoDBError(f"short index header at page {no}")
         kinds[page_type(p)] += 1
         if is_index(p) and u32(p, 4) == no and u16(p, PAGE_HEADER + 26) == 0:
             out.append(Leaf(no, u32(p, 8), u32(p, 12), int.from_bytes(p[PAGE_HEADER + 28:PAGE_HEADER + 36], "big")))

@@ -56,7 +56,7 @@ class TableMap:
 def table_map(r: Reader) -> TableMap:
     r.take(2)
     db, name, n = r.name(), r.name(), r.length()
-    if not 1 <= n <= 4096:
+    if not 1 <= n <= len(r.data) - r.pos:
         raise ValueError("invalid column count")
     types = r.take(n)
     meta = Reader(r.take(r.length()))
@@ -70,7 +70,7 @@ def table_map(r: Reader) -> TableMap:
         tag = r.uint(1)
         value = Reader(r.take(r.length()))
         if tag == 4:
-            labels = [value.take(value.length()).decode("utf-8", "replace")[:256] for _ in types]
+            labels = [value.take(value.length()).decode("utf-8", "replace") for _ in types]
             if len(set(labels)) == n and all(labels):
                 names = labels
         elif tag == 1:  # Unlike row bitmaps, SIGNEDNESS uses MSB first, numeric columns only.
@@ -80,7 +80,7 @@ def table_map(r: Reader) -> TableMap:
     return TableMap(db, name, types, fields, names, unsigned)
 
 
-def _value(r: Reader, t: int, m: bytes, unsigned: bool) -> Any:
+def _value(r: Reader, t: int, m: bytes, unsigned: bool, preview: bool) -> Any:
     if t in INTS:
         return int.from_bytes(r.take(INTS[t]), "little", signed=not unsigned)
     if t in (4, 5):
@@ -113,33 +113,35 @@ def _value(r: Reader, t: int, m: bytes, unsigned: bool) -> Any:
         raw = r.take(r.uint(1 if width < 256 else 2))
     elif t in (245, 249, 250, 251, 252, 255) and 1 <= m[0] <= 4:
         raw = r.take(r.uint(m[0]))
-        if t == 245 and len(raw) <= 4096:
+        if t == 245 and (not preview or len(raw) <= 4096):
             value = decode(Column("", "json"), raw)
             if isinstance(value, str):
-                return value[:4096]
+                return value[:4096] if preview else value
     else:
         raise ValueError(f"unsupported column type {t}")
+    payload = raw[:4096] if preview else raw
     try:
-        text = raw[:4096].decode("utf-8")
+        text = payload.decode("utf-8")
     except UnicodeError:
-        text = "0x" + raw[:4096].hex()
-    return text if len(raw) <= 4096 else f"{text}… ({len(raw)} bytes)"
+        text = "0x" + payload.hex()
+    return text if not preview or len(raw) <= 4096 else f"{text}… ({len(raw)} bytes)"
 
 
-def _image(r: Reader, tab: TableMap, present: list[int]) -> dict[str, Any]:
+def _image(r: Reader, tab: TableMap, present: list[int], preview: bool) -> dict[str, Any]:
     nulls = r.uint((len(present) + 7) // 8)
     row: dict[str, Any] = {}
     remaining = 24000
     for bit, i in enumerate(present):
-        v = None if nulls & (1 << bit) else _value(r, tab.types[i], tab.meta[i], i in tab.unsigned)
-        remaining -= len(tab.names[i]) + len(str(v)) + 8
-        if remaining < 0:
-            raise ValueError("row image exceeds display limit")
+        v = None if nulls & (1 << bit) else _value(r, tab.types[i], tab.meta[i], i in tab.unsigned, preview)
+        if preview:
+            remaining -= len(tab.names[i]) + len(str(v)) + 8
+            if remaining < 0:
+                raise ValueError("row image exceeds display limit")
         row[tab.names[i]] = v
     return row
 
 
-def changes(r: Reader, code: int, tab: TableMap) -> Iterator[dict[str, Any]]:
+def changes(r: Reader, code: int, tab: TableMap, *, preview: bool = True) -> Iterator[dict[str, Any]]:
     r.take(2)
     if code >= 30:
         r.take(r.uint(2) - 2)
@@ -159,9 +161,9 @@ def changes(r: Reader, code: int, tab: TableMap) -> Iterator[dict[str, Any]]:
         start = r.pos
         data: dict[str, Any] = {"database": tab.db, "table": tab.name, "row": row + 1}
         if op != "INSERT":
-            data["before"] = _image(r, tab, before)
+            data["before"] = _image(r, tab, before, preview)
         if op != "DELETE":
-            data["after"] = _image(r, tab, after)
+            data["after"] = _image(r, tab, after, preview)
         if r.pos == start:
             raise ValueError("empty row image")
         yield data

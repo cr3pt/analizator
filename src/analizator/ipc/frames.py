@@ -67,7 +67,9 @@ def read_frame(stream: BinaryIO, max_frame: int = MAX_FRAME, *, results: bool = 
             raise FrameError(f"frame length {length} outside 1..{max_frame}")
         payload = _read_exact(stream, length)
     try:
-        obj = json.loads(payload.decode("utf-8"), parse_constant=_reject_constant,
+        text = payload.decode("utf-8")
+        del payload  # release the wire buffer before materializing the object graph
+        obj = json.loads(text, parse_constant=_reject_constant,
                          object_pairs_hook=_no_duplicates)
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         if isinstance(exc, FrameError):
@@ -81,7 +83,28 @@ def read_frame(stream: BinaryIO, max_frame: int = MAX_FRAME, *, results: bool = 
 
 
 def write_frame(stream: BinaryIO, obj: dict[str, Any], max_frame: int = MAX_FRAME, *, results: bool = False) -> None:
-    payload = json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    text = json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    if results and obj.get("type") in _RESULTS and 0 < max_frame < _MORE and len(text) > max_frame:
+        # Keep at most one segment plus one UTF-8 conversion block alongside the JSON text.
+        # Hold a full final segment until it is known that more input follows.
+        pending = bytearray()
+        step = min(65536, max_frame)
+        for start in range(0, len(text), step):
+            chunk = memoryview(text[start:start + step].encode("utf-8"))
+            while chunk:
+                if len(pending) == max_frame:
+                    stream.write(_HEADER.pack(_MORE | max_frame))
+                    stream.write(pending)
+                    pending.clear()
+                n = min(len(chunk), max_frame - len(pending))
+                pending.extend(chunk[:n])
+                chunk = chunk[n:]
+        stream.write(_HEADER.pack(len(pending)))
+        stream.write(pending)
+        stream.flush()
+        return
+    payload = text.encode("utf-8")
+    del text
     if len(payload) <= max_frame:
         stream.write(_HEADER.pack(len(payload)) + payload)
     elif results and obj.get("type") in _RESULTS and 0 < max_frame < _MORE:
