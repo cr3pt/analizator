@@ -52,7 +52,7 @@ def test_scan_classifies_auth_and_keeps_other_entries():
     assert ssh.data["event"] == "ssh_login" and ssh.data["severity"] == "medium" and ssh.attack == ("T1078",)
     assert ssh.timestamp_ns == T0 * 1000 and ssh.data["pid"] == "42" and ssh.data["host"] == "web"
     assert sudo.data["command"] == "/usr/bin/id" and sudo.attack == ("T1548.003",)
-    assert cron.data["comm"] == "cron" and len(cron.data["message"]) == 2000
+    assert cron.data["comm"] == "cron" and len(cron.data["message"]) == 3000
 
 
 def test_corruption_is_bounded():
@@ -132,14 +132,29 @@ def test_cache_bytes_and_warning_count_are_bounded(monkeypatch):
     assert len(journal.errors) == 3 and journal.suppressed_errors == 7
 
 
-def test_entry_byte_limit_is_independent_of_cache(monkeypatch):
-    from analizator.artifacts import linux_journal_format as fmt
-
-    monkeypatch.setattr(fmt, "MAX_ENTRY_BYTES", 100)
-    journal = Journal(build([(T0, {"FIRST": b"A" * 60, "SECOND": b"B" * 60})]))
+@pytest.mark.parametrize("compact", [False, True])
+def test_entry_past_old_item_and_byte_limits(compact):
+    fields = {f"K{i}": b"A" * 2048 for i in range(4100)}
+    fields["MESSAGE"] = b"tail"
+    journal = Journal(build([(T0, fields)], compact))
     entry, = journal.entries()
-    assert entry.fields == {"FIRST": b"A" * 60}
-    assert any("ENTRY" in error and "byte limit" in error for error in journal.errors)
+    assert entry.fields == fields and not journal.errors
+
+
+@pytest.mark.parametrize("compression", [None, "xz", "zstd"])
+def test_full_message_across_transport_parts(compression):
+    import json
+
+    message = "ą" * (1 << 20) + "marker"
+    raw = build([(T0, {"MESSAGE": message.encode()}), (T0 + 1, {"MESSAGE": b"next"})], True, compression)
+    arts, errors = run({"/var/log/journal/x/a.journal": raw})
+    assert not errors and arts[-1].data["message"] == "next"
+    result = arts[0].data["message"]
+    for part in arts[1:-1]:
+        assert part.kind == "journal_field_part" and part.data["offset_chars"] == len(result)
+        assert len(json.dumps(part.data)) < 512 * 1024
+        result += part.data["text"]
+    assert result == message
 
 
 def test_scan_large_journal_uses_bounded_random_reads():
@@ -158,4 +173,4 @@ def test_scan_large_journal_uses_bounded_random_reads():
     actual = list(scan_journal(SparseJournal(), [FileEntry(path, 1, "file", size)], errors))
     assert len(actual) == len(ENTRIES) and not errors and requests
     assert sum(count for _, count in requests) < size
-    assert actual[-1].data["truncated_fields"] == ["message"]
+    assert actual[-1].data["message"] == "x" * 3000

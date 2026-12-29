@@ -98,10 +98,14 @@ def _table(pages: Pages, table: Table) -> Iterator[dict[str, Any]]:
         yield dict(zip(names, record, strict=True))
 
 
-def srum(src: Source) -> Iterator[Artifact]:
+def srum(src: Source, errors: list[str] | None = None) -> Iterator[Artifact]:
     header = read_header(src)
     pages = Pages(src, header)
-    yield from srum_tables(src, pages, catalog(pages))
+    try:
+        yield from srum_tables(src, pages, catalog(pages))
+    finally:
+        if errors is not None:
+            errors.extend(f"{src.name}: SRUM: {w}; partial results" for w in sorted(pages.warnings))
 
 
 def srum_tables(src: Source, pages: Pages, tables: list[Table]) -> Iterator[Artifact]:
@@ -245,7 +249,7 @@ def scan_activity(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
         src = Source(fs, path, size)
         try:
             if name == "srudb.dat":
-                yield from srum(src)
+                yield from srum(src, errors)
                 continue
             for art in inventory(src, name == "system"):
                 key = _normalize(str(art.data["path"]))

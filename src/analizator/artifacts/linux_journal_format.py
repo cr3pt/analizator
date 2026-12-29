@@ -4,13 +4,14 @@
 Objects are walked in file order from header_size (8-byte aligned, 16-byte object header),
 so entries of a dirty or truncated (".journal~") file are still read up to the first broken
 object. Supported: regular and compact layout, DATA payloads compressed with XZ, LZ4 or ZSTD.
-Hostile input: every offset and size is bounded; decompressed fields are capped at MAX_FIELD.
+Validate object extents before reading. Cache budgets only control reuse, never coverage.
 """
 import lzma
 import struct
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from typing import Any
 
 from analizator.artifacts.lz4block import LZ4Error, decode_block
 
@@ -19,9 +20,6 @@ OBJ_DATA, OBJ_ENTRY = 1, 3
 COMPRESSED_XZ, COMPRESSED_LZ4, COMPRESSED_ZSTD = 1, 2, 4  # object flags
 INCOMPAT_COMPACT = 16
 KNOWN_INCOMPAT = 1 | 2 | 4 | 8 | 16
-MAX_FIELD = 1 << 20
-MAX_ENTRY_BYTES = 8 << 20
-MAX_ITEMS = 4096
 CACHE = 65536
 CACHE_BYTES = 16 << 20
 READ_BLOCK = 1 << 20
@@ -69,25 +67,33 @@ def header(data: bytes, file_size: int | None = None) -> Header:
     return Header(incompat, state, hsize, arena, tail, n_entries)
 
 
+def _inflate(decoder: Any, raw: bytes, codec: str) -> bytes:
+    """Bound each expansion step independently of the size advertised by the evidence."""
+    chunk = decoder.decompress(raw, max_length=READ_BLOCK)
+    if decoder.eof:
+        return chunk
+    out = bytearray(chunk)
+    while not decoder.eof:
+        if decoder.needs_input:
+            raise JournalError(f"{codec} field truncated")
+        out.extend(decoder.decompress(b"", max_length=READ_BLOCK))
+    return bytes(out)
+
+
 def _zstd(raw: bytes) -> bytes:
     from compression import zstd
 
     d = zstd.ZstdDecompressor()
     try:
-        out = d.decompress(raw, max_length=MAX_FIELD)
+        return _inflate(d, raw, "zstd")
     except zstd.ZstdError as exc:
         raise JournalError(f"zstd: {exc}") from exc
-    if not d.eof:
-        raise JournalError("zstd field larger than limit or truncated")
-    return out
 
 
 def _lz4(raw: bytes) -> bytes:
     if len(raw) < 8:
         raise JournalError("short lz4 field")
     size = struct.unpack_from("<Q", raw)[0]
-    if size > MAX_FIELD:
-        raise JournalError("lz4 field larger than limit")
     out = bytearray()
     try:
         decode_block(raw[8:], out, size)
@@ -97,11 +103,7 @@ def _lz4(raw: bytes) -> bytes:
 
 
 def _xz(raw: bytes) -> bytes:
-    d = lzma.LZMADecompressor()
-    out = d.decompress(raw, max_length=MAX_FIELD)
-    if not d.eof:
-        raise JournalError("xz field larger than limit or truncated")
-    return out
+    return _inflate(lzma.LZMADecompressor(), raw, "xz")
 
 
 def decompress(flags: int, raw: bytes) -> bytes:
@@ -179,19 +181,11 @@ class Journal:
         start = 72 if self.h.compact else 64
         if otype != OBJ_DATA or size < start:
             raise JournalError(f"entry item {off} is not a DATA object")
-        # No supported decoded field exceeds MAX_FIELD. Avoid an unnecessary
-        # large copy of an uncompressed field or a malformed compressed object.
-        compressed = flags & (COMPRESSED_XZ | COMPRESSED_LZ4 | COMPRESSED_ZSTD)
-        payload_limit = MAX_FIELD + (64 << 10) if compressed else MAX_FIELD
-        if compressed and size - start > payload_limit:
-            raise JournalError(f"compressed DATA object {off} exceeds input limit")
-        if not compressed and size - start > MAX_FIELD:
-            self._warn(f"DATA object {off} truncated to field limit")
-        payload = decompress(flags, self._read(off + start, min(size - start, payload_limit)))
+        payload = decompress(flags, self._read(off + start, size - start))
         name, sep, value = payload.partition(b"=")
         if not sep or not name:
             raise JournalError(f"DATA object {off} has no field name")
-        res = name[:64].decode("ascii", "replace"), value
+        res = name.decode("ascii", "replace"), value
         cost = len(res[0]) + len(value)
         if cost <= CACHE_BYTES:
             self._cache[off] = res
@@ -205,26 +199,25 @@ class Journal:
         if size < 64:
             raise JournalError(f"short ENTRY at {off}")
         step = 4 if self.h.compact else 16
-        raw = self._read(off + 16, min(size - 16, 48 + MAX_ITEMS * step))
+        raw = self._read(off + 16, 48)
         seq, rt, mono = struct.unpack_from("<QQQ", raw, 0)
         e = Entry(seq, rt, mono, raw[24:40].hex())
-        if size > 64 + MAX_ITEMS * step:
-            self._warn(f"ENTRY at byte {off}: item offsets after first {MAX_ITEMS} were not decoded")
-        field_bytes = 0
-        for i in range(48, len(raw) - step + 1, step):
-            item = struct.unpack_from("<I" if self.h.compact else "<Q", raw, i)[0]
-            try:
-                name, value = self.field(item)
-            except JournalError as exc:
-                self._warn(str(exc))
-                continue
-            if name in e.fields:
-                continue
-            field_bytes += len(name) + len(value)
-            if field_bytes > MAX_ENTRY_BYTES:
-                self._warn(f"ENTRY at {off} truncated to byte limit")
-                break
-            e.fields[name] = value
+        end = off + size
+        if (size - 64) % step:
+            self._warn(f"ENTRY at byte {off}: incomplete final item")
+        fmt = "<I" if self.h.compact else "<Q8x"
+        for pos in range(off + 64, end, READ_BLOCK):
+            length = min(end - pos, READ_BLOCK)
+            block = self._read(pos, length - length % step)
+            for item, in struct.iter_unpack(fmt, block):
+                try:
+                    name, value = self.field(item)
+                except (JournalError, OSError) as exc:
+                    self._warn(f"ENTRY at byte {off}, DATA at byte {item}: {exc}")
+                    continue
+                if name in e.fields and e.fields[name] != value:
+                    self._warn(f"ENTRY at byte {off}: repeated field at DATA {item}, only first value retained")
+                e.fields.setdefault(name, value)
         return e
 
     def entries(self) -> Iterator[Entry]:
@@ -237,7 +230,12 @@ class Journal:
                 self._warn(f"stopped at byte {off}: {exc}")
                 return
             if otype == 0:
+                if self.h.tail_object_offset >= off:
+                    self._warn(f"unused object at byte {off} before declared journal end")
                 return
             if otype == OBJ_ENTRY:
-                yield self._entry(off, size)
+                try:
+                    yield self._entry(off, size)
+                except (JournalError, OSError) as exc:
+                    self._warn(f"ENTRY at byte {off}: {exc}")
             off += (size + 7) & ~7

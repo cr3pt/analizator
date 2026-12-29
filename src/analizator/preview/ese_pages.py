@@ -2,7 +2,7 @@
 """ESE (JET Blue) database pages (T-051c): file header, page tags, B+-tree walk to leaf entries.
 
 Pure Python over a random-access Source, page by page (no whole-file copy). Hostile files:
-every offset is checked, tree walks keep a visited set and a page budget.
+every offset is checked, tree walks keep a visited set per tree.
 """
 import struct
 from collections.abc import Iterator
@@ -14,7 +14,6 @@ EXTENDED_REVISION = 0x11
 FLAG_ROOT, FLAG_LEAF, FLAG_PARENT, FLAG_EMPTY = 0x01, 0x02, 0x04, 0x08
 FLAG_SPACE, FLAG_INDEX, FLAG_LONG_VALUE = 0x20, 0x40, 0x80
 TAG_DEFUNCT, TAG_COMMON_KEY = 0x02, 0x04
-MAX_TREE_PAGES = 2_000_000
 
 
 class EseError(ValueError):
@@ -60,13 +59,12 @@ class Pages:
         self.src, self.h = src, header
         self.hsize = 80 if header.big else 40
         self.read_pages = 0
+        self.warnings: set[str] = set()
 
     def raw(self, pgno: int) -> bytes:
         if not 1 <= pgno <= self.h.pages:
             raise EseError(f"page {pgno} outside the file")
         self.read_pages += 1
-        if self.read_pages > MAX_TREE_PAGES:
-            raise EseError("page budget exhausted")
         data = self.src.read((pgno + 1) * self.h.page_size, self.h.page_size)
         if len(data) != self.h.page_size:
             raise EseError(f"page {pgno} is truncated")
@@ -110,19 +108,26 @@ class Pages:
 
     def leaf_entries(self, root: int, defunct: bool = False) -> Iterator[Entry]:
         """Leaf entries of the B+-tree rooted at page `root`, left to right."""
+        for _, entries in self.leaf_pages(root, defunct):
+            yield from entries
+
+    def page_entries(self, pgno: int) -> tuple[int, list[Entry]]:
+        flags, vals = self.values(self.raw(pgno))
+        if not vals:
+            return flags, []
+        common = b"" if flags & FLAG_ROOT else vals[0][0]
+        return flags, [e for v, f in vals[1:] if (e := self.entry(v, f, common)) is not None]
+
+    def leaf_pages(self, root: int, defunct: bool = False) -> Iterator[tuple[int, list[Entry]]]:
         stack, seen = [root], set[int]()
         while stack:
             pgno = stack.pop()
             if pgno in seen:
                 continue
             seen.add(pgno)
-            flags, vals = self.values(self.raw(pgno))
-            if not vals:
-                continue
-            common = b"" if flags & FLAG_ROOT else vals[0][0]
-            entries = [e for v, f in vals[1:] if (e := self.entry(v, f, common)) is not None]
+            flags, entries = self.page_entries(pgno)
             if flags & FLAG_LEAF:
-                yield from (e for e in entries if defunct or not e.flags & TAG_DEFUNCT)
+                yield pgno, entries if defunct else [e for e in entries if not e.flags & TAG_DEFUNCT]
             else:
                 children = [struct.unpack_from("<I", e.data, len(e.data) - 4)[0] for e in entries if len(e.data) >= 4]
                 stack.extend(reversed(children))
