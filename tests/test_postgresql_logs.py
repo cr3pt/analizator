@@ -7,7 +7,7 @@ import json
 import pytest
 
 from analizator.contracts.types import FileEntry
-from analizator.plugins.standard import log_lines, postgresql_logs
+from analizator.plugins.standard import postgresql_logs
 
 
 class Evidence:
@@ -86,11 +86,13 @@ def test_non_postgresql_or_truncated_csv_warns_without_publishing(value):
     assert not hits and any("no recognized PostgreSQL" in error for error in errors)
 
 
-def test_oversized_csv_record_is_not_kept_or_misread(monkeypatch):
-    monkeypatch.setattr(postgresql_logs, "_MAX_ROWS_IN_RECORD", 2)
-    raw = _csv(_row(), _row(message="one\ntwo\nthree", i="2"), _row(i="3"))
+def test_long_csv_record_keeps_later_records_and_physical_line_numbers():
+    limit = csv.field_size_limit()
+    raw = _csv(_row(), _row(message="secret" * 40_000 + "\nmore" * 40, i="2"), _row(i="3"))
     hits, errors = _scan("/opt/homebrew/var/postgresql@17/log/postgresql-2026-10-25.csv", raw)
-    assert len(hits) == 1 and "rest skipped" in errors[0]
+    assert not errors and [a.data["line"] for a in hits] == [1, 2, 43]
+    assert "secret" not in repr(hits)
+    assert csv.field_size_limit() == limit
 
 
 def test_short_read_does_not_emit_source_bytes():
@@ -101,12 +103,11 @@ def test_short_read_does_not_emit_source_bytes():
     assert "unreadable server log" in errors[0] and "secret" not in repr(errors)
 
 
-def test_entry_selection_is_specific_and_long_lines_are_reported(monkeypatch):
+def test_entry_selection_is_specific_and_long_lines_are_read():
     path = "/var/log/postgresql/postgresql-18-main.log"
     assert not postgresql_logs.is_postgresql_log(FileEntry("/home/x/postgresql-18-main.log", 1, "file", 10))
     assert not postgresql_logs.is_postgresql_log(FileEntry("/var/log/postgresql/other.log", 1, "file", 10))
     assert not postgresql_logs.is_postgresql_log(FileEntry(path, 1, "file", 10, allocated=False))
     assert postgresql_logs.is_postgresql_log(FileEntry(path, 1, "file", 10))
-    monkeypatch.setattr(log_lines, "MAX_LINE", 3)
-    hits, errors = _scan(path, b"long")
-    assert not hits and "oversized server log line" in errors[0]
+    hits, errors = _scan(path, b"2026-03-10 15:10:30 UTC [123] LOG: " + b"secret" * 30_000)
+    assert len(hits) == 1 and not errors and "secret" not in repr(hits)

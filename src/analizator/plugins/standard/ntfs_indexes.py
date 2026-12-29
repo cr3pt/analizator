@@ -19,7 +19,6 @@ if TYPE_CHECKING:
 
 MODULE = "windows.ntfsindex"
 MAX_INDEX = 256 << 20
-MAX_FINDINGS = 200_000
 ORPHAN = "/$OrphanFiles"
 
 
@@ -55,7 +54,7 @@ def _locate(paths: Paths | None, d: dict[str, Any]) -> str:
 
 def _decoded(ents: list[ntfs_index.Entry], fn: Callable[[bytes, bytes], Any], where: str,
              errors: list[str]) -> Iterator[tuple[ntfs_index.Entry, Any]]:
-    for e in ents[:MAX_FINDINGS]:
+    for e in ents:
         try:
             yield e, fn(e.key, e.data)
         except (NtfsError, ValueError) as exc:

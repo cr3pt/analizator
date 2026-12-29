@@ -84,9 +84,9 @@ def test_rejects_bad_signals_and_only_keeps_validated_metadata():
     assert rows[0].data["line"] == 6 and not rows[0].attack
 
 
-def test_partial_is_not_login_and_oversized_line_warns():
+def test_partial_is_not_login_and_long_records_are_parsed():
     partial = AUTH.replace("Accepted", "Partial")
     rows, errors, _ = _scan({LINUX: f"{partial}\n{FAIL}\n".encode()})
     assert len(rows) == 2 and rows[0].data["event"] == "ssh_partial" and not errors
-    rows, errors, _ = _scan({LINUX: (("x" * 8193) + "\n" + FAIL).encode()})
-    assert len(rows) == 1 and errors == [f"{LINUX}:1: SSH record exceeds 8192 decoded characters"]
+    rows, errors, _ = _scan({LINUX: (AUTH + "secret" * 20_000 + "\n" + FAIL).encode()})
+    assert len(rows) == 2 and not errors and "secret" not in repr(rows)

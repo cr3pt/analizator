@@ -25,9 +25,6 @@ PAGE = 4096
 CHUNK = 16 << 20
 OVERLAP = 4096  # bytes re-read so strings across chunk boundaries are found
 MAX_VALUE = 1024
-MAX_UNIQUE = 50_000
-MAX_EMIT = 2_000
-MAX_PE = 5_000
 # Every pattern starts with a literal, so the regex engine skips to candidates with a fast search
 # (~1 GB/s) instead of trying each byte; the start of e-mails and paths is found by hand.
 _PATH_CH = rb"[^\\/:*?\"<>|\x00-\x20\x7f-\xff]"
@@ -68,12 +65,8 @@ class PagefileStats:
     truncated: set[str] = field(default_factory=set)
 
     def add(self, cat: str, value: str, offset: int) -> None:
-        c = self.found[cat]
-        if value in c or len(c) < MAX_UNIQUE:
-            c[value] += 1
-            self.first.setdefault((cat, value), offset)
-        else:
-            self.truncated.add(cat)
+        self.found[cat][value] += 1
+        self.first.setdefault((cat, value), offset)
 
 
 def _ipv4_ok(plane: bytes, s: int, e: int) -> bool:
@@ -166,7 +159,7 @@ def analyze(read: Reader, size: int, start: int = 0, length: int | None = None) 
             page = data[p:p + PAGE]
             if page == zero:
                 st.zero_pages += 1
-            elif page[:2] == b"MZ" and len(st.pe) < MAX_PE and (pe := _pe(page, pos + p)):
+            elif page[:2] == b"MZ" and (pe := _pe(page, pos + p)):
                 st.pe.append(pe)
         _scan_plane(data, None, pos, 1, 0, own, st)
         _scan_plane(data[0::2], data[1::2], pos, 2, 0, (own + 1) // 2, st)
@@ -182,7 +175,7 @@ def artifacts(path: str, st: PagefileStats) -> Iterator[Artifact]:
         "zero_pct": round(100 * st.zero_pages / st.pages, 2) if st.pages else 0.0, "unique": counts,
         "pe_headers": len(st.pe), "truncated": sorted(st.truncated)})
     for cat in CATEGORIES:
-        for value, n in st.found[cat].most_common(MAX_EMIT):
+        for value, n in st.found[cat].most_common():
             bad = cat == "command" and SUSPICIOUS.search(value) is not None
             attack = (("T1059.001",) if "powershell" in value.lower() or "pwsh" in value.lower()
                       else ("T1059.003",)) if bad else ()

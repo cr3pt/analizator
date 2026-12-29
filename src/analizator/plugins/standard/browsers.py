@@ -8,6 +8,7 @@
 - Firefox: <profile>/places.sqlite (moz_places + moz_historyvisits, Unix microseconds).
 SQLite snapshots include committed WAL frames when available.
 """
+import io
 import plistlib
 import re
 import sqlite3
@@ -16,6 +17,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import batched, groupby
 from typing import Any
+from xml.parsers.expat import ExpatError
 
 from analizator.artifacts.sqlite_evidence import open_evidence
 from analizator.artifacts.sqlite_mem import (
@@ -23,7 +25,6 @@ from analizator.artifacts.sqlite_mem import (
     ArtifactDbError,
     QueryDb,
     columns,
-    read_all,
     text,
 )
 from analizator.contracts.protocols import FileSystem
@@ -156,9 +157,60 @@ def firefox(con: QueryDb, path: str, user: str, profile: str, errors: list[str])
                      {"transition": r[3], "visit_count": r[4]})
 
 
+class _PlistSource(io.RawIOBase):
+    """Binary plists seek to the trailer and object offsets. XML reads sequentially."""
+
+    def __init__(self, fs: FileSystem, entry: FileEntry) -> None:
+        super().__init__()
+        self.fs, self.entry, self.pos = fs, entry, 0
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self.pos
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        if whence == io.SEEK_CUR:
+            offset += self.pos
+        elif whence == io.SEEK_END:
+            offset += self.entry.size
+        elif whence != io.SEEK_SET:
+            raise ValueError("invalid seek mode")
+        if not 0 <= offset <= self.entry.size:
+            raise OSError("invalid plist offset")
+        self.pos = offset
+        return offset
+
+    def readinto(self, target) -> int:
+        size = min(len(target), 1 << 20, self.entry.size - self.pos)
+        if not size:
+            return 0
+        data = self.fs.read(self.entry.path, self.pos, size)
+        if not data or len(data) > size:
+            raise OSError("invalid or short plist read")
+        target[:len(data)] = data
+        self.pos += len(data)
+        return len(data)
+
+
+def _plist(fs: FileSystem, entry: FileEntry) -> Any:
+    try:
+        with io.BufferedReader(_PlistSource(fs, entry), buffer_size=64 << 10) as stream:
+            return plistlib.load(stream)
+    except (ValueError, OverflowError, RecursionError, ExpatError, plistlib.InvalidFileException, TypeError) as exc:
+        raise ArtifactDbError("invalid Safari plist") from exc
+
+
 def safari_downloads(data: bytes, path: str, user: str,
                      errors: list[str] | None = None) -> Iterator[Artifact]:
-    root = plistlib.loads(data)
+    yield from _downloads(plistlib.loads(data), path, user)
+
+
+def _downloads(root: Any, path: str, user: str) -> Iterator[Artifact]:
     items = root.get("DownloadHistory") if isinstance(root, dict) else None
     if not isinstance(items, list):
         raise ArtifactDbError("unknown Safari download history plist")
@@ -244,7 +296,7 @@ def scan_browsers(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
 
         try:
             if m is not None:
-                yield from safari_downloads(read_all(fs, e.path, e.size), e.path, m["user"], errors)
+                yield from _downloads(_plist(fs, e), e.path, m["user"])
                 recognized = True
                 records = iter(())
             elif known:
@@ -332,7 +384,7 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool =
             outcome(True)
         return
     if not deep and path.lower().endswith("/history.plist"):
-        root = plistlib.loads(read_all(fs, path, entry.size))
+        root = _plist(fs, entry)
         items = root.get("WebHistoryDates") if isinstance(root, dict) else None
         if not isinstance(items, list):
             raise ArtifactDbError("unknown history plist")

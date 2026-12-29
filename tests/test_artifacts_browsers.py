@@ -113,3 +113,41 @@ def test_plist_dates_do_not_depend_on_the_examiner_time_zone(monkeypatch):
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+@pytest.mark.parametrize(("name", "key", "item", "kind"), [
+    ("History", "WebHistoryDates", {"": "https://example.test/"}, "browser_visit"),
+    ("Downloads", "DownloadHistory", {"DownloadEntryPath": "/fixture"}, "browser_download"),
+])
+def test_large_safari_plist_uses_seeks_not_a_whole_file_copy(name, key, item, kind):
+    from types import SimpleNamespace
+
+    path = f"/Users/a/Library/Safari/{name}.plist"
+    raw = plistlib.dumps({key: [item]}, fmt=plistlib.FMT_BINARY)
+    # A sparse gap before the offset table moves the table and trailer past 256 MiB.
+    offset = int.from_bytes(raw[-8:], "big")
+    gap = 257 << 20
+    tail = raw[offset:-8] + (offset + gap).to_bytes(8, "big")
+    size = len(raw) + gap
+    reads = []
+
+    def read(request, pos, length):
+        assert request == path and 0 <= pos <= pos + length <= size and length <= 1 << 20
+        reads.append(length)
+        data = bytearray(length)
+        for start, part in ((0, raw[:offset]), (offset + gap, tail)):
+            lo, hi = max(start, pos), min(start + len(part), pos + length)
+            if hi > lo:
+                data[lo - pos:hi - pos] = part[lo - start:hi - start]
+        return bytes(data)
+
+    errors = []
+    hits = list(scan_browsers(SimpleNamespace(read=read), [FileEntry(path, 1, "file", size)], errors))
+    assert not errors and [hit.kind for hit in hits] == [kind]
+    assert sum(reads) < 1 << 20
+
+
+def test_safari_plist_malformed_xml_does_not_stop_next_source():
+    rows, errors = run({"/Users/a/Library/Safari/History.plist": b"<?xml version='1.0'?><plist><dict>",
+                        "/Users/a/Library/Safari/Downloads.plist": plistlib.dumps({"DownloadHistory": [{}]})})
+    assert len(errors) == 1 and [r.kind for r in rows] == ["browser_download"]

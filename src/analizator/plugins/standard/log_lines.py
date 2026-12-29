@@ -1,16 +1,29 @@
-"""Bounded streaming of fixed-path server log candidates through the evidence reader."""
+"""Streaming of fixed-path server log candidates through the evidence reader."""
 import bz2
+import csv
 import gzip
 import io
+import sys
 import zlib
 from collections.abc import Iterator
+from threading import RLock
 from typing import IO
 
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import FileEntry
 
 READ_CHUNK = 1 << 20
-MAX_LINE = 64 << 10
+_CSV_LOCK = RLock()
+
+
+def csv_row(reader: Iterator[list[str]]) -> list[str]:
+    """Permit long fields in a single server record, restoring the interpreter setting before yield."""
+    with _CSV_LOCK:
+        previous = csv.field_size_limit(sys.maxsize)
+        try:
+            return next(reader)
+        finally:
+            csv.field_size_limit(previous)
 
 
 class _EvidenceFile(io.RawIOBase):
@@ -79,16 +92,11 @@ class _WithPrefix(io.RawIOBase):
 
 def _physical_lines(stream: IO[bytes], path: str, errors: list[str]) -> Iterator[tuple[int, str]]:
     number = 0
-    while block := stream.readline(MAX_LINE + 1):
+    while block := stream.readline():
         number += 1
         if number == 1 and block.startswith((b"\xff\xfe", b"\xfe\xff", b"\0\0\xfe\xff")):
             errors.append(f"{path}: UTF-16/32 server logs are not supported; no lines analyzed")
             return
-        if len(block) > MAX_LINE:
-            errors.append(f"{path}:{number}: skipped oversized server log line (over {MAX_LINE} bytes)")
-            while block and not block.endswith(b"\n"):
-                block = stream.readline(MAX_LINE + 1)
-            continue
         yield number, block.rstrip(b"\r\n").decode("utf-8-sig" if number == 1 else "utf-8", errors="replace")
 
 

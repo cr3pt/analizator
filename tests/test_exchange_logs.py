@@ -128,3 +128,15 @@ def test_reports_unrecognized_layout_without_copying_input():
     assert not records
     assert "unsupported or missing Exchange log fields" in errors[0]
     assert "private" not in repr(errors)
+
+
+def test_long_exchange_data_is_parsed_but_not_disclosed():
+    records, errors, _ = _scan(
+        _SMTP,
+        "#Fields: date-time,connector-id,session-id,sequence-number,local-endpoint,"
+        "remote-endpoint,event,data,context\n"
+        f"{_TIME},EX1,08Da00012FF789AD,17,[2001:db8::1]:25,192.0.2.12:10000,>,"
+        + "private" * 25_000 + ",context\n",
+    )
+    assert not errors and len(records) == 1
+    assert "private" not in repr(records)

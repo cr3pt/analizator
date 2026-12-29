@@ -144,7 +144,7 @@ def scan_macho(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] |
             continue
         try:
             with span(activity, "macho", e.path):
-                if kind(fs.read(e.path, 0, 8)) is None:
+                if kind(fs.read(e.path, 0, 28)) is None:
                     continue
                 if e.size > MAX_MACHO:
                     raise OSError(f"Mach-O larger than {MAX_MACHO} bytes, skipped")

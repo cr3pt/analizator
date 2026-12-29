@@ -40,14 +40,15 @@ def test_log_reader_short_reads_and_damaged_compression_are_reported():
         assert errors == [f"{path}: incomplete or unreadable server log"]
 
 
-def test_log_reader_preserves_line_numbers_and_marks_bounds(monkeypatch):
-    monkeypatch.setattr(log_lines, "MAX_LINE", 8)
-    body = b"first\n" + b"x" * 21 + b"\nthird\nfourth"
+@pytest.mark.parametrize("compress", [bytes, gzip.compress, bz2.compress])
+def test_long_lines_are_checked_in_full_and_keep_line_numbers(compress):
+    value = "ą" * 80_000 + " tail"
+    body = compress(("first\n" + value + "\r\nthird\n" + value).encode())
     fs = SimpleNamespace(read=lambda _, o, n: body[o:o + n])
     entry = FileEntry("/x", 1, "file", len(body))
     errors = []
-    assert [n for n, _ in log_lines.iter_lines(fs, entry, errors)] == [1, 3, 4]
-    assert errors == ["/x:2: skipped oversized server log line (over 8 bytes)"]
+    assert list(log_lines.iter_lines(fs, entry, errors)) == [(1, "first"), (2, value), (3, "third"), (4, value)]
+    assert not errors
 
 
 def test_log_reader_streams_past_former_line_quota_and_ignores_deleted_files():

@@ -11,9 +11,6 @@ if TYPE_CHECKING:
     from analizator.contracts.types import FileEntry
 
 BLOCK = 64 << 10
-# An individual text line must fit a bounded parser/IPC record. Skip only that
-# line, reporting the exact source line number, not the remainder of the log.
-MAX_LINE = 512 << 10
 
 
 def blocks(fs: FileSystem, entry: FileEntry, *, force_gzip: bool = False) -> Iterator[bytes]:
@@ -54,30 +51,15 @@ def blocks(fs: FileSystem, entry: FileEntry, *, force_gzip: bool = False) -> Ite
 
 def lines(fs: FileSystem, entry: FileEntry, errors: list[str] | None = None) -> Iterator[str]:
     pending = bytearray()
-    line_no = 1
-    dropping = False
     for block in blocks(fs, entry):
         start = 0
-        while start < len(block):
-            end = block.find(b"\n", start)
-            stop = end if end >= 0 else len(block)
-            if not dropping:
-                if len(pending) + stop - start > MAX_LINE:
-                    dropping = True
-                    pending.clear()
-                    if errors is not None:
-                        errors.append(f"{entry.path}: line {line_no} exceeds {MAX_LINE} bytes; line not checked")
-                else:
-                    pending.extend(block[start:stop])
-            if end < 0:
-                break
-            if not dropping:
-                yield pending.rstrip(b"\r").decode("utf-8", "backslashreplace")
+        while (end := block.find(b"\n", start)) >= 0:
+            pending.extend(block[start:end])
+            yield pending.rstrip(b"\r").decode("utf-8", "backslashreplace")
             pending.clear()
-            dropping = False
-            line_no += 1
             start = end + 1
-    if pending and not dropping:
+        pending.extend(block[start:])
+    if pending:
         yield pending.rstrip(b"\r").decode("utf-8", "backslashreplace")
 
 

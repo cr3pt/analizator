@@ -17,7 +17,6 @@ from analizator.preview.ese_pages import Pages, read_header
 from analizator.preview.ese_record import Table
 
 MODULE = "windows.activity"
-LIMIT = 200_000
 TABLES = {"{973F5D5C-1D90-4944-BE8E-24B94231A174}": "srum_network",
           "{D10CA2FE-6FCF-4F6D-848E-B2E99266FA89}": "srum_resources",
           "{DD6636C4-8929-4683-974E-22C046A43763}": "srum_connectivity"}
@@ -37,9 +36,8 @@ def shimcache(raw: bytes) -> Iterator[tuple[int, str, int | None]]:
     pos = num(raw, 0)
     if pos < 4 or pos > len(raw):
         raise ValueError("invalid AppCompatCache offset")
-    for index in range(LIMIT):
-        if pos == len(raw):
-            return
+    index = 0
+    while pos < len(raw):
         if raw[pos:pos + 4] != b"10ts":
             raise ValueError("expected Windows 10/11 10ts entry")
         end = pos + 12 + num(raw, pos + 8)
@@ -50,7 +48,7 @@ def shimcache(raw: bytes) -> Iterator[tuple[int, str, int | None]]:
         path = raw[pos + 14:stamp].decode("utf-16-le", "replace").rstrip("\0")
         yield index, path, timestamp(num(raw, stamp, 8))
         pos = end
-    raise ValueError("Shimcache record limit")
+        index += 1
 
 
 def _normalize(path: str) -> str:
@@ -96,9 +94,7 @@ def _blob(kind: Any, raw: Any) -> str:
 
 def _table(pages: Pages, table: Table) -> Iterator[dict[str, Any]]:
     names = [c.name.lower() for c in table.columns]
-    for i, record in enumerate(rows(pages, table, LIMIT + 1)):
-        if i >= LIMIT:
-            raise ValueError(f"{table.name}: SRUM row limit")
+    for record in rows(pages, table, None):
         yield dict(zip(names, record, strict=True))
 
 
@@ -176,7 +172,6 @@ def _recent(src: Source, ext: str, data: bytes) -> Iterator[Artifact]:
 
 def scan_activity(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
     sources = []
-    hive_limit = False
     remaining = 256 << 20
     files_left = 10000
     links_left = 50000
@@ -242,11 +237,6 @@ def scan_activity(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
         if e.size >= 4096 and name in ("amcache.hve", "srudb.dat", "system"):
             if name == "system" and not path.endswith("/config/system") and path != "/system":
                 continue
-            if len(sources) >= 128:
-                if not hive_limit:
-                    errors.append("Windows activity: hive/database limit")
-                    hive_limit = True
-                continue
             sources.append((name, e.path, e.size))
     index: dict[str, list[tuple[str, int, str]]] = {}
     if warnings > 50:
@@ -259,7 +249,7 @@ def scan_activity(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
                 continue
             for art in inventory(src, name == "system"):
                 key = _normalize(str(art.data["path"]))
-                if art.kind == "amcache" and len(index) < LIMIT:
+                if art.kind == "amcache":
                     refs = index.setdefault(key, [])
                     if len(refs) < 2:
                         refs.append((path, int(str(art.data["key_offset"])), str(art.data.get("amcache_sha1") or "")))

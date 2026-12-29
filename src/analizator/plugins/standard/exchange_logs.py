@@ -6,7 +6,7 @@ from ipaddress import ip_address
 
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
-from analizator.plugins.standard.log_lines import iter_lines
+from analizator.plugins.standard.log_lines import csv_row, iter_lines
 from analizator.timeutil import parse_rfc3339_ns
 
 MODULE = "server.exchange"
@@ -60,7 +60,7 @@ def is_exchange_log(entry: FileEntry) -> bool:
 
 
 def _csv(line: str) -> list[str]:
-    return next(csv.reader((line,), strict=True))
+    return csv_row(csv.reader((line,), strict=True))
 
 
 def _number(value: str, digits: int = 12) -> int | None:

@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 
 Reader = Callable[[int, int], bytes]  # (offset, size) -> bytes, may return fewer bytes at EOF
 
-MAX_SLICES = 16
 MAX_CMDS_SIZE = 4 << 20
 MAX_NCMDS = 4096
 MAX_STR = 1024
@@ -50,12 +49,16 @@ class Slice:
 
 
 def kind(header: bytes) -> str | None:
-    """'thin', 'fat' or None. Fat magic is shared with Java classes: nfat_arch must be small."""
+    """'thin', 'fat' or None. Distinguish a Java version word using the first FAT architecture."""
     m = header[:4]
     if m in THIN_MAGICS:
         return "thin"
-    if m in FAT_MAGICS and len(header) >= 8 and 0 < struct.unpack_from(">I", header, 4)[0] <= MAX_SLICES:
-        return "fat"
+    if m in FAT_MAGICS and len(header) >= 8:
+        count = struct.unpack_from(">I", header, 4)[0]
+        if count and (m != b"\xca\xfe\xba\xbe" or count < 45 or (
+                len(header) >= 28 and struct.unpack_from(">I", header, 8)[0] in CPU
+                and struct.unpack_from(">I", header, 16)[0] >= 8 + count * 20)):
+            return "fat"
     return None
 
 
@@ -75,18 +78,24 @@ def fat_slices(read: Reader, file_size: int) -> list[tuple[int, int]]:
     head = _exact(read, 0, 8)
     entry = FAT_MAGICS[head[:4]]
     n = struct.unpack_from(">I", head, 4)[0]
-    if not 0 < n <= MAX_SLICES:
+    end = 8 + n * entry
+    if not n or end + n * 28 > file_size:
         raise MachOError(f"implausible fat slice count {n}")
-    table = _exact(read, 8, n * entry)
     out = []
-    for i in range(n):
-        if entry == 20:
-            off, size = struct.unpack_from(">II", table, i * entry + 8)
-        else:
-            off, size = struct.unpack_from(">QQ", table, i * entry + 8)
-        if off < 8 + n * entry or size < 28 or off + size > file_size:
-            raise MachOError(f"fat slice {i} out of bounds ({off}+{size} > {file_size})")
-        out.append((off, size))
+    fmt = ">II" if entry == 20 else ">QQ"
+    for start in range(0, n, 1024):
+        count = min(n - start, 1024)
+        table = _exact(read, 8 + start * entry, count * entry)
+        for i in range(count):
+            off, size = struct.unpack_from(fmt, table, i * entry + 8)
+            if off < end or size < 28 or off + size > file_size:
+                raise MachOError(f"fat slice {start + i} out of bounds ({off}+{size} > {file_size})")
+            out.append((off, size))
+    # Do not let repeated references multiply work on the same bytes.
+    for off, size in sorted(out):
+        if off < end:
+            raise MachOError("overlapping fat slices")
+        end = off + size
     return out
 
 
@@ -136,7 +145,7 @@ def parse_thin(read: Reader, offset: int, size: int) -> Slice:
 
 
 def parse(read: Reader, file_size: int) -> list[Slice]:
-    k = kind(_exact(read, 0, 8))
+    k = kind(_exact(read, 0, min(28, file_size)))
     if k == "thin":
         return [parse_thin(read, 0, file_size)]
     if k == "fat":
