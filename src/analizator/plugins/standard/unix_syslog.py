@@ -14,15 +14,15 @@ from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from analizator.artifacts.unix_log_stream import lines
 from analizator.contracts.types import Artifact, FileEntry
-from analizator.plugins.standard.unix_auth import _MONTHS, _RFC, _SYSLOG, MAX_FILE, _text, log_clock
+from analizator.plugins.standard.unix_auth import _MONTHS, _RFC, _SYSLOG, log_clock
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE, MAC_MODULE = "linux.syslog", "macos.syslog"
 KIND = "syslog_entry"
-MAX_EVENTS = 2_000_000
 SYSLOG_FILE = re.compile(r"^(?:/private)?/var/log/(?:syslog|messages|kern\.log|daemon\.log|user\.log|cron|cron\.log|"
                          r"mail\.log|maillog|ufw\.log|system\.log)(?:[.-]\d+)?(?:\.gz|\.bz2)?$")
 _SYSLOG_LOOSE = re.compile(r"^(?P<mon>[A-Z][a-z]{2}) +(?P<day>\d{1,2}) (?P<hms>\d\d:\d\d:\d\d) (?P<host>\S+) "
@@ -75,21 +75,11 @@ def entries_of(lines: Iterable[str], path: str, year: int, mtime_month: int) -> 
 
 
 def scan_syslog(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
-    left = MAX_EVENTS
     for e in entries:
         if e.kind != "file" or not e.allocated or not SYSLOG_FILE.match(e.path):
             continue
+        ref = datetime.fromtimestamp((e.mtime_ns or 0) / 1e9, UTC)
         try:
-            if e.size > MAX_FILE:
-                raise OSError(f"{e.size} bytes exceeds {MAX_FILE}")
-            body = _text(fs.read(e.path, 0, e.size), e.path)
+            yield from entries_of(lines(fs, e, errors), e.path, ref.year, ref.month)
         except (OSError, EOFError, ValueError, zlib.error) as exc:
             errors.append(f"syslog: {e.path}: {exc}")
-            continue
-        ref = datetime.fromtimestamp((e.mtime_ns or 0) / 1e9, UTC)
-        for art in entries_of(body.splitlines(), e.path, ref.year, ref.month):
-            yield art
-            left -= 1
-            if left <= 0:
-                errors.append(f"syslog: limit of {MAX_EVENTS} lines reached")
-                return

@@ -122,6 +122,26 @@ w poprzedniej próbie są oznaczone jako **Z punktu wznowienia**, bez przypisywa
 zerowej długości. W starszych skanach i w próbach bez ukończonego wpisu audytu
 nie ma zapisanego podsumowania czasów.
 
+Jeśli skan zgłosi problem z odczytem lub niepełną analizę, treść ostrzeżenia
+zostaje w zweryfikowanym audycie sprawy. Po ponownym otwarciu sprawy widać ją
+w **Zapisanych skanach**, a w raporcie HTML, PDF lub JSON trafia do osobnej
+sekcji, niezależnej od limitu wyświetlanych artefaktów. Starsze wyniki mogą
+mieć tylko liczbę ostrzeżeń; ich brak nie dowodzi pełnego pokrycia.
+**Lista hashy** nie pomija już plików ze względu na wielkość z domysłu.
+Jeżeli nie da się odczytać całego zakresu, CSV zawiera tylko otrzymane
+skróty, a wynik polecenia jest częściowy; wpis audytu przechowuje przyczyny.
+
+
+Nie ucinamy wyników według liczby zdarzeń w bazie Wiadomości macOS,
+historii instalacji, obsługiwanym dzienniku NTFS ani obsługiwanych logach
+uniksowych. Większe zestawy są przetwarzane partiami. Niektóre formaty
+wymagają bufora pojedynczej struktury (np. całej bazy SQLite) albo
+nie mają pełnej obsługi (np. wielostronicowy rekord `$LogFile`).
+W takich przypadkach wynik wskazuje plik lub zakres, którego dotyczy
+ostrzeżenie. Niepełna rekonstrukcja ścieżki z MFT nie ogranicza analizy
+pozostałych rekordów. Aby uzupełnić wyniki ze starszych skanów, zachowaj
+sprawę i ponów dotknięte etapy; aktualizacja nie zmienia poprzednich wyników.
+
 ## Ponowne użycie skrótów plików
 
 Gdy skan zaczyna od NSRL, haszowanie i zachowanie nagłówka zwykłego pliku

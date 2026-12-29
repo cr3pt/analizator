@@ -10,14 +10,18 @@ from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.detect.hashlist import file_chunks
 from analizator.fs.apfs_meta import INODE_WAS_CLONED, MetaScan, parse_firmlinks, scan_tree
+from analizator.ipc.messages import MAX_ARTIFACT_JSON
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "macos.apfs"
 FIRMLINKS_FILE = "/usr/share/firmlinks"
-MAX_FIRMLINKS_FILE = 1 << 20
+# Bound one malformed record so a file without line breaks cannot exhaust the
+# worker or exceed the IPC artifact limit. This is not a limit on the file.
+_MAX_LINE_BYTES = MAX_ARTIFACT_JSON // 16
 
 
 def _meta(fs: Any, errors: list[str]) -> MetaScan | None:
@@ -67,11 +71,35 @@ def scan_apfsmeta(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
 
 
 def _firmlinks_file(fs: FileSystem, e: FileEntry, errors: list[str]) -> Iterator[Artifact]:
+    def record(line: bytes) -> Iterator[Artifact]:
+        for src, dst in parse_firmlinks(line):
+            yield Artifact(MODULE, "apfs_firmlink", e.path, e.mtime_ns,
+                           {"path": src, "target": dst, "source": FIRMLINKS_FILE})
+
+    tail = b""
+    dropping = False
+    oversized = 0
     try:
-        data = fs.read(e.path, 0, min(e.size, MAX_FIRMLINKS_FILE))
+        for chunk in file_chunks(fs, e):
+            parts = chunk.split(b"\n")
+            for part in parts[:-1]:
+                if not dropping:
+                    if len(tail) + len(part) <= _MAX_LINE_BYTES:
+                        yield from record(tail + part)
+                    else:
+                        oversized += 1
+                tail = b""
+                dropping = False
+            if not dropping:
+                if len(tail) + len(parts[-1]) <= _MAX_LINE_BYTES:
+                    tail += parts[-1]
+                else:
+                    oversized += 1
+                    dropping = True
+                    tail = b""
+        if tail:
+            yield from record(tail)
     except (OSError, ValueError) as exc:
-        errors.append(f"apfsmeta: cannot read {e.path}: {exc}")
-        return
-    for src, dst in parse_firmlinks(data):
-        yield Artifact(MODULE, "apfs_firmlink", e.path, e.mtime_ns,
-                       {"path": src, "target": dst, "source": FIRMLINKS_FILE})
+        errors.append(f"apfsmeta: cannot read all of {e.path}: {exc}")
+    if oversized:
+        errors.append(f"apfsmeta: {e.path}: omitted {oversized} firmlink line(s) longer than {_MAX_LINE_BYTES} bytes")

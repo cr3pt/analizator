@@ -139,6 +139,11 @@ def opened(a: argparse.Namespace) -> Iterator[tuple[Any, Any, Partition]]:
                   f"{{{printable(str(u.get('identifier')))}}}", file=sys.stderr)
 
 
+def recorded_warnings(errors: list[str]) -> list[str]:
+    """Stable full list for the case log; do not apply the terminal display limit."""
+    return list(dict.fromkeys(e.encode("utf-8", "backslashreplace").decode("utf-8") for e in errors))
+
+
 def _warn(errors: list[str]) -> None:
     uniq = list(dict.fromkeys(errors))
     for e in uniq[:MAX_WARNINGS]:
@@ -291,6 +296,7 @@ def _disk_summary(fs_type: str, counts: Counter[str], severity: Counter[str], er
 def _audit_disk_done(case: Any, image: str, final: dict[str, Any], *, replay: bool) -> None:
     result = final["result"]
     details = {key: value for key, value in result.items() if key not in ("fs_type", "by_severity")}
+    details["warning_details"] = recorded_warnings(final["warnings"])
     if "timing" in final:
         details["timing"] = final["timing"]
     run_id = final["run_id"]
@@ -377,6 +383,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
     file_history_buffer: Any = None
     fused_in_progress = False
     history_outcome = "failed"
+    run_id: str | None = None
     live = LiveHits()
     checklist = Checklist()
     checklist.plan(["open_source"])
@@ -1234,13 +1241,23 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
         history_outcome = final["result"]["status"]
     except KeyboardInterrupt:
         history_outcome = "cancelled"
+        if run_id is not None and not finalizing:
+            warnings = recorded_warnings([*errors, "Scan stopped by the examiner before completion."])
+            case.audit.append(case.examiner, "scan_cancelled", a.image, details={
+                "run_id": run_id, "status": "cancelled", "errors": len(warnings), "warning_details": warnings,
+            })
         raise
     except Exception as exc:
         if not finalizing:
-            case.audit.append(case.examiner, "scan_failed", a.image, details={"error": str(exc)[:300]})
+            warnings = recorded_warnings([*errors, str(exc)])
+            case.audit.append(case.examiner, "scan_failed", a.image, details={
+                "run_id": run_id, "status": "failed", "error": warnings[-1][:300],
+                "errors": len(warnings), "warning_details": warnings,
+            })
         raise
     finally:
         if file_history_buffer is not None:
+            assert run_id is not None
             if fused_in_progress:
                 file_history_buffer.db.rollback()
             with file_history_buffer.db:

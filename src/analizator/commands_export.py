@@ -9,14 +9,20 @@ evidence names (export_names.py); always mode 0400, never overwriting, plus mani
 import argparse
 import csv
 import hashlib
-import io
 import os
+import sys
 import time
 from typing import Any
 
 from analizator import __version__
-from analizator.commands import EXIT_OK, _case
-from analizator.commands_fs import _evidence_sha, _sandbox, _warn, opened, printable
+from analizator.commands import EXIT_OK, EXIT_PARTIAL, _case
+from analizator.commands_fs import (
+    _evidence_sha,
+    _sandbox,
+    opened,
+    printable,
+    recorded_warnings,
+)
 from analizator.commands_recover import export
 from analizator.contracts.types import Artifact, Partition
 from analizator.export_names import KeepNames
@@ -68,17 +74,22 @@ def _row(art: Artifact) -> tuple[str, ...]:
 def write_csv(out: str, rows: list[tuple[str, ...]]) -> str:
     """New file only (xb), 0400; returns its SHA-256. Evidence paths start with '/', but every cell
     comes from the worker, so a formula-like cell is still quoted (timeline.safe_cell)."""
-    buf = io.StringIO(newline="")
-    w = csv.writer(buf, lineterminator="\r\n")
-    w.writerow(CSV_HEADER)
-    w.writerows([safe_cell(c) for c in row] for row in rows)
-    body = buf.getvalue().encode("utf-8")
+    digest = hashlib.sha256()
     with open(out, "xb", opener=private_opener) as fh:
-        fh.write(body)
+        class HashingText:
+            def write(self, text: str) -> int:
+                chunk = text.encode("utf-8")
+                fh.write(chunk)
+                digest.update(chunk)
+                return len(text)
+
+        w = csv.writer(HashingText(), lineterminator="\r\n")
+        w.writerow(CSV_HEADER)
+        w.writerows([safe_cell(c) for c in row] for row in rows)
         fh.flush()
         os.fsync(fh.fileno())
     os.chmod(out, 0o400)
-    return hashlib.sha256(body).hexdigest()
+    return digest.hexdigest()
 
 
 def cmd_hashlist(a: argparse.Namespace) -> int:
@@ -91,14 +102,17 @@ def cmd_hashlist(a: argparse.Namespace) -> int:
             if case is not None:
                 case.audit.append(case.examiner, "hashlist_start", a.image, sha256=_evidence_sha(case, a.image),
                                   details={"partition": part.index, "path": a.path, "out": a.out,
-                                           "tool_version": __version__, "sandbox": _sandbox(a),
+                                           "max_file_size": a.max_size, "tool_version": __version__, "sandbox": _sandbox(a),
                                            **audit_details(a)})
             errors = fs.digests(a.max_size, lambda art: rows.append(_row(art)), a.path)
         rows.sort(key=lambda r: r[-1])
         sha = write_csv(a.out, rows)
+        warnings = recorded_warnings(errors)
+        status = "partial" if warnings else "complete"
         if case is not None:
             case.audit.append(case.examiner, "hashlist_done", a.out, sha256=sha,
-                              details={"files": len(rows), "errors": len(dict.fromkeys(errors))})
+                              details={"files": len(rows), "errors": len(warnings), "status": status,
+                                       "warning_details": warnings})
     except Exception as exc:
         if case is not None:
             case.audit.append(case.examiner, "hashlist_failed", a.image, details={"error": str(exc)[:300]})
@@ -106,9 +120,10 @@ def cmd_hashlist(a: argparse.Namespace) -> int:
     finally:
         if case is not None:
             case.close()
-    print(f"files={len(rows)} out={printable(a.out)} sha256={sha}")
-    _warn(errors)
-    return EXIT_OK
+    print(f"files={len(rows)} errors={len(warnings)} status={status} out={printable(a.out)} sha256={sha}")
+    for warning in warnings:
+        print(f"warning: {printable(warning)}", file=sys.stderr)
+    return EXIT_PARTIAL if warnings else EXIT_OK
 
 
 def add_parser(sub: Any, parents: list[argparse.ArgumentParser]) -> None:
@@ -129,5 +144,5 @@ def add_parser(sub: Any, parents: list[argparse.ArgumentParser]) -> None:
     hl.add_argument("image")
     hl.add_argument("--out", required=True, help="new CSV file (never overwritten)")
     hl.add_argument("--path", default="/", help="only under this directory (default /)")
-    hl.add_argument("--max-size", type=int, default=4 << 30, help="skip larger files (default 4 GiB)")
+    hl.add_argument("--max-size", type=int, help="optional deliberate exclusion of larger files, in bytes (default: none)")
     hl.set_defaults(func=cmd_hashlist)

@@ -69,3 +69,39 @@ def test_limits_and_damage_are_reported():
     assert len(arts) == 2 and any("limit of 2 events" in e for e in errors)
     arts, errors = _run(files)
     assert len(arts) == 3 and any(e.startswith("/private/var/db/diagnostics/Persist/b.tracev3") for e in errors)
+
+
+def test_timesync_past_old_limit_is_used_for_event_timestamp():
+    # 48-byte boot + 16 MiB of valid sync records, then the relevant clock update.
+    prefix = tb.timesync(1, 1, 0, [(0, 5 * 10**18)])
+    final = tb.timesync(1, 1, 0, [(1000, 6 * 10**18)])[48:]
+    clock = prefix[:48] + prefix[48:] * ((16 << 20) // 32) + final
+    files = {
+        "/var/db/diagnostics/Persist/a.tracev3": _tracev3(),
+        "/var/db/diagnostics/timesync/a.timesync": clock,
+    }
+    (event,), errors = _run(files)
+    assert event.timestamp_ns == 6 * 10**18 + 10
+    assert errors == []
+
+
+def test_incomplete_timesync_record_is_reported_by_path():
+    path = "/var/db/diagnostics/timesync/unfinished.timesync"
+    files = {
+        "/var/db/diagnostics/Persist/a.tracev3": _tracev3(),
+        path: tb.timesync(1, 1, 0, [(0, 5 * 10**18)])[:-1],
+    }
+    (event,), errors = _run(files)
+    assert event.timestamp_ns is not None
+    assert errors == [f"{path}: timesync: truncated record at 48"]
+
+
+def test_unifiedlog_reports_unreadable_format_buffer_without_dropping_events(monkeypatch):
+    from analizator.plugins.standard import macos_unifiedlog
+
+    trace = "/var/db/diagnostics/Persist/a.tracev3"
+    strings = "/var/db/uuidtext/" + uuidtext_path(MAIN)
+    monkeypatch.setattr(macos_unifiedlog, "MAX_STRINGS_FILE", 8)
+    events, errors = _run({trace: _tracev3(), strings: b"x" * 9})
+    assert len(events) == 1 and events[0].data["message"] is None
+    assert errors == [f"{strings}: format strings exceed the 8 byte buffer limit"]

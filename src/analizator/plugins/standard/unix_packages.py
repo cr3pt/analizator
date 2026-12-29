@@ -12,16 +12,17 @@ from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from analizator.artifacts.unix_log_stream import lines
 from analizator.contracts.types import Artifact, FileEntry
-from analizator.plugins.standard.unix_auth import _MONTHS, MAX_FILE, _text
+from analizator.plugins.standard.unix_auth import _MONTHS
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE, MAC_MODULE = "linux.packages", "macos.packages"
 KIND = "package_event"
-MAX_EVENTS = 500_000
-MAX_PACKAGES = 200
+PACKAGES_PER_PART = 200
+PACKAGE_CHARS_PER_PART = 50_000
 _ROT = r"(?:[.-]\d+)?(?:\.gz|\.bz2)?$"
 FILES = {"dpkg": re.compile(r"^/var/log/dpkg\.log" + _ROT), "apt": re.compile(r"^/var/log/apt/history\.log" + _ROT),
          "yum": re.compile(r"^/var/log/yum\.log" + _ROT), "dnf": re.compile(r"^/var/log/dnf\.rpm\.log" + _ROT),
@@ -58,18 +59,63 @@ def dpkg(lines: Iterable[str], path: str) -> Iterator[Artifact]:
                       version=m["new"], source="dpkg")
 
 
-def apt(text: str, path: str) -> Iterator[Artifact]:
-    for block in re.split(r"\n\s*\n", text):
-        f = dict(line.split(": ", 1) for line in block.strip().splitlines() if ": " in line)
-        if "Start-Date" not in f:
-            continue
-        acts = {k.lower(): v for k, v in f.items() if k in ("Install", "Upgrade", "Remove", "Purge", "Reinstall",
-                                                             "Downgrade")}
-        pkgs = {a: re.findall(r"(\S+?) \(", v)[:MAX_PACKAGES] for a, v in acts.items()}
-        user = f.get("Requested-By", "")
-        yield _ev(path, _ts(re.sub(r"\s+", " ", f["Start-Date"].strip())), action=",".join(acts) or "none",
-                  command=f.get("Commandline", "")[:2000], user=user.split(" (")[0], packages=pkgs,
-                  count=sum(len(v) for v in pkgs.values()), source="apt")
+def _apt_run(f: dict[str, str], path: str, errors: list[str] | None) -> Iterator[Artifact]:
+    if "Start-Date" not in f:
+        return
+    acts = {k.lower(): v for k, v in f.items() if k in ("Install", "Upgrade", "Remove", "Purge", "Reinstall",
+                                                     "Downgrade")}
+    pkgs = {a: [m[1] for m in re.finditer(r"(?<!\S)([^\s,]+) \(", v)] for a, v in acts.items()}
+    for action, names in pkgs.items():
+        bad = sum(len(name) > 1024 for name in names)
+        if bad:
+            if errors is not None:
+                errors.append(f"{path}: {bad} oversized package name(s) in {action} at {f['Start-Date'][:40]}")
+            pkgs[action] = [name for name in names if len(name) <= 1024]
+    user = f.get("Requested-By", "")
+    stamp = _ts(re.sub(r"\s+", " ", f["Start-Date"].strip()))
+    common = {"action": ",".join(acts) or "none", "command": f.get("Commandline", "")[:2000],
+              "user": user.split(" (")[0][:1000], "source": "apt"}
+    count = sum(len(v) for v in pkgs.values())
+    if count <= PACKAGES_PER_PART and sum(len(name) for names in pkgs.values() for name in names) <= PACKAGE_CHARS_PER_PART:
+        yield _ev(path, stamp, **common, packages=pkgs, count=count)
+        return
+    # IPC bounds are per artifact, not per transaction. Keep each package and
+    # its action; parts preserve the ordering of the source entries.
+    segments: list[tuple[dict[str, list[str]], int]] = []
+    part: dict[str, list[str]] = {}
+    part_count = chars = 0
+    for action, names in pkgs.items():
+        for name in names:
+            if part_count and (part_count >= PACKAGES_PER_PART or chars + len(name) > PACKAGE_CHARS_PER_PART):
+                segments.append((part, part_count))
+                part, part_count, chars = {}, 0, 0
+            part.setdefault(action, []).append(name)
+            part_count += 1
+            chars += len(name)
+    if part_count:
+        segments.append((part, part_count))
+    for idx, (part, part_count) in enumerate(segments, 1):
+        yield _ev(path, stamp, **common, packages=part, count=part_count,
+                  transaction_packages=count, transaction_part=idx, transaction_parts=len(segments))
+
+
+def apt(text: str | Iterable[str], path: str, errors: list[str] | None = None) -> Iterator[Artifact]:
+    f: dict[str, str] = {}
+    keys = {"Start-Date", "Commandline", "Requested-By", "Install", "Upgrade", "Remove", "Purge", "Reinstall", "Downgrade"}
+    for line in text.splitlines() if isinstance(text, str) else text:
+        if not line.strip():
+            yield from _apt_run(f, path, errors)
+            f.clear()
+        elif ": " in line:
+            key, val = line.split(": ", 1)
+            if key == "Start-Date" and f:
+                yield from _apt_run(f, path, errors)
+                f.clear()
+            if key in keys:
+                if key in f and errors is not None:
+                    errors.append(f"{path}: repeated {key} in APT transaction; results may be incomplete")
+                f[key] = val
+    yield from _apt_run(f, path, errors)
 
 
 def yum(lines: Iterable[str], path: str, year: int, month: int) -> Iterator[Artifact]:
@@ -104,34 +150,23 @@ def macos(lines: Iterable[str], path: str) -> Iterator[Artifact]:
             yield _ev(path, _ts(m["ts"]), mac=True, attack=("T1553.001",), action="unsigned_package", severity="low", **common)
 
 
-def _parse(kind: str, text: str, path: str, ref: datetime) -> Iterator[Artifact]:
-    lines = text.splitlines()
+def _parse(kind: str, entries: Iterable[str], path: str, ref: datetime, errors: list[str]) -> Iterator[Artifact]:
     if kind == "dpkg":
-        return dpkg(lines, path)
+        return dpkg(entries, path)
     if kind == "apt":
-        return apt(text, path)
+        return apt(entries, path, errors)
     if kind == "yum":
-        return yum(lines, path, ref.year, ref.month)
-    return dnf(lines, path) if kind == "dnf" else macos(lines, path)
+        return yum(entries, path, ref.year, ref.month)
+    return dnf(entries, path) if kind == "dnf" else macos(entries, path)
 
 
 def scan_packages(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
-    left = MAX_EVENTS
     for e in entries:
         kind = next((k for k, rx in FILES.items() if rx.match(e.path)), None)
         if kind is None or e.kind != "file" or not e.allocated:
             continue
+        ref = datetime.fromtimestamp((e.mtime_ns or 0) / 1e9, UTC)
         try:
-            if e.size > MAX_FILE:
-                raise OSError(f"{e.size} bytes exceeds {MAX_FILE}")
-            text = _text(fs.read(e.path, 0, e.size), e.path)
+            yield from _parse(kind, lines(fs, e, errors), e.path, ref, errors)
         except (OSError, EOFError, ValueError, zlib.error) as exc:
             errors.append(f"packages: {e.path}: {exc}")
-            continue
-        ref = datetime.fromtimestamp((e.mtime_ns or 0) / 1e9, UTC)
-        for art in _parse(kind, text, e.path, ref):
-            yield art
-            left -= 1
-            if left <= 0:
-                errors.append(f"packages: limit of {MAX_EVENTS} events reached")
-                return

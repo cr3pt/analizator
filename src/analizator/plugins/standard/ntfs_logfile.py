@@ -8,6 +8,7 @@ $FILE_NAME MFT-change time. Sources: libyal/libfsntfs "NTFS $LogFile" documentat
 NTFS_LOG_RECORD_HEADER (ntfs.h in Windows Research Kernel), Carrier ch. 13.
 """
 import struct
+from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
 MODULE = "windows.logfile"
 PATH = "/$LogFile"
-MAX_RECORDS = 1_000_000
+RECENT_LSNS = 65_536
 OPS = ("Noop", "CompensationLogRecord", "InitializeFileRecordSegment", "DeallocateFileRecordSegment",
        "WriteEndOfFileRecordSegment", "CreateAttribute", "DeleteAttribute", "UpdateResidentValue",
        "UpdateNonresidentValue", "UpdateMappingPairs", "DeleteDirtyClusters", "SetNewAttributeSizes",
@@ -75,7 +76,7 @@ def parse_restart(page: bytes) -> Restart:
     fsize, = struct.unpack_from("<Q", buf, ra + 24)
     data_off = struct.unpack_from("<H", buf, ra + 38)[0]
     rst = Restart(sys_ps, log_ps, f"{major}.{minor}", cur, bool(flags & 2), fsize, data_off or 64)
-    for i in range(min(nclients, 8)):
+    for i in range(min(nclients, max(0, len(buf) - ra - carr) // 160)):
         c = ra + carr + i * 160
         if c + 160 > len(buf):
             break
@@ -99,7 +100,7 @@ def _record_names(data: bytes) -> list[FileName]:
     if len(data) < 24 or data[:4] != b"FILE":
         return out
     off = struct.unpack_from("<H", data, 20)[0]
-    while off + 24 <= len(data) and len(out) < 8:
+    while off + 24 <= len(data):
         typ, length = struct.unpack_from("<II", data, off)
         if typ == 0xFFFFFFFF or length < 24 or off + length > len(data):
             break
@@ -135,7 +136,8 @@ def parse_client_data(lsn: int, prev: int, tx: int, cd: bytes) -> LogRecord | No
     return LogRecord(lsn, prev, tx, redo, undo, tattr, vcn, tuple(names))
 
 
-def parse_page(page: bytes, data_offset: int) -> Iterator[LogRecord]:
+def parse_page(page: bytes, data_offset: int, *, on_incomplete: Callable[[int, int], None] | None = None
+               ) -> Iterator[LogRecord]:
     """Log records wholly inside one RCRD page."""
     buf = apply_fixup(page, b"RCRD")
     nxt = struct.unpack_from("<H", buf, 24)[0]
@@ -143,10 +145,12 @@ def parse_page(page: bytes, data_offset: int) -> Iterator[LogRecord]:
     off = data_offset
     while off + 0x30 <= end:
         lsn, prev, _undo_next, dlen, _cid, rtype, tx, flags = struct.unpack_from("<QQQIIIIH", buf, off)
-        if lsn == 0 or dlen > len(buf):
+        if lsn == 0:
             break
         size = (0x30 + dlen + 7) & ~7
         if flags & 1 or off + size > len(buf):
+            if on_incomplete is not None:
+                on_incomplete(off, lsn)
             break  # continues on the next page
         if rtype == 1:
             rec = parse_client_data(lsn, prev, tx, bytes(buf[off + 0x30:off + 0x30 + dlen]))
@@ -157,6 +161,9 @@ def parse_page(page: bytes, data_offset: int) -> Iterator[LogRecord]:
 
 def iter_logfile(read: Reader, size: int, errors: list[str]) -> tuple[Restart | None, Iterator[LogRecord]]:
     head = read(0, 4096)
+    if len(head) != min(size, 4096):
+        errors.append("$LogFile: short read of the restart page; records could not be checked")
+        return None, iter(())
     if not head.strip(b"\xff"):
         return None, iter(())  # mkntfs fills the log with 0xFF until Windows first mounts the volume
     try:
@@ -167,18 +174,35 @@ def iter_logfile(read: Reader, size: int, errors: list[str]) -> tuple[Restart | 
     ps = rst.log_page_size if rst.log_page_size in (4096, 8192, 16384, 65536) else 4096
 
     def gen() -> Iterator[LogRecord]:
-        seen: set[int] = set()
+        seen: OrderedDict[int, None] = OrderedDict()
+        evicted = False
         for pos in range(4 * ps, size - ps + 1, ps):  # 2 restart pages + 2 tail-copy pages first
             page = read(pos, ps)
+            if len(page) != ps:
+                errors.append(f"$LogFile page at byte {pos}: short read ({len(page)} of {ps} bytes)")
+                continue
             if page[:4] != b"RCRD":
                 continue
             try:
-                for rec in parse_page(page, rst.data_offset):
-                    if rec.lsn not in seen and len(seen) < MAX_RECORDS:
-                        seen.add(rec.lsn)
-                        yield rec
+                page_warnings = []
+                for rec in parse_page(page, rst.data_offset, on_incomplete=lambda off, lsn, warnings=page_warnings: warnings.append((off, lsn))):
+                    if rec.lsn in seen:
+                        seen.move_to_end(rec.lsn)
+                        continue
+                    seen[rec.lsn] = None
+                    if len(seen) > RECENT_LSNS:
+                        seen.popitem(last=False)
+                        if not evicted:
+                            errors.append("$LogFile: all single-page records are considered; duplicate LSNs "
+                                          "older than the recent-record cache may appear more than once")
+                            evicted = True
+                    yield rec
+                errors.extend(f"$LogFile record at byte {pos + off}, LSN {lsn}: spans multiple pages; not decoded"
+                              for off, lsn in page_warnings)
             except (NtfsError, struct.error) as exc:
                 errors.append(f"$LogFile page at {pos}: {exc}")
+        if size % ps:
+            errors.append(f"$LogFile: {size % ps} trailing bytes do not form a complete page")
 
     return rst, gen()
 

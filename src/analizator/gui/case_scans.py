@@ -15,7 +15,8 @@ _MODES = {"full": "Full scan", "preliminary": "Preliminary scan", "memory": "Mem
 
 def summary(run: ScanRun, tz: str | None) -> str:
     mode = tr(_MODES[run.mode])
-    outcome = tr("Done") if run.status == "complete" else tr("Partial results")
+    state_labels = {"complete": "Done", "partial": "Partial results", "failed": "failed", "cancelled": "cancelled"}
+    outcome = tr(state_labels[run.status])
     return f"{mode} · {outcome} · {to_iso(run.when, tz)}"
 
 
@@ -60,6 +61,10 @@ def show(parent: QWidget, history: tuple[ScanRun, ...], verified: bool, tz: str 
         if run.artifacts is not None or run.warnings is not None:
             counts = ((tr("Artifacts"), run.artifacts), (tr("Warnings"), run.warnings))
             lines.append(" · ".join(f"{key}: {value}" for key, value in counts if value is not None))
+        if run.warning_details:
+            lines.extend(f"  • {printable(warning)}" for warning in run.warning_details)
+        elif run.warnings:
+            lines.append(tr("This older result did not record individual scan warnings."))
         lines.extend(timing_lines(run))
         rows.append("\n".join(lines))
     if not verified:
