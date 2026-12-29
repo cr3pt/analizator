@@ -127,3 +127,41 @@ def test_rolling_cache_random_parallel_and_tail(monkeypatch):
             assert cache.evictions and cache.used == sum(map(len, cache.blocks.values())) <= 64
     finally:
         cache.close()
+
+
+@pytest.mark.parametrize("free_gib", [24, 26, 30, 36])
+def test_compact_full_image_and_smaller_parser_pools(free_gib, monkeypatch):
+    from types import SimpleNamespace
+
+    import psutil
+
+    from analizator import scan_resources
+    from analizator.parallel_digests import choose
+
+    free = free_gib * ram.GIB
+    logical = 15 * ram.GIB
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(total=36 * ram.GIB, available=free))
+    monkeypatch.setattr(scan_resources.Path, "read_text", lambda *_: "max")
+    config = ram.plan(logical, free, 18)
+    assert config == ram.Plan(logical, logical, 2, compact=True)
+    with scan_resources.reserve_image(free, config.reservation(free)):
+        remaining = scan_resources.available_memory()
+        assert 0 < remaining * 4 // 5 <= free // 4
+        assert logical + (512 << 20) + remaining * 4 // 5 <= free * 4 // 5
+        workers = choose(logical, 18, remaining, 2 * ram.GIB)
+        regular = choose(logical, 18, free, 2 * ram.GIB)
+        assert workers and regular and workers.workers < regular.workers
+    assert scan_resources.available_memory() == free
+
+
+def test_compact_mode_requires_room_for_analysis():
+    logical = 15 * ram.GIB
+    threshold = 19 * ram.GIB * 5 // 4
+    assert ram.plan(logical, threshold, 16).capacity == logical
+    assert 0 < ram.plan(logical, threshold - 1, 16).capacity < logical
+    assert ram.plan(logical, 48 * ram.GIB, 16) == ram.Plan(logical, logical, 4)
+
+
+def test_decimal_15gb_on_36gib_machine():
+    logical = 15_000_000_000
+    assert ram.plan(logical, 36 * ram.GIB, 18) == ram.Plan(logical, logical, 2, compact=True)

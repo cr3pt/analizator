@@ -616,6 +616,8 @@ class WorkerFs:
             budget = min(budget, cache_budget(self._limits.memory_bytes, available_memory()))
         except (ImportError, OSError):
             budget = 0
+        if self._scan_blocks is not None and self._scan_blocks.plan.compact:
+            budget //= 2
         params: dict[str, Any] = {"op": "scan", "detectors": detectors, "index_bytes": 0 if streaming else budget}
         on_progress = _header_progress(on_progress, header_routes)
         if header_routes:
