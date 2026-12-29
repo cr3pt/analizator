@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "server.iis"
-MAX_EVENTS = 25_000
 _SITE = re.compile(r"W3SVC([0-9]{1,10})", re.IGNORECASE | re.ASCII)
 _FILENAME = re.compile(r"[^:/\\]+\.log(?:\.(?:gz|bz2))?", re.IGNORECASE | re.ASCII)
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -108,7 +107,7 @@ def scan(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Ite
         assert site_id is not None
         fields: list[str] = []
         active: tuple[tuple[int, str], ...] = ()
-        count = bad_rows = 0
+        bad_rows = 0
         saw_schema = False
         for number, line in iter_lines(fs, entry, errors):
             if line.casefold().startswith("#fields:"):
@@ -132,10 +131,6 @@ def scan(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Ite
             if artifact is None:
                 bad_rows += 1
                 continue
-            if count >= MAX_EVENTS:
-                errors.append(f"{MODULE}: {entry.path[:400]}: limit {MAX_EVENTS} zapisanych zdarzeń")
-                break
-            count += 1
             yield artifact
         if bad_rows and not saw_schema:
             errors.append(f"{MODULE}: {entry.path[:400]}: brak obsługiwanej deklaracji W3C #Fields")

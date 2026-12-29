@@ -140,3 +140,22 @@ def test_entry_byte_limit_is_independent_of_cache(monkeypatch):
     entry, = journal.entries()
     assert entry.fields == {"FIRST": b"A" * 60}
     assert any("ENTRY" in error and "byte limit" in error for error in journal.errors)
+
+
+def test_scan_large_journal_uses_bounded_random_reads():
+    path = "/var/log/journal/0123abcd/large.journal"
+    body = build(ENTRIES)
+    size = (512 << 20) + len(body)
+    requests = []
+
+    class SparseJournal:
+        def read(self, name, offset, count):
+            assert name == path and count <= 1 << 20
+            requests.append((offset, count))
+            return body[offset:offset + count].ljust(count, b"\0")
+
+    errors = []
+    actual = list(scan_journal(SparseJournal(), [FileEntry(path, 1, "file", size)], errors))
+    assert len(actual) == len(ENTRIES) and not errors and requests
+    assert sum(count for _, count in requests) < size
+    assert actual[-1].data["truncated_fields"] == ["message"]

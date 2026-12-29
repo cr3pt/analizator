@@ -63,7 +63,7 @@ def test_bad_header_disables_previous_schema_and_reports_errors():
     assert len(errors) == 1 and "3 " in errors[0]
 
 
-def test_detection_and_bounded_gzip_scan(monkeypatch):
+def test_detection_and_full_gzip_scan():
     text = gzip.compress(b"#Fields: date time\n2026-01-01 00:00:00\n2026-01-01 00:00:01")
     entry = _entry(text, r"\inetpub\logs\LOGFILES\w3svc1\u_ex.log.gz")
     unrelated = _entry(text, "/logs/W3SVC2/u_ex.log.gz")
@@ -71,8 +71,6 @@ def test_detection_and_bounded_gzip_scan(monkeypatch):
     directory = FileEntry(entry.path, 3, "dir", len(text))
     assert iis_logs.is_iis_log(entry)
     assert not any(map(iis_logs.is_iis_log, (unrelated, deleted, directory)))
-    monkeypatch.setattr(iis_logs, "MAX_EVENTS", 1)
     errors = []
     results = list(iis_logs.scan(Evidence(text), [entry, unrelated, deleted, directory], errors))
-    assert len(results) == 1 and results[0].data["line"] == 2
-    assert len(errors) == 1 and "limit" in errors[0]
+    assert [row.data["line"] for row in results] == [2, 3] and not errors

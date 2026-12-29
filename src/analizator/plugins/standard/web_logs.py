@@ -19,7 +19,6 @@ if TYPE_CHECKING:
 
 APACHE_MODULE = "server.apache"
 NGINX_MODULE = "server.nginx"
-MAX_EVENTS_PER_FILE = 200_000
 _ROTATION = r"(?:[.-][0-9]{1,14})?(?:\.gz|\.bz2)?"
 _APACHE = re.compile(
     r"(?:(?:/private|/opt/homebrew|/usr/local)?/var/log/(?:apache2|httpd)|"
@@ -170,9 +169,6 @@ def _scan(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str], *,
             parsed = _error(line, apache) if is_error else _access(line, base == "other_vhosts_access.log")
             if parsed is None:
                 continue
-            if events >= MAX_EVENTS_PER_FILE:
-                errors.append(f"{entry.path[:400]}: server log event limit reached")
-                break
             events += 1
             ts, data = parsed
             yield Artifact(module, kind, entry.path, ts, {**data, "line": line_no, "severity": "info"}).normalized_time()

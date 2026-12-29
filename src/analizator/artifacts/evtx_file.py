@@ -58,7 +58,7 @@ def _tau_scalar(value: Any) -> Any:
 
 
 def _fields(el: Node | None, paths: dict[str, list[tuple[str, int]]] | None = None,
-            overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+            overrides: dict[str, Any] | None = None, *, coverage: set[str] | None = None) -> dict[str, Any]:
     """EventData Data[@Name] (unnamed: Data_N) or the leaf elements of UserData."""
     out: dict[str, Any] = {}
     if el is None:
@@ -72,20 +72,25 @@ def _fields(el: Node | None, paths: dict[str, list[tuple[str, int]]] | None = No
             stack.extend((child, path + "." + child.name) for child in reversed(kids))
         else:
             leaves.append((n, path))
+    if stack and coverage is not None:
+        coverage.add("field_count")
     for i, (n, path) in enumerate(leaves):
+        value = _text(n)
+        if coverage is not None and len(value) > MAX_VALUE:
+            coverage.add("field_text")
         name = _str(n.attrs.get("Name"))
         if not name:  # unnamed <Data> (classic events): one list, so Sigma matches any item
             items = out.setdefault(n.name, [])
             if isinstance(items, list):
                 if paths is not None:
                     paths.setdefault(path, []).append((n.name, len(items)))
-                items.append(_text(n)[:MAX_VALUE])
+                items.append(value[:MAX_VALUE])
             continue
         if name in out:
             name = f"{name}_{i}"
         if paths is not None:
             paths.setdefault(path, []).append((name, 0))
-        out[name] = _text(n)[:MAX_VALUE]
+        out[name] = value[:MAX_VALUE]
         if overrides is not None and len(n.children) == 1:
             scalar = _tau_scalar(n.children[0])
             if scalar != out[name]:
@@ -152,7 +157,11 @@ def to_event(root: Node) -> dict[str, Any] | None:
     ev["user_data"] = data is not None and data.name == "UserData"
     ev["source_values_v1"] = source_values(root)
     overrides: dict[str, Any] = {}
-    ev["fields"] = _fields(data, ev.setdefault("user_paths", {}) if ev["user_data"] else None, overrides)
+    coverage = {"source_values"} if ev["source_values_v1"] is None else set()
+    ev["fields"] = _fields(data, ev.setdefault("user_paths", {}) if ev["user_data"] else None, overrides,
+                           coverage=coverage)
+    if coverage:
+        ev["coverage_warnings"] = sorted(coverage)
     if overrides:
         ev["tau_data"] = overrides
     attrs = {}

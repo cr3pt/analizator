@@ -116,7 +116,10 @@ def iter_log(read: Reader, size: int, errors: list[str]) -> Iterator[Record]:
     parts: list[bytes] = []
     start = 0
     for base in range(0, size, LOG_BLOCK):
-        block = read(base, LOG_BLOCK)
+        expected = min(LOG_BLOCK, size - base)
+        block = read(base, expected)
+        if len(block) != expected:
+            errors.append(f"log block at {base}: short read ({len(block)}/{expected})")
         off = 0
         while off + 7 <= len(block):
             ln, typ = struct.unpack_from("<H", block, off + 4)[0], block[off + 6]
@@ -140,6 +143,9 @@ def iter_log(read: Reader, size: int, errors: list[str]) -> Iterator[Record]:
                 except LevelDBError as exc:
                     errors.append(str(exc))
                 parts = []
+
+    if parts:
+        errors.append(f"log at {start}: unfinished record at end of file")
 
 
 def _handle(b: bytes, off: int) -> tuple[int, int, int]:

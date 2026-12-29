@@ -166,7 +166,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
         ("scan_unifiedlog",),
         group="macos",
         platforms=MACOS,
-        help="skip Unified Logs (.tracev3; up to 500k events per scan)",
+        help="skip Unified Logs (.tracev3)",
     ),
     DetectorSpec(
         "browsers",

@@ -16,9 +16,9 @@ BLOCK = 64 << 10
 MAX_LINE = 512 << 10
 
 
-def blocks(fs: FileSystem, entry: FileEntry) -> Iterator[bytes]:
+def blocks(fs: FileSystem, entry: FileEntry, *, force_gzip: bool = False) -> Iterator[bytes]:
     raw = file_chunks(fs, entry)
-    gz = entry.path.endswith(".gz")
+    gz = force_gzip or entry.path.endswith(".gz")
     if not gz and not entry.path.endswith(".bz2"):
         yield from raw
         return

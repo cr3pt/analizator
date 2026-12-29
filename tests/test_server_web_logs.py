@@ -113,7 +113,7 @@ def test_nginx_does_not_store_absolute_or_invalid_request_targets(request_line):
     assert "request_path" not in artifact.data and "PRIVATE_" not in repr(artifact)
 
 
-def test_candidates_are_exact_allocated_paths_and_event_count_is_bounded(monkeypatch):
+def test_candidates_are_exact_allocated_paths_and_all_valid_events_are_returned():
     line = b'192.0.2.1 - - [10/Oct/2000:13:55:36 +0000] "GET /a HTTP/1.1" 200 1\n'
     fs = Evidence({
         "/var/log/nginx-old/access.log": line,
@@ -125,12 +125,8 @@ def test_candidates_are_exact_allocated_paths_and_event_count_is_bounded(monkeyp
     })
     symlink = FileEntry("/var/log/nginx/access.log.2", 7, "symlink", len(line))
     deleted = FileEntry("/var/log/nginx/access.log.3", 8, "file", len(line), allocated=False)
-    monkeypatch.setattr(web_logs, "MAX_EVENTS_PER_FILE", 2)
     errors: list[str] = []
     results = list(web_logs.scan_nginx(fs, [*fs.walk(), symlink, deleted], errors))
-    assert len(results) == 2 and errors == [
-        "/var/log/nginx/error.log: no supported server log records found",
-        "/var/log/nginx/access.log.1: server log event limit reached",
-    ]
+    assert len(results) == 3 and errors == ["/var/log/nginx/error.log: no supported server log records found"]
     assert fs.read_paths == {"/var/log/nginx/error.log", "/var/log/nginx/access.log.1"}
     assert list(web_logs.scan_apache(fs, fs.walk(), [])) == []

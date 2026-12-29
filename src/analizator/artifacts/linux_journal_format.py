@@ -9,7 +9,7 @@ Hostile input: every offset and size is bounded; decompressed fields are capped 
 import lzma
 import struct
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 from analizator.artifacts.lz4block import LZ4Error, decode_block
@@ -24,6 +24,8 @@ MAX_ENTRY_BYTES = 8 << 20
 MAX_ITEMS = 4096
 CACHE = 65536
 CACHE_BYTES = 16 << 20
+READ_BLOCK = 1 << 20
+READ_CACHE = 4
 MAX_WARNINGS = 20
 
 
@@ -54,7 +56,7 @@ class Entry:
     fields: dict[str, bytes] = field(default_factory=dict)
 
 
-def header(data: bytes) -> Header:
+def header(data: bytes, file_size: int | None = None) -> Header:
     if len(data) < 208 or data[:8] != SIGNATURE:
         raise JournalError("not a systemd journal file")
     incompat, state = struct.unpack_from("<I", data, 12)[0], data[16]
@@ -62,7 +64,7 @@ def header(data: bytes) -> Header:
         raise JournalError(f"unsupported incompatible flags 0x{incompat:x}")
     hsize, arena = struct.unpack_from("<QQ", data, 88)
     tail, _, n_entries = struct.unpack_from("<QQQ", data, 136)
-    if not 208 <= hsize <= len(data):
+    if not 208 <= hsize <= (len(data) if file_size is None else file_size):
         raise JournalError(f"bad header size {hsize}")
     return Header(incompat, state, hsize, arena, tail, n_entries)
 
@@ -116,12 +118,40 @@ def decompress(flags: int, raw: bytes) -> bytes:
 
 
 class Journal:
-    def __init__(self, data: bytes) -> None:
-        self.data, self.h = data, header(data)
+    def __init__(self, data: bytes | Callable[[int, int], bytes], size: int | None = None) -> None:
+        self._data = data
+        self.size = len(data) if isinstance(data, bytes) else size or 0
+        self._blocks: OrderedDict[int, bytes] = OrderedDict()
+        self.h = header(self._read(0, min(self.size, 208)), self.size)
         self._cache: OrderedDict[int, tuple[str, bytes]] = OrderedDict()
         self._cache_bytes = 0
         self.errors: list[str] = []
         self.suppressed_errors = 0
+
+    def _read(self, off: int, n: int) -> bytes:
+        if off < 0 or n < 0 or off + n > self.size:
+            raise JournalError(f"journal read outside the file at byte {off}")
+        if isinstance(self._data, bytes):
+            return self._data[off:off + n]
+        chunks = []
+        end = off + n
+        while off < end:
+            base = off - off % READ_BLOCK
+            hit = self._blocks.get(base)
+            if hit is None:
+                expected = min(READ_BLOCK, self.size - base)
+                hit = self._data(base, expected)
+                if len(hit) != expected:
+                    raise JournalError(f"short journal read at byte {base}: {len(hit)} of {expected}")
+                self._blocks[base] = hit
+                if len(self._blocks) > READ_CACHE:
+                    self._blocks.popitem(last=False)
+            else:
+                self._blocks.move_to_end(base)
+            stop = min(end, base + len(hit))
+            chunks.append(hit[off - base:stop - base])
+            off = stop
+        return b"".join(chunks)
 
     def _warn(self, text: str) -> None:
         if len(self.errors) < MAX_WARNINGS:
@@ -131,11 +161,12 @@ class Journal:
 
     def _obj(self, off: int) -> tuple[int, int, int]:
         """(type, flags, size) of the object at `off`, validated against the file bounds."""
-        if off % 8 or off < self.h.header_size or off + 16 > len(self.data):
+        if off % 8 or off < self.h.header_size or off + 16 > self.size:
             raise JournalError(f"bad object offset {off}")
-        otype, flags = self.data[off], self.data[off + 1]
-        size = struct.unpack_from("<Q", self.data, off + 8)[0]
-        if size < 16 or off + size > len(self.data):
+        raw = self._read(off, 16)
+        otype, flags = raw[0], raw[1]
+        size = struct.unpack_from("<Q", raw, 8)[0]
+        if size < 16 or off + size > self.size:
             raise JournalError(f"bad object size {size} at {off}")
         return otype, flags, size
 
@@ -156,7 +187,7 @@ class Journal:
             raise JournalError(f"compressed DATA object {off} exceeds input limit")
         if not compressed and size - start > MAX_FIELD:
             self._warn(f"DATA object {off} truncated to field limit")
-        payload = decompress(flags, self.data[off + start:off + min(size, start + payload_limit)])
+        payload = decompress(flags, self._read(off + start, min(size - start, payload_limit)))
         name, sep, value = payload.partition(b"=")
         if not sep or not name:
             raise JournalError(f"DATA object {off} has no field name")
@@ -173,12 +204,15 @@ class Journal:
     def _entry(self, off: int, size: int) -> Entry:
         if size < 64:
             raise JournalError(f"short ENTRY at {off}")
-        seq, rt, mono = struct.unpack_from("<QQQ", self.data, off + 16)
-        e = Entry(seq, rt, mono, self.data[off + 40:off + 56].hex())
         step = 4 if self.h.compact else 16
+        raw = self._read(off + 16, min(size - 16, 48 + MAX_ITEMS * step))
+        seq, rt, mono = struct.unpack_from("<QQQ", raw, 0)
+        e = Entry(seq, rt, mono, raw[24:40].hex())
+        if size > 64 + MAX_ITEMS * step:
+            self._warn(f"ENTRY at byte {off}: item offsets after first {MAX_ITEMS} were not decoded")
         field_bytes = 0
-        for i in range(off + 64, off + min(size, 64 + MAX_ITEMS * step) - step + 1, step):
-            item = struct.unpack_from("<I" if self.h.compact else "<Q", self.data, i)[0]
+        for i in range(48, len(raw) - step + 1, step):
+            item = struct.unpack_from("<I" if self.h.compact else "<Q", raw, i)[0]
             try:
                 name, value = self.field(item)
             except JournalError as exc:
@@ -195,13 +229,12 @@ class Journal:
 
     def entries(self) -> Iterator[Entry]:
         off = self.h.header_size
-        end = min(len(self.data), self.h.tail_object_offset + 1 if self.h.tail_object_offset else len(self.data))
+        end = min(self.size, self.h.tail_object_offset + 1 if self.h.tail_object_offset else self.size)
         while off < end:
             try:
                 otype, _, size = self._obj(off)
             except JournalError as exc:
-                if any(self.data[off:off + 16]):
-                    self._warn(f"stopped: {exc}")
+                self._warn(f"stopped at byte {off}: {exc}")
                 return
             if otype == 0:
                 return

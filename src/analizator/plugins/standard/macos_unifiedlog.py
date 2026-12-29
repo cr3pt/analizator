@@ -16,7 +16,7 @@ from analizator.artifacts import macos_timesync
 from analizator.artifacts.lz4block import LZ4Error
 from analizator.artifacts.macos_firehose import Arg
 from analizator.artifacts.macos_logresolve import Strings, resolve
-from analizator.artifacts.macos_tracev3 import MAX_FILE, iter_events
+from analizator.artifacts.macos_tracev3 import iter_chunk_events, read_chunks
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.detect.hashlist import file_chunks
 
@@ -109,12 +109,9 @@ def _file(fs: FileSystem, e: FileEntry, store: str, s: Strings, boots: dict[str,
           left: int | None, errors: list[str] | None) -> Iterator[Artifact]:
     stats: Counter[str] = Counter()
     try:
-        if e.size > MAX_FILE:
-            raise OSError(f"tracev3 larger than {MAX_FILE} bytes, skipped")
-        data = fs.read(e.path, 0, e.size)
-        if len(data) != e.size:
-            raise OSError(f"short tracev3 read: {len(data)} of {e.size} bytes")
-        for ev in iter_events(data, boots, stats):
+        warnings: list[str] = []
+        chunks = read_chunks(lambda off, n: fs.read(e.path, off, n), e.size, warnings)
+        for ev in iter_chunk_events(chunks, boots, stats):
             if left is not None:
                 if left <= 0:
                     break
@@ -125,6 +122,8 @@ def _file(fs: FileSystem, e: FileEntry, store: str, s: Strings, boots: dict[str,
                 "euid": ev.euid, "thread": ev.thread, "subsystem": ev.subsystem, "category": ev.category,
                 "process": r.process, "library": r.library, "process_uuid": ev.process_uuid,
                 "message": r.message[:MAX_TEXT] if r.message is not None else None}
+            if r.message is not None and len(r.message) > MAX_TEXT:
+                d["message_truncated"] = True
             if r.message is None:
                 d["format_ref"] = f"{ev.fmt.formatter}:{ev.fmt.offset:#x}"
                 d["args"] = [_arg(a) for a in ev.args]
@@ -132,6 +131,8 @@ def _file(fs: FileSystem, e: FileEntry, store: str, s: Strings, boots: dict[str,
     except (OSError, ValueError, LZ4Error, struct.error) as exc:
         if errors is not None:
             errors.append(f"{e.path}: {exc}")
+    if errors is not None:
+        errors.extend(f"{e.path}: {warning}" for warning in warnings)
     bad = {k: v for k, v in stats.items() if k.startswith(("bad_", "lz4", "error"))}
     if bad and errors is not None:
         errors.append(f"{e.path}: damaged chunks {dict(sorted(bad.items())[:5])}")

@@ -215,8 +215,9 @@ DEEP SEARCH rozpoznaje:
   ścieżce nie świadczy o wystąpieniu kolejnego zdarzenia.
 - **Przeniesione dzienniki `systemd`**: rozpoznaje [format binarny dziennika](https://systemd.io/JOURNAL_FILE_FORMAT/)
   poza standardowymi katalogami. Zdarzenia pozostają w źródle `linux.journal`,
-  razem z dotychczasową klasyfikacją m.in. logowań SSH i `sudo`. Limit na plik
-  wynosi 512 MiB i 500 tys. zdarzeń. Tekstowy eksport dziennika nie jest tym formatem.
+  razem z dotychczasową klasyfikacją m.in. logowań SSH i `sudo`. Odczyt
+  nie obejmuje całego pliku naraz: parser odczytuje go blokami bez domyślnego progu
+  liczby wpisów. Tekstowy eksport dziennika nie jest tym formatem.
 - **Przemianowane kopie SRUM**: odróżnia je od innych baz ESE po tabeli
   mapowania identyfikatorów i schemacie tabel użycia zasobów. Odczytuje
   wspierane rekordy ruchu sieciowego, aktywności aplikacji i połączeń jako

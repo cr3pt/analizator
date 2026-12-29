@@ -77,3 +77,13 @@ def test_mutation_fuzz():
             list(records(bytes(data)))
         except FsEventsError:
             pass
+
+
+def test_scan_handles_consecutive_gzip_members_and_incomplete_second_page():
+    one = page(2, rec("first", 1, 0, 2))
+    two = page(2, rec("second", 2, 0, 2))
+    arts, errors = run({LOG: gzip.compress(one) + gzip.compress(two)})
+    assert [a.data["path"] for a in arts] == ["/first", "/second"] and not errors
+    arts, errors = run({LOG: gzip.compress(one) + gzip.compress(two[:-1])})
+    assert [a.data["path"] for a in arts] == ["/first"]
+    assert LOG in errors[0] and "truncated" in errors[0]
