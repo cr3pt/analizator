@@ -410,7 +410,7 @@ class WorkerFs:
         from analizator.isolated import IsolatedImage
 
         handler: Any
-        if isinstance(self._img, IsolatedImage):  # decoded inside the worker (T-037c)
+        if isinstance(self._img, IsolatedImage) and self._scan_blocks is None:
             handler = self._img.handler()
             params = {**params, "size": self._part.length, "container": self._img.kind,
                       "window": [self._part.offset, self._part.length]}
@@ -438,6 +438,8 @@ class WorkerFs:
             handler = image_handler(self._img, offset=self._part.offset, length=self._part.length,
                                     cache=self._scan_blocks)
             params = {**params, "size": handler.size}
+            if isinstance(self._img, IsolatedImage):
+                params["logical_sector"] = self._img.info().sector_size
         if wrap is not None:
             handler = wrap(handler)
         elif self.feed_cache is not None and params["op"] in ("digests", "scan"):

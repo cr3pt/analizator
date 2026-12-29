@@ -1252,6 +1252,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 coverage.update(skipped)
             counts.update(pending_counts.pop(0, {}))
             severity.update(pending_severity.pop(0, {}))
+            if isinstance(fs, WorkerFs) and fs._scan_blocks is not None:
+                for start, length in sorted(fs._scan_blocks.unreadable):
+                    errors.append(f"Logical image read failed after retry at offset {start}, length {length} bytes")
             final = {"run_id": run_id, "rules_pending": pack is not None, "warnings": errors,
                      "result": _disk_summary(fs_type, counts, severity, errors, coverage)}
             if review_resume is not None:
