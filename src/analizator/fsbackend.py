@@ -152,11 +152,14 @@ class InProcessFs:
 
     def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
                 on_progress: ProgressSink | None = None, *, count_first: bool = True,
-                hash_checkpoint: bool = False, hash_cursor: list[Any] | None = None) -> list[str]:
+                hash_checkpoint: bool = False, hash_cursor: list[Any] | None = None,
+                classify: bool = False) -> list[str]:
         from analizator.worker.tasks.fs import digest_artifacts
 
         errors: list[str] = []
         params: dict[str, Any] = {"max_size": max_size, "path": path, "count_first": count_first}
+        if classify:
+            params["digest_classify"] = True
         if hash_checkpoint:
             params["hash_checkpoint"] = True
         if hash_cursor is not None:
@@ -316,7 +319,8 @@ class WorkerFs:
         from analizator.worker.open_progress import current_progress
         from analizator.worker.supervisor import run_worker
 
-        history = self.file_history_sink if params["op"] in ("scan", "digests") else None
+        history = (self.file_history_sink if params["op"] in ("scan", "digests")
+                   and not params.get("digest_classify") else None)
         allowed: frozenset[str] = frozenset()
         if history is not None:
             allowed = (frozenset({"hashes"}) if params["op"] == "digests"
@@ -1028,7 +1032,7 @@ class WorkerFs:
 
     def _digests_parallel(self, max_size: int, sink: ArtifactSink, on_progress: ProgressSink | None,
                           config: Plan, *, hash_checkpoint: bool = False,
-                          hash_cursor: list[Any] | None = None) -> list[str]:
+                          hash_cursor: list[Any] | None = None, classify: bool = False) -> list[str]:
         from analizator.diagnostics import event
         from analizator.parallel_digests import FeedHandler, run_ordered
 
@@ -1043,33 +1047,41 @@ class WorkerFs:
             return worker
 
         walker = lane()
+        if classify:
+            walker.file_history_sink = None  # The parent records each durable classification once.
 
         def walk(consume: EntrySink) -> list[str]:
             return self._walk_scan_files(walker, consume, read_lock)
 
         def digest(get: Callable[[], bytes], consume: ArtifactSink) -> list[str]:
-            return lane()._run({"op": "digests", "max_size": max_size, "count_first": False, "digest_feed": True},
+            return lane()._run({"op": "digests", "max_size": max_size, "count_first": False, "digest_feed": True,
+                                **({"digest_classify": True} if classify else {})},
                                on_artifact=consume, wrap=lambda source: FeedHandler(source, read_lock, get))
 
         self.digest_workers = config.workers
         errors = run_ordered(workers=config.workers, max_size=max_size, walk=walk, digest=digest,
                              sink=sink, progress=on_progress, hash_checkpoint=hash_checkpoint,
-                             hash_cursor=hash_cursor)
+                             hash_cursor=hash_cursor, classify=classify)
         self.fs_type, self.bitlocker = walker.fs_type, walker.bitlocker
         return errors
 
     def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
                 on_progress: ProgressSink | None = None, *, count_first: bool = True,
-                hash_checkpoint: bool = False, hash_cursor: list[Any] | None = None) -> list[str]:
+                hash_checkpoint: bool = False, hash_cursor: list[Any] | None = None,
+                classify: bool = False) -> list[str]:
         self.digest_workers = 1
         if not count_first and path == "/":
             config = self._parallel_plan()
             if config is not None:
                 if hash_checkpoint:
                     return self._digests_parallel(max_size, sink, on_progress, config,
-                                                  hash_checkpoint=True, hash_cursor=hash_cursor)
-                return self._digests_parallel(max_size, sink, on_progress, config)
+                                                  hash_checkpoint=True, hash_cursor=hash_cursor,
+                                                  **({"classify": True} if classify else {}))
+                return self._digests_parallel(max_size, sink, on_progress, config,
+                                              **({"classify": True} if classify else {}))
         params: dict[str, Any] = {"op": "digests", "max_size": max_size, "path": path, "count_first": count_first}
+        if classify:
+            params["digest_classify"] = True
         if hash_checkpoint:
             params["hash_checkpoint"] = True
         if hash_cursor is not None:

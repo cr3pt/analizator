@@ -171,9 +171,9 @@ def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_p
     import json
     from contextlib import closing
 
-    from analizator.contracts.types import Artifact
     from analizator.detect.hashlist import HashDB
     from analizator.scan_history_trace import Trace, unpack
+    from analizator.worker.tasks.fs import digest_artifacts
 
     source = tmp_path / "source.raw"
     source.write_bytes(b"fixture")
@@ -197,11 +197,25 @@ def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_p
             for entry in entries:
                 on_entry(entry)
             return []
+        if params["op"] == "digests":
+            assert with_nsrl and params["digest_classify"] and params["digest_feed"]
+            stages.append("hashes")
+
+            def read_digest(path, offset, n):
+                reads["hashes", path, offset] += 1
+                return data[path][offset:offset + n]
+
+            payload = validate({**params, "size": part.length})
+            channel = SimpleNamespace(read=lambda *_: wrap(None).get())
+            warnings = []
+            for artifact in digest_artifacts(SimpleNamespace(read=read_digest), payload, warnings, ch=channel):
+                on_artifact(artifact)
+            return warnings
         name, = params["detectors"]
         stages.append(name)
         assert not params.get("scan_header_routes")
         if name != "signatures":
-            assert completed_signature.is_set()
+            assert with_nsrl or completed_signature.is_set()
             assert params.get("scan_typed_routes")
         payload = validate({**params, "size": part.length, "progress": True, "scan_history": True})
         channel = SimpleNamespace(read=lambda *_: wrap(None).get())
@@ -242,23 +256,16 @@ def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_p
         with closing(HashDB(str(path))) as hdb:
             hdb.import_lines("nsrl", "good", [hashlib.sha256(data["/log"]).hexdigest()])
 
-        def digests(_fs, _max_size, sink, **_):
-            assert completed_signature.is_set()
-            for entry in entries:
-                raw = data[entry.path]
-                sink(Artifact("detect.hashlist", "file_digest", entry.path, None,
-                              {"size": len(raw), "md5": hashlib.md5(raw, usedforsecurity=False).hexdigest(),
-                               "sha1": hashlib.sha1(raw, usedforsecurity=False).hexdigest(),
-                               "sha256": hashlib.sha256(raw).hexdigest()}))
-            return []
-
-        monkeypatch.setattr(WorkerFs, "digests", digests)
+        monkeypatch.setattr(WorkerFs, "_parallel_plan", lambda _, _det=None: parallel_digests.Plan(3, 1 << 30))
     assert main([*args, *(["--hashdb", str(path)] if with_nsrl else [])]) == 0, capsys.readouterr().err
-    assert stages[0] == "signatures" and set(stages) == {"signatures", "evtx", "minidump"}
+    assert stages[0] == ("hashes" if with_nsrl else "signatures")
+    assert set(stages) == ({"hashes" if with_nsrl else "signatures", "evtx", "minidump"})
+    if with_nsrl:
+        assert all(reads["hashes", name, 0] == 1 for name in data)
     assert reads["walk"] == 1
     assert reads["evtx", "/log"] > 0 and reads["minidump", "/archive.jpg"] > 0
     assert reads["minidump", "/none.txt"] == reads["evtx", "/none.txt"] == 0
-    assert all(reads["signatures", name] == 1 for name in data)
+    assert all(reads["signatures", name] == (0 if with_nsrl else 1) for name in data)
     report = json.loads(capsys.readouterr().out)
     assert report["status"] == "complete" and report["artifacts"]["evtx"] > 0
 
@@ -268,13 +275,16 @@ def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_p
 
     untouched, = history("/none.txt")
     assert untouched["file_type"] == "unknown"
-    assert {(route["detector"], route["state"]) for route in untouched["routes"]} == {("signatures", "checked")}
+    assert {(route["detector"], route["state"]) for route in untouched["routes"]} == (
+        {("signatures", "checked"), ("hashes", "checked")} if with_nsrl else {("signatures", "checked")})
     archive, = history("/renamed.bin")
     assert archive["file_type"] == "7z"
-    assert {(route["detector"], route["state"]) for route in archive["routes"]} == {("signatures", "checked")}
+    assert {(route["detector"], route["state"]) for route in archive["routes"]} == (
+        {("signatures", "checked"), ("hashes", "checked")} if with_nsrl else {("signatures", "checked")})
     named, = history("/archive.jpg")
     assert named["file_type"] == "minidump"
-    assert {route["detector"] for route in named["routes"]} == {"signatures", "minidump"}
+    assert {route["detector"] for route in named["routes"]} == (
+        {"hashes", "signatures", "minidump"} if with_nsrl else {"signatures", "minidump"})
     renamed, = history("/log")
     assert renamed["file_type"] == "evtx"
     assert ("evtx", "checked") in {(route["detector"], route["state"]) for route in renamed["routes"]}

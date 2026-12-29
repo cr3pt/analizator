@@ -144,6 +144,7 @@ def run_ordered(
     step: str = "hashes",
     preview: Callable[[Artifact], Artifact | None] | None = None,
     hash_checkpoint: bool = False,
+    classify: bool = False,
     hash_cursor: list[Any] | None = None,
     engine: Callable[[Callable[[], bytes], Callable[[Artifact], None], Callable[[dict[str, Any]], None]], list[str]] | None = None,
     engine_cursor: list[Any] | None = None,
@@ -156,6 +157,8 @@ def run_ordered(
         raise ValueError("a parallel digest plan requires at least two workers")
     from analizator.worker.tasks import scan_index
 
+    if classify and (max_size is None or digest is None):
+        raise ValueError("classification needs a digest worker")
     if hash_checkpoint and (max_size is None or progress is None):
         raise ValueError("hash checkpoints require digest progress")
     if (engine is None) == (digest is None) or (engine is not None and (max_size is not None or progress is None)):
@@ -219,9 +222,9 @@ def run_ordered(
             nonlocal size, wire, batch_mark
             if control.cancelled():
                 raise RuntimeError("digest walk cancelled")
-            if e.kind != "file" or (max_size is not None and (not e.allocated or not e.size)):
+            if e.kind != "file" or e.path == "/" or (not classify and max_size is not None and (not e.allocated or not e.size)):
                 return
-            if max_size is not None and e.size > max_size:
+            if not classify and max_size is not None and e.size > max_size:
                 if len(skipped) < MAX_WARNINGS:
                     skipped.append(f"{e.path}: skipped, size {e.size} exceeds {max_size}")
                 elif len(skipped) == MAX_WARNINGS:
@@ -231,6 +234,8 @@ def run_ordered(
                 return
             estimated = 12 * len(e.path) + 512
             read_cost = e.size if header_bytes is None else min(e.size, header_bytes)
+            if classify and (not e.allocated or (max_size is not None and e.size > max_size)):
+                read_cost = min(read_cost, 512)
             if batch and (size + read_cost > BATCH_DATA or wire + estimated > MAX_BATCH_BYTES):
                 send()
             batch.append(e)
@@ -253,6 +258,7 @@ def run_ordered(
         got: list[Artifact] = []
         index = 0
         missing = 0
+        batch_failed = False
         mark: list[Any] | None = None
         completed: dict[str, Any] | None = None
         result_bytes = 0
@@ -277,7 +283,7 @@ def run_ordered(
                 missing += len(entries) - len(got)
             if engine is not None and completed is None:
                 raise ValueError("worker requested more input before acknowledging its batch")
-            safe = max_size is None or len(entries) == len(got)
+            safe = not batch_failed and (max_size is None or len(entries) == len(got))
             result = seq, len(entries), got.copy(), mark if safe else None, completed
             if stream is None:
                 results.put(result)
@@ -286,8 +292,9 @@ def run_ordered(
             got.clear()
 
         def request() -> bytes:
-            nonlocal seq, entries, index, result_bytes, paths, mark, completed, stream
+            nonlocal seq, entries, index, result_bytes, paths, mark, completed, stream, batch_failed
             finish()
+            batch_failed = False
             seq, entries, index, result_bytes = -1, [], 0, 0
             paths = set()
             completed = None
@@ -295,7 +302,7 @@ def run_ordered(
                 try:
                     seq, entries, mark, stream = ready.get(timeout=0.05)
                     paths = {e.path for e in entries}
-                    return pack(entries, max_size)
+                    return pack(entries, None if classify else max_size)
                 except Empty:
                     if producer.done() and ready.empty():
                         producer.result()
@@ -303,7 +310,7 @@ def run_ordered(
             return b""
 
         def accept(a: Artifact) -> None:
-            nonlocal index, result_bytes
+            nonlocal index, result_bytes, batch_failed
             if seq < 0 or completed is not None or a.module not in permitted_modules or a.source_path not in paths:
                 raise ValueError("result outside its assigned scan batch")
             if max_size is None:
@@ -317,6 +324,16 @@ def run_ordered(
                 result_bytes += len(json.dumps(a.data, ensure_ascii=True)) + len(a.source_path) * 4 + 1024
                 if result_bytes > MAX_BATCH_RESULTS:
                     raise ScanResourceFailure("parallel detector produced too many results in a single batch")
+                got.append(a)
+                return
+            if classify:
+                from analizator.scan_classification import unpack
+
+                packet = unpack(a, max_size)
+                if index >= len(entries) or packet.entry != entries[index]:
+                    raise ValueError("classification outside its assigned batch or out of order")
+                batch_failed |= packet.hash_reason == "read" or (packet.entry.allocated and packet.prefix is None)
+                index += 1
                 got.append(a)
                 return
             d = digests_from(a)
@@ -443,7 +460,14 @@ def run_ordered(
                 while next_seq in ordered:
                     count, got, mark, meta = ordered.pop(next_seq)
                     for a in got:
-                        if max_size is not None:
+                        if classify:
+                            d = a.data.get("digest")
+                            prefix = a.data.get("prefix")
+                            if isinstance(d, dict):
+                                size += int(d["size"])
+                            elif isinstance(prefix, str):
+                                size += len(prefix) // 2
+                        elif max_size is not None:
                             size += int(a.data["size"])
                         sink(a)
                     seen += count

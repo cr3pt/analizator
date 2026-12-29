@@ -46,6 +46,11 @@ _SCHEMA = (
         file_type TEXT, UNIQUE(run_id, identity)
     )""",
     "CREATE INDEX IF NOT EXISTS file_history_by_path ON file_history_files(path, file_id DESC)",
+    """CREATE TABLE IF NOT EXISTS file_history_hashes (
+        run_id TEXT NOT NULL, identity BLOB NOT NULL, sha256 TEXT NOT NULL,
+        PRIMARY KEY(run_id, identity),
+        FOREIGN KEY(run_id, identity) REFERENCES file_history_files(run_id, identity)
+    ) WITHOUT ROWID""",
     """CREATE TABLE IF NOT EXISTS file_history_routes (
         run_id TEXT NOT NULL, identity BLOB NOT NULL, detector TEXT NOT NULL,
         state TEXT NOT NULL, reason TEXT, assigned_ns INTEGER, last_ns INTEGER NOT NULL,
@@ -72,6 +77,7 @@ class Record:
     detector: str | None = None
     state: State | None = None
     reason: str | None = None
+    sha256: str | None = None
 
 
 def _token(value: object) -> bool:
@@ -166,14 +172,18 @@ def write(db: sqlite3.Connection, run_id: str, records: Iterable[Record]) -> Non
     selected = frozenset(json.loads(lookup[1]))
     files: list[tuple[Any, ...]] = []
     routes: list[tuple[Any, ...]] = []
+    digests: list[tuple[str, bytes, str]] = []
     now = time.time_ns()
 
     def flush() -> None:
         db.executemany(_UPSERT_FILE, files)
         if routes:
             db.executemany(_UPSERT_ROUTE, routes)
+        if digests:
+            db.executemany("INSERT OR IGNORE INTO file_history_hashes VALUES (?,?,?)", digests)
         files.clear()
         routes.clear()
+        digests.clear()
 
     for record in records:
         # 7z is a canonical file signature, not a detector or reason token.
@@ -184,6 +194,11 @@ def write(db: sqlite3.Connection, run_id: str, records: Iterable[Record]) -> Non
         entry = record.entry
         key, path, inode = _identity(entry)
         files.append((run_id, key, path, inode, entry.size, entry.allocated, entry.mtime_ns, record.file_type))
+        if record.sha256 is not None:
+            _scope(record.sha256)
+            if record.detector != "hashes" or record.state != "checked" or not entry.allocated or not entry.size:
+                raise ValueError("invalid file history digest coverage")
+            digests.append((run_id, key, record.sha256))
         if record.detector is not None:
             if (not _token(record.detector) or record.detector not in selected or record.state not in _STATES
                     or (record.reason is not None and not _token(record.reason))):
@@ -208,6 +223,7 @@ def file_history(db: sqlite3.Connection, *, source_id: str, path: str,
         raise ValueError("invalid file history page")
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='file_history_runs'").fetchone() is None:
         return []  # Case predates the feature; absence is not evidence that the file was omitted.
+    has_digests = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='file_history_hashes'").fetchone()
     page = db.execute("""SELECT f.file_id,f.run_id,f.identity,f.inode,f.size,f.allocated,f.mtime_ns,
           f.file_type,r.job_key,r.detectors,r.origin,r.started_ns,r.status,r.finished_ns
         FROM file_history_files f JOIN file_history_runs r USING(run_id)
@@ -220,12 +236,32 @@ def file_history(db: sqlite3.Connection, *, source_id: str, path: str,
                   for detector, state, reason, assigned, last in db.execute(
                       """SELECT detector,state,reason,assigned_ns,last_ns FROM file_history_routes
                          WHERE run_id=? AND identity=? ORDER BY detector""", (run_id, key))]
-        result.append({"file_id": file_id, "run_id": run_id, "source_id": source_id, "path": path,
+        sha = db.execute("SELECT sha256 FROM file_history_hashes WHERE run_id=? AND identity=?",
+                         (run_id, key)).fetchone() if has_digests else None
+        result.append({"file_id": file_id, "run_id": run_id, "sha256": sha[0] if sha and type(sha[0]) is str and _HASH.fullmatch(sha[0]) else None, "source_id": source_id, "path": path,
                        "inode": int.from_bytes(inode, "big"), "size": size, "allocated": bool(allocated),
                        "mtime_ns": stamp, "file_type": kind, "job_key": job, "detectors": json.loads(detectors),
                        "origin": json.loads(origin), "started_ns": started, "status": status, "finished_ns": finished,
                        "routes": routes})
     return result
+
+
+def carry_classification(db: sqlite3.Connection, previous: str, current: str) -> None:
+    """Carry forward only the atomically published prefix of this same evidence/job."""
+    _run_id(previous)
+    _run_id(current)
+    if previous == current or db.execute("""SELECT 1 FROM file_history_runs a, file_history_runs b
+        WHERE a.run_id=? AND b.run_id=? AND a.source_id=b.source_id AND a.job_key=b.job_key AND b.status='running'""",
+        (previous, current)).fetchone() is None:
+        raise ValueError("classification checkpoint belongs to a different scan")
+    db.execute("""INSERT INTO file_history_files(run_id, identity, path, inode, size, allocated, mtime_ns, file_type)
+        SELECT ?, identity, path, inode, size, allocated, mtime_ns, file_type FROM file_history_files WHERE run_id=?""",
+        (current, previous))
+    db.execute("""INSERT INTO file_history_routes(run_id, identity, detector, state, reason, assigned_ns, last_ns)
+        SELECT ?, identity, detector, state, reason, assigned_ns, last_ns FROM file_history_routes WHERE run_id=?""",
+        (current, previous))
+    db.execute("""INSERT INTO file_history_hashes SELECT ?, identity, sha256 FROM file_history_hashes WHERE run_id=?""",
+               (current, previous))
 
 
 def freeze_classification(db: sqlite3.Connection, run_id: str) -> None:
@@ -244,7 +280,7 @@ def latest_classification(db: sqlite3.Connection, source_id: str) -> str | None:
 def routed_files(db: sqlite3.Connection, run_id: str, *, source_id: str, job_key: str | None = None,
                  limit: int = 32768, server_stages: tuple[str, ...] = ()) -> dict[str, tuple[FileEntry, ...]] | None:
     """Load queues from one completed header pass, under one audited scan checkpoint."""
-    from analizator.plugins.standard.browsers import classified_candidate
+    from analizator.plugins.standard.browsers import classified_candidate, standard_candidate
     from analizator.plugins.standard.mysql import is_mysql_file
     from analizator.server_coverage import TEXT_SERVER_STAGES
     from analizator.worker.tasks.scan_index import candidate
@@ -263,7 +299,7 @@ def routed_files(db: sqlite3.Connection, run_id: str, *, source_id: str, job_key
     rows = db.execute(
         """SELECT path,inode,size,allocated,mtime_ns,file_type FROM file_history_files
             WHERE run_id=?
-            AND (? OR file_type IN ('evtx','minidump','unallocated_evtx','sqlite','bplist')
+            AND (? OR file_type IN ('evtx','minidump','unallocated_evtx','sqlite','bplist','unavailable')
                 OR instr(lower(cast(path AS TEXT)), 'webcachev') > 0
                 OR instr(lower(cast(path AS TEXT)), 'history.plist') > 0
                 OR instr(lower(cast(path AS TEXT)), 'downloads.plist') > 0)
@@ -283,6 +319,13 @@ def routed_files(db: sqlite3.Connection, run_id: str, *, source_id: str, job_key
         if stage in ("evtx", "minidump"):
             if size >= (4096 if stage == "evtx" else 32) and not add(stage, entry):
                 return None
+        elif kind == "unavailable":
+            # A failed first read is not a negative classification. Keep these
+            # entries eligible for the parsers which could inspect them again.
+            for fallback in ("evtx", "minidump", "browsers"):
+                eligible = standard_candidate if fallback == "browsers" else candidate(fallback)
+                if eligible(entry) and not add(fallback, entry):
+                    return None
         elif classified_candidate(entry, kind or "") and not add("browsers", entry):
             return None
         for name, usable in server.items():
