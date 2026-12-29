@@ -898,7 +898,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     with contextlib.suppress(ImportError, OSError):
                         budget = min(64 << 20, max(0, available_memory()) // 64)
                 cache = ReadCache(budget)
-                fs.feed_cache = cache
+                fs.feed_cache = cache if fs._scan_blocks is None else None
 
                 def release_cache() -> None:
                     fs.feed_cache = None
