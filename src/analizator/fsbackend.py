@@ -283,6 +283,7 @@ class WorkerFs:
         self.digest_pool: tuple[Plan, Any] | None = None
         self.feed_cache: ReadCache | None = None
         self._catalog: Any = None
+        self._scan_blocks: Any = None
         self.file_history_sink: Callable[[list[Any]], None] | None = None
         self.digest_cache: DigestCache | None = None
         self.type_routes: dict[str, Iterable[FileEntry]] | None = None
@@ -429,7 +430,8 @@ class WorkerFs:
                     params["index_bytes"] = max(0, min(params["index_bytes"], budget - cache))
                 event("ewf_cache", op=params["op"], cache_bytes=cache, index_bytes=params.get("index_bytes"))
         else:
-            handler = image_handler(self._img, offset=self._part.offset, length=self._part.length)
+            handler = image_handler(self._img, offset=self._part.offset, length=self._part.length,
+                                    cache=self._scan_blocks)
             params = {**params, "size": handler.size}
         if wrap is not None:
             handler = wrap(handler)

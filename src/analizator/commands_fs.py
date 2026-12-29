@@ -397,7 +397,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     raise ValueError("hash database changed while opening; retry the scan")
             except sqlite3.Error:
                 raise ValueError("Invalid or unreadable hash database") from None
-        with opened(a) as (img, fs, part):
+        with opened(a) as (img, fs, part), contextlib.ExitStack() as image_stack:
             if isinstance(fs, WorkerFs):
                 fs.prepare_scan_catalog()
             from analizator.scan_priority import valid_header_routes
@@ -472,6 +472,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 if not rescan:
                     checklist.mark("finalize", "done")
                     return _print_disk_summary(a, pending["result"], pending["warnings"])
+            if isinstance(fs, WorkerFs):
+                from analizator.scan_ram import scan_ram
+
+                image_stack.enter_context(scan_ram(fs))
             job.identify_disk_findings(source_id)
             run_id = str(uuid4())
             from analizator import file_scan_history

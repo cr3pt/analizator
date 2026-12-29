@@ -60,7 +60,7 @@ class EvidenceReadHandler:
 
 
 def image_handler(source: ImageSource, *, offset: int = 0, length: int | None = None,
-                  max_read: int = MAX_READ) -> EvidenceReadHandler:
+                  max_read: int = MAX_READ, cache: Any = None) -> EvidenceReadHandler:
     """Window [offset, offset+length) of an image (e.g. one partition); worker offsets start at 0."""
     from analizator.imageio.raw import RawImage
 
@@ -69,7 +69,16 @@ def image_handler(source: ImageSource, *, offset: int = 0, length: int | None = 
         length = total - offset
     if offset < 0 or length < 0 or offset + length > total:
         raise ValueError("window outside the image")
-    return EvidenceReadHandler(length, lambda o, n: source.read_at(offset + o, n), max_read,
+    def read(o: int, n: int) -> bytes:
+        if cache is not None:
+            try:
+                return cache.read_at(offset + o, n)
+            except (OSError, RuntimeError, MemoryError):
+                # Retry only the authorized range. A bad adjacent sector must not hide good bytes.
+                pass
+        return source.read_at(offset + o, n)
+
+    return EvidenceReadHandler(length, read, max_read,
                                parallel_reads=type(source) is RawImage and source.parallel_reads)
 
 
