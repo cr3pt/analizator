@@ -78,7 +78,8 @@ def starter(c: Container) -> Callable[[list[str], dict[str, str], str, Any], San
         full["PYTHONPATH"] = os.pathsep.join(p for p in (env.get("PYTHONPATH"), full["PYTHONPATH"]) if p)
         full.update({k: v for k, v in env.items() if k not in ("PATH", "LANG", "TMPDIR", "PYTHONPATH")})
         exe = interpreter() if cmd[0] == sys.executable else cmd[0]
-        return spawn([exe, *cmd[1:]], full, cwd, c.sid, limits.memory_bytes, limits.cpu_seconds)
+        return spawn([exe, *cmd[1:]], full, cwd, c.sid,
+                     limits.memory_bytes if limits.enforce_memory else None, limits.cpu_seconds)
 
     return run
 

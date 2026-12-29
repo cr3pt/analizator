@@ -8,8 +8,7 @@ from typing import Any
 from analizator.artifacts.regf import timestamp
 
 CLSID = bytes.fromhex("0114020000000000c000000000000046")
-MAX_LINKS = 4096
-MAX_LINK = 1 << 20
+MAX_LINK = 1 << 20  # VM inspection policy only
 
 
 class Cursor:
@@ -35,7 +34,7 @@ def _path(block: bytes, offset: int, wide: bool, header: int) -> str:
     step = 2 if wide else 1
     for end in range(offset, min(len(block), offset + 32768 * step), step):
         if block[end:end + step] == bytes(step):
-            return block[offset:end].decode("utf-16-le" if wide else "cp1252", "replace")[:4096]
+            return block[offset:end].decode("utf-16-le" if wide else "cp1252", "replace")
     raise ValueError("unterminated LinkInfo string")
 
 
@@ -63,9 +62,6 @@ def _info(block: bytes, result: dict[str, Any]) -> None:
 
 def shell_link(cur: Cursor) -> dict[str, Any]:
     """MS-SHLLINK sections 2.1–2.5. Times and size describe the target."""
-    start = cur.pos
-    limit = cur.end
-    cur.end = min(limit, start + MAX_LINK)
     if cur.number() != 76 or cur.take(16) != CLSID:
         raise ValueError("invalid Shell Link header")
     flags = cur.number()
@@ -88,18 +84,14 @@ def shell_link(cur: Cursor) -> dict[str, Any]:
         if flags & (1 << bit):
             raw = cur.take(cur.number(2) * (2 if wide else 1))
             text = raw.decode(result["string_encoding"], "replace").rstrip("\0")
-            result[field] = text[:4096]
-            if len(text) > 4096:
-                result["strings_truncated"] = True
-    for _ in range(128):
+            result[field] = text
+    while True:
         size = cur.number()
         if size == 0:
-            cur.end = limit
             return result
         if size < 8:
             raise ValueError("invalid ExtraData block")
         cur.take(size - 4)
-    raise ValueError("Shell Link block limit")
 
 
 def custom(data: bytes) -> Iterator[dict[str, Any]]:
@@ -108,22 +100,16 @@ def custom(data: bytes) -> Iterator[dict[str, Any]]:
         raise ValueError("unsupported custom destinations version")
     categories = cur.number()
     cur.take(4)
-    if categories > 256:
-        raise ValueError("Jump List category limit")
-    remaining = MAX_LINKS
     for category in range(categories):
         kind = cur.number()
         label = ""
         if kind == 0:
-            label = cur.take(cur.number(2) * 2).decode("utf-16-le", "replace")[:512]
+            label = cur.take(cur.number(2) * 2).decode("utf-16-le", "replace")
         elif kind == 1:
             cur.take(4)
         elif kind != 2:
             raise ValueError("unknown Jump List category")
         count = 0 if kind == 1 else cur.number()
-        if count > remaining:
-            raise ValueError("Jump List link limit")
-        remaining -= count
         for _ in range(count):
             if cur.take(16) != CLSID:
                 raise ValueError("unsupported Jump List object")
@@ -139,16 +125,12 @@ def automatic(data: bytes) -> Iterator[dict[str, Any]]:
     with olefile.OleFileIO(io.BytesIO(data), raise_defects=olefile.DEFECT_INCORRECT) as ole:
         if not ole.exists("DestList"):
             raise ValueError("missing DestList")
-        remaining = 16 << 20
-        count = 0
         for path in ole.listdir():
             if len(path) != 1 or not re.fullmatch("[0-9a-fA-F]{1,16}", path[0]):
                 continue
-            count += 1
             size = ole.get_size(path)
-            if count > MAX_LINKS or not 0 < size <= min(MAX_LINK, remaining):
-                raise ValueError("Jump List stream limit")
-            remaining -= size
+            if not 0 < size <= len(data):
+                raise ValueError("invalid Jump List stream extent")
             with ole.openstream(path) as stream:
                 raw = stream.read(size)
             if len(raw) != size:

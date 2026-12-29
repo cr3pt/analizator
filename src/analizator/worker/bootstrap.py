@@ -103,6 +103,11 @@ def main(argv: list[str]) -> int:
     except Exception as exc:  # noqa: BLE001 - any sandbox failure is a hard error
         print(f"sandbox error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return SANDBOX_EXIT
+    if limits.stream_results:
+        from analizator.worker.client import Channel
+
+        # One supervisor-selected task per process. Never negotiated by the peer.
+        Channel.stream_results = True
     module = importlib.import_module(argv[2])
     code = int(module.main(inp, out) if params is None else module.main(inp, out, params))
     out.flush()

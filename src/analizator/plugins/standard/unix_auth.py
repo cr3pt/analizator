@@ -65,8 +65,8 @@ def events(lines: Iterable[str], path: str, year: int, mtime_month: int) -> Iter
         y = year - 1 if "mon" in m.groupdict() and m["mon"] and _MONTHS.get(m["mon"], 0) > mtime_month else year
         stamp, clock = log_clock(m, y)
         yield Artifact(MAC_MODULE if _MAC_LOG.search(path) else MODULE, "auth_event", path, stamp, {
-            "severity": sev, "event": kind, "host": m["host"][:255], "program": prog,
-            "pid": int(m["pid"]) if m["pid"] else None, **fields, **clock, "line": line[:2000]}, attack)
+            "severity": sev, "event": kind, "host": m["host"], "program": prog,
+            "pid": int(m["pid"]) if m["pid"] else None, **fields, **clock, "line": line}, attack)
 
 
 def classify(prog: str, msg: str) -> tuple[str, dict[str, str], tuple[str, ...], str] | None:
@@ -74,7 +74,7 @@ def classify(prog: str, msg: str) -> tuple[str, dict[str, str], tuple[str, ...],
     for want, rx, kind, attack in _RULES:
         if prog != want or (hit := rx.match(msg)) is None:
             continue
-        fields = {k.rstrip("2"): v[:1000] for k, v in hit.groupdict().items() if v is not None}
+        fields = {k.rstrip("2"): v for k, v in hit.groupdict().items() if v is not None}
         sev = "medium" if kind == "ssh_login" and fields.get("user") == "root" or kind == "user_created" else "info"
         return kind, fields, attack, sev
     return None

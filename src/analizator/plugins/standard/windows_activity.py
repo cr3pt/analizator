@@ -7,8 +7,8 @@ from datetime import datetime
 from typing import Any
 
 from analizator.artifacts.regf import Hive, display, num, timestamp
-from analizator.artifacts.windows_links import MAX_LINK, Cursor, automatic, custom, shell_link
-from analizator.artifacts.windows_prefetch import MAX_PF, prefetch
+from analizator.artifacts.windows_links import Cursor, automatic, custom, shell_link
+from analizator.artifacts.windows_prefetch import prefetch
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.plugins.standard import windows_tasks, windows_url
@@ -85,11 +85,11 @@ def inventory(src: Source, system: bool) -> Iterator[Artifact]:
 
 def _blob(kind: Any, raw: Any) -> str:
     if not isinstance(raw, bytes):
-        return str(raw or "")[:2048]
+        return str(raw or "")
     if kind == 3 and len(raw) >= 8 and raw[0] == 1 and len(raw) >= 8 + 4 * raw[1]:
         fields = [str(int.from_bytes(raw[2:8], "big"))] + [str(num(raw, 8 + i * 4)) for i in range(raw[1])]
         return "S-1-" + "-".join(fields)
-    return raw[:4096].decode("utf-16-le", "replace").rstrip("\0")
+    return raw.decode("utf-16-le", "replace").rstrip("\0")
 
 
 def _table(pages: Pages, table: Table) -> Iterator[dict[str, Any]]:
@@ -151,8 +151,18 @@ def srum_tables(src: Source, pages: Pages, tables: list[Table]) -> Iterator[Arti
                 "records": count, "table": table.name, "dirty": pages.h.state != 3})
 
 
-_SIZES = {"lnk": MAX_LINK, "url": windows_url.MAX_URL_FILE, "pf": MAX_PF, "automaticdestinations-ms": 8 << 20,
-          "customdestinations-ms": 8 << 20}
+_RECENT = {"lnk", "url", "pf", "automaticdestinations-ms", "customdestinations-ms"}
+
+
+def _read_file(src: Source) -> bytes:
+    data = bytearray()
+    while len(data) < src.size:
+        count = min(1 << 20, src.size - len(data))
+        part = src.read(len(data), count)
+        if len(part) != count:
+            raise ValueError(f"short read at {len(data)}: {len(part)} of {count} bytes")
+        data.extend(part)
+    return bytes(data)
 
 
 def _recent(src: Source, ext: str, data: bytes) -> Iterator[Artifact]:
@@ -171,80 +181,34 @@ def _recent(src: Source, ext: str, data: bytes) -> Iterator[Artifact]:
     app = src.name.replace(chr(92), "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
     for entry in automatic(data) if auto else custom(data):
         yield Artifact(MODULE, "jump_list_link", src.name, None, {
-            "severity": "info", "app_id": app[:128], "format": "automatic" if auto else "custom", **entry})
+            "severity": "info", "app_id": app, "format": "automatic" if auto else "custom", **entry})
 
 
 def scan_activity(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
     sources = []
-    remaining = 256 << 20
-    files_left = 10000
-    links_left = 50000
-    tasks_left = 8192
-    tasks_remaining = 32 << 20
-    tasks_limit_reported = False
-    warnings = 0
     for e in entries:
         if e.kind != "file" or not e.allocated or e.size <= 0:
             continue
         path = e.path.replace("\\", "/").casefold()
         name = path.rsplit("/", 1)[-1]
-        if windows_tasks.is_task_path(path):
-            if tasks_left <= 0 or e.size > tasks_remaining:
-                if not tasks_limit_reported:
-                    errors.append("Windows activity: scheduled task volume limit")
-                    tasks_limit_reported = True
-                continue
-            tasks_left -= 1
-            try:
-                if e.size > windows_tasks.MAX_XML:
-                    raise ValueError("scheduled task XML byte limit")
-                tasks_remaining -= e.size
-                data = Source(fs, e.path, e.size).read(0, e.size)
-                if len(data) != e.size:
-                    raise ValueError("short scheduled task read")
-                yield windows_tasks.task_definition(e.path, data)
-            except (ValueError, OSError, LookupError) as exc:
-                warnings += 1
-                if warnings <= 50:
-                    errors.append(f"{e.path}: {exc}"[:480])
-            continue
+        task = windows_tasks.is_task_path(path)
         ext = name.rpartition(".")[2] if "." in name else ""
-        if ext in _SIZES:
-            if files_left <= 0 or links_left <= 0:
-                continue
-            files_left -= 1
+        if task or ext in _RECENT:
             try:
-                if e.size > _SIZES[ext] or e.size > remaining:
-                    raise ValueError("Windows activity file or volume byte limit")
-                remaining -= e.size
                 src = Source(fs, e.path, e.size)
-                data = src.read(0, src.size)
-                if len(data) != src.size:
-                    raise ValueError("short Windows activity read")
-                if ext == "pf" and data.startswith(b"MAM\x04"):
-                    output = int.from_bytes(data[4:8], "little")
-                    if output > min(MAX_PF, remaining):
-                        raise ValueError("Prefetch output byte limit")
-                    remaining -= output
-                for item in _recent(src, ext, data):
-                    yield item
-                    links_left -= 1
-                    if not links_left:
-                        break
+                data = _read_file(src)
+                if task:
+                    yield windows_tasks.task_definition(e.path, data)
+                else:
+                    yield from _recent(src, ext, data)
             except (ValueError, OSError, LookupError, OverflowError, TypeError, RecursionError, struct.error) as exc:
-                warnings += 1
-                if warnings <= 50:
-                    errors.append(f"{e.path}: {exc}"[:480])
-            if not files_left or not links_left:
-                errors.append("Windows activity: Prefetch/shortcut limit reached")
+                errors.append(f"{e.path}: {exc}")
             continue
         if e.size >= 4096 and name in ("amcache.hve", "srudb.dat", "system"):
             if name == "system" and not path.endswith("/config/system") and path != "/system":
                 continue
             sources.append((name, e.path, e.size))
     index: dict[str, list[tuple[str, int, str]]] = {}
-    if warnings > 50:
-        errors.append(f"Windows activity: {warnings - 50} additional warnings")
     for name, path, size in sorted(sources):
         src = Source(fs, path, size)
         try:
@@ -266,4 +230,4 @@ def scan_activity(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
                         art.data["amcache_ambiguous"] = True
                 yield art
         except (ValueError, OSError, LookupError, OverflowError) as exc:
-            errors.append(f"{path}: {exc}"[:480])
+            errors.append(f"{path}: {exc}")

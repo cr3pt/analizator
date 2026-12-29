@@ -4,7 +4,6 @@ from typing import Any
 from analizator.artifacts.regf import timestamp
 from analizator.artifacts.windows_links import Cursor
 
-MAX_PF = 4 << 20
 # SCCA version and file metrics offset -> first FILETIME, slot count, run counter.
 _LAYOUTS = {(17, 152): (120, 1, 144), (23, 240): (128, 1, 152),
             (26, 304): (128, 8, 208), (30, 304): (128, 8, 208),
@@ -30,7 +29,7 @@ def _table(lengths: bytes) -> dict[tuple[int, int], int]:
 
 
 def _unpack(cur: Cursor, size: int) -> bytes:
-    if not 84 <= size <= MAX_PF:
+    if size < 84:
         raise ValueError("invalid Prefetch output size")
     out = bytearray()
     while len(out) < size:
@@ -83,7 +82,7 @@ def prefetch(data: bytes) -> dict[str, Any]:
     if compressed:
         cur = Cursor(data, 4)
         data = _unpack(cur, cur.number())
-    if len(data) < 88 or len(data) > MAX_PF or data[4:8] != b"SCCA":
+    if len(data) < 88 or data[4:8] != b"SCCA":
         raise ValueError("invalid or unsupported Prefetch signature")
 
     def number(pos: int, n: int = 4) -> int:

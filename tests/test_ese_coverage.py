@@ -68,6 +68,7 @@ def test_search_matches_beyond_old_row_and_display_boundaries(monkeypatch):
     monkeypatch.setattr(ese_db, "rows", rows)
     errors = []
     hit, = browse(fs, "/test.edb", "marker", False, 1, errors)
-    assert hit.data["row"] == 200_001 and hit.data["truncated"]
+    assert hit.data["row"] == 200_001 and not hit.data["truncated"]
+    assert hit.data["fields"]["Url"].endswith("marker")
     assert hit.data["match_offsets_chars"] == {"Url": 8000}
     assert "unreadable segment" in errors[0]

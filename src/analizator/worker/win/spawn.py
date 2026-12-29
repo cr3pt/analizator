@@ -3,7 +3,7 @@
 
 Everything is applied at creation, before the first worker instruction runs:
 - SECURITY_CAPABILITIES with zero capabilities (AppContainer, Low integrity, no network);
-- JOB_LIST: the job (one active process, memory and CPU caps, UI restrictions, kill on close);
+- JOB_LIST: the job (one active process, optional memory and CPU caps, UI restrictions, kill on close);
 - CHILD_PROCESS_POLICY: CreateProcess fails inside the worker;
 - MITIGATION_POLICY: see MITIGATIONS;
 - HANDLE_LIST: only the three IPC pipe ends are inherited.
@@ -73,17 +73,20 @@ class SandboxedProcess:
         self._h = self._job = 0
 
 
-def make_job(memory_bytes: int, cpu_seconds: int, ui_limits: int = k.JOB_OBJECT_UILIMIT_ALL) -> int:
+def make_job(memory_bytes: int | None, cpu_seconds: int | None, ui_limits: int = k.JOB_OBJECT_UILIMIT_ALL) -> int:
     job = k.kernel32.CreateJobObjectW(None, None)
     k.check(job, "CreateJobObjectW")
     info = k.JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
     b = info.BasicLimitInformation
     b.LimitFlags = (k.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | k.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
-                    | k.JOB_OBJECT_LIMIT_PROCESS_MEMORY | k.JOB_OBJECT_LIMIT_JOB_MEMORY
-                    | k.JOB_OBJECT_LIMIT_PROCESS_TIME | k.JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION)
+                    | k.JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION)
     b.ActiveProcessLimit = 1
-    b.PerProcessUserTimeLimit = cpu_seconds * _100NS
-    info.ProcessMemoryLimit = info.JobMemoryLimit = memory_bytes
+    if cpu_seconds is not None:
+        b.LimitFlags |= k.JOB_OBJECT_LIMIT_PROCESS_TIME
+        b.PerProcessUserTimeLimit = cpu_seconds * _100NS
+    if memory_bytes is not None:
+        b.LimitFlags |= k.JOB_OBJECT_LIMIT_PROCESS_MEMORY | k.JOB_OBJECT_LIMIT_JOB_MEMORY
+        info.ProcessMemoryLimit = info.JobMemoryLimit = memory_bytes
     try:
         k.check(k.kernel32.SetInformationJobObject(job, k.JobObjectExtendedLimitInformation,
                                                    ctypes.byref(info), ctypes.sizeof(info)), "job limits")
@@ -136,8 +139,8 @@ def _pipes() -> tuple[list[int], list[int], list[int]]:
     return child, handles, parent
 
 
-def spawn(argv: Sequence[str], env: Mapping[str, str], cwd: str, sid: int, memory_bytes: int,
-          cpu_seconds: int, *, mitigations: int = MITIGATIONS, ui_limits: int = k.JOB_OBJECT_UILIMIT_ALL,
+def spawn(argv: Sequence[str], env: Mapping[str, str], cwd: str, sid: int, memory_bytes: int | None,
+          cpu_seconds: int | None, *, mitigations: int = MITIGATIONS, ui_limits: int = k.JOB_OBJECT_UILIMIT_ALL,
           no_window: bool = False, detached: bool = False) -> SandboxedProcess:
     """Keyword options exist for scripts/win_spawn_diag.py; production uses the defaults.
     CREATE_NO_WINDOW makes an AppContainer child fail with 0xC0000142 (Windows 11, 2026-12-13)."""

@@ -92,16 +92,18 @@ def test_invalid_oversized_and_unsafe_inputs_do_not_block_later_tasks():
     names = [f"{TASK_DIR}/{name}" for name in ("Malformed", "Large", "DTD", "Good", "Partial")]
     plain = TASK.replace("UTF-16", "UTF-8").encode()
     dtd = TASK.replace("<Task ", "<!DOCTYPE Task>\n<Task ").encode("utf-16")
-    sizes = [4, windows_tasks.MAX_XML + 1, len(dtd), len(plain), len(plain) + 1]
-    fs = Evidence(dict(zip((names[0], names[2], names[3], names[4]), (b"<Tas", dtd, plain, plain), strict=True)))
+    large = plain.replace(b"readme.txt", b"X" * (2 << 20) + b"tail")
+    sizes = [4, len(large), len(dtd), len(plain), len(plain) + 1]
+    fs = Evidence(dict(zip(names, (b"<Tas", large, dtd, plain, plain), strict=True)))
     entries = [FileEntry(path, i, "file", size) for i, (path, size) in enumerate(zip(names, sizes, strict=True))]
     errors = []
     hits = list(scan_activity(fs, entries, errors))
-    assert [a.source_path for a in hits] == [names[3]]
-    assert len(errors) == 4
-    assert names[1] not in [call[0] for call in fs.read_calls]
+    assert [a.source_path for a in hits] == [names[1], names[3]]
+    assert hits[0].data["actions"][0]["arguments"].endswith("tail")
+    assert len(errors) == 3
+    assert max(n for _, _, n in fs.read_calls) <= 1 << 20
     assert any("unsupported DTD" in error for error in errors)
-    assert any("short scheduled task read" in error for error in errors)
+    assert any("short read" in error for error in errors)
 
 
 def test_task_date_outside_sqlite_integer_does_not_break_case_write():

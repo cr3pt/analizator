@@ -6,7 +6,6 @@ from xml.etree import ElementTree as ET
 
 from analizator.contracts.types import Artifact
 
-MAX_XML = 256 << 10
 NS = "{http://schemas.microsoft.com/windows/2004/02/mit/task}"
 _TASK_PATH = re.compile(r"^/(?:windows\.old/)?windows/system32/tasks/[^:]+$", re.IGNORECASE)
 _USER_PATH = re.compile(
@@ -20,8 +19,8 @@ def is_task_path(path: str) -> bool:
     return _TASK_PATH.fullmatch(path.replace("\\", "/")) is not None
 
 
-def _text(node: ET.Element, *steps: str, limit: int = 1024) -> str:
-    return (node.findtext("/".join(NS + s for s in steps)) or "").strip()[:limit]
+def _text(node: ET.Element, *steps: str) -> str:
+    return (node.findtext("/".join(NS + s for s in steps)) or "").strip()
 
 
 def _boolean(text: str) -> bool | None:
@@ -48,8 +47,6 @@ def _date(value: str) -> int | None:
 
 
 def _root(data: bytes) -> ET.Element:
-    if len(data) > MAX_XML:
-        raise ValueError("scheduled task XML byte limit")
     try:
         if data.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
             raise ValueError("unsupported UTF-32 scheduled task XML")
@@ -86,15 +83,13 @@ def task_definition(path: str, data: bytes) -> Artifact:
     root = _root(data)
     task_actions = root.find(NS + "Actions")
     assert task_actions is not None  # _root validated the required section.
-    date = _text(root, "RegistrationInfo", "Date", limit=64)
+    date = _text(root, "RegistrationInfo", "Date")
     stamp = _date(date)
     actions: list[dict[str, str]] = []
     indicators = set()
     for element in task_actions:
         if not element.tag.startswith(NS):
             continue
-        if len(actions) == 32:
-            raise ValueError("scheduled task action limit")
         kind = element.tag.removeprefix(NS)
         if kind not in {"Exec", "ComHandler", "ShowMessage", "SendEmail"}:
             continue
@@ -102,13 +97,13 @@ def task_definition(path: str, data: bytes) -> Artifact:
         if kind == "Exec":
             action.update(
                 command=_text(element, "Command"),
-                arguments=_text(element, "Arguments", limit=2048),
+                arguments=_text(element, "Arguments"),
                 working_directory=_text(element, "WorkingDirectory"),
             )
             if location := _path_indicator(action["command"]):
                 indicators.add(location)
         elif kind == "ComHandler":
-            action["class_id"] = _text(element, "ClassId", limit=64)
+            action["class_id"] = _text(element, "ClassId")
         actions.append(action)
     trigger_section = root.find(NS + "Triggers")
     triggers = []
@@ -116,20 +111,18 @@ def task_definition(path: str, data: bytes) -> Artifact:
         for element in trigger_section:
             if not element.tag.startswith(NS):
                 continue
-            if len(triggers) == 48:
-                raise ValueError("scheduled task trigger limit")
-            enabled = _text(element, "Enabled", limit=8)
+            enabled = _text(element, "Enabled")
             triggers.append({
-                "type": element.tag.removeprefix(NS)[:64],
+                "type": element.tag.removeprefix(NS),
                 "enabled": _boolean(enabled) if enabled else True,
-                "start_boundary": _text(element, "StartBoundary", limit=64),
+                "start_boundary": _text(element, "StartBoundary"),
             })
-    context = task_actions.attrib.get("Context", "")[:128]
+    context = task_actions.attrib.get("Context", "")
     principals = root.findall(f"{NS}Principals/{NS}Principal")
     principal = next((p for p in principals if p.attrib.get("id") == context), None) if context else None
     if principal is None and not context and len(principals) == 1:
         principal = principals[0]
-    enabled = _text(root, "Settings", "Enabled", limit=8)
+    enabled = _text(root, "Settings", "Enabled")
     task_enabled = _boolean(enabled) if enabled else True
     archived = path.replace("\\", "/").casefold().startswith("/windows.old/")
     details = {
@@ -141,13 +134,13 @@ def task_definition(path: str, data: bytes) -> Artifact:
         "time_basis": "task_xml_registration_date" if stamp is not None else "unknown",
         "actions_context": context,
         "principal": ({
-            "user_id": _text(principal, "UserId", limit=256),
-            "group_id": _text(principal, "GroupId", limit=256),
-            "run_level": _text(principal, "RunLevel", limit=64),
-            "logon_type": _text(principal, "LogonType", limit=64),
+            "user_id": _text(principal, "UserId"),
+            "group_id": _text(principal, "GroupId"),
+            "run_level": _text(principal, "RunLevel"),
+            "logon_type": _text(principal, "LogonType"),
         } if principal is not None else None),
         "enabled": task_enabled,
-        "hidden": _boolean(_text(root, "Settings", "Hidden", limit=8)),
+        "hidden": _boolean(_text(root, "Settings", "Hidden")),
         "triggers": triggers,
         "actions": actions,
         "indicators": sorted(indicators),

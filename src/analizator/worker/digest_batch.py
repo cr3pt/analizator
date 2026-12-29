@@ -37,7 +37,7 @@ def unpack(data: bytes, max_size: int | None, *, catalog: bool = False) -> list[
         if not isinstance(value, dict):
             raise ValueError("invalid digest batch entry")
         try:
-            msg = decode(value, ENTRY_ONLY)
+            msg = decode(value, ENTRY_ONLY, results=True)
         except (ProtocolError, TypeError) as exc:
             raise ValueError("invalid digest batch entry") from exc
         if not isinstance(msg, EntryMsg):

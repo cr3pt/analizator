@@ -1,7 +1,8 @@
 """Length-prefixed JSON frames for the parent <-> parser-worker pipe (SPEC 4.5, INTERFACES IPC).
 
 Wire format: 4-byte big-endian payload length N, then N bytes of UTF-8 JSON (one object).
-The peer is untrusted: every limit is checked BEFORE allocating or parsing.
+For opt-in worker results the high bit means another segment follows. Each segment
+has its own checked length. No allocation based on a claimed total size.
 """
 import json
 import struct
@@ -9,6 +10,8 @@ from typing import Any, BinaryIO
 
 MAX_FRAME = 4 * 1024 * 1024
 _HEADER = struct.Struct(">I")
+_MORE = 1 << 31
+_RESULTS = ("artifact", "entry", "error")
 
 
 class FrameError(ValueError):
@@ -39,16 +42,30 @@ def _read_exact(stream: BinaryIO, n: int) -> bytes:
     return b"".join(chunks)
 
 
-def read_frame(stream: BinaryIO, max_frame: int = MAX_FRAME) -> dict[str, Any] | None:
+def read_frame(stream: BinaryIO, max_frame: int = MAX_FRAME, *, results: bool = False) -> dict[str, Any] | None:
     """Next JSON object, or None on a clean end of stream (EOF exactly at a frame boundary)."""
     first = stream.read(_HEADER.size)
     if not first:
         return None
     header = first if len(first) == _HEADER.size else first + _read_exact(stream, _HEADER.size - len(first))
     (length,) = _HEADER.unpack(header)
-    if length == 0 or length > max_frame:
-        raise FrameError(f"frame length {length} outside 1..{max_frame}")
-    payload = _read_exact(stream, length)
+    segmented = bool(length & _MORE)
+    if segmented:
+        if not results:
+            raise FrameError("frame length outside single-frame protocol")
+        payload = bytearray()
+        while length & _MORE:
+            if length != _MORE | max_frame:
+                raise FrameError("invalid continuation length")
+            payload.extend(_read_exact(stream, max_frame))
+            length, = _HEADER.unpack(_read_exact(stream, _HEADER.size))
+        if not 0 < length <= max_frame:
+            raise FrameError("invalid final segment length")
+        payload.extend(_read_exact(stream, length))
+    else:
+        if length == 0 or length > max_frame:
+            raise FrameError(f"frame length {length} outside 1..{max_frame}")
+        payload = _read_exact(stream, length)
     try:
         obj = json.loads(payload.decode("utf-8"), parse_constant=_reject_constant,
                          object_pairs_hook=_no_duplicates)
@@ -58,12 +75,22 @@ def read_frame(stream: BinaryIO, max_frame: int = MAX_FRAME) -> dict[str, Any] |
         raise FrameError(f"invalid JSON payload: {type(exc).__name__}") from exc
     if not isinstance(obj, dict):
         raise FrameError("frame payload must be a JSON object")
+    if segmented and obj.get("type") not in _RESULTS:
+        raise FrameError("only worker results can be segmented")
     return obj
 
 
-def write_frame(stream: BinaryIO, obj: dict[str, Any], max_frame: int = MAX_FRAME) -> None:
+def write_frame(stream: BinaryIO, obj: dict[str, Any], max_frame: int = MAX_FRAME, *, results: bool = False) -> None:
     payload = json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
-    if len(payload) > max_frame:
+    if len(payload) <= max_frame:
+        stream.write(_HEADER.pack(len(payload)) + payload)
+    elif results and obj.get("type") in _RESULTS and 0 < max_frame < _MORE:
+        view = memoryview(payload)
+        for start in range(0, len(payload), max_frame):
+            part = view[start:start + max_frame]
+            more = _MORE if start + len(part) < len(payload) else 0
+            stream.write(_HEADER.pack(more | len(part)))
+            stream.write(part)
+    else:
         raise FrameError(f"frame of {len(payload)} bytes exceeds limit {max_frame}")
-    stream.write(_HEADER.pack(len(payload)) + payload)
     stream.flush()
