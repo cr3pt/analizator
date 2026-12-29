@@ -64,3 +64,99 @@ def test_right_click_copies_exact_allocated_stream_only(qtbot, monkeypatch):
     assert errors == [tr("Could not calculate SHA-256 for the selected file.")]
     assert QApplication.clipboard().text() == expected
     assert reads == [("/sample.pdf:other", 0, 7)]
+
+
+def _record_hash(folder, target, members, part, entry, digest, run_id):
+    import json
+    from contextlib import closing
+
+    from analizator.casedb import CaseDB
+    from analizator.file_scan_history import Record, begin, write
+    from analizator.scan_resume import fingerprint
+
+    # Independent reference: reproduce the exact full-scan source scope.
+    source = [target.image, [fingerprint(m) for m in members], part.index, part.offset, part.length,
+              target.volume, target.snapshot, target.shadow]
+    source_id = hashlib.sha256(json.dumps(source).encode()).hexdigest()
+    with closing(CaseDB(str(folder / "case.db"))) as db, db._db:
+        begin(db._db, run_id=run_id, source_id=source_id, job_key="scan:test", detectors=("hashes",), origin={})
+        write(db._db, run_id, [Record(entry, detector="hashes", state="checked", sha256=digest)])
+
+
+def test_copy_sha_reuses_durable_hash_without_worker_read_and_falls_back(qtbot, monkeypatch, tmp_path):
+    from analizator.contracts.types import Partition
+    from analizator.fsbackend import WorkerFs
+    from analizator.gui.jobs import Target
+    from analizator.imageio.raw import RawImage
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    assert win.new_case(str(tmp_path / "test.noindex"))
+    path = tmp_path / "disk.raw"
+    path.write_bytes(bytes(1024))
+    target = Target(str(path), 2)
+    part = Partition(2, 128, 512, "raw", "")
+    entry = FileEntry("/data.txt", 7, "file", 13, mtime_ns=9876543)
+    digest = "a" * 64
+    calls = []
+    errors = []
+    monkeypatch.setattr(win, "_error", errors.append)
+    monkeypatch.setattr(win, "target", lambda: target)
+
+    with RawImage(target.image) as image:
+        backend = WorkerFs(image, part)
+        win.session = win.files.session = SimpleNamespace(fs=backend, close=lambda: None)
+        monkeypatch.setattr(backend, "file_sha256",
+                            lambda path, identity: calls.append((path, identity)) or "c" * 64)
+        _record_hash(win.case.dir, target, [target.image], part, entry, digest, "first")
+        win.copy_file_sha256(entry.path, (entry.inode, entry.size))
+        assert not calls and not errors
+        assert QApplication.clipboard().text() == digest
+
+        _record_hash(win.case.dir, target, [target.image], part, entry, "b" * 64, "conflict")
+        win.copy_file_sha256(entry.path, (entry.inode, entry.size))
+        assert calls == [(entry.path, (entry.inode, entry.size))]
+        assert QApplication.clipboard().text() == "c" * 64
+
+
+def test_segment_validation_rejects_replaced_member_even_with_saved_hash_for_replacement(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from analizator.casedb import CaseDB
+    from analizator.contracts.types import Partition
+    from analizator.fsbackend import WorkerFs
+    from analizator.gui.file_hash_cache import find
+    from analizator.gui.jobs import Target
+    from analizator.imageio import ewf
+    from analizator.isolated import IsolatedImage
+
+    case = tmp_path / "case"
+    case.mkdir()
+    CaseDB(str(case / "case.db")).close()
+    paths = [tmp_path / name for name in ("disk.E01", "disk.E02")]
+    for path in paths:
+        path.write_bytes(bytes(1024))
+    members = [str(path) for path in paths]
+    monkeypatch.setattr(ewf, "load_pyewf", lambda: SimpleNamespace(glob=lambda _path: members))
+    target = Target(members[0], 2, shadow=1)
+    part = Partition(2, 128, 512, "ewf", "")
+    entry = FileEntry("/data.txt", 7, "file", 13, mtime_ns=9876543)
+    identity = (entry.inode, entry.size)
+    with IsolatedImage(target.image, "e01") as image:
+        backend = WorkerFs(image, part, shadow=1)
+        _record_hash(case, target, members, part, entry, "a" * 64, "first")
+        assert find(case, backend, target, entry.path, identity) == "a" * 64
+        assert find(case, backend, replace(target, shadow=2), entry.path, identity) is None
+        assert find(case, backend, replace(target, volume=1), entry.path, identity) is None
+        assert find(case, backend, replace(target, partition=1), entry.path, identity) is None
+        assert find(case, backend, target, entry.path, (8, 13)) is None
+        # The old GUI still holds the original E02 descriptor.
+        try:
+            paths[1].rename(paths[1].with_suffix(".old"))
+        except OSError:
+            pytest.skip("platform does not allow rename of an open file")
+        paths[1].write_bytes(bytes(1024))
+        _record_hash(case, target, members, part, entry, "b" * 64, "replacement")
+        assert find(case, backend, target, entry.path, identity) is None
+    with IsolatedImage(target.image, "e01") as image:
+        assert find(case, WorkerFs(image, part, shadow=1), target, entry.path, identity) == "b" * 64

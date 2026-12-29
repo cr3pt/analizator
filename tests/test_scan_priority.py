@@ -82,7 +82,7 @@ def test_hash_scan_finishes_unknown_files_before_revisiting_only_known(tmp_path,
 
         return scan
 
-    def fake_clam(_fs, selected, _config, _errors, _tmp):
+    def fake_clam(_fs, selected, _config, _errors, _tmp, **_):
         for e in selected:
             events.append(("clam", e.path))
             yield Artifact("detect.clamav", "test_match", e.path)

@@ -40,6 +40,7 @@ _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
          "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed", "scan_catalog", "scan_header_routes", "scan_history", "scan_typed_routes",
+         "scan_cached_sha256",
          "scan_no_precount", "hash_cursor", "hash_checkpoint", "digest_classify", "file_resume", "archive_pdf", "file_identity", "scan_layout", "deep_covered"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
@@ -111,6 +112,14 @@ def validate(params: Any) -> dict[str, Any]:
                 or type(p["detectors"]) is not list or len(p["detectors"]) != 1
                 or p["detectors"][0] not in typed or not (p.get("scan_feed") or p.get("scan_catalog"))):
             raise TaskParamsError("typed routes require a single preselected parser input")
+    if "scan_cached_sha256" in p:
+        from analizator.file_scan_history import DIGEST_CACHE_DETECTORS
+
+        if (p["scan_cached_sha256"] is not True or p["op"] != "scan"
+                or type(p["detectors"]) is not list
+                or not any(name in DIGEST_CACHE_DETECTORS for name in p["detectors"] if type(name) is str)
+                or p.get("priority_phase") not in ("unrecognized", "recognized")):
+            raise TaskParamsError("cached SHA-256 requires an eligible priority pass")
     if "scan_history" in p and (p["scan_history"] is not True or p["op"] not in ("scan", "digests")):
         raise TaskParamsError("file history is available only in scan or digest tasks")
     if "deep_covered" in p:
@@ -643,6 +652,17 @@ def run(ch: Channel, p: dict[str, Any], fs_factory: Any = None) -> None:
         tracker = _tracker(ch) if p["progress"] else None
         activity = _activity(ch)
         options: dict[str, Any] = {"activity": activity} if activity is not None else {}
+        if p.get("scan_cached_sha256"):
+            from analizator.file_scan_history import content_identity
+
+            def cached_sha256(entry: FileEntry) -> str | None:
+                try:
+                    identity = content_identity(entry)
+                except ValueError:
+                    return None  # The entry cannot have a persisted classification identity.
+                return ch.cached_sha256(identity)
+
+            options["cached_sha256"] = cached_sha256
         trace = None
         if p.get("scan_history"):
             from analizator.scan_history_trace import KIND, Trace

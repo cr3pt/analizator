@@ -126,6 +126,12 @@ class FileSetHandler:
         self.requests = 0
         self.bytes_served = 0
 
+    def fixed_members(self) -> tuple[tuple[str, Any], ...] | None:
+        """Container member paths and their opened descriptors, if each member is fixed."""
+        if self._dir is not None:
+            return None
+        return tuple(zip(self.members, self._segments or [self._file], strict=True))
+
     @property
     def parallel_reads(self) -> bool:
         # Fixed descriptors use position-independent pread. A FileDir can evict and

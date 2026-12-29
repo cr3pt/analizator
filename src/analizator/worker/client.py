@@ -15,6 +15,8 @@ from analizator.ipc.messages import (
     PARENT_TO_WORKER,
     TIME_FIELDS,
     ArtifactMsg,
+    CachedSha256,
+    CachedSha256Result,
     Done,
     EntryMsg,
     ErrorMsg,
@@ -41,14 +43,14 @@ class Channel:
         self.errors_sent = 0
         self.errors_suppressed = 0
 
-    def _send(self, msg: Hello | ReadRequest | Stat | ErrorMsg | ArtifactMsg | EntryMsg | Done) -> None:
+    def _send(self, msg: Hello | ReadRequest | Stat | CachedSha256 | ErrorMsg | ArtifactMsg | EntryMsg | Done) -> None:
         write_frame(self._out, encode(msg))
         self._out.flush()
 
     def hello(self, module: str, version: str) -> None:
         self._send(Hello(module, version))
 
-    def _ask(self, msg: ReadRequest | Stat) -> ReadResult | StatResult:
+    def _ask(self, msg: ReadRequest | Stat | CachedSha256) -> ReadResult | StatResult | CachedSha256Result:
         self._send(msg)
         raw = read_frame(self._inp)
         if raw is None:
@@ -56,7 +58,7 @@ class Channel:
         reply = decode(raw, PARENT_TO_WORKER)
         if isinstance(reply, ErrorMsg):
             raise RemoteReadError(reply.message)
-        want = ReadResult if isinstance(msg, ReadRequest) else StatResult
+        want = {ReadRequest: ReadResult, Stat: StatResult, CachedSha256: CachedSha256Result}[type(msg)]
         if not isinstance(reply, want) or reply.id != msg.id:
             raise RemoteReadError("unexpected reply")
         return reply
@@ -77,6 +79,11 @@ class Channel:
         reply = self._ask(Stat(self._id(), file))
         assert isinstance(reply, StatResult)
         return reply.size
+
+    def cached_sha256(self, identity: str) -> str | None:
+        reply = self._ask(CachedSha256(self._id(), identity))
+        assert isinstance(reply, CachedSha256Result)
+        return reply.sha256
 
     def artifact(self, art: Artifact) -> None:
         normalized = art.normalized_time()

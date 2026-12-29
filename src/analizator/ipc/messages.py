@@ -6,6 +6,7 @@ cannot forge parent-only messages (e.g. read_result).
 import base64
 import binascii
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,6 +18,7 @@ MAX_STR = 4096
 MAX_ID = (1 << 53) - 1
 MAX_ARTIFACT_JSON = 1 << 20
 MAX_ATTACK_ITEMS = 64
+_SHA256 = re.compile(r"[0-9a-f]{64}", re.ASCII)
 
 
 class ProtocolError(ValueError):
@@ -57,6 +59,18 @@ class ReadResult:
 
 
 @dataclass(frozen=True, slots=True)
+class CachedSha256:
+    id: int
+    identity: str  # bounded opaque identifier for a file already seen in the fused scan
+
+
+@dataclass(frozen=True, slots=True)
+class CachedSha256Result:
+    id: int
+    sha256: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class ErrorMsg:
     id: int | None
     message: str
@@ -77,11 +91,12 @@ class Done:
     count: int = 0
 
 
-Message = Hello | ReadRequest | Stat | StatResult | ReadResult | ErrorMsg | ArtifactMsg | EntryMsg | Done
-WORKER_TO_PARENT = frozenset({"hello", "read", "stat", "error", "artifact", "entry", "done"})
+Message = (Hello | ReadRequest | Stat | StatResult | ReadResult | CachedSha256 | CachedSha256Result
+           | ErrorMsg | ArtifactMsg | EntryMsg | Done)
+WORKER_TO_PARENT = frozenset({"hello", "read", "stat", "cached_sha256", "error", "artifact", "entry", "done"})
 ENTRY_KINDS = frozenset({"file", "dir", "symlink", "other"})
 TIME_FIELDS = ("mtime_ns", "atime_ns", "ctime_ns", "btime_ns")
-PARENT_TO_WORKER = frozenset({"read_result", "stat_result", "error"})
+PARENT_TO_WORKER = frozenset({"read_result", "stat_result", "cached_sha256_result", "error"})
 MAX_FILE = (1 << 48) - 1
 
 
@@ -117,6 +132,10 @@ def encode(msg: Message) -> dict[str, Any]:
             body = {"type": "stat_result", "id": id, "size": size}
         case ReadResult(id, data):
             body = {"type": "read_result", "id": id, "data": base64.b64encode(data).decode("ascii")}
+        case CachedSha256(id, identity):
+            body = {"type": "cached_sha256", "id": id, "identity": identity}
+        case CachedSha256Result(id, sha256):
+            body = {"type": "cached_sha256_result", "id": id, "sha256": sha256}
         case ErrorMsg(id, message):
             body = {"type": "error", "id": id, "message": message}
         case ArtifactMsg(a):
@@ -156,6 +175,12 @@ def decode(obj: dict[str, Any], allowed: frozenset[str]) -> Message:
     if kind == "read_result":
         _keys(obj, {"id", "data"})
         return ReadResult(_int(obj["id"], "id"), _decode_data(obj["data"]))
+    if kind == "cached_sha256":
+        _keys(obj, {"id", "identity"})
+        return CachedSha256(_int(obj["id"], "id"), _sha256(obj["identity"]))
+    if kind == "cached_sha256_result":
+        _keys(obj, {"id", "sha256"})
+        return CachedSha256Result(_int(obj["id"], "id"), None if obj["sha256"] is None else _sha256(obj["sha256"]))
     if kind == "error":
         _keys(obj, {"id", "message"})
         ident = obj["id"]
@@ -166,6 +191,12 @@ def decode(obj: dict[str, Any], allowed: frozenset[str]) -> Message:
     if kind == "entry":
         return _decode_entry(obj)
     return _decode_artifact(obj)
+
+
+def _sha256(v: Any) -> str:
+    if type(v) is not str or _SHA256.fullmatch(v) is None:
+        raise ProtocolError("invalid digest")
+    return v
 
 
 def _decode_data(v: Any) -> bytes:

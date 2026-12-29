@@ -24,6 +24,8 @@ from analizator.ipc.frames import FrameError, read_frame, write_frame
 from analizator.ipc.messages import (
     WORKER_TO_PARENT,
     ArtifactMsg,
+    CachedSha256,
+    CachedSha256Result,
     Done,
     EntryMsg,
     ErrorMsg,
@@ -54,6 +56,9 @@ class _Sinks:
     on_read: ReadHandler
     on_artifact: ArtifactSink | None = None
     on_entry: EntrySink | None = None
+    on_cached_sha256: Callable[[str], str | None] | None = None
+
+
 EXIT_GRACE_S = 5.0
 _FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
@@ -150,7 +155,7 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _
           activity: scan_activity.Controller | None = None):
     progress = current_progress()
     arts: list[Artifact] = []
-    n_arts = n_current = 0
+    n_arts = n_current = n_hashes = 0
     current_limit = min(scan_activity.MAX_EVENTS, max(32, int(limits.wall_seconds * 12)))
     errors: list[str] = []
     hello: Hello | None = None
@@ -175,6 +180,13 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _
                     write_frame(proc.stdin, encode(answer))  # type: ignore[arg-type]
                 case Stat():
                     write_frame(proc.stdin, encode(_answer_stat(msg, sinks.on_read)))  # type: ignore[arg-type]
+                case CachedSha256(ident, identity):
+                    if sinks.on_cached_sha256 is None:
+                        raise ProtocolError("cached SHA-256 requests are not enabled for this task")
+                    n_hashes += 1
+                    # An exceptional run with many matches can still hash bytes in the worker.
+                    digest = sinks.on_cached_sha256(identity) if n_hashes <= 65536 else None
+                    write_frame(proc.stdin, encode(CachedSha256Result(ident, digest)))  # type: ignore[arg-type]
                 case ArtifactMsg(artifact):
                     if (artifact.module, artifact.kind) == ("worker.fs", scan_activity.KIND):
                         n_current += 1
@@ -214,7 +226,7 @@ def run_worker(
     python: str | None = None, params: dict[str, Any] | None = None,
     on_artifact: ArtifactSink | None = None, on_entry: EntrySink | None = None,
     files: Mapping[str, bytes] | None = None, sandbox: bool = True, secret: str | None = None,
-    read_dirs: Sequence[str] = (),
+    read_dirs: Sequence[str] = (), on_cached_sha256: Callable[[str], str | None] | None = None,
 ) -> WorkerResult:
     """Run `module` in a sandboxed worker. With on_artifact/on_entry results are streamed to the
     callbacks (not kept in WorkerResult.artifacts); max_artifacts still applies to artifacts.
@@ -238,6 +250,14 @@ def run_worker(
                             "and group. Run without sudo or root credentials.")
     read_dirs = [os.path.abspath(d) for d in read_dirs]
     detectors = (params or {}).get("detectors")
+    if on_cached_sha256 is not None:
+        from analizator.file_scan_history import DIGEST_CACHE_DETECTORS
+
+        if (not sandbox or task != "scan" or not isinstance(detectors, (tuple, list))
+                or not any(name in DIGEST_CACHE_DETECTORS for name in detectors if type(name) is str)
+                or (params or {}).get("scan_cached_sha256") is not True
+                or (params or {}).get("priority_phase") not in ("unrecognized", "recognized")):
+            raise ValueError("cached SHA-256 requires an eligible sandboxed priority pass")
     volatile = (params or {}).get("clamav") is not None or (
         isinstance(detectors, (tuple, list)) and "clamav" in detectors)
     if volatile and not sandbox:
@@ -248,7 +268,7 @@ def run_worker(
                 raise ValueError(f"invalid worker file name {name!r}")
             with open(os.path.join(tmpdir, name), "xb") as fh:
                 fh.write(data)
-        sinks = _Sinks(on_read, on_artifact, on_entry)
+        sinks = _Sinks(on_read, on_artifact, on_entry, on_cached_sha256)
         result = _run(module, limits, sinks, extra_pythonpath, python, tmpdir, params, sandbox, secret,
                       starter, read_dirs)
         signame = None

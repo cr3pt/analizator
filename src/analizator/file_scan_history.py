@@ -11,11 +11,15 @@ import re
 import sqlite3
 import struct
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from analizator.contracts.types import FileEntry
+
+DIGEST_CACHE_DETECTORS = frozenset({"clamav", "launchd"})
 
 State = Literal["assigned", "checked", "skipped", "failed"]
 RunStatus = Literal["running", "complete", "partial", "cancelled", "failed"]
@@ -161,6 +165,58 @@ def _identity(entry: FileEntry) -> tuple[bytes, bytes, bytes]:
     stamp = b"" if entry.mtime_ns is None else struct.pack(">q", entry.mtime_ns)
     key = hashlib.sha256(inode + struct.pack(">Q??", entry.size, entry.allocated, bool(stamp)) + stamp + path).digest()
     return key, path, inode
+
+
+def content_identity(entry: FileEntry) -> str:
+    """Get the compact metadata identity used for the stored content digest."""
+    return _identity(entry)[0].hex()
+
+
+def cached_sha256(db: sqlite3.Connection, run_id: str, source_id: str, job_key: str, identity: str) -> str | None:
+    if type(identity) is not str or _HASH.fullmatch(identity) is None:
+        return None
+    row = db.execute("""SELECT h.sha256 FROM file_history_hashes h
+        JOIN file_history_runs r USING(run_id)
+        WHERE h.run_id=? AND r.source_id=? AND r.job_key=? AND h.identity=?""",
+        (run_id, source_id, job_key, bytes.fromhex(identity))).fetchone()
+    return row[0] if row and type(row[0]) is str and _HASH.fullmatch(row[0]) else None
+
+
+@dataclass(frozen=True)
+class DigestCache:
+    """Trusted, read-only view of the committed hashes from one exact scan checkpoint."""
+    database: Path
+    run_id: str
+    source_id: str
+    job_key: str
+
+    @contextmanager
+    def open(self) -> Iterator[Callable[[str], str | None]]:
+        db: sqlite3.Connection | None = None
+        unavailable = False
+
+        def lookup(identity: str) -> str | None:
+            nonlocal db, unavailable
+            if unavailable:
+                return None
+            try:
+                if db is None:
+                    db = sqlite3.connect(self.database.absolute().as_uri() + "?mode=ro", uri=True, timeout=0.1,
+                                         autocommit=True)
+                    db.execute("PRAGMA trusted_schema = OFF")
+                    db.execute("PRAGMA query_only = ON")
+                return cached_sha256(db, self.run_id, self.source_id, self.job_key, identity)
+            except sqlite3.Error as exc:
+                # A temporary writer lock may clear before the next request.
+                unavailable = (getattr(exc, "sqlite_errorcode", 0) & 0xFF) not in (
+                    sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+                return None
+
+        try:
+            yield lookup
+        finally:
+            if db is not None:
+                db.close()
 
 
 def write(db: sqlite3.Connection, run_id: str, records: Iterable[Record]) -> None:

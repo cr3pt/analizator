@@ -8,6 +8,7 @@ never run in the main process. The in-process backend exists for tests with fake
 import base64
 import binascii
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import replace
 from threading import Lock
 from typing import TYPE_CHECKING, Any
@@ -18,6 +19,7 @@ from analizator.worker.evidence import image_handler
 from analizator.worker.limits import Limits
 
 if TYPE_CHECKING:
+    from analizator.file_scan_history import DigestCache
     from analizator.parallel_digests import Plan
     from analizator.parallel_scan_groups import Consumer, ElasticGroup, Group
 
@@ -75,6 +77,7 @@ def _header_progress(on_progress: ProgressSink | None, routes: tuple[str, ...]) 
 class InProcessFs:
     def __init__(self, fs: Any) -> None:
         self._fs = fs
+        self.digest_cache: DigestCache | None = None
         self.fs_type = str(fs.fs_type)
 
     def windows_records(self, path: str, query: str, regex: bool, limit: int, sink: ArtifactSink) -> list[str]:
@@ -130,6 +133,7 @@ class InProcessFs:
              file_resume: dict[str, Any] | None = None,
              header_routes: tuple[str, ...] = (),
              deep_covered: tuple[str, ...] = ()) -> list[str]:
+        from analizator.file_scan_history import content_identity
         from analizator.worker.tasks.fs import scan_artifacts
 
         errors: list[str] = []
@@ -145,9 +149,20 @@ class InProcessFs:
             params["file_resume"] = {key: file_resume[key] for key in ("name", "cursor")}
         if priority is not None:
             params["priority_phase"] = priority[0]
-        for a in scan_artifacts(self._fs, params, errors, yara_rules, _tracker(on_progress),
-                                priority_data=priority[1] if priority is not None else None):
-            sink(a)
+
+        cache = self.digest_cache if priority is not None else None
+        with cache.open() if cache is not None else nullcontext() as lookup:
+            def cached_sha256(entry: FileEntry) -> str | None:
+                try:
+                    identity = content_identity(entry)
+                except ValueError:
+                    return None
+                return lookup(identity) if lookup is not None else None
+
+            for a in scan_artifacts(self._fs, params, errors, yara_rules, _tracker(on_progress),
+                                    priority_data=priority[1] if priority is not None else None,
+                                    cached_sha256=cached_sha256 if lookup is not None else None):
+                sink(a)
         return self._errors(errors)
 
     def digests(self, max_size: int, sink: ArtifactSink, path: str = "/",
@@ -268,6 +283,7 @@ class WorkerFs:
         self.digest_workers = 1
         self._catalog: Any = None
         self.file_history_sink: Callable[[list[Any]], None] | None = None
+        self.digest_cache: DigestCache | None = None
         self.type_routes: dict[str, tuple[FileEntry, ...]] | None = None
 
     def prepare_scan_catalog(self) -> None:
@@ -418,11 +434,20 @@ class WorkerFs:
             handler = wrap(handler)
         if on_progress is not None:
             params = {**params, "progress": True}
-        res = run_worker(TASK, limits or self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
-                         sandbox=self._sandbox, read_dirs=read_dirs, secret=self._unlock[1] if self._unlock else None,
-                         params={**params, "volume": self._volume, "snapshot": self._snapshot, "key_id": self._key_id,
-                                 "shadow": self._shadow,
-                                 "secret_kind": self._unlock[0] if self._unlock else None})
+        from analizator.file_scan_history import DIGEST_CACHE_DETECTORS
+
+        cache = (self.digest_cache if self._sandbox and params["op"] == "scan" and params.get("priority_phase")
+                 and DIGEST_CACHE_DETECTORS.intersection(params["detectors"]) else None)
+        with cache.open() if cache is not None else nullcontext() as lookup:
+            extra = {}
+            if lookup is not None:
+                params = {**params, "scan_cached_sha256": True}
+                extra["on_cached_sha256"] = lookup
+            res = run_worker(TASK, limits or self._limits, handler, on_artifact=arts, on_entry=on_entry, files=files,
+                             sandbox=self._sandbox, read_dirs=read_dirs, secret=self._unlock[1] if self._unlock else None,
+                             params={**params, "volume": self._volume, "snapshot": self._snapshot, "key_id": self._key_id,
+                                     "shadow": self._shadow,
+                                     "secret_kind": self._unlock[0] if self._unlock else None}, **extra)
         errors = list(res.errors)
         if res.status == "failed" and not any(e.startswith("task failed: MemoryError:") for e in errors):
             raise EvidenceError("; ".join(errors[-3:])[:500])
@@ -779,6 +804,7 @@ class WorkerFs:
         for lane in lanes:
             lane._catalog = self._catalog
             lane.file_history_sink = self.file_history_sink
+            lane.digest_cache = self.digest_cache
             lane.type_routes = self.type_routes
             lane.fs_type, lane.bitlocker = self.fs_type, self.bitlocker
         phase = priority[0] if priority else None
@@ -816,6 +842,7 @@ class WorkerFs:
                               unlock=self._unlock, snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
             worker._catalog = self._catalog
             worker.file_history_sink = self.file_history_sink
+            worker.digest_cache = self.digest_cache
             worker.type_routes = self.type_routes
             worker.fs_type, worker.bitlocker = self.fs_type, self.bitlocker
             return worker
@@ -914,6 +941,7 @@ class WorkerFs:
             worker = WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
                               snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
             worker.file_history_sink = self.file_history_sink
+            worker.digest_cache = self.digest_cache
             return worker
 
         walker = lane()
@@ -1044,6 +1072,7 @@ class WorkerFs:
             worker = WorkerFs(self._img, self._part, limits, self._volume, sandbox=self._sandbox, unlock=self._unlock,
                               snapshot=self._snapshot, key_id=self._key_id, shadow=self._shadow)
             worker.file_history_sink = self.file_history_sink
+            worker.digest_cache = self.digest_cache
             return worker
 
         walker = lane()

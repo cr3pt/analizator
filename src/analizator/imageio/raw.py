@@ -27,6 +27,11 @@ class RawImage:
     def info(self) -> ImageInfo:
         return ImageInfo(self._path, self._size, "raw", self._sector)
 
+    def stat(self) -> os.stat_result:
+        if self._fd is None:
+            raise OSError("image is closed")
+        return os.fstat(self._fd)
+
     def read_at(self, offset: int, size: int) -> bytes:
         if offset < 0 or size < 0:
             raise ValueError("offset and size must be non-negative")
