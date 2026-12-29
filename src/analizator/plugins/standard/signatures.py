@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.detect.macho import kind as macho_kind
 from analizator.scan_activity import Activity, span
 
 if TYPE_CHECKING:
@@ -41,7 +42,7 @@ def _is_pe(h: bytes) -> bool:
 
 
 def _fat_macho(h: bytes) -> bool:
-    return len(h) >= 8 and struct.unpack_from(">I", h, 4)[0] < 45
+    return macho_kind(h) == "fat"
 
 
 def _java(h: bytes) -> bool:

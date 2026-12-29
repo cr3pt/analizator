@@ -333,9 +333,16 @@ lub profili przeglądarek może wykorzystać wcześniejszy zakończony
 przebieg klasyfikacji tej samej wersji rozpoznawania i niezmienionego
 nośnika, partycji, woluminu i migawki.
 
-Limity historii SQLite (Safari, Firefox, Chromium) zachowują najnowsze
-rekordy i tworzą ostrzeżenie o częściowym wyniku. Starszy Safari plist
-i WebCache ESE raportują ograniczenie, ale zachowują kolejność źródłową.
+Skan historii Safari, Firefoksa i Chromium przechodzi przez wszystkie
+obsługiwane wiersze. Pliki Safari `History.plist` i `Downloads.plist` są
+czytane bezpośrednio z obrazu, także powyżej 256 MiB. Rozmiar listy po
+zdekodowaniu nadal zależy od zawartości pliku i dostępnej pamięci.
+
+Logi tekstowe Unix i serwerów są odczytywane porcjami. Skan analizuje również
+długie wiersze i wielowierszowe rekordy CSV PostgreSQL. Treść zapisana
+w artefakcie może być krótsza od analizowanego wiersza. W przypadku logów
+PostgreSQL i Exchange skaner zachowuje wybrane metadane, bez surowych
+zapytań SQL czy treści wiadomości.
 
 Najedź na tekst postępu skanu dysku, aby sprawdzić użycie CPU (100% na rdzeń),
 sumę RSS procesów, wpisy na sekundę i transfer obrazu pomiędzy procesami (IPC).

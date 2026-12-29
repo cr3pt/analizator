@@ -57,12 +57,12 @@ def test_utmp_streaming_and_truncation_are_observable(suffix, codec, monkeypatch
         assert errors and "incomplete" in errors[0]
 
 
-def test_oversized_line_produces_precise_warning_and_later_line_is_read(monkeypatch):
-    monkeypatch.setattr(unix_log_stream, "MAX_LINE", 20)
-    fs = Evidence("/var/log/syslog.gz", gzip.compress(b"x" * 100 + b"\nkept\n"))
+def test_long_line_spans_blocks_without_losing_following_line():
+    line = b"x" * (600 << 10) + b"end"
+    fs = Evidence("/var/log/syslog.gz", gzip.compress(line + b"\nkept\n"))
     errors = []
-    assert list(unix_log_stream.lines(fs, fs.entry, errors)) == ["kept"]
-    assert errors == [f"{fs.entry.path}: line 1 exceeds 20 bytes; line not checked"]
+    assert list(unix_log_stream.lines(fs, fs.entry, errors)) == [line.decode(), "kept"]
+    assert not errors
 
 
 def test_lastlog_includes_removed_high_uid_in_sparse_extent():

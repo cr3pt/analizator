@@ -17,7 +17,6 @@ from analizator.contracts.types import Artifact, FileEntry
 from analizator.timeutil import from_cocoa
 
 MODULE = "macos.knowledgec"
-MAX_ROWS = 1_000_000
 KNOWLEDGE_DB = re.compile(r"^((/private)?/var/db/CoreDuet/Knowledge|/Users/[^/]+/Library/Application Support/"
                           r"Knowledge)/knowledgeC\.db$")
 _REQUIRED = {"ZSTREAMNAME", "ZSTARTDATE"}
@@ -43,7 +42,7 @@ def rows(con: QueryDb, db_path: str) -> Iterator[Artifact]:
     picked = ["ZSTREAMNAME", "ZSTARTDATE", *(c for c in _OPTIONAL if c in cols)]
     sources = _source_bundles(con) if "ZSOURCE" in cols else {}
     scope = "user" if db_path.startswith("/Users/") else "system"
-    q = f"SELECT {', '.join(picked)} FROM ZOBJECT ORDER BY ZSTARTDATE LIMIT {MAX_ROWS}"
+    q = f"SELECT {', '.join(picked)} FROM ZOBJECT ORDER BY ZSTARTDATE"
     for r in con.execute(q):
         start, end = _date(r["ZSTARTDATE"]), _date(r["ZENDDATE"]) if "ZENDDATE" in cols else None
         data: dict[str, object] = {"severity": "info", "scope": scope, "stream": text(r["ZSTREAMNAME"], 200),

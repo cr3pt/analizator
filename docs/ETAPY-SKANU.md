@@ -176,3 +176,21 @@ wartości ESE, podglądu pliku i zasobów procesu. Przekierowania pobrania Chrom
 zapisywane w kolejnych powiązanych artefaktach zamiast obcinania listy.
 Wcześniejszy wynik nie jest uzupełniany przez samą aktualizację: ponów
 dotknięte etapy w zachowanej sprawie, jeśli były analizowane starszą wersją.
+
+### Zakres odczytu po usunięciu progów liczbowych
+
+| Źródło | Zmiana w skanie |
+| --- | --- |
+| Logi serwerowe i Unix | Parser otrzymuje także wiersze powyżej 64 KiB i 512 KiB. Dotyczy też obsługiwanych rotacji gzip i bzip2. |
+| SSH, PostgreSQL, Exchange | Długość komunikatu SSH, liczba linii i rozmiar pola CSV nie decydują o pominięciu wpisu. Nadal wymagana jest poprawna składnia. |
+| Historia i pobrania Safari | Odczyt XML i binarnych plist bez progu 256 MiB. |
+| KnowledgeC i Notes | Zapytania nie kończą się po milionie zdarzeń ani po 200 tys. notatek. |
+| Listy BTM i SFL | Przetwarzane są także elementy po pozycji 2000. Nadal obowiązują zabezpieczenia dekodera archiwów. |
+| Indeksy NTFS, Shimcache, Amcache, SRUM | Skan nie kończy analizy ani łączenia ścieżek na 200 tys. wpisów. Wieloznaczne ścieżki pozostają oznaczone. |
+| Pliki stronicowania | Skan zwraca wszystkie rozpoznane wartości wraz z licznikami oraz nagłówki PE, także po pozycji 5000. |
+| Mach-O FAT | Liczbę części weryfikuje się względem rozmiaru pliku i zakresów części. Nakładające się części są odrzucane. |
+
+Przy dużych zbiorach koszt pamięciowy rośnie m.in. z długością rekordu,
+liczbą unikatowych ciągów w pliku stronicowania i liczbą ścieżek w korelacji.
+Limity zasobów procesów, walidacja struktur, rozmiary pól wynikowych i zasady
+podglądu pozostają odrębne. Po przerwaniu etapu sprawdź stan skanu i ostrzeżenia.

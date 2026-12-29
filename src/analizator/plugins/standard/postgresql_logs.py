@@ -7,12 +7,10 @@ from ipaddress import ip_address
 
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
-from analizator.plugins.standard.log_lines import iter_lines
+from analizator.plugins.standard.log_lines import csv_row, iter_lines
 from analizator.timeutil import parse_rfc3339_ns
 
 MODULE = "server.postgresql"
-_MAX_RECORD = 128 << 10
-_MAX_ROWS_IN_RECORD = 32
 _INSTALL = re.compile(
     r"(?:^|/)(?:var/log/postgresql|var/lib/(?:postgresql|pgsql)/[^/]+(?:/[^/]+)?/(?:log|pg_log)|"
     r"program files(?: \(x86\))?/postgresql/\d+(?:\.\d+)?/data/(?:log|pg_log)|"
@@ -156,50 +154,26 @@ def _text_values(line: str) -> dict[str, object]:
             "password_failed": message.startswith('password authentication failed for user "')}
 
 
-class _CSVLines:
-    """Bound bytes and physical line count per csv.reader record, including quoted newlines."""
-
-    def __init__(self, source: Iterator[tuple[int, str]]) -> None:
-        self.source = source
-        self.last = self.start = self.line_count = self.length = 0
-
-    def __iter__(self):
-        return self
-
-    def __next__(self) -> str:
-        number, line = next(self.source)
-        if not self.line_count:
-            self.start = number
-        elif number != self.last + 1:
-            raise ValueError("CSV record crossed omitted input")
-        self.last = number
-        self.line_count += 1
-        self.length += len(line.encode("utf-8")) + 1
-        if self.line_count > _MAX_ROWS_IN_RECORD or self.length > _MAX_RECORD:
-            raise ValueError("CSV record limit")
-        return line + "\n"
-
-    def reset(self) -> None:
-        self.start = self.line_count = self.length = 0
-
-
 def _scan_file(fs: FileSystem, entry: FileEntry, errors: list[str], layout: str) -> Iterator[Artifact]:
     lines = iter_lines(fs, entry, errors)
     good = bad = 0
     if layout == "csv":
-        bounded = _CSVLines(lines)
-        reader = csv.reader(bounded, strict=True)
+        reader = csv.reader((line + "\n" for _, line in lines), strict=True)
         try:
-            for row in reader:
+            while True:
+                start = reader.line_num + 1
+                try:
+                    row = csv_row(reader)
+                except StopIteration:
+                    break
                 if row:
-                    if art := _event(entry, bounded.start, layout, _csv_values(row)):
+                    if art := _event(entry, start, layout, _csv_values(row)):
                         good += 1
                         yield art
                     else:
                         bad += 1
-                bounded.reset()
         except (csv.Error, ValueError):
-            errors.append(f"{entry.path[:400]}: incomplete or oversized PostgreSQL CSV record; rest skipped")
+            errors.append(f"{entry.path[:400]}: malformed or incomplete PostgreSQL CSV record; rest skipped")
         finally:
             lines.close()
     else:

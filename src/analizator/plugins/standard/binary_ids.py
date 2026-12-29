@@ -8,12 +8,12 @@ from collections.abc import Iterable, Iterator
 
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.detect.macho import MachOError, fat_slices, kind
 from analizator.memory.carve_headers import PAGE, PARSERS
 from analizator.scan_activity import Activity, span
 
 MODULE = "detect.binids"
 FAT = (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
-MAX_SLICES = 16
 MAGICS = tuple(m for m, _ in PARSERS if m != b"regf")
 
 
@@ -35,16 +35,13 @@ def _parse(page: bytes) -> dict[str, object] | None:
 
 
 def _fat_slices(fs: FileSystem, e: FileEntry, head: bytes) -> Iterator[int]:
-    n, = struct.unpack_from(">I", head, 4)
-    if not 0 < n <= MAX_SLICES:  # also rules out Java class files (same magic, n = version >= 45)
+    if kind(head) != "fat":
         return
-    wide = head[:4] == FAT[1]
-    entry = 32 if wide else 20
-    table = fs.read(e.path, 8, n * entry)
-    for i in range(n):
-        off = struct.unpack_from(">Q" if wide else ">I", table, i * entry + 8)[0]
-        if 0 < off < e.size:
+    try:
+        for off, _ in fat_slices(lambda pos, length: fs.read(e.path, pos, length), e.size):
             yield off
+    except MachOError as exc:
+        raise OSError(str(exc)) from exc
 
 
 def file_ids(fs: FileSystem, e: FileEntry) -> Iterator[dict[str, object]]:

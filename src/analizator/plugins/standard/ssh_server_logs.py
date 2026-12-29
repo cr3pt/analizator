@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
 MODULE = "server.ssh"
-_MAX_MESSAGE = 8192
 _DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 _TIME = r"[0-9]{2}:[0-9]{2}:[0-9]{2}"
 _MONTH = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec"
@@ -58,7 +57,7 @@ def is_ssh_log(entry: FileEntry) -> bool:
 
 def parse_message(message: str) -> dict[str, int | str | bool] | None:
     """Extract allowlisted authentication fields; no raw messages or public key identifiers."""
-    if len(message) > _MAX_MESSAGE or not message.isprintable():
+    if not message.isprintable():
         return None
     match = _LOGIN.match(message)
     if match is not None:
@@ -98,7 +97,7 @@ def parse_message(message: str) -> dict[str, int | str | bool] | None:
 def _event(
     path: str, layout: str, number: int, line: str,
 ) -> Artifact | None:
-    if len(line) > _MAX_MESSAGE or not line.isprintable():
+    if not line.isprintable():
         return None
     source_time = None
     stamp = None
@@ -150,9 +149,6 @@ def scan(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Ite
         if not (e.allocated and e.kind == "file" and e.size > 0 and (layout := _layout(e.path))):
             continue
         for number, line in iter_lines(fs, e, errors):
-            if len(line) > _MAX_MESSAGE:
-                errors.append(f"{e.path}:{number}: SSH record exceeds {_MAX_MESSAGE} decoded characters")
-                continue
             artifact = _event(e.path, layout, number, line)
             if artifact is None:
                 continue

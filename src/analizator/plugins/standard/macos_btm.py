@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 
 MODULE = "macos.btm"
 MAX_FILE = 16 << 20
-MAX_ITEMS = 2000
 _BTM = re.compile(r"^((/private)?/var/db/com\.apple\.backgroundtaskmanagement/BackgroundItems-v\d+\.btm"
                   r"|/Users/[^/]+/Library/Application Support/com\.apple\.backgroundtaskmanagementagent/"
                   r"backgrounditems\.btm)$")
@@ -89,8 +88,6 @@ def btm_items(root: Any) -> list[dict[str, Any]]:
                     type=_bits(n.get("type"), TYPE_BITS), disposition=_bits(n.get("disposition"), DISPOSITION_BITS))
         item.update(_target(n))
         out.append(item)
-        if len(out) >= MAX_ITEMS:
-            break
     return out
 
 
@@ -118,8 +115,6 @@ def _sfl_artifacts(path: str, user: str, name: str, ts: int | None, root: Any) -
             data["display_name"] = n["Name"][:300]
         yield Artifact(MODULE, "recent_item", path, ts, data)
         rank += 1
-        if rank >= MAX_ITEMS:
-            break
 
 
 def scan_btm(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None) -> Iterator[Artifact]:

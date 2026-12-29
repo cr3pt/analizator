@@ -19,7 +19,6 @@ from analizator.contracts.types import Artifact, FileEntry
 from analizator.timeutil import from_cocoa
 
 MODULE = "macos.notes"
-MAX_ROWS = 200_000
 MAX_NOTE = 16 << 20
 NOTE_DB = re.compile(r"^/Users/(?P<user>[^/]+)/Library/(?:Group Containers/group\.com\.apple\.notes|"
                      r"Containers/com\.apple\.Notes/Data/Library/Notes)/NoteStore\.sqlite$")
@@ -90,7 +89,7 @@ def rows(con: QueryDb, path: str, user: str) -> Iterator[Artifact]:
     modified = _first(oc, "ZMODIFICATIONDATE1", "ZMODIFICATIONDATE")
     q = (f"SELECT o.Z_PK, o.{title}, {('o.' + created) if created else 'NULL'}, "
          f"{('o.' + modified) if modified else 'NULL'}, d.ZDATA FROM ZICCLOUDSYNCINGOBJECT o "
-         f"JOIN ZICNOTEDATA d ON d.Z_PK = o.ZNOTEDATA LIMIT {MAX_ROWS}")
+         "JOIN ZICNOTEDATA d ON d.Z_PK = o.ZNOTEDATA")
     for r in con.execute(q):
         yield Artifact(MODULE, "note", path, _date(r[3]) or _date(r[2]), {
             "severity": "info", "user": user, "note_id": r[0], "title": text(r[1], 500),
