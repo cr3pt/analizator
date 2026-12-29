@@ -29,9 +29,10 @@ def plan(logical: int, available: int, cpus: int) -> Plan:
     # Preserve room for parser processes, queues, and decoder scratch inside the 80% target.
     budget = max(0, available) * 4 // 5
     usable = max(0, budget - max(2 * GIB, budget // 3))
-    if logical <= 0 or logical > usable:
+    if logical <= 0 or (logical > usable and usable < 8 * BLOCK):
         return Plan(logical, 0, 0)
-    return Plan(logical, logical, min(4, max(2, cpus - 1), (logical + BLOCK - 1) // BLOCK))
+    capacity = logical if logical <= usable else usable // BLOCK * BLOCK
+    return Plan(logical, capacity, min(4, max(2, cpus - 1), (logical + BLOCK - 1) // BLOCK))
 
 
 def identity(st: os.stat_result) -> tuple[int, ...]:
@@ -60,8 +61,18 @@ class Blocks:
         self.closed = False
         self.used = self.hits = self.loaded = self.failures = 0
         count = (config.logical + BLOCK - 1) // BLOCK
-        self.order = iter((first // BLOCK + i) % count for i in range(count))
+        self.evictions = 0
+        self.ahead = min(config.loaders * 2, config.capacity // BLOCK // 4) if config.capacity < config.logical else 0
+        self.count = count
+        self.order: Iterator[int] = iter((first // BLOCK + i) % count for i in range(count))
+        if self.ahead:
+            self._window(first // BLOCK)
         self.threads: list[Thread] = []
+
+    def _window(self, start: int) -> None:
+        # Only follow actual demand. Never churn through the rest of a large image while idle.
+        self.end = min(self.count, start + self.ahead)
+        self.order = iter(range(start, self.end))
 
     def start(self) -> None:
         for i in range(self.plan.loaders):
@@ -96,6 +107,9 @@ class Blocks:
                     self.waiting.pop(index).set_exception(exc)
                 continue
             with self.lock:
+                while self.used + size > self.plan.capacity and self.blocks:
+                    self.used -= len(self.blocks.popitem(last=False)[1])
+                    self.evictions += 1
                 self.blocks[index] = data
                 self.loaded += size
                 self.used += size
@@ -105,8 +119,12 @@ class Blocks:
         with self.lock:
             if self.closed:
                 raise OSError("image cache closed")
+            if self.ahead and (index >= self.end - 1 or index < self.end - self.ahead - 1):
+                self._window(index + 1)
+                self.lock.notify_all()
             data = self.blocks.get(index)
             if data is not None:
+                self.blocks.move_to_end(index)
                 self.hits += 1
                 return data
             if index not in self.waiting:
@@ -138,7 +156,8 @@ class Blocks:
         for thread in self.threads:
             thread.join()
         self.blocks.clear()
-        event("image_ram_end", loaded=self.loaded, hits=self.hits, failed_blocks=self.failures)
+        event("image_ram_end", loaded=self.loaded, hits=self.hits, failed_blocks=self.failures,
+              evictions=self.evictions)
 
 
 @contextmanager
@@ -153,7 +172,8 @@ def scan_ram(fs: Any) -> Iterator[None]:
     except (ImportError, OSError):
         available = 0
     config = plan(info.size, available, os.process_cpu_count() or 1)
-    event("image_ram", logical=info.size, available=available, capacity=config.capacity, loaders=config.loaders)
+    mode = "off" if not config.capacity else "full" if config.capacity == info.size else "rolling"
+    event("image_ram", mode=mode, logical=info.size, available=available, capacity=config.capacity, loaders=config.loaders)
     if not config.capacity:
         yield
         return

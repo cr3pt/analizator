@@ -105,3 +105,25 @@ def test_parser_lanes_share_only_one_read_only_store(tmp_path):
             assert WorkerFs(img, part)._scan_blocks is None
         finally:
             cache.close()
+
+
+def test_rolling_cache_random_parallel_and_tail(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    config = ram.plan(100 * ram.GIB, 48 * ram.GIB, 16)
+    assert 0 < config.capacity < config.logical and config.capacity % ram.BLOCK == 0
+    monkeypatch.setattr(ram, "BLOCK", 8)
+    data = bytes(range(251))
+    cache = ram.Blocks(ram.Plan(len(data), 64, 2), lambda o, n: data[o:o+n], first=120)
+    cache.start()
+    try:
+        assert cache.read_at(120, 1) == data[120:121]
+        assert cache.loaded <= 16
+        with ThreadPoolExecutor(5) as pool:
+            offsets = [0, 153, 212, 7, 42, 84, 125, 219] * 5
+            assert list(pool.map(lambda i: cache.read_at(i, 32), offsets)) == [data[i:i+32] for i in offsets]
+        assert cache.read_at(0, len(data)) == data
+        with cache.lock:
+            assert cache.evictions and cache.used == sum(map(len, cache.blocks.values())) <= 64
+    finally:
+        cache.close()
