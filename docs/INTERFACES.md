@@ -85,7 +85,9 @@ nowy wbudowany plugin. Zestawy skanowania przechowują identyfikatory
 detektorów, nie importują kodu i nie zmieniają wymagań pluginu.
 
 ## Artefakty macOS (plugins/standard i pomocnicze artifacts, T-015a; uruchamiane w workerze)
-sqlite_mem.py: read_all(fs, path, size, limit=256 MiB) -> bytes; open_bytes(data) -> sqlite3.Connection (w pamieci, defensive, trusted_schema off, query_only); columns(con, table); text(v, limit); ArtifactDbError(ValueError).
+sqlite_evidence.py: open_evidence(fs, entry, errors) używa VFS tylko do odczytu, z ograniczoną pamięcią podręczną stron i indeksem pozycji zatwierdzonych ramek WAL. Nie tworzy kopii na dysku.
+
+sqlite_mem.py (podgląd i pliki odczytywane w całości): read_all(fs, path, size, limit=256 MiB) -> bytes; open_bytes(data) -> sqlite3.Connection (w pamieci, defensive, trusted_schema off, query_only); columns(con, table); text(v, limit); ArtifactDbError(ValueError).
 macos_quarantine.py: scan_events_db(fs, entries, errors) -> Artifact(module "macos.quarantine", kind "quarantine_event", source = sciezka bazy, ts z Cocoa); scan_xattrs(fs, entries, errors) -> kind "quarantine_xattr" {flags, agent, event_id, where_froms} (fs_type apfs/hfs); na ext2/3/4 kind "xdg_origin_xattr" modulu "linux.origin" {origin_url, referrer_url, email_from, email_subject} (T-031c); parse_quarantine(bytes), parse_where_froms(bytes).
 macos_tcc.py: scan_tcc(fs, entries, errors) -> Artifact("macos.tcc", "tcc_permission", sciezka TCC.db, last_modified) {service, client, decision (allowed|denied|unknown|limited), scope (system|user), severity (medium = wrazliwa usluga dla klienta spoza com.apple.), client_type, auth_reason, ...}.
 macos_dsstore.py: parse(bytes) -> list[str] (unikalne nazwy, kolejnosc B-drzewa; DsStoreError dla wszystkich bledow formatu); scan_dsstore(fs, entries, errors) -> Artifact("macos.dsstore", "dsstore_entry", sciezka .DS_Store, mtime) {folder, name, present}.

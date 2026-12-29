@@ -103,8 +103,9 @@ bez ponownego skanowania sprawy. Odczyt ręczny nie dopisuje zdarzeń do bazy sp
 
 Obsługiwane są bazy SQLite Chromium, Firefoksa i Safari, starszy plik
 History.plist i kontenery History w WebCache Windows. Skan rozpoznaje też
-profile Windows. Dla baz SQLite do 256 MiB parser uwzględnia zatwierdzone
-ramki dostępnego pliku WAL do 64 MiB na kopii w pamięci. Dzienniki transakcyjne
+profile Windows. Skan i „Wizyty i pobrania” korzystają z odczytu stron SQLite
+bez limitu rozmiaru bazy lub WAL i uwzględniają zatwierdzone ramki dostępnego
+WAL. Osobny „Podgląd” nadal ma własne ograniczenia. Dzienniki transakcyjne
 ESE nie są odtwarzane. Dla starszego index.dat dostępny jest podgląd pliku.
 
 ## Eksport wyników pamięci

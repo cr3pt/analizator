@@ -11,15 +11,8 @@ from collections.abc import Iterable, Iterator
 from itertools import groupby, islice
 from typing import Any
 
-from analizator.artifacts.sqlite_mem import (
-    MAX_DB,
-    SQLITE_MAGIC,
-    ArtifactDbError,
-    columns,
-    open_bytes,
-    read_all,
-    text,
-)
+from analizator.artifacts.sqlite_evidence import open_evidence
+from analizator.artifacts.sqlite_mem import ArtifactDbError, QueryDb, columns, text
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.timeutil import from_imessage
@@ -56,7 +49,7 @@ def _date(v: Any) -> int | None:
         return None
 
 
-def _attachments(con: sqlite3.Connection) -> Iterator[tuple[int, dict[str, object]]]:
+def _attachments(con: QueryDb) -> Iterator[tuple[int, dict[str, object]]]:
     if not {"message_id", "attachment_id"} <= columns(con, "message_attachment_join"):
         return
     cols = columns(con, "attachment")
@@ -72,7 +65,7 @@ def _attachments(con: sqlite3.Connection) -> Iterator[tuple[int, dict[str, objec
                      for c, v in zip(opt, r[1:], strict=False)}
 
 
-def rows(con: sqlite3.Connection, path: str, user: str | None) -> Iterator[Artifact]:
+def rows(con: QueryDb, path: str, user: str | None) -> Iterator[Artifact]:
     mc = columns(con, "message")
     if not {"ROWID", "date"} <= mc:
         raise ArtifactDbError("message table missing or unknown schema")
@@ -118,41 +111,13 @@ def rows(con: sqlite3.Connection, path: str, user: str | None) -> Iterator[Artif
             current = next(attachment_groups, None)
 
 
-def _snapshot(fs: FileSystem, entry: FileEntry, errors: list[str]) -> bytes:
-    from analizator.preview.sqlite_wal import apply_wal
-
-    data = read_all(fs, entry.path, entry.size)
-    if not data.startswith(SQLITE_MAGIC) or data[18:20] != b"\x02\x02":
-        return data
-    path = entry.path + "-wal"
-    try:
-        wal = fs.stat(path)
-        if wal.kind != "file" or not wal.allocated:
-            raise ArtifactDbError("WAL is not an allocated regular file")
-        if wal.size:
-            raw = read_all(fs, path, wal.size, 64 << 20)
-            page = int.from_bytes(data[16:18], "big")
-            if int.from_bytes(raw[8:12], "big") != (65536 if page == 1 else page):
-                raise ArtifactDbError("WAL page size mismatch")
-            result = apply_wal(data, raw, MAX_DB)
-            if result is None:
-                raise ArtifactDbError("invalid or oversized WAL")
-            data = result.data
-            if result.ignored:
-                errors.append(f"{path}: ignored {result.ignored} WAL frames")
-    except (OSError, ValueError, LookupError, AttributeError) as exc:
-        errors.append(f"{path}: only the main database could be analyzed ({exc})")
-    # deserialize() cannot open WAL mode. Modify the private snapshot only.
-    return data[:18] + b"\x01\x01" + data[20:]
-
-
 def scan_messages(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
     for e in entries:
         m = CHAT_DB.match(e.path)
         if m is None or e.kind != "file" or not e.allocated:
             continue
         try:
-            con = open_bytes(_snapshot(fs, e, errors))
+            con = open_evidence(fs, e, errors)
         except (OSError, ArtifactDbError) as exc:
             errors.append(f"{e.path}: {exc}")
             continue

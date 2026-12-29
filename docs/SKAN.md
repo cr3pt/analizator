@@ -236,9 +236,9 @@ Microsoft dokumentuje [raporty z SRUM](https://learn.microsoft.com/en-us/windows
 oraz [pliki i kopie rejestru](https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-files).
 
 To może wymagać wielu małych odczytów, ale nie jest powtórnym czytaniem
-treści całego dysku. Obowiązują limity parserów, m.in. dla SQLite: baza do
-256 MiB i powiązany WAL do 64 MiB. DEEP SEARCH nie rozpakowuje archiwów ani
-nie analizuje nieprzydzielonego miejsca.
+treści całego dysku. SQLite i WAL są odczytywane stronami bez limitu
+rozmiaru pliku; brak lub błędny odczyt WAL jest odnotowywany.
+DEEP SEARCH nie rozpakowuje archiwów ani nie analizuje nieprzydzielonego miejsca.
 
 ## Uzupełnienie skanu
 

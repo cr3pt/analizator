@@ -27,7 +27,7 @@ classifiers = [
 dependencies = ["psutil>=6", "tzdata>=2026.6; sys_platform == 'win32'", "Pillow>=13.0.0", "pillow-heif>=1.9.0",
                 "pypdfium2>=5.15.2", "olefile>=0.47", "xlrd>=2.0.2", "libpff-python>=20261030",
                 "pyzipper>=0.4.0",  # T-048: AES (WinZip) encrypted ZIP archives, unpacked in the worker
-                "pyyaml>=6.0.4"]  # T-042e: Sigma rules (safe_load only)
+                "pyyaml>=6.0.4", "apsw>=3.55.0.0,<4"]  # T-042e: Sigma rules (safe_load only)
 
 [project.optional-dependencies]
 dev = ["pytest>=9.2", "ruff>=0.17.7", "mypy>=2.4.1", "pyyaml>=6.0.4", "pypdf>=7.3.1", "lz4>=4.4.5"]

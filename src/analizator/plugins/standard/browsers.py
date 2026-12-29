@@ -17,12 +17,12 @@ from datetime import UTC, datetime
 from itertools import batched, groupby
 from typing import Any
 
+from analizator.artifacts.sqlite_evidence import open_evidence
 from analizator.artifacts.sqlite_mem import (
-    MAX_DB,
     SQLITE_MAGIC,
     ArtifactDbError,
+    QueryDb,
     columns,
-    open_bytes,
     read_all,
     text,
 )
@@ -75,7 +75,7 @@ def _ordered(values: str, source: str, stamp: str, tie: str) -> str:
             f"ORDER BY browser_stamp ASC, browser_tie ASC")
 
 
-def safari(con: sqlite3.Connection, path: str, user: str, errors: list[str]) -> Iterator[Artifact]:
+def safari(con: QueryDb, path: str, user: str, errors: list[str]) -> Iterator[Artifact]:
     visits = columns(con, "history_visits")
     if not {"history_item", "visit_time"} <= visits:
         raise ArtifactDbError("history_visits missing or unknown schema")
@@ -88,7 +88,7 @@ def safari(con: sqlite3.Connection, path: str, user: str, errors: list[str]) -> 
         yield _visit(path, user, "safari", None, _ts(from_cocoa, r[0]), r[2], r[1], {"visit_count": r[3]})
 
 
-def chromium(con: sqlite3.Connection, path: str, user: str, browser: str, profile: str,
+def chromium(con: QueryDb, path: str, user: str, browser: str, profile: str,
              errors: list[str]) -> Iterator[Artifact]:
     visits = columns(con, "visits")
     if {"url", "visit_time"} <= visits:
@@ -139,7 +139,7 @@ def _redirect_urls(first: sqlite3.Row, others: Iterator[sqlite3.Row], index: int
         yield text(row[index + 1], 4096) or ""
 
 
-def firefox(con: sqlite3.Connection, path: str, user: str, profile: str, errors: list[str]) -> Iterator[Artifact]:
+def firefox(con: QueryDb, path: str, user: str, profile: str, errors: list[str]) -> Iterator[Artifact]:
     visits = columns(con, "moz_historyvisits")
     if not {"place_id", "visit_date"} <= visits:
         raise ArtifactDbError("moz_historyvisits missing or unknown schema")
@@ -301,7 +301,7 @@ def deep_history(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterato
                       data={**hit.data, "user": None, "profile": None, "discovery": "sqlite_schema"})
 
 
-def _deep_schema(con: sqlite3.Connection) -> str | None:
+def _deep_schema(con: QueryDb) -> str | None:
     tables = {r["name"]: r["type"] for r in con.execute("PRAGMA main.table_list")}
 
     def has(table: str, *fields: str) -> bool:
@@ -321,8 +321,6 @@ def _deep_schema(con: sqlite3.Connection) -> str | None:
 def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool = False,
             outcome: Callable[[bool], None] | None = None) -> Iterator[Artifact]:
     """One selected history, even from a copied profile. Identify the schema in the worker."""
-    from analizator.preview.sqlite_wal import apply_wal
-
     path = entry.path
     hit = _db(entry)
     meta = hit[1] if hit else {}
@@ -333,9 +331,8 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool =
         if outcome is not None:
             outcome(True)
         return
-    data = read_all(fs, path, entry.size)
     if not deep and path.lower().endswith("/history.plist"):
-        root = plistlib.loads(data)
+        root = plistlib.loads(read_all(fs, path, entry.size))
         items = root.get("WebHistoryDates") if isinstance(root, dict) else None
         if not isinstance(items, list):
             raise ArtifactDbError("unknown history plist")
@@ -349,35 +346,7 @@ def history(fs: FileSystem, entry: FileEntry, errors: list[str], *, deep: bool =
         if outcome is not None:
             outcome(True)
         return
-    if deep and not data.startswith(SQLITE_MAGIC):
-        raise ArtifactDbError("SQLite header changed during read")
-    if data[18:20] == b"\x02\x02" and data.startswith(SQLITE_MAGIC):
-        try:
-            wal = fs.stat(path + "-wal")
-        except FileNotFoundError:
-            wal = None
-        except (OSError, AttributeError) as exc:
-            errors.append(f"{path}: main database only (WAL stat failed: {exc})")
-            wal = None
-        if wal and (wal.kind != "file" or not wal.allocated):
-            errors.append(f"{path}: main database only (WAL sidecar is not an allocated file)")
-        if wal and wal.kind == "file" and wal.allocated and wal.size:
-            try:
-                raw = read_all(fs, wal.path, wal.size, 64 << 20)
-                size = int.from_bytes(data[16:18], "big")
-                if int.from_bytes(raw[8:12], "big") != (65536 if size == 1 else size):
-                    raise ArtifactDbError("WAL page size mismatch")
-                result = apply_wal(data, raw, MAX_DB)
-                if result is None:
-                    raise ArtifactDbError("invalid or oversized WAL")
-                data = result.data
-                if result.ignored:
-                    errors.append(f"{path}: ignored {result.ignored} WAL frames")
-            except (OSError, ArtifactDbError) as exc:
-                errors.append(f"{path}: main database only ({exc})")
-        # deserialize() cannot open a WAL sidecar. Change the private snapshot only.
-        data = data[:18] + b"\x01\x01" + data[20:]
-    con = open_bytes(data)
+    con = open_evidence(fs, entry, errors)
     try:
         schema = _deep_schema(con) if deep else None
         if deep and schema is None:
