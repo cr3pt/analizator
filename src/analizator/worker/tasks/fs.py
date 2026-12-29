@@ -40,7 +40,7 @@ _KEYS = {"op", "size", "path", "recursive", "detectors", "max_size", "volume", "
          "max_hits", "types", "scope", "secret_kind", "container", "window", "clamav", "plugin", "page", "include_ads",
          "query", "snapshot", "key_id", "shadow", "progress", "index_bytes", "cursor", "include_xattrs", "priority_phase",
          "count_first", "ewf_cache_bytes", "digest_batch", "digest_feed", "scan_feed", "scan_catalog", "scan_header_routes", "scan_history", "scan_typed_routes",
-         "scan_no_precount", "hash_cursor", "hash_checkpoint", "file_resume", "archive_pdf", "file_identity", "scan_layout", "deep_covered"}
+         "scan_no_precount", "hash_cursor", "hash_checkpoint", "digest_classify", "file_resume", "archive_pdf", "file_identity", "scan_layout", "deep_covered"}
 MAX_SNAP_NAME = 255
 MAX_SHADOW = 512
 
@@ -80,6 +80,9 @@ def validate(params: Any) -> dict[str, Any]:
         if option in p and (p["op"] != "digests" or p[option] is not True
                             or p.get("count_first") is not False or p["path"] != "/"):
             raise TaskParamsError(f"{option} requires digests without a count or directory filter")
+    if "digest_classify" in p and (p["op"] != "digests" or p["digest_classify"] is not True
+                                    or p.get("count_first") is not False or p["path"] != "/"):
+        raise TaskParamsError("file classification requires a digest pass over the volume")
     if p.get("digest_batch") and p.get("digest_feed"):
         raise TaskParamsError("multiple digest input sources")
     if "hash_checkpoint" in p or "hash_cursor" in p:
@@ -304,6 +307,8 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
     from analizator.worker.tasks.fs_progress import NoTracker
 
     t = tracker or NoTracker()
+    fused = p.get("digest_classify") is True
+    feed_limit = None if fused else p["max_size"]
     t.plan(fs, ["hashes"], count_first=p.get("count_first", True))
     if p.get("digest_batch"):
         import os
@@ -312,14 +317,14 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
         from analizator.worker.digest_batch import BATCH_FILE, MAX_BATCH_BYTES, unpack
 
         with open(os.path.join(os.environ[TMP_ENV], BATCH_FILE), "rb") as stream:
-            entries = iter(unpack(stream.read(MAX_BATCH_BYTES + 1), p["max_size"]))
+            entries = iter(unpack(stream.read(MAX_BATCH_BYTES + 1), feed_limit))
     elif p.get("digest_feed"):
         from analizator.worker.digest_batch import feed
 
         if ch is None:
             raise ValueError("digest feed requires the supervisor channel")
         # Requesting the next batch lets the parent commit this batch's cursor.
-        entries = feed(ch, p["max_size"], trace.flush if trace is not None else None)
+        entries = feed(ch, feed_limit, trace.flush if trace is not None else None)
     else:
         entries = fs.walk(p["path"])
     if trace is not None:
@@ -336,6 +341,10 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
 
         def candidates(source: Iterator[FileEntry]) -> Iterator[FileEntry]:
             for e in source:
+                if fused:
+                    if e.kind == "file" and e.path != "/":
+                        yield e
+                    continue
                 if e.kind != "file" or not e.allocated or not e.size:
                     continue
                 if e.size <= p["max_size"]:
@@ -354,6 +363,13 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
         entries = signature_entries(candidates(entries), p.get("hash_cursor"), save)
     else:
         skipped = []
+    if fused:
+        from analizator.scan_classification import read
+
+        for entry in t.walk(entries):
+            if entry.kind == "file" and entry.path != "/":
+                yield read(fs, entry, p["max_size"], errors, activity)
+        return
     options = {"activity": activity} if activity is not None else {}
     for e, d in digest_files(fs, t.walk(entries), errors, p["max_size"], **options):
         if trace is not None:

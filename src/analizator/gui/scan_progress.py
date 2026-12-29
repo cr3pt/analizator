@@ -454,7 +454,7 @@ class ScanProgressWindow(QDialog):
         _, measured = scan.timing.snapshot(end=None if scan.ended is None else int(scan.ended * 1_000_000_000))
         durations = {name: stage_duration(ms) for name, _, ms in measured if ms is not None}
         self._show_checklist(scan.checklist_rows(), scan.process_slots, set(scan.queue_by_lane.values()), scan.discovery,
-                             durations=durations, failed=scan.status == "failed")
+                             durations=durations, failed=scan.status == "failed", fused=scan.preliminary)
         snapshot = tuple(scan.stages)
         changed_scan = self._rendered is None or self._rendered[0] is not scan
         if changed_scan or (self._rendered is not None and self._rendered[1] != snapshot):
@@ -466,14 +466,14 @@ class ScanProgressWindow(QDialog):
 
     def _show_checklist(self, rows: tuple[tuple[str, str], ...], slots: dict[str, int], waiting: set[str],
                         discovery: dict[str, tuple[int, int, bool]], *,
-                        durations: dict[str, str] | None = None, failed: bool) -> None:
+                        durations: dict[str, str] | None = None, failed: bool, fused: bool = False) -> None:
         self.checklist.setVisible(bool(rows))
         self.checklist_title.setVisible(bool(rows))
         shown = tuple((name, state, slots.get(name) if state == "active" else None,
                        state in ("active", "processed") and name in waiting,
                        discovery.get(name) if state == "active" else None,
                        (durations or {}).get(name)) for name, state in rows)
-        snapshot = shown, failed
+        snapshot = shown, failed, fused
         if self._checklist_rendered == snapshot:
             return
         self._checklist_rendered = snapshot
@@ -511,7 +511,10 @@ class ScanProgressWindow(QDialog):
             state, count, queued, found, duration = status_by_name[name]
             mark, status = _STATE_LABELS[state]
             item = self.checklist.item(i)
-            text = f"{mark}  {stage_label(name)} · {tr(status)}"
+            label = (tr("NSRL and file types (one pass)") if fused and name == "hashes"
+                     else tr("File signatures from the NSRL pass") if fused and name == "signatures"
+                     else stage_label(name))
+            text = f"{mark}  {label} · {tr(status)}"
             if duration is not None:
                 text += f" · {duration}"
             if count == 1:

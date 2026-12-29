@@ -76,7 +76,7 @@ def test_hash_scan_finishes_unknown_files_before_revisiting_only_known(tmp_path,
             return super().scan(*args, **kwargs)
 
     def trace_entries(engine):
-        def scan(_fs, selected, _errors):
+        def scan(_fs, selected, _errors=None, **_):
             events.extend((engine, e.path) for e in selected)
             return iter(())
 
@@ -101,6 +101,13 @@ def test_hash_scan_finishes_unknown_files_before_revisiting_only_known(tmp_path,
     monkeypatch.setattr(commands_fs, "opened", lambda _a: nullcontext((None, fs, part)))
     monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [("detect.signature", "signatures"), ("windows.evtx", "evtx")])
     monkeypatch.setattr(file_signatures, "scan_signatures", trace_entries("signature"))
+    lookup = HashDB.lookup_digests
+
+    def trace_lookup(hdb, digests):
+        events.append(("lookup", next(p for p, sha in hits.items() if sha == digests.sha256)))
+        return lookup(hdb, digests)
+
+    monkeypatch.setattr(HashDB, "lookup_digests", trace_lookup)
     monkeypatch.setattr(windows_evtx, "scan_evtx", trace_entries("evtx"))
     monkeypatch.setattr(commands_fs, "_clamav", lambda spec, _limit: ({}, {"dir": str(signatures)}) if spec else None)
     monkeypatch.setattr(clamav_scan, "scan_clamav", fake_clam)
@@ -128,13 +135,12 @@ def test_hash_scan_finishes_unknown_files_before_revisiting_only_known(tmp_path,
     assert data["yara_coverage"]["bytes_scanned"] == sum(map(len, bodies.values()))
     expected = [(op, path) for path in bodies for op in ("entry", "read")]
     assert hash_walk == expected
-    assert [e for e in events if e[0] != "hash"] == [
-        ("signature", known), ("signature", unknown), ("signature", disputed),
+    assert events[:9] == [(op, path) for path in bodies for op in ("hash", "lookup", "signature")]
+    assert events[9:] == [
         ("evtx", unknown), ("evtx", disputed),
         ("clam", unknown), ("clam", disputed), ("yara", unknown), ("yara", disputed),
         ("evtx", known), ("clam", known), ("yara", known),
     ]
-    assert [e[0] for e in events[:6]] == ["signature"] * 3 + ["hash"] * 3
     assert image.read_bytes() == b"synthetic volume"
     with closing(CaseDB(str(case / "case.db"), readonly=True)) as recorded:
         assert sum(a["kind"] == "yara_match" for a in recorded.artifacts()) == 3
@@ -270,3 +276,100 @@ def test_nsrl_snapshot_fingerprint_accepts_empty_wal_created_by_reader(tmp_path)
     with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as reader:
         assert reader.execute("SELECT count(*) FROM example").fetchone() == (0,)
         assert sqlite_fingerprint(str(db)) == before
+
+
+def test_fused_cursor_never_rereads_confirmed_prefix_and_retains_types(tmp_path, monkeypatch, capsys):
+    import sqlite3
+
+    from analizator.worker.tasks import scan_index
+
+    source = tmp_path / "source.raw"
+    source.write_bytes(b"synthetic volume")
+    case = tmp_path / "case"
+    db = tmp_path / "nsrl.db"
+    bodies = {"/first": b"%PDF-1.6", "/next": b"PK\x03\x04 content"}
+    with closing(HashDB(str(db))) as hashes:
+        hashes.import_lines("nsrl", "good", [hashlib.sha256(bodies["/first"]).hexdigest()])
+    trace = []
+    interrupted = False
+
+    class Files:
+        fs_type = "ntfs"
+
+        def walk(self, path="/"):
+            for i, (name, data) in enumerate(bodies.items(), 1):
+                yield FileEntry(name, i, "file", len(data))
+
+        def read(self, path, offset, size):
+            nonlocal interrupted
+            trace.append((path, offset, size))
+            if path == "/next" and not interrupted:
+                interrupted = True
+                raise KeyboardInterrupt
+            return bodies[path][offset:offset + size]
+
+    fs = InProcessFs(Files())
+    part = Partition(0, 0, source.stat().st_size, "none", "")
+    monkeypatch.setattr(scan_index, "SAVE_INTERVAL", 0)
+    monkeypatch.setattr(commands_fs, "opened", lambda _a: nullcontext((None, fs, part)))
+    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [("detect.signature", "signatures")])
+    args = ["scan", str(source), "--case", str(case), "--hashdb", str(db), "--json", "--progress"]
+    with pytest.raises(KeyboardInterrupt):
+        main(args)
+    assert main(args) == 0
+    assert "known_files" in capsys.readouterr().out
+    assert trace == [("/first", 0, 8), ("/next", 0, 12), ("/next", 0, 12)]
+    with closing(sqlite3.connect(case / "case.db")) as conn:
+        rows = list(conn.execute("""SELECT f.path, f.file_type, s.reason, h.sha256
+            FROM file_history_files f JOIN file_history_runs r USING(run_id)
+            JOIN file_history_routes s ON s.run_id=f.run_id AND s.identity=f.identity
+            JOIN file_history_hashes h ON h.run_id=f.run_id AND h.identity=f.identity
+            WHERE r.status='complete' AND s.detector='hashes' ORDER BY f.path"""))
+    assert rows == [(b"/first", "pdf", "reference_known", hashlib.sha256(bodies["/first"]).hexdigest()),
+                    (b"/next", "zip", None, hashlib.sha256(bodies["/next"]).hexdigest())]
+
+
+def test_fused_file_above_hash_limit_reads_only_a_header_and_is_not_known():
+    from analizator.scan_classification import annotate, read, unpack
+
+    calls = []
+
+    class Fs:
+        def read(self, path, offset, size):
+            calls.append((path, offset, size))
+            return b"%PDF-" + bytes(size - 5)
+
+    e = FileEntry("/unknown.bin", 1, "file", 100_000)
+    issues = []
+    packet = unpack(read(Fs(), e, 4096, issues), 4096)
+    assert calls == [(e.path, 0, 512)] and not issues
+    assert packet.digest is None and packet.hash_reason == "file_limit"
+    info = []
+    from types import SimpleNamespace
+
+    result, = annotate(packet, SimpleNamespace(record=lambda _entry, **attrs: info.append(attrs)))
+    assert info[-1]["file_type"] == result.data["detected"] == "pdf"
+
+
+def test_fused_short_stream_may_classify_header_but_cannot_supply_a_hash():
+    from types import SimpleNamespace
+
+    from analizator.scan_classification import annotate, read, unpack
+
+    prefix = b"%PDF-1.6" + bytes(504)
+    opened = []
+
+    class Fs:
+        def stream_chunks(self, path, length, _chunk):
+            opened.append((path, length))
+            yield prefix
+
+    e = FileEntry("/document.bin", 1, "file", 800)
+    warnings = []
+    packet = unpack(read(Fs(), e, 4096, warnings), 4096)
+    assert opened == [(e.path, 800)]
+    assert packet.digest is None and packet.hash_reason == "read"
+    assert warnings and "short read" in warnings[0]
+    seen = []
+    list(annotate(packet, SimpleNamespace(record=lambda _entry, **attrs: seen.append(attrs))))
+    assert seen[-1]["file_type"] == "pdf"

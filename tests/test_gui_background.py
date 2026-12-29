@@ -184,7 +184,7 @@ def test_scan_progress_window_can_close_and_reopen_while_scan_runs(qapp, noindex
         def argv(self):
             return [
                 sys.executable, "-c",
-                "import time; print('progress: preliminary: hash database', flush=True); "
+                "import time; print('progress: preliminary: hash database and file types in one pass', flush=True); "
                 "time.sleep(0.5); print('progress: 0 artifacts (hashes · 1 entries)', flush=True); "
                 "print('progress: 0 artifacts (hashes · 2 entries)', flush=True); "
                 "time.sleep(0.5); print('progress: preliminary: recognized files', flush=True); "
@@ -194,7 +194,7 @@ def test_scan_progress_window_can_close_and_reopen_while_scan_runs(qapp, noindex
     win = MainWindow()
     try:
         assert win.new_case(str(noindex_dir))
-        win.run_background(Staged("Scan disk.dd", ("scan", "--preliminary")))
+        win.run_background(Staged("Scan disk.dd", ("scan", "--hashdb", "installed")))
         assert win.scan_job.running
         win.scan_status.progress_btn.click()
         QCoreApplication.processEvents()
@@ -218,8 +218,8 @@ def test_scan_progress_window_can_close_and_reopen_while_scan_runs(qapp, noindex
         win.show_scan_progress()
         assert dialog.table.item(0, 1).text() == "partial results"
         assert "7 artifacts" in dialog.summary.text()
-        assert dialog.steps.toPlainText().count("preliminary: hash database · 2") == 1
-        assert "hash database · 1" not in dialog.steps.toPlainText()
+        assert dialog.steps.toPlainText().count("preliminary: hash database and file types in one pass · 2") == 1
+        assert "in one pass · 1" not in dialog.steps.toPlainText()
         assert "recognized files" in dialog.steps.toPlainText()
         assert dialog.bar.isHidden()
 

@@ -10,12 +10,15 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from analizator.casedb import CaseDB
 from analizator.contracts.types import Artifact
 from analizator.detect.hashlist import MAX_SIZE, HashDB, match_digests
 from analizator.hashing import Digests
+
+if TYPE_CHECKING:
+    from analizator.scan_classification import Packet
 
 GOOD_KIND = "known_good_hash"
 BATCH = 10_000  # known_files rows per transaction
@@ -123,7 +126,8 @@ def hidden_paths(a: Any, part: Any) -> set[str]:
 def record_hashes_resumable(job: Any, scope: Scope, fs: Any, db: HashDB, sink: Callable[[Artifact], None],
                             errors: list[str], on_progress: Callable[[dict[str, Any]], None],
                             save: Callable[[list[Any] | None, int], None], *,
-                            on_known: Callable[[str], None] | None = None) -> int:
+                            on_known: Callable[[str], None] | None = None,
+                            on_classification: Callable[[Packet, bool], None] | None = None) -> int:
     """Commit recognized paths, findings and the file cursor in one case transaction.
 
     This scan's paths are isolated until classification is complete; another scan
@@ -158,12 +162,20 @@ def record_hashes_resumable(job: Any, scope: Scope, fs: Any, db: HashDB, sink: C
 
     def match(art: Artifact) -> None:
         nonlocal total, delivered
-        d = digests_from(art)
-        if d is None:
-            raise ValueError("invalid digest record in resumable scan")
+        packet = None
+        if on_classification is not None:
+            from analizator.scan_classification import unpack
+
+            packet = unpack(art, MAX_SIZE)
+            d = packet.digest
+        else:
+            d = digests_from(art)
+            if d is None:
+                raise ValueError("invalid digest record in resumable scan")
         delivered += 1
-        hits = list(match_digests(db, art.source_path, art.timestamp_ns, d, include_good=True))
-        if [h.kind for h in hits] == [GOOD_KIND]:
+        hits = list(match_digests(db, art.source_path, art.timestamp_ns, d, include_good=True)) if d is not None else []
+        recognized = [h.kind for h in hits] == [GOOD_KIND]
+        if recognized and d is not None:
             matches = hits[0].data["matches"]
             batch.append((job.key, art.source_path, d.sha256, json.dumps(sorted(m["list"] for m in matches))))
             if len(batch) >= BATCH:
@@ -171,10 +183,12 @@ def record_hashes_resumable(job: Any, scope: Scope, fs: Any, db: HashDB, sink: C
             total += 1
             if on_known is not None:
                 on_known(art.source_path)
-            return
-        for hit in hits:
-            if hit.kind != GOOD_KIND:
-                sink(hit)
+        else:
+            for hit in hits:
+                if hit.kind != GOOD_KIND:
+                    sink(hit)
+        if on_classification is not None and packet is not None:
+            on_classification(packet, recognized)
 
     def report(event: dict[str, Any]) -> None:
         nonlocal last
@@ -189,7 +203,8 @@ def record_hashes_resumable(job: Any, scope: Scope, fs: Any, db: HashDB, sink: C
         last = cursor[0]
 
     errors.extend(fs.digests(MAX_SIZE, match, on_progress=report, count_first=False,
-                             hash_checkpoint=True, hash_cursor=mark))
+                             hash_checkpoint=True, hash_cursor=mark,
+                             **({"classify": True} if on_classification is not None else {})))
     persist()
     job.db.execute("DELETE FROM known_files WHERE image = ? AND partition = ? AND volume = ? AND snapshot = ?",
                    scope.key())

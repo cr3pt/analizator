@@ -28,7 +28,6 @@ from analizator.known import (  # noqa: F401 - digests_from re-exported
     Scope,
     digests_from,
     hidden_paths,
-    record_hashes,
     record_hashes_resumable,
 )
 from analizator.parallel_scan_groups import Consumer
@@ -38,6 +37,7 @@ from analizator.private_output import private_opener
 from analizator.progress_line import ProgressLine
 from analizator.rules.installed import clamav_db, hashdb_path, is_keyword, use_lease, yara_rules
 from analizator.scan_checklist import Checklist
+from analizator.scan_classification import Packet, annotate
 from analizator.scan_eta import ScanEta
 from analizator.scan_live import LiveHits
 from analizator.scan_metrics import ScanMetrics
@@ -371,6 +371,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
     line = ProgressLine(getattr(a, "progress", False))
     finalizing = False
     file_history_buffer: Any = None
+    fused_in_progress = False
     history_outcome = "failed"
     live = LiveHits()
     checklist = Checklist()
@@ -434,7 +435,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 # A changed coverage filter can no longer resume from the old routing boundary.
                 inputs.append(["deep-formats-v3", list(covered_by_standard)])
             if preliminary:
-                inputs.append("nsrl-priority-v2")
+                inputs.append("nsrl-priority-v3-fused")
             rescan = getattr(a, "rescan", False)
             job = stack.enter_context(checkpoint(case, "disk", inputs, rescan=rescan))
             if review_resume is not None and (review_resume != job.key or job.state.get("nsrl_review") is not True):
@@ -500,11 +501,13 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             yara_coverage = job.state.get("yara_coverage")
             primary_headers = [n for n in dets if n == "signatures"] if preliminary else []
             after_headers = [n for n in dets if n not in primary_headers]
-            phases = ((None, primary_headers), (PHASES[0], after_headers),
-                      (PHASES[1], [d for d in after_headers if d in FILE_ENGINES])) if preliminary else ((None, dets),)
-            groups = list(dict.fromkeys(name for phase, detectors in phases for name in scan_steps(detectors, phase)))
+            phases = ((PHASES[0], after_headers), (PHASES[1], [d for d in after_headers if d in FILE_ENGINES])
+                      ) if preliminary else ((None, dets),)
+            groups = list(dict.fromkeys([*primary_headers,
+                                         *(name for phase, detectors in phases for name in scan_steps(detectors, phase))]))
             preliminary_info = job.state.get("preliminary")
-            hash_state = {k: job.state[k] for k in ("hash_cursor", "hash_known", "hash_done") if k in job.state}
+            hash_fields = ("hash_cursor", "hash_known", "hash_done", "fused_run")
+            hash_state = {k: job.state[k] for k in hash_fields if k in job.state}
             if [name for name in groups if name in completed] != completed:
                 raise ValueError("invalid disk checkpoint")
             if preliminary:
@@ -512,7 +515,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 if any(name.endswith("_recognized") for name in completed) and not first_phase.issubset(completed):
                     raise ValueError("invalid preliminary checkpoint")
             non_header_groups = [n for n in groups if n not in primary_headers]
-            plan = ["open_source", *primary_headers, *(["hashes"] if preliminary else []), *non_header_groups,
+            plan = ["open_source", *(["hashes"] if preliminary else []), *primary_headers, *non_header_groups,
                     *(["clamav"] if skipped else []), *(["hashes"] if hdb is not None and not preliminary else []),
                     *(["evtx_rules"] if pack is not None else []), "finalize"]
 
@@ -734,9 +737,34 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     tick(name)
                 return sink
 
+            classified_rows: list[file_scan_history.Record] = []
+
+            def flush_classification() -> None:
+                if classified_rows:
+                    file_scan_history.write(job.db, run_id, classified_rows)
+                    classified_rows.clear()
+
             def save_hash(mark: list[Any] | None, total: int) -> None:
+                nonlocal header_run
                 hash_state.clear()
                 hash_state.update(hash_known=total, hash_done=mark is None)
+                if preliminary:
+                    flush_classification()
+                    hash_state["fused_run"] = run_id
+                    if mark is None:
+                        check_priority_inputs()
+                        if primary_headers:
+                            completed.insert(0, "signatures")
+                        if isinstance(fs, WorkerFs):
+                            routes = file_scan_history.routed_files(job.db, run_id, source_id=source_id,
+                                                                    job_key=job.key, server_stages=server_stages)
+                            if routes is not None:
+                                if not errors:
+                                    file_scan_history.freeze_classification(job.db, run_id)
+                                header_run = run_id
+                                fs.type_routes = routes
+                            else:
+                                errors.append("Header routing queue exceeded its bound; type-directed queues not used")
                 if mark is not None:
                     hash_state["hash_cursor"] = mark
                 publish_lane(0, **({"cursor": cursor} if cursor is not None else {}))
@@ -744,27 +772,54 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             packed = b""
 
             def classify_known() -> None:
-                nonlocal packed, known, preliminary_info, eta, metrics, tick
+                nonlocal packed, known, preliminary_info, eta, metrics, tick, fused_in_progress
                 eta, metrics = ScanEta(estimate=False), ScanMetrics()
                 tick = _progress(line, shown_counts, eta, metrics)
                 assert hdb is not None
                 order = KnownOrder()
                 scope = Scope.of(a.image, part.index, getattr(a, "volume", 0), scope_view(a))
-                hash_errors: list[str] = []
-                sink = store("hashes") if preliminary_info is None else lambda _art: None
-                line.show("preliminary: hash database", force=True)
+                line.show("preliminary: hash database and file types in one pass", force=True)
                 checklist.mark("hashes", "active")
-                if preliminary_info is not None and not hash_state:
-                    # An older checkpoint stored classification but not its reusable file membership.
-                    known = record_hashes(case.db, scope, fs, hdb, sink, hash_errors, report(0),
-                                          on_known=order.add, count_first=False)
-                    errors.extend(hash_errors)
-                else:
-                    known = record_hashes_resumable(job, scope, fs, hdb, sink, errors, report(0), save_hash,
-                                                    on_known=order.add)
+                hash_sink = store("hashes")
+                signature_sink = store("signatures")
+                previous = hash_state.get("fused_run")
+                fused_in_progress = True
+                if hash_state.get("hash_cursor") is not None:
+                    if not isinstance(previous, str) or hash_state.get("hash_done") is True:
+                        raise ValueError("classification checkpoint lacks its committed file history")
+                    file_scan_history.carry_classification(job.db, previous, run_id)
+
+                def classified(packet: Packet, recognized: bool) -> None:
+                    entry = packet.entry
+                    reason = packet.hash_reason
+                    Record = file_scan_history.Record
+                    classified_rows.append(Record(
+                        entry, detector="hashes",
+                        state="checked" if reason is None else "failed" if reason == "read" else "skipped",
+                        reason="reference_known" if recognized else reason,
+                        sha256=packet.digest.sha256 if packet.digest is not None else None))
+
+                    def remember(e: FileEntry, *, file_type: str | None = None, detector: str | None = None,
+                                 state: Any = None, reason: str | None = None) -> None:
+                        if primary_headers:
+                            classified_rows.append(Record(e, file_type, detector, state, reason))
+                        elif file_type is not None:
+                            classified_rows.append(Record(e, file_type))
+
+                    from types import SimpleNamespace
+
+                    for finding in annotate(packet, SimpleNamespace(record=remember)):
+                        if primary_headers:
+                            signature_sink(finding)
+                    if len(classified_rows) >= 256:
+                        flush_classification()
+
+                known = record_hashes_resumable(job, scope, fs, hdb, hash_sink, errors, report(0), save_hash,
+                                                on_known=order.add, on_classification=classified)
+                fused_in_progress = False
                 digest_workers = getattr(fs, "digest_workers", 1)
                 if digest_workers > 1:
-                    line.show(f"preliminary: hashes completed with {digest_workers} workers", force=True)
+                    line.show(f"preliminary: classification completed with {digest_workers} workers", force=True)
                 packed = order.pack()
                 classification = {"known": known, "order_sha256": hashlib.sha256(packed).hexdigest(),
                                   "deferred": len(packed) // KEY_BYTES, "limit_exceeded": order.overflow}
@@ -775,8 +830,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     if order.overflow:
                         print("warning: preliminary priority list limit exceeded; all files retain normal coverage",
                               file=sys.stderr)
-                    publish_lane(0, **({"cursor": cursor} if cursor is not None else {}))
+                    publish_lane(0)
                 checklist.mark("hashes", "done")
+                if primary_headers:
+                    checklist.mark("signatures", "done")
 
             def run_detectors(phase: str | None, dets: list[str], *, streaming: bool = False) -> None:
                 nonlocal eta, metrics, tick
@@ -958,10 +1015,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
             for phase, requested in phases:
                 if preliminary and phase == "unrecognized":
-                    if not set(primary_headers).issubset(completed):
-                        raise ValueError("the file signature pass did not finish")
                     check_priority_inputs()
                     classify_known()
+                    if not set(primary_headers).issubset(completed):
+                        raise ValueError("the fused file signature pass did not finish")
                 dets = remaining(requested, phase)
                 if cursor is not None and (not valid_cursor(cursor) or dets[:1] != ["signatures"]):
                     raise ValueError("invalid signature checkpoint")
@@ -1006,8 +1063,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     completed = list(job.state.get("done", []))
                     checklist_plan(hashes_done=preliminary)
                     yara_coverage = job.state.get("yara_coverage")
-                    hash_state = {k: job.state[k] for k in ("hash_cursor", "hash_known", "hash_done")
-                                  if k in job.state}
+                    hash_state = {k: job.state[k] for k in hash_fields if k in job.state}
                     counts = Counter(job.state.get("counts", {}))
                     shown_counts = counts.copy()
                     severity = Counter(job.state.get("severity", {}))
@@ -1114,6 +1170,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
         raise
     finally:
         if file_history_buffer is not None:
+            if fused_in_progress:
+                file_history_buffer.db.rollback()
             with file_history_buffer.db:
                 file_history_buffer.drain(force=True)
                 file_scan_history.finish(file_history_buffer.db, run_id, history_outcome)

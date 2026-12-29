@@ -324,11 +324,15 @@ Wybierz bazę w oknie **Skanuj** lub użyj `scan --hashdb installed`. Opcja
 Odznaczenie jej w trybie pełnym (CLI: `--hashdb-last`) zachowuje starą kolejność
 pełnego skanu, również przy wznawianiu jego wcześniejszego checkpointu.
 
-1. Jeżeli włączono **Sygnatury plików**, Analizator najpierw klasyfikuje nagłówki
-   całego obrazu. Następnie oblicza skróty i sprawdza bazę. Próg fazy skrótów
-   wynosi 256 MiB na plik. Dopasowanie do samej listy NSRL nie dowodzi
-   bezpieczeństwa. Pliki bez odczytu, powyżej limitu lub z dopasowaniem
-   ostrzegawczym nie są odkładane jako znane.
+1. Analizator oblicza skrót pliku i zachowuje do 512 pierwszych bajtów z tego
+   samego odczytu. Po sprawdzeniu skrótu w NSRL odkłada pliki rozpoznane do drugiej
+   kolejki. Następnie określa typ z zachowanego nagłówka i zapisuje klasyfikację,
+   bez ponownego odczytu nagłówka na tym etapie. Pliki powyżej 256 MiB nie są tu
+   haszowane: odczytywany jest tylko ich nagłówek i nie są odkładane jako znane.
+   Błąd odczytu lub dopasowanie do listy ostrzegawczej również nie odracza pliku.
+   Historia pliku w bazie sprawy zachowuje SHA-256, wynik porównania i typ.
+   Surowy nagłówek nie jest zapisywany. Samo dopasowanie do NSRL nie dowodzi
+   bezpieczeństwa.
 2. Detektory niezależnych plików (także EVTX, przeglądarki, logi serwerowe,
    ClamAV i YARA) dostają najpierw nierozpoznane pliki. Etapy wymagające
    spójnego obrazu lub łączące kilka plików (MFT, USN, LogFile, indeksy NTFS,

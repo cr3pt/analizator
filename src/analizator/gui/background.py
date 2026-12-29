@@ -227,7 +227,7 @@ def describe_progress(text: str, preliminary: bool = False) -> tuple[str, int | 
     """The same human-readable progress and metrics in the status bar and scan window."""
     main, _, metrics = text.partition(" | ")
     if preliminary:
-        labels = {"hashes": "preliminary: hash database", "unrecognized": "Unrecognized files",
+        labels = {"hashes": "preliminary: hash database and file types in one pass", "unrecognized": "Unrecognized files",
                   "recognized": "Recognized files in background"}
 
         def readable(match: re.Match[str]) -> str:
@@ -237,9 +237,10 @@ def describe_progress(text: str, preliminary: bool = False) -> tuple[str, int | 
             step = tr(labels[phase or engine])
             return f"({step}{' · ' + engine if phase else ''} · {count})"
 
-        workers = re.fullmatch(r"preliminary: hashes completed with (\d+) workers", main)
+        workers = re.fullmatch(r"preliminary: (hashes|classification) completed with (\d+) workers", main)
         if workers:
-            main = tr("Hashes complete ({n} workers)").format(n=workers[1])
+            main = tr("Classification complete ({n} workers)" if workers[1] == "classification"
+                      else "Hashes complete ({n} workers)").format(n=workers[2])
         elif main.startswith("preliminary: "):
             main = tr(main)
         else:
@@ -346,7 +347,8 @@ class ScanStatus(QWidget):
         dialog.deleteLater()
 
     def _on_progress(self, text: str) -> None:
-        preliminary = self.job is not None and "--preliminary" in self.job.job.args
+        preliminary = (self.job is not None and "--hashdb" in self.job.job.args
+                       and "--hashdb-last" not in self.job.job.args)
         self._progress, pct, self._left, metrics = describe_progress(text, preliminary)
         self.text.setToolTip(metrics)
         if pct is None:

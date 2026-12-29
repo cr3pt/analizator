@@ -45,6 +45,8 @@ def show(parent: QWidget, case: Path, target: Target, path: str) -> None:
             file_type = row["file_type"] or "—"
             lines.append(f"{started}  |  {tr('Run status')}: {_run_status(row['status'])}")
             lines.append(f"{tr('Header type')}: {file_type}")
+            if row.get("sha256"):
+                lines.append(f"SHA-256: {row['sha256']}")
             for route in row["routes"]:
                 state = tr("Assigned, not confirmed") if route["state"] == "assigned" else route["state"]
                 lines.append(f"  {route['detector']}: {state}" + (f" ({route['reason']})" if route["reason"] else ""))
