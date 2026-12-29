@@ -779,6 +779,14 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     hash_state["hash_cursor"] = mark
                 publish_lane(0, **({"cursor": cursor} if cursor is not None else {}))
 
+            def digest_alert(sink: Callable[[Artifact], None], path: str, inode: int, reason: str) -> None:
+                # SQLite TEXT cannot represent a lone UTF-16 surrogate in an evidence path.
+                if any(0xd800 <= ord(c) <= 0xdfff for c in path):
+                    path = printable(path)
+                kind = "file_digest_unreadable" if reason == "read" else "file_digest_integrity"
+                sink(Artifact("scan.integrity", kind, path, None,
+                              {"severity": "high", "reason": reason, "source_inode": inode}))
+
             packed = b""
 
             def classify_known() -> None:
@@ -799,9 +807,15 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                         raise ValueError("classification checkpoint lacks its committed file history")
                     file_scan_history.carry_classification(job.db, previous, run_id)
 
+                read_alerts = 0
+
                 def classified(packet: Packet, recognized: bool) -> None:
+                    nonlocal read_alerts
                     entry = packet.entry
                     reason = packet.hash_reason
+                    if reason == "read" and read_alerts < 32:
+                        digest_alert(hash_sink, entry.path, entry.inode, reason)
+                        read_alerts += 1
                     Record = file_scan_history.Record
                     classified_rows.append(Record(
                         entry, detector="hashes",
@@ -844,6 +858,21 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 checklist.mark("hashes", "done")
                 if primary_headers:
                     checklist.mark("signatures", "done")
+
+            def require_valid_digests(digest_run: str) -> None:
+                # The classifier has just published its committed history, including on resume.
+                # Never continue on the strength of the known-file list if its recorded hash
+                # decisions no longer have corresponding SHA-256 values.
+                gaps = file_scan_history.invalid_checked_digests(job.db, digest_run, source_id, job.key)
+                if not gaps:
+                    return
+                sink = store("hashes")
+                for path, inode, reason in gaps[:32]:
+                    digest_alert(sink, path, inode, reason)
+                publish_lane(0)
+                amount = "at least 33 files" if len(gaps) == 33 else f"{len(gaps)} file(s)"
+                raise ValueError(f"SHA-256 integrity error: missing or invalid saved digest for {amount} marked as hashed. "
+                                 "The scan stopped before using these results. See ALERTS.")
 
             def run_detectors(phase: str | None, dets: list[str], *, streaming: bool = False) -> None:
                 nonlocal eta, metrics, tick
@@ -1028,8 +1057,10 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     check_priority_inputs()
                     classify_known()
                     digest_run = hash_state.get("fused_run")
-                    if (isinstance(fs, (WorkerFs, InProcessFs)) and isinstance(digest_run, str)
-                            and hash_state.get("hash_done") is True
+                    if not isinstance(digest_run, str) or hash_state.get("hash_done") is not True:
+                        raise ValueError("the fused scan did not confirm its saved SHA-256 history")
+                    require_valid_digests(digest_run)
+                    if (isinstance(fs, (WorkerFs, InProcessFs))
                             and file_scan_history.DIGEST_CACHE_DETECTORS.intersection(after_headers)):
                         fs.digest_cache = file_scan_history.DigestCache(case.dir / "case.db", digest_run,
                                                                        source_id, job.key)

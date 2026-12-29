@@ -113,9 +113,19 @@ def test_copy_sha_reuses_durable_hash_without_worker_read_and_falls_back(qtbot, 
         assert not calls and not errors
         assert QApplication.clipboard().text() == digest
 
+        from contextlib import closing
+
+        from analizator.casedb import CaseDB
+
         _record_hash(win.case.dir, target, [target.image], part, entry, "b" * 64, "conflict")
         win.copy_file_sha256(entry.path, (entry.inode, entry.size))
-        assert calls == [(entry.path, (entry.inode, entry.size))]
+        with closing(CaseDB(str(win.case.dir / "case.db"))) as record, record._db:
+            record._db.execute("DELETE FROM file_history_hashes")
+        win.copy_file_sha256(entry.path, (entry.inode, entry.size))
+        assert not calls and errors == [tr("SHA256_HISTORY_INTEGRITY").format(path=entry.path)] * 2
+        assert QApplication.clipboard().text() == digest
+        win.copy_file_sha256("/not-hashed.txt", (99, 13))
+        assert calls == [("/not-hashed.txt", (99, 13))]
         assert QApplication.clipboard().text() == "c" * 64
 
 

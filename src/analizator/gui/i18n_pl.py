@@ -479,6 +479,7 @@ PL: dict[str, str] = {
     "First NSRL pass saved": "Zapisano pierwszy przebieg NSRL",
     "Stage 3: Scan known files (NSRL)…": "Etap 3: Skanuj znane pliki (NSRL)…",
     "Stage 4: DEEP SEARCH…": "Etap 4: DEEP SEARCH…",
+    "SHA256_HISTORY_INTEGRITY": "Błąd integralności SHA-256 pliku {path}: plik oznaczono jako zhaszowany, ale brakuje zapisu skrótu lub zapis jest nieprawidłowy albo sprzeczny. Niczego nie skopiowano.",
     "NSRL_KNOWN_OFFER": "Zeskanować teraz znane pliki? Ten etap możesz też uruchomić później z menu Skanuj.",
     "NSRL_KNOWN_NEEDS_FIRST": "Przed skanowaniem znanych plików ukończ analizę nierozpoznanych plików tego woluminu.",
     "NSRL_REVIEW_LLM": "Wyniki analizy nierozpoznanych plików zapisano. Otworzyć lokalnego asystenta LLM przed przejściem do plików znanych? Nic nie zostanie wysłane bez zgody w oknie asystenta.",

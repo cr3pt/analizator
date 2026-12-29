@@ -1548,7 +1548,7 @@ class MainWindow(QMainWindow):
         if session is None or session is not self.files.session or session.fs is None:
             self._error(tr("Open the volume with the selected file."))
             return
-        from analizator.gui.file_hash_cache import find
+        from analizator.gui.file_hash_cache import SavedDigestIntegrityError, find
 
         backend, case, target = session.fs, self.case, self.target()
 
@@ -1560,6 +1560,10 @@ class MainWindow(QMainWindow):
         try:
             digest = run_open(self, tr("Calculating file SHA-256…"), digest_for_selection, self._log)
         except OpenCancelled:
+            return
+        except SavedDigestIntegrityError:
+            if self.case is case and self.session is session and self.target() == target:
+                self._error(tr("SHA256_HISTORY_INTEGRITY").format(path=printable(path)))
             return
         except ERRORS:
             self._error(tr("Could not calculate SHA-256 for the selected file."))

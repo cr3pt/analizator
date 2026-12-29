@@ -15,6 +15,10 @@ from analizator.isolated import IsolatedImage
 from analizator.scan_resume import file_stamp
 
 
+class SavedDigestIntegrityError(Exception):
+    """The exact file was marked hashed, but its recorded hashes cannot be trusted."""
+
+
 def _stamp(path: str, opened: Any) -> str | None:
     resolved = Path(path).resolve(strict=True)
     actual = resolved.stat()
@@ -53,22 +57,22 @@ def find(case: Path, backend: object, target: Target, path: str, identity: tuple
     try:
         validate(path, list(identity))
         source = _source_id(backend, target)
-        if source is None or not 0 < identity[1] < 2**63:
+        if source is None or not 0 <= identity[1] < 2**63:
             return None
         with closing(CaseDB(str(case / "case.db"), readonly=True)) as case_db:
             matches = case_db._db.execute("""SELECT DISTINCT h.sha256
                 FROM file_history_files f JOIN file_history_runs r USING(run_id)
-                JOIN file_history_hashes h USING(run_id, identity)
                 JOIN file_history_routes route USING(run_id, identity)
+                LEFT JOIN file_history_hashes h USING(run_id, identity)
                 WHERE f.path=? AND f.inode=? AND f.size=? AND f.allocated=1 AND r.source_id=?
                     AND route.detector='hashes' AND route.state='checked'
                 LIMIT 2""", (path.encode("utf-8", "surrogatepass"), identity[0].to_bytes(8, "big"),
                              identity[1], source)).fetchall()
-        if len(matches) == 1:
+        if matches and _source_id(backend, target) == source:
             sha = matches[0][0]
-            if (type(sha) is str and len(sha) == 64 and not sha.strip("0123456789abcdef")
-                    and _source_id(backend, target) == source):
-                return sha
+            if len(matches) != 1 or type(sha) is not str or len(sha) != 64 or sha.strip("0123456789abcdef"):
+                raise SavedDigestIntegrityError
+            return sha
     except (OSError, ValueError, RuntimeError, sqlite3.Error):
         pass  # An old database, unavailable metadata or a source change all fall back to the worker.
     return None

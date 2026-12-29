@@ -39,6 +39,7 @@ EN = {
     "BADCLUS_LOGICAL_SIZE": "This NTFS system stream spans the logical volume. Its size does not measure bad clusters or errors reading the image.",
     "CORRELATION_NOTE": "A shared value is a lead. Check the host, time and sources across the case.",
     "DEEP_SEARCH_NEEDS_STANDARD": "Complete the standard scan of this volume, including the deferred known-file pass if applicable, before starting DEEP SEARCH.",
+    "SHA256_HISTORY_INTEGRITY": "SHA-256 integrity error for {path}: the file is marked hashed, but the saved digest is missing, invalid or inconsistent. Nothing was copied.",
     "NSRL_KNOWN_OFFER": "Scan the known files now? You can also start this stage later from the Scan menu.",
     "NSRL_KNOWN_NEEDS_FIRST": "Finish the unrecognized-file pass for this volume before scanning known files.",
     "NSRL_REVIEW_LLM": "Results from the unrecognized file pass are saved. Open the local LLM assistant before scanning recognized files? Nothing is sent without consent in the assistant.",

@@ -137,6 +137,15 @@ zapis jednoznacznie dotyczy wskazanego pliku i można zweryfikować zestaw
 otwartych segmentów, partycję, wolumin i migawkę. W przeciwnym razie oblicza
 skrót wskazanego pliku w izolowanym procesie.
 
+Brak lub nieprawidłowy zapis dla pliku oznaczonego jako zhaszowany to błąd
+integralności, a nie zwykły brak wyniku. Skan NSRL zgłasza go od razu
+w **ALERTS** i zatrzymuje się przed użyciem niespójnej listy. Polecenie
+**Kopiuj SHA-256** dodatkowo odmawia kopiowania, jeśli zapisane skróty tego
+samego pliku i widoku dowodu są sprzeczne. Jeżeli pliku nie można odczytać
+w czasie haszowania, skan zgłasza osobny alert o odczycie, nie uznaje pliku
+za znany i nie przerywa sprawdzania pozostałych plików. Zapisuje do 32 alertów
+o danym rodzaju usterki oraz informację o błędach w podsumowaniu.
+
 ## DEEP SEARCH
 
 Gdy używasz NSRL na początku skanu, Analizator po zapisaniu analizy plików
