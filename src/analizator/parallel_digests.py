@@ -57,6 +57,17 @@ def choose(size: int, cpus: int, available: int, worker_limit: int, *,
     return Plan(workers, min(worker_limit, budget // workers - reserve))
 
 
+def classification_plan(size: int, cpus: int, available: int, worker_limit: int) -> Plan | None:
+    """One walker and independent digest consumers. Keep one CPU for the broker."""
+    if size < MIN_VOLUME or worker_limit < MIN_LANE_MEMORY:
+        return None
+    budget = max(0, available) * 4 // 5 - HOST_RESERVE
+    workers = min(cpus - 1, budget // (MIN_LANE_MEMORY + LANE_RESERVE))
+    if workers < 2:
+        return None
+    return Plan(workers, min(worker_limit, budget // workers - LANE_RESERVE))
+
+
 def plan(size: int, worker_limit: int, *, minimum_lane: int = MIN_LANE_MEMORY,
          scratch_per_lane: int = 0, min_workers: int = 4) -> Plan | None:
     try:

@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from threading import Condition, Thread
+from threading import Condition, Event, Thread
 from typing import Any
 
 from analizator.diagnostics import event
@@ -178,7 +178,36 @@ class Blocks:
 
 
 @contextmanager
-def scan_ram(fs: Any) -> Iterator[None]:
+def _report(cache: Blocks, callback: Callable[[int, int, int, int], None]) -> Iterator[None]:
+    # Report resident bytes, not cumulative reads. Never block a loader on the GUI pipe.
+    stop = Event()
+    previous = None
+
+    def snapshot() -> None:
+        nonlocal previous
+        with cache.lock:
+            state = (cache.used, cache.plan.capacity, cache.plan.logical, cache.failures)
+        if state != previous:
+            callback(*state)
+            previous = state
+
+    def monitor() -> None:
+        while not stop.wait(0.5):
+            snapshot()
+
+    snapshot()
+    thread = Thread(target=monitor, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+        snapshot()
+
+
+@contextmanager
+def scan_ram(fs: Any, progress: Callable[[int, int, int, int], None] | None = None) -> Iterator[None]:
     img = fs._img
     ewf = False
     if type(img) is not RawImage:
@@ -226,9 +255,12 @@ def scan_ram(fs: Any) -> Iterator[None]:
         if decoders:
             cache.logical_retry = decoders.read
         try:
-            cache.start()
-            fs._scan_blocks = cache
-            yield
+            with ExitStack() as reporting:
+                if progress is not None:
+                    reporting.enter_context(_report(cache, progress))
+                cache.start()
+                fs._scan_blocks = cache
+                yield
         finally:
             fs._scan_blocks = None
             cache.close(decoders.close if decoders else None)
