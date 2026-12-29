@@ -1548,10 +1548,17 @@ class MainWindow(QMainWindow):
         if session is None or session is not self.files.session or session.fs is None:
             self._error(tr("Open the volume with the selected file."))
             return
-        backend = session.fs
+        from analizator.gui.file_hash_cache import find
+
+        backend, case, target = session.fs, self.case, self.target()
+
+        def digest_for_selection() -> str:
+            saved = find(case.dir, backend, target, path, identity) if case is not None and target is not None else None
+            return saved if saved is not None else backend.file_sha256(path, identity)
+
         self._job_depth += 1
         try:
-            digest = run_open(self, tr("Calculating file SHA-256…"), partial(backend.file_sha256, path, identity), self._log)
+            digest = run_open(self, tr("Calculating file SHA-256…"), digest_for_selection, self._log)
         except OpenCancelled:
             return
         except ERRORS:
@@ -1559,7 +1566,8 @@ class MainWindow(QMainWindow):
             return
         finally:
             self._job_depth -= 1
-        if session is self.session and session is self.files.session and backend is session.fs:
+        if (session is self.session and session is self.files.session and backend is session.fs
+                and self.case is case and self.target() == target):
             QApplication.clipboard().setText(digest)
             self.statusBar().showMessage(tr("SHA-256 copied."), 5000)
 

@@ -1021,6 +1021,12 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 if preliminary and phase == "unrecognized":
                     check_priority_inputs()
                     classify_known()
+                    digest_run = hash_state.get("fused_run")
+                    if (isinstance(fs, (WorkerFs, InProcessFs)) and isinstance(digest_run, str)
+                            and hash_state.get("hash_done") is True
+                            and file_scan_history.DIGEST_CACHE_DETECTORS.intersection(after_headers)):
+                        fs.digest_cache = file_scan_history.DigestCache(case.dir / "case.db", digest_run,
+                                                                       source_id, job.key)
                     if not set(primary_headers).issubset(completed):
                         raise ValueError("the fused file signature pass did not finish")
                 dets = remaining(requested, phase)

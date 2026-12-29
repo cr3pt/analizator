@@ -122,6 +122,21 @@ w poprzedniej próbie są oznaczone jako **Z punktu wznowienia**, bez przypisywa
 zerowej długości. W starszych skanach i w próbach bez ukończonego wpisu audytu
 nie ma zapisanego podsumowania czasów.
 
+## Ponowne użycie skrótów plików
+
+Gdy skan zaczyna od NSRL, haszowanie i zachowanie nagłówka zwykłego pliku
+odbywają się w jednym odczycie. Limit tego haszowania to 256 MiB na plik.
+ClamAV i parser launchd korzystają w swoich wynikach z zapisanego SHA-256
+tego samego pliku z bieżącego skanu lub poprawnie wznowionego punktu
+kontrolnego. Jeśli nie ma pasującego skrótu, używają już odczytanych danych.
+Nie wyłącza to wewnętrznych sprawdzeń ClamAV ani tworzenia oddzielnych
+skrótów dla elementów archiwum i rekordów wewnątrz pliku.
+
+**Kopiuj SHA-256** korzysta z historii sprawy bez odczytu zawartości, jeśli
+zapis jednoznacznie dotyczy wskazanego pliku i można zweryfikować zestaw
+otwartych segmentów, partycję, wolumin i migawkę. W przeciwnym razie oblicza
+skrót wskazanego pliku w izolowanym procesie.
+
 ## DEEP SEARCH
 
 Gdy używasz NSRL na początku skanu, Analizator po zapisaniu analizy plików

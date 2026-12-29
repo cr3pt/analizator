@@ -5,7 +5,7 @@ Plists are parsed with plistlib only (never loaded, executed or opened by launch
 import hashlib
 import plistlib
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from analizator.contracts.types import Artifact, FileEntry
@@ -111,8 +111,12 @@ def _target_missing(fs: FileSystem, program: str, scope: str) -> bool:
 
 def scan_launchd(
     fs: FileSystem, entries: Iterable[FileEntry], errors: list[str] | None = None,
-    include_inventory: bool = True,
+    include_inventory: bool = True, *, cached_sha256: Callable[[FileEntry], str | None] | None = None,
 ) -> Iterator[Artifact]:
+    def metadata(entry: FileEntry, data: bytes, scope: str, kind: str) -> dict[str, Any]:
+        digest = cached_sha256(entry) if cached_sha256 is not None else None
+        return {"scope": scope, "type": kind, "sha256": digest or hashlib.sha256(data).hexdigest()}
+
     for e in entries:
         cls = classify_path(e.path)
         if cls is None or e.kind != "file" or not e.allocated or e.size == 0:
@@ -124,19 +128,20 @@ def scan_launchd(
             continue
         try:
             raw = fs.read(e.path, 0, e.size)
+            if len(raw) != e.size:
+                raise OSError("incomplete launchd plist read")
         except OSError as exc:
             if errors is not None:
                 errors.append(f"{e.path}: {exc}")
             continue
         ts = e.btime_ns or e.mtime_ns
-        base = {"scope": scope, "type": jtype, "sha256": hashlib.sha256(raw).hexdigest()}
         try:
             data = plistlib.loads(raw)
             if not isinstance(data, dict):
                 raise ValueError("plist root is not a dictionary")
         except Exception as exc:  # noqa: BLE001 - hostile input, any parser failure is a finding
             yield Artifact("detect.launchd", "launchd_plist_unparseable", e.path, ts,
-                           {**base, "severity": "medium", "error": str(exc)[:200]},
+                           {**metadata(e, raw, scope, jtype), "severity": "medium", "error": str(exc)[:200]},
                            (_ATTACK[jtype],))
             continue
         prog = data.get("Program") if isinstance(data.get("Program"), str) else ""
@@ -145,5 +150,5 @@ def scan_launchd(
         flagged = info["severity"] != "info"
         if scope == "system" and not flagged or not (include_inventory or flagged):
             continue
-        yield Artifact("detect.launchd", "launchd_job", e.path, ts, {**base, **info},
+        yield Artifact("detect.launchd", "launchd_job", e.path, ts, {**metadata(e, raw, scope, jtype), **info},
                        (_ATTACK[jtype],) if flagged else ())

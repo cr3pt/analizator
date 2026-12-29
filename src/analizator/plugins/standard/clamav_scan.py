@@ -6,7 +6,8 @@ Config (from the parent, validated here): {"lib": libclamav path, "db": signatur
 the worker reads the evidence only through the filesystem abstraction (IPC), as for YARA.
 """
 import os
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from hashlib import sha256
 from typing import Any
 
 from analizator.contracts.protocols import FileSystem
@@ -54,7 +55,8 @@ def severity(signature: str) -> str:
 
 
 def scan_clamav(fs: FileSystem, entries: Iterable[FileEntry], cfg: dict[str, Any], errors: list[str],
-                tmpdir: str, *, activity: Activity | None = None, trace: Any = None) -> Iterator[Artifact]:
+                tmpdir: str, *, activity: Activity | None = None, trace: Any = None,
+                cached_sha256: Callable[[FileEntry], str | None] | None = None) -> Iterator[Artifact]:
     from analizator.detect.clamav_lib import Engine
     from analizator.detect.hashlist import file_chunks
 
@@ -95,9 +97,10 @@ def scan_clamav(fs: FileSystem, entries: Iterable[FileEntry], cfg: dict[str, Any
                     # Indicates the top-level engine call returned, not coverage of archive children.
                     trace.record(e, detector="clamav", state="checked", reason="engine_returned")
             if name is not None:
-                from hashlib import sha256
-
+                digest = cached_sha256(e) if cached_sha256 is not None else None
+                if digest is None:
+                    digest = sha256(data).hexdigest()
                 yield Artifact(MODULE, "clamav_match", e.path, e.mtime_ns,
-                               {"signature": name, "severity": severity(name), "size": e.size, "sha256": sha256(data).hexdigest(), **info})
+                               {"signature": name, "severity": severity(name), "size": e.size, "sha256": digest, **info})
     finally:
         engine.close()

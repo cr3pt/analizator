@@ -1,6 +1,7 @@
 """Case-local scan checkpoints. Only completed units become visible as artifacts."""
 import hashlib
 import json
+import os
 import sqlite3
 import sys
 from collections.abc import Iterator
@@ -13,14 +14,23 @@ from analizator.contracts.types import Artifact
 from analizator.filelock import locked
 
 
+def file_stamp(path: Path, status: os.stat_result) -> str:
+    """Same stat-based stamp as fingerprint() for a single regular member."""
+    return hashlib.sha256(_file_stamp_bytes(path, status)).hexdigest()
+
+
+def _file_stamp_bytes(path: Path, status: os.stat_result) -> bytes:
+    s = status
+    return json.dumps([str(path), s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns]).encode()
+
+
 def fingerprint(path: str) -> str:
     """Identify a read-only input without re-reading its contents, including sparsebundle bands."""
     base = Path(path).resolve()
     digest = hashlib.sha256()
 
     def include(p: Path) -> None:
-        s = p.stat()
-        digest.update(json.dumps([str(p), s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns]).encode())
+        digest.update(_file_stamp_bytes(p, p.stat()))
 
     include(base)
     if base.is_dir():

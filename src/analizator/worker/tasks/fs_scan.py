@@ -46,7 +46,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                    feed_entries: Callable[[Callable[[], None]], Iterator[FileEntry]] | None = None,
                    activity: Activity | None = None,
                    catalog_entries: Callable[[], Iterator[FileEntry]] | None = None,
-                   trace: Any = None) -> Iterator[Artifact]:
+                   trace: Any = None,
+                   cached_sha256: Callable[[FileEntry], str | None] | None = None) -> Iterator[Artifact]:
     """Report each detector walk; only full scans pre-count for their ETA."""
     import importlib
 
@@ -173,6 +174,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                                        scan=lambda files, parse=parse, options=options: parse(fs, files, errors, **options),
                                        errors=errors, fs=fs, trace=trace)
                     continue
+                if name == "launchd" and cached_sha256 is not None:
+                    options["cached_sha256"] = cached_sha256
                 if name == "deep_formats":
                     options["covered"] = frozenset(p.get("deep_covered", ()))
                 if trace is not None:
@@ -206,7 +209,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                 raise RuntimeError("ClamAV requires an isolated worker with a RAM workspace")
             yield from parse(fs, resumable(content_entries(), spec.id), p["clamav"], errors, tmp,
                              **({"activity": activity} if activity is not None else {}),
-                             **({"trace": trace} if trace is not None else {}))
+                             **({"trace": trace} if trace is not None else {}),
+                             **({"cached_sha256": cached_sha256} if cached_sha256 is not None else {}))
             complete(spec.id)
         elif spec.strategy == "yara":
             coverage = mod.Coverage()
