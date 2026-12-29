@@ -118,3 +118,15 @@ def test_scan_hashes_bad_info_good_and_noise(db):
 def test_list_name_with_sql_metacharacters_is_inert(db):
     db.import_lines("x'; DROP TABLE entries;--", "bad", [MD5_ABC])
     assert db.lookup(MD5_ABC)[0].list == "x'; DROP TABLE entries;--"
+
+@pytest.mark.parametrize("chunks", [(b"abc",), (b"abcde", b"extra"), (b"", b"abcde")])
+def test_short_or_overlong_stream_cannot_match_reference_prefix(db, chunks):
+    class StreamFs(FakeFs):
+        def stream_chunks(self, _path, _size, _chunk):
+            yield from chunks
+
+    db.import_lines("nsrl", "good", [SHA256_ABC])
+    entry = FileEntry("/test.bin", 1, "file", 5)
+    errors = []
+    assert list(scan_hashes(StreamFs({}), [entry], db, errors, include_good=True)) == []
+    assert len(errors) == 1 and errors[0].startswith("/test.bin:")

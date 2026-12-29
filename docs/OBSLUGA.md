@@ -143,10 +143,9 @@ są trzy wzajemnie wykluczające się opcje:
   obrazu można obejrzeć pliki bez zakładania sprawy i liczenia sumy całego obrazu.
   Zaznacz **Zarejestruj obraz w sprawie bez skanowania**, jeśli chcesz go dodać.
   Dodanie obrazu nadal wymaga obliczenia jego sumy kontrolnej.
-- **Skanowanie wstępne**: najpierw baza skrótów (np. NSRL), potem pliki nierozpoznane,
-  a na końcu odłożone pliki rozpoznane. Jeśli baza nie jest skonfigurowana, wybierz ją
-  w ustawieniach detektorów na tej samej stronie.
-- **Skanowanie pełne**: uruchamia wybrane detektory bez kolejki priorytetowej NSRL.
+- **Skanowanie wstępne**: wymaga bazy skrótów i tak oznacza przebieg w historii.
+- **Skanowanie pełne**: uruchamia wybrane detektory. Z wybraną bazą skrótów
+  (np. NSRL) domyślnie także analizuje nierozpoznane pliki przed rozpoznanymi.
 
 Wybrany tryb widać też w podsumowaniu przed uruchomieniem.
 
@@ -318,34 +317,39 @@ zapisuje tylko widoczne, zapisane artefakty i odnotowuje szybkie filtry
 w metadanych. **Eksportuj oznaczone…** nadal działa niezależnie od widoku:
 obejmuje wszystkie zapisane artefakty z oznaczeniem *Do eksportu*.
 
-### Skanowanie wstępne z NSRL
+### Skanowanie z NSRL: nierozpoznane przed rozpoznanymi
 
-W oknie **Skanuj** wybierz bazę skrótów (np. zainstalowaną NSRL) i zaznacz
-**Skanowanie wstępne**. W CLI użyj `scan --hashdb installed --preliminary`.
-To opcja kolejności, a nie skrót do całego skanu:
+Wybierz bazę w oknie **Skanuj** lub użyj `scan --hashdb installed`. Opcja
+**Skanuj pliki znane z NSRL dopiero po nierozpoznanych** jest domyślnie zaznaczona.
+Odznaczenie jej w trybie pełnym (CLI: `--hashdb-last`) zachowuje starą kolejność
+pełnego skanu, również przy wznawianiu jego wcześniejszego checkpointu.
 
-1. Analizator oblicza skróty i sprawdza bazę już podczas pierwszego przejścia po
-   plikach. Na obsługiwanych dużych woluminach pliki trafiają do kilku izolowanych
-   procesów. Próg fazy skrótów wynosi 256 MiB na plik.
-2. Detektory plikowe (sygnatury nagłówków, Mach-O, identyfikatory binariów, ClamAV
-   i YARA) najpierw obsługują pliki nierozpoznane, także pominięte przez fazę skrótów.
-   Dopasowania do list ostrzegawczych nie trafiają do kolejki z niższym priorytetem.
-   Detektory artefaktów systemu (np. MFT i EVTX) działają raz na całym woluminie,
-   równolegle z pozostałymi, gdy pozwala na to budżet zasobów.
-3. Po pierwszej kolejce wyniki są dostępne w **Artefaktach**, a detektory plikowe
-   weryfikują odłożone pliki w tle. Dany plik jest kierowany do jednej z dwóch kolejek
-   danego detektora. Rozpoznanie pliku przez NSRL nie wyłącza skanu bezpieczeństwa.
+1. Jeżeli włączono **Sygnatury plików**, Analizator najpierw klasyfikuje nagłówki
+   całego obrazu. Następnie oblicza skróty i sprawdza bazę. Próg fazy skrótów
+   wynosi 256 MiB na plik. Dopasowanie do samej listy NSRL nie dowodzi
+   bezpieczeństwa. Pliki bez odczytu, powyżej limitu lub z dopasowaniem
+   ostrzegawczym nie są odkładane jako znane.
+2. Detektory niezależnych plików (także EVTX, przeglądarki, logi serwerowe,
+   ClamAV i YARA) dostają najpierw nierozpoznane pliki. Etapy wymagające
+   spójnego obrazu lub łączące kilka plików (MFT, USN, LogFile, indeksy NTFS,
+   APFS, pagefile, ransomware, aktywność Windows, poczta, kosz i magazyny WWW)
+   oraz logi z globalnym limitem wyników działają raz na pełnym materiale.
+   W przeciwnym razie można stracić powiązania albo podwoić limit.
+3. GUI zapisuje wyniki pierwszego przebiegu i daje możliwość otwarcia lokalnego
+   asystenta LLM. Samo otwarcie okna niczego nie wysyła. Asystent wymaga
+   potwierdzenia zapytania i pokazuje opcje zakresu danych sprawy.
+4. Odłożone pliki trafiają do drugiego przebiegu tych samych detektorów plikowych.
+   Powrót z okna LLM nie cofa checkpointu. Jeśli w międzyczasie zmienił się obraz,
+   baza, reguły lub ustawienia, program nie wznawia w ciemno.
+5. Po poprawnym zakończeniu obu przebiegów GUI proponuje osobny **DEEP SEARCH**.
+   W CLI uruchom go osobno w tej samej sprawie, dla tego samego obrazu i woluminu.
 
-Skanowanie wstępne nie zlicza osobno wpisów przed pracą. Pokazuje etap i liczbę
-przetworzonych wpisów, a nie procent ani przewidywany czas do końca.
-Przy odczycie E01 i Ex01 wielkość bufora segmentów zależy od dostępnego RAM-u
-i limitu procesu. Bufor rośnie tylko w miarę odczytu i zachowuje ostatnio używane bloki, nie ładuje całego obrazu do pamięci.
-Zwykłe limity i błędy odczytu nadal obowiązują. Jeśli lista plików do odłożenia
-przekroczy 524 288 wpisów, skan zgłasza to i sprawdza wszystkie pliki w pierwszym
-przebiegu. Odczyty metadanych i obliczanie skrótów nie są skanem detektorów;
-każdy detektor może potrzebować osobnego odczytu zawartości. Tryb nie gwarantuje
-krótszego czasu od początku do końca. Przy wznowieniu Analizator sprawdza
-klasyfikację ponownie, lecz ukończone etapy detektorów pomija.
+Odczyty metadanych i skrótów nie zastępują odczytu zawartości przez poszczególne
+detektory. Jeśli lista odłożonych plików przekroczy 524 288 wpisów, skan zgłasza
+to i zachowuje pełne pokrycie w pierwszej kolejce. Ta kolejność ma przyspieszyć
+pierwsze użyteczne wyniki, nie gwarantuje krótszego czasu całego skanu. Stare
+checkpointy trybu priorytetowego nie są zgodne z nowym podziałem detektorów;
+zapisane wcześniej wyniki pozostają w sprawie.
 
 ### Menu kontekstowe wyników i lokalny LLM
 
@@ -375,13 +379,9 @@ serwera, który nie przekazuje danych dalej. Sugestie LLM nie są dowodem.
 
 - **Szybki podgląd:** otwiera wybraną partycję do przeglądania bez uruchamiania
   detektorów. Weryfikacja sumy obrazu przy jego rejestracji jest osobną czynnością.
-- **Skanowanie wstępne:** po klasyfikacji NSRL startują detektory systemowe i skan
-  nierozpoznanych plików. Dopiero po tej fazie detektory plikowe biorą pliki odłożone
-  jako rozpoznane; nie skanują ponownie plików obsłużonych w pierwszej kolejce.
-- **Skanowanie pełne:** wybrane detektory przetwarzają materiał bez podziału na
-  kolejki NSRL. Jeśli wybrano bazę skrótów, haszowanie plików rusza po detektorach,
-  bez osobnego zliczania plików. Reguły EVTX, jeśli skonfigurowane, działają dopiero
-  na zapisanych zdarzeniach.
+- **Skanowanie wstępne oraz pełne z bazą skrótów:** oba tryby domyślnie
+  korzystają z dwóch kolejek opisanych wyżej. Bez bazy pełny skan ma jedną
+  kolejkę. Reguły EVTX, jeśli skonfigurowane, działają na końcu na zapisanych zdarzeniach.
 
 Na obsługiwanych woluminach od 1 GiB niezależne grupy (np. EVTX, MFT, dziennik NTFS
 i detektory plików) mogą działać w tym samym czasie. YARA i ClamAV mogą pracować
@@ -769,7 +769,7 @@ seryjne. Po fazie skrótów pasek pokazuje liczbę workerów, jeśli użyto puli
 Sygnatury plików, YARA i ClamAV mogą równolegle badać różne pliki z dużego
 woluminu. Dotyczy to skanu wstępnego i pełnego. Każdy silnik korzysta z osobnych procesów
 w piaskownicy, bez dzielenia pliku na fragmenty do dopasowania reguł.
-W skanie wstępnym skanery nadal kończą kolejkę plików nierozpoznanych przed
+Przy włączonej kolejności NSRL skanery kończą kolejkę plików nierozpoznanych przed
 przejściem do plików rozpoznanych. Nie wznawiają ukończonego etapu po
 przerwaniu. Liczba workerów pojawia się w oknie **Postęp skanów**;
 ClamAV może wybrać mniej procesów, ponieważ na każdy przypada osobna baza

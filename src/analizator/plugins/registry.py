@@ -63,7 +63,7 @@ BUILTINS: Final[tuple[DetectorSpec, ...]] = (
         "quarantine",
         ("macos.quarantine", "linux.origin"),
         "analizator.plugins.standard.macos_quarantine",
-        ("scan_events_db", "scan_xattrs"),
+        ("scan_quarantine",),
         group="unix",
         platforms=UNIX,
         help="skip quarantine xattrs and events DB",

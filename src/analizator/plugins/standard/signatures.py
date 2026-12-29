@@ -151,13 +151,11 @@ def _extension(path: str) -> str:
 
 
 def check(path: str, header: bytes) -> Mismatch | None:
-    return _check(path, header, _extension(path))
+    ext = _extension(path)
+    return _compare(path, ext, identify(header)) if header and ext else None
 
 
-def _check(path: str, header: bytes, ext: str) -> Mismatch | None:
-    if not ext or not header:
-        return None
-    sig = identify(header)
+def _compare(path: str, ext: str, sig: Signature | None) -> Mismatch | None:
     if sig is None:
         if ext in KNOWN_EXTS and ext not in GENERIC_EXTS:
             return Mismatch(path, ext, "unknown", "unknown", "info",
@@ -225,7 +223,8 @@ def scan_signatures(
                 header = read_header(e, n) if read_header else fs.read(e.path, 0, n)
                 if len(header) != n:
                     raise OSError(f"header read: expected {n} bytes, got {len(header)}")
-                m = _check(e.path, header[:HEADER_LEN], ext) if ext else None
+                sig = identify(header) if ext or trace is not None else None
+                m = _compare(e.path, ext, sig) if ext else None
         except OSError as exc:
             if trace is not None:
                 trace.record(e, file_type="unavailable", detector="signatures", state="failed", reason="read")
@@ -237,7 +236,6 @@ def scan_signatures(
                     errors.append(f"evtx: {e.path}: {exc}"[:300])
             continue
         if trace is not None:
-            sig = identify(header)
             trace.record(e, file_type=sig.name if sig else "unknown", detector="signatures", state="checked")
         if m is not None:
             yield Artifact(

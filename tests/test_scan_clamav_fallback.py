@@ -62,12 +62,13 @@ def test_gui_requires_current_failure_and_waits_for_ack(tmp_path, response):
             token = job.args[job.args.index("--gui-clamav-preflight") + 1]
             if response == "stale":
                 token = "stale"
-            bg = SimpleNamespace(output=["clamav-preflight-failed: " + json.dumps(token), "package incomplete"])
+            bg = SimpleNamespace(job=job, output=["clamav-preflight-failed: " + json.dumps(token), "package incomplete"])
             assert intercept(bg, -2 if response == "cancelled" else 1) == (response == "matching")
         return 0
 
     win = SimpleNamespace(case=SimpleNamespace(dir=tmp_path), target=lambda: target, scanning=False,
-                          examiner=None, tz=None, run_background=background, _error=state.append)
+                          examiner=None, tz=None, run_background=background, _error=state.append,
+                          files=SimpleNamespace(session=None))
     assert MainWindow.run_scan(win, [], clamav="installed") == 0
     if response == "matching":
         assert len(state) == 3 and "OK" in state[1]

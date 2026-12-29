@@ -39,6 +39,7 @@ EN = {
     "BADCLUS_LOGICAL_SIZE": "This NTFS system stream spans the logical volume. Its size does not measure bad clusters or errors reading the image.",
     "CORRELATION_NOTE": "A shared value is a lead. Check the host, time and sources across the case.",
     "DEEP_SEARCH_NEEDS_STANDARD": "Run a standard scan of this evidence and volume before starting DEEP SEARCH.",
+    "NSRL_REVIEW_LLM": "Results from the unrecognized file pass are saved. Open the local LLM assistant before scanning recognized files? Nothing is sent without consent in the assistant.",
     "DEEP_SEARCH_CONFIRM": "Look for relocated browser histories, renamed Windows event logs and registry copies? "
                            "This analyses matching file formats without repeating the standard scan.",
     "RESCAN_CONFIRM": "Scan {path} from the beginning? This resets saved progress for these settings. "

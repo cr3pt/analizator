@@ -52,6 +52,8 @@ def scan_minidump(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str
             trace.record(e, detector="minidump", state="assigned")
         try:
             head = read_header(e, 32) if read_header else fs.read(e.path, 0, 32)
+            if len(head) != 32:
+                raise OSError(f"header read: expected 32 bytes, got {len(head)}")
         except (OSError, ValueError, struct.error) as exc:
             errors.append(f"{e.path}: minidump: {exc}")
             if trace is not None:

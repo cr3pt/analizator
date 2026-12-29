@@ -92,6 +92,9 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                 warnings = list(dict.fromkeys([*errors[reported:], *fs_errors[reported_fs:]]))
                 reported, reported_fs = len(errors), len(fs_errors)
                 if tracker is not None:
+                    # A batch acknowledgement can advance the parent cursor.
+                    if trace is not None:
+                        trace.flush()
                     metadata = {"yara_coverage": coverage.summary()} if coverage is not None else {}
                     tracker.emit({"phase": "file_batch", **metadata,
                                   "warnings": [str(e)[:512] for e in warnings[:100]],
@@ -103,6 +106,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
 
     def save(count: int, digest: str) -> None:
         assert tracker is not None
+        if trace is not None:
+            trace.flush()
         tracker.emit({"phase": "signature_cursor", "cursor": [count, digest],
                       "warnings": [str(e)[:512] for e in errors[:100]]})
 
@@ -118,6 +123,8 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
             if len(warnings) > 100 or any(len(str(e)) > 512 for e in warnings):
                 # Do not silently drop warnings when replay can still reproduce them.
                 return
+            if trace is not None:
+                trace.flush()
             metadata = {"yara_coverage": coverage.summary()} if coverage is not None else {}
             tracker.emit({"phase": "file_cursor", "name": step, "cursor": [count, digest],
                           "warnings": list(warnings), **metadata})
@@ -144,10 +151,12 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                         and (p.get("file_resume") or {}).get("name") != "tcc" and index.entries is None):
                     from analizator.plugins.standard.macos_tcc import candidate_entries
 
-                    entries = t.walk(candidate_entries(fs, index.walk))
+                    candidates = candidate_entries(fs, index.walk)
+                    entries = t.walk(select(candidates, keys, phase) if phase is not None else candidates)
                 else:
                     entries = (content_entries(prioritize=name in FILE_ENGINES)
-                               if name in FEED_ENGINES else t.walk(index.walk()))
+                               if name in FEED_ENGINES or (phase is not None and name in FILE_ENGINES)
+                               else t.walk(index.walk()))
                 if mod is None:
                     mod = importlib.import_module(module)
                 if name == "signatures" and p.get("cursor") is not None:
@@ -184,7 +193,7 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
         mod = importlib.import_module(spec.parser_module)
         parse = getattr(mod, spec.entrypoints[0])
         if spec.strategy == "shell":
-            yield from parse(fs, t.walk(index.walk()), errors, "shellhistory" in dets, "cron" in dets)
+            yield from parse(fs, content_entries(), errors, "shellhistory" in dets, "cron" in dets)
             complete(spec.id)
         elif spec.strategy == "trash":
             yield from parse(fs, t.walk(index.walk()), errors)

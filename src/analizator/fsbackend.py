@@ -921,8 +921,10 @@ class WorkerFs:
             if typed is not None:
                 for e in typed:
                     visited += 1
-                    assigned += 1
-                    consume(e)
+                    matched = bool(keys and e.allocated and e.size and key(e.path) in keys)
+                    if phase is None or matched == (phase == "recognized"):
+                        assigned += 1
+                        consume(e)
                 return []
             targeted = detector == "tcc" and file_cursor is None
 

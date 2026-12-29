@@ -1,4 +1,5 @@
 """Bounded file decision telemetry; only the case writer persists these observations."""
+import sqlite3
 from collections.abc import Callable
 from threading import Lock
 from typing import Any
@@ -53,13 +54,14 @@ class Buffer:
     def __init__(self, db: Any, run_id: str) -> None:
         self.db, self.run_id = db, run_id
         self.pending: list[Record] = []
+        self.in_flight = 0
         self.lock = Lock()
         self.classified = 0
 
     def add(self, rows: list[Record]) -> None:
         # Worker threads never use the SQLite Case connection.
         with self.lock:
-            if len(self.pending) + len(rows) > MAX_PENDING:
+            if self.in_flight + len(self.pending) + len(rows) > MAX_PENDING:
                 raise ValueError("too many queued file history observations")
             self.pending.extend(rows)
             self.classified += sum(row.detector == "signatures" and row.state == "checked" for row in rows)
@@ -68,5 +70,20 @@ class Buffer:
         with self.lock:
             if not self.pending or (not force and len(self.pending) < 256):
                 return
+            if self.in_flight:
+                raise RuntimeError("concurrent file history writer")
             rows, self.pending = self.pending, []
-        write(self.db, self.run_id, rows)
+            self.in_flight = len(rows)
+        restore = False
+        try:
+            write(self.db, self.run_id, rows)
+        except (sqlite3.Error, KeyboardInterrupt):
+            restore = True
+            raise
+        finally:
+            with self.lock:
+                if restore:
+                    # SQLite can reject a temporary writer lock; preserve the
+                    # earlier decisions before any concurrently arrived rows.
+                    self.pending = rows + self.pending
+                self.in_flight = 0

@@ -37,7 +37,7 @@ def test_fmt_left():
 
 def test_scan_steps_follow_scan_order():
     assert scan_steps(["yara", "quarantine", "cron", "signatures"]) == \
-        ["signatures", "quarantine", "quarantine", "cron", "yara"]
+        ["signatures", "quarantine", "cron", "yara"]
 
 
 def test_tracker_counts_then_reports_steps():

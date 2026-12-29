@@ -134,8 +134,14 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--hashdb", metavar="DB", help="hash database from hashdb-import, or 'installed' (NSRL from `rules update`)")
     sc.add_argument("--deep-search", action="store_true",
                     help="after a standard scan: recognize relocated browser histories, EVTX and Windows registry copies")
-    sc.add_argument("--preliminary", action="store_true",
-                    help="match the hash database first; then scan unrecognized files before recognized files")
+    order = sc.add_mutually_exclusive_group()
+    order.add_argument("--preliminary", action="store_true",
+                       help="mark the scan as preliminary (hash database required)")
+    order.add_argument("--hashdb-last", action="store_true",
+                       help="use the legacy full-scan order; do not defer any known files")
+    review = sc.add_mutually_exclusive_group()
+    review.add_argument("--gui-nsrl-review", action="store_true", help=argparse.SUPPRESS)
+    review.add_argument("--gui-nsrl-resume", help=argparse.SUPPRESS)
     from analizator.plugins.registry import CLI_SPECS
 
     for plugin in CLI_SPECS:

@@ -59,8 +59,9 @@ def deep_covered(runs: tuple[ScanRun, ...], scope: tuple[Any, ...], source_id: s
         if (run.disk_source() != list(scope) or run.source_id != source_id or run.status != "complete"
                 or run.warnings != 0 or run.timing is None):
             continue
-        finished.update(name for name, state, _ in run.timing[1]
-                        if state in ("done", "reused") and name in run.detectors)
+        stages = {name for name, state, _ in run.timing[1] if state in ("done", "reused")}
+        finished.update(name for name in run.detectors
+                        if name in stages or {f"{name}_unrecognized", f"{name}_recognized"} <= stages)
     return tuple(name for name in DEEP_STANDARD if name in finished)
 
 

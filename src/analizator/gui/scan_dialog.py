@@ -73,9 +73,15 @@ class ScanDialog(QDialog):
             assert row_lay is not None
             row_lay.addWidget(host)
         self.preliminary = QCheckBox(tr("Preliminary scan"))
-        self.preliminary.setToolTip(tr("Check the hash database first. Scan unrecognized files before recognized files."))
+        self.preliminary.setToolTip(tr("Label this as a preliminary scan. With a hash database, both full and preliminary scans analyze unrecognized files before known files."))
         self.hashdb.textChanged.connect(lambda text: self.preliminary.setEnabled(bool(text.strip())))
         self.preliminary.setEnabled(bool(self.hashdb_path()))
+        self.defer_known = QCheckBox(tr("Defer known files until after the first NSRL pass"))
+        self.defer_known.setChecked(True)
+        self.defer_known.setEnabled(bool(self.hashdb_path()))
+        self.hashdb.textChanged.connect(lambda text: self.defer_known.setEnabled(bool(text.strip())))
+        self.preliminary.toggled.connect(lambda checked: checked and self.defer_known.setChecked(True))
+        self.defer_known.toggled.connect(lambda checked: not checked and self.preliminary.setChecked(False))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -94,6 +100,7 @@ class ScanDialog(QDialog):
         for row in (hash_row, yara_row, clam_row):
             lay.addWidget(row)
         lay.addWidget(self.preliminary)
+        lay.addWidget(self.defer_known)
         lay.addWidget(buttons)
 
     def _refresh_presets(self) -> None:
@@ -159,7 +166,7 @@ class ScanDialog(QDialog):
 
     def current_options(self) -> ScanOptions:
         return ScanOptions(tuple(self.disabled()), self.hashdb_path(), self.yara_path(),
-                           self.clamav_db(), self.preliminary_mode())
+                           self.clamav_db(), self.preliminary_mode(), hashdb_last=self.hashdb_last())
 
     def restore_options(self, options: ScanOptions) -> None:
         for name, box in self.boxes.items():
@@ -167,6 +174,7 @@ class ScanDialog(QDialog):
         self.hashdb.setText(options.hashdb or "")
         self.yara.setText(options.yara or "")
         self.clamav.setText(options.clamav or "")
+        self.defer_known.setChecked(not options.hashdb_last)
         self.preliminary.setChecked(options.preliminary)
         self.previous_options.show()
 
@@ -205,6 +213,9 @@ class ScanDialog(QDialog):
 
     def preliminary_mode(self) -> bool:
         return bool(self.hashdb_path() and self.preliminary.isChecked())
+
+    def hashdb_last(self) -> bool:
+        return bool(self.hashdb_path() and not self.defer_known.isChecked())
 
     def hashdb_path(self) -> str | None:
         return self.hashdb.text().strip() or None

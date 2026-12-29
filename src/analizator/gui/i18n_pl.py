@@ -474,6 +474,11 @@ PL: dict[str, str] = {
     "Register this image in the case without scanning": "Zarejestruj obraz w sprawie bez skanowania",
     "The device is acquired before the volume can be opened.": "Przed otwarciem woluminu zostanie wykonany obraz urządzenia.",
     "The selected memory dump is still analyzed separately.": "Wskazany zrzut pamięci zostanie przeanalizowany osobno.",
+    "Defer known files until after the first NSRL pass": "Skanuj pliki znane z NSRL dopiero po nierozpoznanych",
+    "This hash-database order requires a full scan with a hash database.": "Ta kolejność wymaga pełnego skanu z bazą skrótów.",
+    "First NSRL pass saved": "Zapisano pierwszy przebieg NSRL",
+    "NSRL_REVIEW_LLM": "Wyniki analizy nierozpoznanych plików zapisano. Otworzyć lokalnego asystenta LLM przed przejściem do plików znanych? Nic nie zostanie wysłane bez zgody w oknie asystenta.",
+    "Label this as a preliminary scan. With a hash database, both full and preliminary scans analyze unrecognized files before known files.": "Oznacz ten przebieg jako skan wstępny. Z bazą skrótów oba tryby analizują najpierw nierozpoznane, potem znane pliki.",
     "Preliminary scan": "Skanowanie wstępne",
     "Preliminary scan requires a hash database.": "Skanowanie wstępne wymaga bazy skrótów.",
     "Check the hash database first. Scan unrecognized files before recognized files.":

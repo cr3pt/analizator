@@ -65,3 +65,22 @@ def test_scan_restores_previous_options_on_same_target(qapp, tmp_path, monkeypat
     MainWindow.scan(win)
     assert ScanOptions.load(key) is not None
     callbacks.pop()(runner.CANCELLED)
+
+def test_nsrl_deferral_is_on_by_default_and_opt_out_round_trips(qapp, tmp_path, monkeypatch):
+    prefs = tmp_path / "qt.ini"
+    monkeypatch.setattr(actions, "settings", lambda: QSettings(str(prefs), QSettings.Format.IniFormat))
+    dialog = ScanDialog(None, str(tmp_path / "image.raw"))
+    dialog.hashdb.setText("installed")
+    assert dialog.defer_known.isChecked()
+    assert not dialog.current_options().hashdb_last
+    dialog.defer_known.setChecked(False)
+    options = dialog.current_options()
+    assert options.hashdb_last
+    options.remember("scan-options")
+    assert ScanOptions.load("scan-options") == options
+    target = jobs.Target("source.raw")
+    job = jobs.scan_job("case.noindex", target, [], hashdb="installed", hashdb_last=options.hashdb_last)
+    assert "--hashdb-last" in job.args
+    dialog.preliminary.setChecked(True)
+    assert dialog.defer_known.isChecked() and not dialog.current_options().hashdb_last
+    dialog.close()

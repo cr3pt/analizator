@@ -186,7 +186,7 @@ def marked_export_job(case: str, examiner: str, out: str) -> Job:
 def scan_job(case: str, target: Target, disabled: list[str], examiner: str | None = None,
              hashdb: str | None = None, yara: str | None = None, tz: str | None = None,
              clamav: str | None = None, *, rescan: bool = False, clamav_preflight: str | None = None,
-             clamav_skipped: bool = False, preliminary: bool = False) -> Job:
+             clamav_skipped: bool = False, preliminary: bool = False, hashdb_last: bool = False) -> Job:
     known = set(detector_help())
     bad = [d for d in disabled if d not in known]
     if bad:
@@ -196,6 +196,10 @@ def scan_job(case: str, target: Target, disabled: list[str], examiner: str | Non
     args = ["scan", *_case(case, examiner), *target.args(), *_tz(tz), "--progress"]
     args += [f"--no-{d}" for d in disabled]
     args += ["--hashdb", hashdb] if hashdb else []
+    if hashdb_last:
+        if not hashdb or preliminary:
+            raise ValueError("This hash-database order requires a full scan with a hash database.")
+        args.append("--hashdb-last")
     if preliminary:
         if not hashdb:
             raise ValueError("Preliminary scan requires a hash database.")

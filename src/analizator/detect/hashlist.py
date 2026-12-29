@@ -262,13 +262,23 @@ def compare_streams(path: str, digests: dict[int, Digests],
 def file_chunks(fs: FileSystem, e: FileEntry) -> Iterator[bytes]:
     sequential = getattr(fs, "stream_chunks", None)
     if sequential is not None:
-        yield from sequential(e.path, e.size, CHUNK)
+        offset = 0
+        for data in sequential(e.path, e.size, CHUNK):
+            if not data or len(data) > e.size - offset:
+                raise OSError(f"invalid stream length at {offset}, expected {e.size} bytes")
+            offset += len(data)
+            yield data
+        if offset != e.size:
+            raise OSError(f"short read at {offset}, expected {e.size} bytes")
         return
     offset = 0
     while offset < e.size:
-        data = fs.read(e.path, offset, min(CHUNK, e.size - offset))
+        n = min(CHUNK, e.size - offset)
+        data = fs.read(e.path, offset, n)
         if not data:
             raise OSError(f"short read at {offset}")
+        if len(data) > n:
+            raise OSError(f"overlong read at {offset}")
         offset += len(data)
         yield data
 

@@ -64,29 +64,34 @@ def _xdg(e: FileEntry, xa: dict[str, bytes]) -> Artifact | None:
     return Artifact("linux.origin", "xdg_origin_xattr", e.path, e.mtime_ns, {**data, "severity": "info"})
 
 
-def scan_xattrs(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
+def _xattr_kind(fs: FileSystem) -> str:
     fs_type = getattr(fs, "fs_type", "")
-    if fs_type not in XATTR_FS | XDG_FS or not hasattr(fs, "xattrs"):
+    return fs_type if fs_type in XATTR_FS | XDG_FS and hasattr(fs, "xattrs") else ""
+
+
+def _xattr(fs: FileSystem, entry: FileEntry, fs_type: str, errors: list[str]) -> Artifact | None:
+    try:
+        xa = fs.xattrs(entry.path)
+    except (OSError, ValueError) as exc:
+        errors.append(f"{entry.path}: xattrs: {exc}")
+        return None
+    if fs_type in XDG_FS:
+        return _xdg(entry, xa)
+    q = parse_quarantine(xa[QUARANTINE]) if QUARANTINE in xa else None
+    urls = parse_where_froms(xa[WHERE_FROMS]) if WHERE_FROMS in xa else []
+    if q is None and not urls:
+        return None
+    ts = q.pop("timestamp_ns") if q else entry.btime_ns
+    return Artifact(MODULE, "quarantine_xattr", entry.path, ts,
+                    {**(q or {}), "where_froms": urls, "severity": "info"})
+
+
+def scan_xattrs(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
+    if not (fs_type := _xattr_kind(fs)):
         return
-    for e in entries:
-        if e.kind != "file" or not e.allocated:
-            continue
-        try:
-            xa = fs.xattrs(e.path)
-        except (OSError, ValueError) as exc:
-            errors.append(f"{e.path}: xattrs: {exc}")
-            continue
-        if fs_type in XDG_FS:
-            if (art := _xdg(e, xa)) is not None:
-                yield art
-            continue
-        q = parse_quarantine(xa[QUARANTINE]) if QUARANTINE in xa else None
-        urls = parse_where_froms(xa[WHERE_FROMS]) if WHERE_FROMS in xa else []
-        if q is None and not urls:
-            continue
-        ts = q.pop("timestamp_ns") if q else e.btime_ns
-        yield Artifact(MODULE, "quarantine_xattr", e.path, ts,
-                       {**(q or {}), "where_froms": urls, "severity": "info"})
+    for entry in entries:
+        if entry.kind == "file" and entry.allocated and (art := _xattr(fs, entry, fs_type, errors)) is not None:
+            yield art
 
 
 def _events(con: sqlite3.Connection, db_path: str) -> Iterator[Artifact]:
@@ -103,18 +108,33 @@ def _events(con: sqlite3.Connection, db_path: str) -> Iterator[Artifact]:
                        from_cocoa(ts) if isinstance(ts, int | float) else None, data)
 
 
+def _events_file(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterator[Artifact]:
+    try:
+        con = open_bytes(read_all(fs, entry.path, entry.size))
+    except (OSError, ArtifactDbError) as exc:
+        errors.append(f"{entry.path}: {exc}")
+        return
+    try:
+        yield from _events(con, entry.path)
+    except (sqlite3.Error, ArtifactDbError) as exc:
+        errors.append(f"{entry.path}: {exc}")
+    finally:
+        con.close()
+
+
 def scan_events_db(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
-    for e in entries:
-        if e.kind != "file" or not e.allocated or not EVENTS_DB.match(e.path):
+    for entry in entries:
+        if entry.kind == "file" and entry.allocated and EVENTS_DB.match(entry.path):
+            yield from _events_file(fs, entry, errors)
+
+
+def scan_quarantine(fs: FileSystem, entries: Iterable[FileEntry], errors: list[str]) -> Iterator[Artifact]:
+    """Recover both provenance sources in one pass, including a one-shot catalog feed."""
+    fs_type = _xattr_kind(fs)
+    for entry in entries:
+        if entry.kind != "file" or not entry.allocated:
             continue
-        try:
-            con = open_bytes(read_all(fs, e.path, e.size))
-        except (OSError, ArtifactDbError) as exc:
-            errors.append(f"{e.path}: {exc}")
-            continue
-        try:
-            yield from _events(con, e.path)
-        except (sqlite3.Error, ArtifactDbError) as exc:
-            errors.append(f"{e.path}: {exc}")
-        finally:
-            con.close()
+        if EVENTS_DB.match(entry.path):
+            yield from _events_file(fs, entry, errors)
+        if fs_type and (art := _xattr(fs, entry, fs_type, errors)) is not None:
+            yield art
