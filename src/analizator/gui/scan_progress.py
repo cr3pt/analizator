@@ -535,6 +535,7 @@ class ScanProgressWindow(QDialog):
             if queued:
                 text += f" · {tr('waiting for space in the results queue')}"
             item.setText(text)
+            item.setToolTip(text)
             color = _state_color(self, "failed" if failed and state == "interrupted" else state)
             item.setForeground(QBrush(color) if color.isValid() else QBrush())
         scroll.setValue(position)

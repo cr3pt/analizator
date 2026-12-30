@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="582" viewBox="0 0 1000 582" role="img" aria-labelledby="title description">
   <title id="title">Skan z NSRL</title>
-  <desc id="description">Podczas hashowania program zachowuje nagłówek. Po porównaniu z NSRL zapisuje typ i skrót. Najpierw analizuje pliki nierozpoznane, potem znane.</desc>
+  <desc id="description">Podczas hashowania program zachowuje nagłówek. Po porównaniu z NSRL zapisuje typ i skrót. Najpierw analizuje pliki spoza NSRL, potem znane z NSRL.</desc>
   <rect width="1000" height="582" rx="18" fill="#f3f6fa"/>
   <g fill="none" stroke="#51677f" stroke-width="3" stroke-linejoin="round">
     <path d="M500 104V136m-7-8 7 8 7-8"/>
@@ -9,19 +9,19 @@
   </g>
   <g font-family="DejaVu Sans, Arial, sans-serif" text-anchor="middle" fill="#172f47">
     <rect x="24" y="22" width="952" height="82" rx="12" fill="#183550"/>
-    <text x="500" y="56" fill="white" font-size="24" font-weight="bold">Jeden odczyt pliku</text>
+    <text x="500" y="56" fill="white" font-size="24" font-weight="bold">ETAP I – analiza obrazu</text>
     <text x="500" y="85" fill="#deedff" font-size="20">MD5, SHA-1, SHA-256 i do 512 bajtów nagłówka w RAM</text>
     <rect x="146" y="140" width="708" height="81" rx="12" fill="white" stroke="#bacada" stroke-width="2"/>
     <text x="500" y="173" font-size="22" font-weight="bold">Porównanie skrótów z NSRL</text>
     <text x="500" y="201" font-size="19">Rozpoznanie typu z nagłówka i zapis wyników w sprawie</text>
     <rect x="24" y="276" width="560" height="179" rx="12" fill="#dcefeb" stroke="#87c4b8"/>
-    <text x="304" y="311" font-size="22" font-weight="bold" fill="#075a50">Pozostałe pliki i trafienia ostrzegawcze</text>
+    <text x="304" y="311" font-size="22" font-weight="bold" fill="#075a50">ETAP II – pliki spoza NSRL i wyjątki</text>
     <rect x="41" y="330" width="526" height="48" rx="8" fill="white"/>
     <text x="304" y="361" font-size="19">YARA i ClamAV po zapisie partii plików</text>
     <rect x="41" y="390" width="526" height="48" rx="8" fill="white"/>
     <text x="304" y="421" font-size="19">Po klasyfikacji EVTX, minidump i inne parsery</text>
     <rect x="618" y="276" width="358" height="179" rx="12" fill="#f9ecd4" stroke="#dbb97c"/>
-    <text x="797" y="311" font-size="22" font-weight="bold" fill="#79500b">Znane z NSRL</text>
+    <text x="797" y="311" font-size="22" font-weight="bold" fill="#79500b">ETAP III – znane z NSRL</text>
     <text x="797" y="358" font-size="19">Tylko zgodne z listą</text>
     <text x="797" y="385" font-size="19">znanych dobrych plików</text>
     <text x="797" y="425" font-size="19" font-weight="bold">Odłożone na później</text>
@@ -29,8 +29,8 @@
     <rect x="618" y="491" width="358" height="66" rx="12" fill="#805615"/>
     <path d="M585 524H614m-8-7 8 7-8 7" fill="none" stroke="#51677f" stroke-width="3"/>
     <g fill="white" font-size="21" font-weight="bold">
-      <text x="304" y="532">1. Wyniki pierwszego przebiegu</text>
-      <text x="797" y="532">2. Skan znanych plików</text>
+      <text x="304" y="532">Wyniki etapu II</text>
+      <text x="797" y="532">Wyniki etapu III</text>
     </g>
   </g>
 </svg>

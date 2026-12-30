@@ -145,7 +145,7 @@ są trzy wzajemnie wykluczające się opcje:
   Dodanie obrazu nadal wymaga obliczenia jego sumy kontrolnej.
 - **Skanowanie wstępne**: wymaga bazy skrótów i tak oznacza przebieg w historii.
 - **Skanowanie pełne**: uruchamia wybrane detektory. Z wybraną bazą skrótów
-  (np. NSRL) domyślnie także analizuje nierozpoznane pliki przed rozpoznanymi.
+  (np. NSRL) domyślnie także analizuje pliki spoza bazy przed plikami znanymi z bazy.
 
 Wybrany tryb widać też w podsumowaniu przed uruchomieniem.
 
@@ -317,15 +317,15 @@ zapisuje tylko widoczne, zapisane artefakty i odnotowuje szybkie filtry
 w metadanych. **Eksportuj oznaczone…** nadal działa niezależnie od widoku:
 obejmuje wszystkie zapisane artefakty z oznaczeniem *Do eksportu*.
 
-### Skanowanie z NSRL: nierozpoznane przed rozpoznanymi
+### Trzy etapy skanowania z NSRL
 
 Wybierz bazę w oknie **Skanuj** lub użyj `scan --hashdb installed`. Opcja
-**Skanuj pliki znane z NSRL dopiero po nierozpoznanych** jest domyślnie zaznaczona.
+**Analizuj pliki znane z NSRL w etapie III** jest domyślnie zaznaczona.
 Odznaczenie jej w trybie pełnym (CLI: `--hashdb-last`) zachowuje starą kolejność
 pełnego skanu, również przy wznawianiu jego wcześniejszego checkpointu.
 
-1. Analizator oblicza skrót pliku i zachowuje do 512 pierwszych bajtów z tego
-   samego odczytu. Po sprawdzeniu skrótu w NSRL odkłada pliki rozpoznane do drugiej
+1. **ETAP I – analiza obrazu**. Analizator oblicza skrót pliku i zachowuje do 512 pierwszych bajtów z tego
+   samego odczytu. Po sprawdzeniu skrótu w NSRL odkłada pliki znane z NSRL do drugiej
    kolejki. Następnie określa typ z zachowanego nagłówka i zapisuje klasyfikację,
    bez ponownego odczytu nagłówka na tym etapie. Haszowanie obejmuje dostępne
    pliki zaalokowane bez limitu rozmiaru. Pusty plik otrzymuje skrót, ale nie jest
@@ -334,19 +334,22 @@ pełnego skanu, również przy wznawianiu jego wcześniejszego checkpointu.
    Historia pliku w bazie sprawy zachowuje SHA-256, wynik porównania i typ.
    Surowy nagłówek nie jest zapisywany. Samo dopasowanie do NSRL nie dowodzi
    bezpieczeństwa.
-2. Detektory niezależnych plików (także EVTX, przeglądarki, logi serwerowe,
-   ClamAV i YARA) dostają najpierw nierozpoznane pliki. Etapy wymagające
+2. **ETAP II – analiza plików o nieznanym pochodzeniu (brak w bazie NSRL)**.
+   Detektory niezależnych plików (także EVTX, przeglądarki, logi serwerowe,
+   ClamAV i YARA) dostają pliki spoza bazy oraz wyjątki opisane w etapie I. Etapy wymagające
    spójnego obrazu lub łączące kilka plików (MFT, USN, LogFile, indeksy NTFS,
    APFS, pagefile, ransomware, aktywność Windows, poczta, kosz i magazyny WWW)
    oraz logi z globalnym limitem wyników działają raz na pełnym materiale.
    W przeciwnym razie można stracić powiązania albo podwoić limit.
-3. GUI zapisuje wyniki pierwszego przebiegu i daje możliwość otwarcia lokalnego
+   GUI zapisuje wyniki etapu II i daje możliwość otwarcia lokalnego
    asystenta LLM. Samo otwarcie okna niczego nie wysyła. Asystent wymaga
    potwierdzenia zapytania i pokazuje opcje zakresu danych sprawy.
-4. Odłożone pliki trafiają do drugiego przebiegu tych samych detektorów plikowych.
+3. **ETAP III – analiza plików o znanym pochodzeniu (istnieją w bazie NSRL)**.
+   Odłożone pliki trafiają do drugiego przebiegu tych samych detektorów plikowych.
    Powrót z okna LLM nie cofa checkpointu. Jeśli w międzyczasie zmienił się obraz,
    baza, reguły lub ustawienia, program nie wznawia w ciemno.
-5. Po poprawnym zakończeniu obu przebiegów GUI proponuje osobny **DEEP SEARCH**.
+
+Po poprawnym zakończeniu obu przebiegów GUI proponuje osobny **DEEP SEARCH**.
    W CLI uruchom go osobno w tej samej sprawie, dla tego samego obrazu i woluminu.
 
 Rozmiar listy NSRL nie wyłącza już odkładania znanych plików. Duże kolejki
@@ -774,8 +777,8 @@ seryjne. Po fazie skrótów pasek pokazuje liczbę workerów, jeśli użyto puli
 Sygnatury plików, YARA i ClamAV mogą równolegle badać różne pliki z dużego
 woluminu. Dotyczy to skanu wstępnego i pełnego. Każdy silnik korzysta z osobnych procesów
 w piaskownicy, bez dzielenia pliku na fragmenty do dopasowania reguł.
-Przy włączonej kolejności NSRL skanery kończą kolejkę plików nierozpoznanych przed
-przejściem do plików rozpoznanych. Nie wznawiają ukończonego etapu po
+Przy włączonej kolejności NSRL skanery kończą etap II przed
+przejściem do etapu III. Nie wznawiają ukończonego etapu po
 przerwaniu. Liczba workerów pojawia się w oknie **Postęp skanów**;
 ClamAV może wybrać mniej procesów, ponieważ na każdy przypada osobna baza
 sygnatur i przestrzeń robocza w pamięci. Przy zbyt małym budżecie skan
