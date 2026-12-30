@@ -8,6 +8,10 @@ _KNOWN = "ETAP III – analiza plików o znanym pochodzeniu (istnieją w bazie N
 _NSRL_STAGES = "\n".join((_IMAGE, _UNKNOWN, _KNOWN))
 
 PL: dict[str, str] = {
+    "Incident reconstruction": "Rekonstrukcja incydentu",
+    "Earlier events": "Wcześniejsze zdarzenia",
+    "Later events": "Późniejsze zdarzenia",
+    "No dated events in this view": "Brak datowanych zdarzeń w tym widoku",
     "Copy IoC": "Kopiuj IoC",
     "Outbound connection": "Połączenie wychodzące",
     "Inbound connection": "Połączenie przychodzące",

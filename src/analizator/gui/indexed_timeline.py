@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QInput
 
 from analizator import timeline_index as idx
 from analizator.case_reader import case_snapshot
-from analizator.gui.event_details import Indicators, preview, tooltip
+from analizator.gui.event_details import Indicators, artifact_preview, tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.source_actions import timeline_menu
 from analizator.timeutil import to_iso
@@ -39,20 +39,7 @@ def read_page(directory, query, chart):
                                ("scheduled_task", "browser_download", "browser_visit")):
                 raw = db.execute("SELECT data FROM artifacts WHERE id=?", (row["aid"],)).fetchone()
                 data = json.loads(raw[0])
-                fields = data.get("fields")
-                fallback = row["label"]
-                code = data.get("event_id")
-                channel = str(data.get("channel")).lower()
-                if ((channel == "security" and code == 4698) or
-                        (channel == "microsoft-windows-taskscheduler/operational" and code == 106)):
-                    fallback = tr("Scheduled task created")
-                task = data if row["kind"] == "scheduled_task" else None
-                if task is not None:
-                    fallback = tr("Scheduled task definition")
-                    if not task.get("uri"):
-                        task = {**task, "uri": row["path"]}
-                row["summary"], row["ioc"] = preview(fields if isinstance(fields, dict) else data,
-                                                     fallback, task)
+                row["summary"], row["ioc"] = artifact_preview(data, row["kind"], row["path"], row["label"])
         bins = idx.histogram(db, query) if chart else None
         missing = db.execute("SELECT count(*) FROM tl_events WHERE sid=? AND ns IS NULL", (query.sid,)).fetchone()[0]
         undated = db.execute("""SELECT count(*) FROM tl_files f WHERE sid=? AND NOT EXISTS

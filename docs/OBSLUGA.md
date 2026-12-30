@@ -574,6 +574,27 @@ Wyłączenie: odznacz `ransomware` w opcjach skanu lub użyj `analizator scan --
 
 ## 3. Sprawdź podejrzany plik
 
+### Interaktywna rekonstrukcja incydentu
+
+Otwórz zakładkę **Incydent**. Po wczytaniu zapisanych wyników program automatycznie
+układa datowane zdarzenia od najwcześniejszego. Nie musisz budować eksportu osi czasu.
+Podczas skanu bieżące trafienia sprawdzaj w **Trafieniach na żywo**. Kafelki zmieniają
+się po odświeżeniu zapisanych artefaktów, w tym po zakończeniu przebiegu.
+
+- Zawęź widok według wagi, modułu, techniki ATT&CK, tekstu lub kolumny. Kafelki
+  odpowiadają przefiltrowanej tabeli. Wpisy bez daty pozostają tylko w tabeli.
+- Przyciski **Wcześniejsze zdarzenia** i **Późniejsze zdarzenia** zmieniają stronę.
+  Jednocześnie widać do czterech kafelków. Wybór datowanego wiersza w tabeli
+  przenosi do odpowiedniego kafelka.
+- Najedź na kafelek, aby podejrzeć dane. Kliknij, aby zaznaczyć rekord. Możesz
+  wybrać **Szczegóły**, **Pokaż na osi czasu** lub wartość z listy i **Kopiuj IoC**.
+
+Panel obejmuje całą sprawę. Przed powiązaniem zdarzeń sprawdź komputer i źródło.
+Sąsiednie kafelki mogą pochodzić z różnych dowodów. Do sprawdzenia powiązań
+procesów użyj [drzewa procesów](#drzewo-procesów).
+
+### Przykład analizy alertu
+
 W **Panelu incydentu** kliknij **Wysoka**. W przykładzie sześć wpisów spełnia filtr. Pierwszy dotyczy `obraz.jpg`. Detektor `extension_mismatch` wskazuje rozbieżność między rozszerzeniem a rozpoznaną zawartością.
 
 ![Panel incydentu z wpisem extension_mismatch i identyfikatorem 5](screenshots/incydent.png)

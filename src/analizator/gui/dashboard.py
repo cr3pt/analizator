@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QButtonGroup, QComboBox, QHBoxLayout, QLabel, QPus
 from analizator.gui.attack_help import tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.incident import LEVELS, Row, level, overview
+from analizator.gui.incident_cards import IncidentCards
 from analizator.gui.tables import FilterTable
 
 COLUMNS = [("severity", "Severity"), ("time", "Time"), ("kind", "Kind"), ("path", "Path"),
@@ -47,6 +48,8 @@ class Dashboard(FilterTable):
         self.view.selectionModel().selectionChanged.connect(self._selection)
         selectors.addWidget(self.jump)
         self.box.insertLayout(2, selectors)
+        self.reconstruction = IncidentCards(self)
+        self.box.insertWidget(3, self.reconstruction)
         self.refresh([])
 
     def _technique_tip(self, index: int) -> None:
