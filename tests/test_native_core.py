@@ -89,6 +89,29 @@ def test_index_and_cache():
         scan_ram._join_blocks([(b"abc", 2, 4)])
 
 
+def test_mapped_lookup_tail_and_crc():
+    from analizator.imageio import vhdx
+
+    crc = kernel("crc32c")
+    if crc is None:
+        pytest.skip("requires native core 0.7")
+    rng = random.Random(519)
+    with patch.object(vhdx, "_crc32c", None):
+        for size in (*range(33), 4096, 65536, 65537):
+            data = rng.randbytes(size)
+            assert crc(data) == vhdx.crc32c(data)
+    for count in (1, 63, 64, 65, 127, 129, 4097):
+        keys = sorted(rng.randbytes(32) for _ in range(count))
+        expected = set(keys)
+        with TemporaryFile() as f:
+            f.write(b"".join(keys))
+            f.flush()
+            with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                index = scan_priority._SortedKeys(mm)
+                for key in [*keys, bytes(32), bytes([255]) * 32, b"", *(rng.randbytes(32) for _ in range(100))]:
+                    assert (key in index) == (key in expected)
+
+
 def test_link_order_and_wide_timestamps():
     assert incident_links._file_links
     rng = random.Random(42)

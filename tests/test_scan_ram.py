@@ -17,6 +17,21 @@ def test_logical_size_and_headroom():
     assert ram.plan(100 * ram.GIB, 48 * ram.GIB, 8).capacity < 48 * ram.GIB * .8
 
 
+def test_cached_single_block_boundaries(monkeypatch):
+    monkeypatch.setattr(ram, "BLOCK", 8)
+    cache = ram.Blocks(ram.Plan(11, 11, 1), lambda *_: pytest.fail("unexpected read"))
+    cache.blocks.update({0: b"abcdefgh", 1: b"ijk"})
+    assert cache.read_at(11, 0) == b""
+    assert cache.hits == 0
+    assert cache.read_at(3, 5) == b"defgh"
+    assert cache.read_at(8, 3) == b"ijk"
+    assert cache.hits == 2
+    assert cache.read_at(7, 4) == b"hijk"
+    assert cache.hits == 4
+    with pytest.raises(ValueError):
+        cache.read_at(12, 0)
+
+
 def test_demand_during_prefetch(monkeypatch):
     monkeypatch.setattr(ram, "BLOCK", 8)
     blocked, release = Event(), Event()

@@ -2,6 +2,34 @@
 use pyo3::prelude::*;
 use std::collections::VecDeque;
 
+// Reflected Castagnoli polynomial used by VHDX headers and region tables.
+const CRC32C: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            c = (c >> 1) ^ if c & 1 != 0 { 0x82f63b78 } else { 0 };
+            bit += 1;
+        }
+        table[i] = c;
+        i += 1;
+    }
+    table
+};
+
+#[pyfunction]
+pub fn crc32c(py: Python<'_>, data: &[u8]) -> u32 {
+    py.detach(|| {
+        let mut crc = u32::MAX;
+        for &byte in data {
+            crc = (crc >> 8) ^ CRC32C[usize::from(crc as u8 ^ byte)];
+        }
+        !crc
+    })
+}
+
 #[pyclass]
 pub struct ReadQueue {
     count: usize,
