@@ -184,7 +184,7 @@ def location_status(status: str) -> str:
 class EvidenceLocations(QDialog):
     """Read-only check of the locations registered in a case, including memory and AD1."""
 
-    def __init__(self, parent: QWidget, evidence: list[Evidence]) -> None:
+    def __init__(self, parent: QWidget, evidence: list[Evidence], *, cached: bool = False) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Evidence locations…"))
         self.resize(820, 480)
@@ -198,6 +198,8 @@ class EvidenceLocations(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         lay = QVBoxLayout(self)
+        if cached:
+            lay.addWidget(label(tr("Scan in progress. Showing the last loaded evidence list. Reopen after the scan to refresh."), "muted"))
         lay.addWidget(label(tr("EVIDENCE_LOCATION_HINT"), "muted"))
         lay.addWidget(self.check)
         lay.addWidget(self.table, 1)

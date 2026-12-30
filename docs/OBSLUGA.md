@@ -118,6 +118,13 @@ odrzuć zwykły NTFS, ochronę zawieszoną i niepełną konwersję; na chroniony
 woluminie utwórz i ponownie otwórz sprawę po odblokowaniu. Anuluj też
 weryfikację i sprawdź, że program nie tworzy sprawy ani plików poza woluminem.
 
+### Lokalizacje dowodów
+
+W panelu **Sprawa** wybierz **Lokalizacje dowodów…**. Podczas skanowania
+okno korzysta z ostatnio wczytanej listy dowodów tej sprawy, w tym zrzutów RAM
+i plików AD1. **Sprawdź zapisane ścieżki** sprawdza ich bieżącą dostępność.
+Po skanie otwórz okno ponownie, aby pobrać aktualną listę z bazy.
+
 ### Otwieranie wcześniejszych wyników
 
 **Otwórz sprawę** od razu pokazuje zapisane artefakty i alerty. Nie otwiera
