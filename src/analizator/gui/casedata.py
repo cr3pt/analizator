@@ -254,6 +254,13 @@ def artifact_summary(module: str, kind: str, data: dict[str, Any]) -> str:
         else:
             values = [tr("Windows event {}").format(data["event_id"]), data.get("channel"), data.get("computer"),
                       _record_status_label(evtx_record_status(module, kind, data))]
+    elif module == "detect.ransomware":
+        signals = data.get("matched_signals")
+        labels = {"encrypted": "Encryption claim", "decryption": "DECRYPTION", "decryption_id": "DECRYPTION ID",
+                  "recovery": "Recovery instructions", "payment": "Payment reference", "contact": "Contact details",
+                  "victim_id": "Victim ID", "threat": "Threat or warning"}
+        values = ([tr(labels[key]) for key in signals if isinstance(key, str) and key in labels]
+                  if isinstance(signals, list) else [])
     elif (module, kind) == ("windows.activity", "scheduled_task"):
         actions = data.get("actions")
         commands = [item.get("command") for item in actions[:2] if isinstance(item, dict)] if isinstance(actions, list) else []

@@ -506,12 +506,23 @@ W wynikach wybierz moduł `mysql`. Otwórz plik źródłowy, np. `binlog.000001`
 
 ### Ślady działania ransomware
 
-Domyślny detektor `ransomware` działa na wybranym woluminie w skanowaniu wstępnym i pełnym
-(nie w Szybkim podglądzie). Szuka notatek z informacją o zaszyfrowaniu danych i żądaniem zapłaty.
-W tym samym katalogu sprawdza, czy pliki zachowały różne pierwotne rozszerzenia i mają wspólną,
-nietypową końcówkę. W **ALERTS** lub **Artefaktach** wpisz `detect.ransomware` w trybie **Szukaj wszędzie**. Wynik pokazuje
-ścieżkę notatki oraz, gdy znaleziono takie powiązanie, przykładowe nazwy plików. Detektor czyta
-ograniczoną liczbę bajtów kandydatów w piaskownicy; nie otwiera odsyłaczy i nie kopiuje treści notatki do raportu.
+W skanie wstępnym i pełnym detektor `ransomware` czyta do końca każdy dostępny,
+zaalokowany, niepusty plik TXT i MD, niezależnie od nazwy i wielkości liter.
+Dla HTML i HTM nadal wybiera nazwy typowe dla notatek. Odczyt jest blokowy.
+Historia pliku odróżnia pełny odczyt od błędu. Szybki podgląd nie uruchamia detektora.
+
+W **Artefaktach** lub **ALERTS** wyszukaj `detect.ransomware` w trybie **Szukaj wszędzie**.
+Licznik nad tabelą ALERTS dotyczy zapisanych alertów, a nie liczby infekcji.
+
+| Wynik | Znaczenie |
+|---|---|
+| Niska waga, tylko Artefakty | Samo słowo DECRYPTION może wystąpić w zwykłej dokumentacji. |
+| Średnia waga | DECRYPTION ID albo zestaw sygnałów typowych dla notatki, np. informacja o zaszyfrowaniu i dane kontaktowe. |
+| Wysoka waga | Podejrzana treść oraz co najmniej trzy pliki z co najmniej dwoma pierwotnymi rozszerzeniami i wspólną nietypową końcówką w tym samym katalogu. |
+
+Detektor uwzględnia m.in. wezwania do zapłaty, kontakt, identyfikatory i groźby ujawnienia danych.
+Zapisuje kategorie dopasowań, bez treści notatki. Nie otwiera adresów ani nie wysyła próbek.
+Po aktualizacji uruchom ponowny skan, aby sprawdzić pliki przeanalizowane poprzednią wersją.
 
 To poszlaki, nie potwierdzenie zaszyfrowania ani identyfikacja rodziny. Detektor nie odtwarza historii
 zmiany nazw i nie obejmuje wszystkich wzorców notatek, języków ani ataków bez notatek. Zwykłe szyfrowanie

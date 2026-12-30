@@ -8,6 +8,7 @@ from analizator.gui.incident import LEVELS, Row, finding_order, level
 from analizator.gui.tables import FilterTable
 
 KINDS = {
+    "ransomware_decryption_id": "Decryption ID found",
     "possible_ransom_note": "Possible ransom note",
     "possible_ransomware_impact": "Possible ransomware impact",
     "clamav_match": "ClamAV match",
@@ -40,10 +41,13 @@ class Alerts(FilterTable):
 
     def refresh(self, artifacts: list[Row]) -> None:
         rows = []
+        ransomware = 0
         for art in artifacts:
             severity = level(art)
             if severity not in LEVELS[:3]:
                 continue
+            if art.get("module") == "detect.ransomware":
+                ransomware += 1
             kind = art["kind"]
             title = tr(KINDS[kind]) if kind in KINDS else kind.replace("_", " ")
             summary = art.get("summary")
@@ -53,3 +57,6 @@ class Alerts(FilterTable):
         self.set_rows(rows)
         self.description.setText(tr("Saved findings marked critical, high or medium. Open details to verify the source.")
                                  if rows else tr("No recorded alerts. This does not mean the evidence is safe."))
+        if ransomware:
+            self.description.setText(tr("Ransomware indicators: {}. Search for detect.ransomware to review them.").format(
+                ransomware) + " " + self.description.text())
