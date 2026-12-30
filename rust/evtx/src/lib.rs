@@ -1,4 +1,5 @@
 use pyo3::prelude::*;
+mod core_scan;
 use std::fmt::Write;
 
 #[pyfunction]
@@ -6,7 +7,9 @@ fn sid(data: &[u8]) -> String {
     if data.len() < 8 {
         return data.iter().map(|b| format!("{b:02x}")).collect();
     }
-    let authority = data[2..8].iter().fold(0u64, |v, &b| (v << 8) | u64::from(b));
+    let authority = data[2..8]
+        .iter()
+        .fold(0u64, |v, &b| (v << 8) | u64::from(b));
     let mut result = format!("S-{}-{authority}", data[0]);
     for part in data[8..].chunks_exact(4).take(usize::from(data[1])) {
         let value = u32::from_le_bytes([part[0], part[1], part[2], part[3]]);
@@ -47,6 +50,7 @@ fn utf16(data: &[u8]) -> String {
 #[pymodule]
 fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 1)?;
+    core_scan::register(m)?;
     m.add_function(wrap_pyfunction!(utf16, m)?)?;
     m.add_function(wrap_pyfunction!(sid, m)?)?;
     m.add_function(wrap_pyfunction!(guid, m)?)?;

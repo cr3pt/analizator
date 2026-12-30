@@ -1,0 +1,277 @@
+//! Optional hot paths. No filesystem access, global state or parser policy.
+use pyo3::{
+    exceptions::PyValueError,
+    prelude::*,
+    types::{PyByteArray, PyBytes, PyList, PySlice},
+};
+use std::collections::HashMap;
+
+type Substitutions<'py> = (Bound<'py, PyList>, Vec<(usize, usize, usize, u8)>, usize);
+type UsnFields = (usize, usize, i64, i64, u32, String, u128, u128, u32, u32);
+
+fn word(b: &[u8], p: usize) -> usize {
+    u16::from_le_bytes([b[p], b[p + 1]]) as usize
+}
+
+// Common BinXML substitutions in one crossing. Preserve Python wrapper types,
+// nested XML, malformed fields and arrays through the existing value decoder.
+#[pyfunction]
+fn substitutions<'py>(
+    py: Python<'py>,
+    chunk: &[u8],
+    offset: usize,
+    count: usize,
+) -> PyResult<Option<Substitutions<'py>>> {
+    if count > chunk.len().saturating_sub(offset) / 4 || offset > chunk.len() {
+        return Ok(None);
+    }
+    let mut pos = offset + count * 4;
+    let values = PyList::empty(py);
+    let mut pending = Vec::new();
+    for (i, d) in chunk[offset..pos].chunks_exact(4).enumerate() {
+        let n = word(d, 0);
+        if n > chunk.len() - pos {
+            return Ok(None);
+        }
+        let b = &chunk[pos..pos + n];
+        macro_rules! number {
+            ($ty:ty) => {{
+                let Some(v) = b.first_chunk() else {
+                    return Ok(None);
+                };
+                values.append(<$ty>::from_le_bytes(*v))?
+            }};
+        }
+        match d[2] {
+            0 => values.append(py.None())?,
+            1 => values.append(super::utf16(b))?,
+            2 => values.append(
+                b.iter()
+                    .map(|&v| char::from(v))
+                    .collect::<String>()
+                    .trim_end_matches('\0'),
+            )?,
+            3 => number!(i8),
+            4 => number!(u8),
+            5 => number!(i16),
+            6 => number!(u16),
+            7 => number!(i32),
+            8 => number!(u32),
+            9 => number!(i64),
+            10 => number!(u64),
+            13 if n > 0 => values.append(b.iter().take(4).any(|x| *x != 0))?,
+            19 => values.append(super::sid(b))?,
+            vt => {
+                pending.push((i, pos, n, vt));
+                values.append(py.None())?;
+            }
+        }
+        pos += n;
+    }
+    Ok(Some((values, pending, pos)))
+}
+
+#[pyfunction]
+fn fixup<'py>(py: Python<'py>, data: &[u8]) -> PyResult<Bound<'py, PyByteArray>> {
+    if data.len() < 8 {
+        return Err(PyValueError::new_err("short header"));
+    }
+    let offset = word(data, 4);
+    let count = word(data, 6);
+    if count == 0 || offset + count * 2 > data.len() || (count - 1) * 512 > data.len() {
+        return Err(PyValueError::new_err("bad update sequence array"));
+    }
+    PyByteArray::new_with(py, data.len(), |out| {
+        out.copy_from_slice(data);
+        for i in 1..count {
+            let end = i * 512;
+            if data[end - 2..end] != data[offset..offset + 2] {
+                return Err(PyValueError::new_err(format!(
+                    "fixup mismatch in sector {} (torn write)",
+                    i - 1
+                )));
+            }
+            let p = offset + i * 2;
+            out[end - 2..end].copy_from_slice(&data[p..p + 2]);
+        }
+        Ok(())
+    })
+}
+
+#[pyfunction]
+fn usn(data: &[u8], offset: usize) -> Option<UsnFields> {
+    let b = data.get(offset..)?;
+    let len = u32::from_le_bytes(*b.first_chunk()?) as usize;
+    if !(8..=65536).contains(&len) || len % 8 != 0 {
+        return None;
+    }
+    let b = b.get(..len)?;
+    let version = word(b, 4);
+    let p = match version {
+        2 if len >= 60 => 24,
+        3 if len >= 76 => 40,
+        _ => return None,
+    };
+    let n = word(b, p + 32);
+    let start = word(b, p + 34);
+    let name = b.get(start..start + n)?;
+    macro_rules! field {
+        ($ty:ty,$pos:expr) => {
+            <$ty>::from_le_bytes(*b.get($pos..)?.first_chunk()?)
+        };
+    }
+    let (file, parent) = if version == 2 {
+        (field!(u64, 8) as u128, field!(u64, 16) as u128)
+    } else {
+        (field!(u128, 8), field!(u128, 24))
+    };
+    // An odd length or an embedded trailing NUL needs Python's exact decoder semantics.
+    if n % 2 != 0 || name.ends_with(&[0, 0]) {
+        return None;
+    }
+    Some((
+        len,
+        version,
+        field!(i64, p),
+        field!(i64, p + 8),
+        field!(u32, p + 16),
+        super::utf16(name),
+        file,
+        parent,
+        field!(u32, p + 28),
+        field!(u32, p + 20),
+    ))
+}
+
+#[pyclass(frozen)]
+struct Signatures {
+    rules: Vec<Vec<(usize, Vec<u8>)>>,
+    buckets: Vec<Vec<usize>>,
+}
+
+#[pymethods]
+impl Signatures {
+    #[new]
+    fn new(rules: Vec<Vec<(usize, Vec<u8>)>>) -> PyResult<Self> {
+        let mut buckets = vec![vec![]; 256];
+        for (i, rule) in rules.iter().enumerate() {
+            let Some((offset, magic)) = rule.first() else {
+                return Err(PyValueError::new_err("empty rule"));
+            };
+            if *offset == 0 && !magic.is_empty() {
+                buckets[magic[0] as usize].push(i);
+            } else {
+                for bucket in &mut buckets {
+                    bucket.push(i);
+                }
+            }
+        }
+        Ok(Self { rules, buckets })
+    }
+    fn matches(&self, header: &[u8]) -> Vec<usize> {
+        let Some(&first) = header.first() else {
+            return vec![];
+        };
+        self.buckets[first as usize]
+            .iter()
+            .copied()
+            .filter(|&i| {
+                self.rules[i].iter().all(|(offset, prefix)| {
+                    header.get(*offset..).is_some_and(|s| s.starts_with(prefix))
+                })
+            })
+            .collect()
+    }
+}
+
+// Read only the probed 32-byte ranges for mmap; never duplicate the mapped index.
+#[pyfunction]
+fn contains_key(data: &Bound<'_, PyAny>, key: &[u8]) -> PyResult<bool> {
+    if key.len() != 32 {
+        return Ok(false);
+    }
+    let bytes = data.cast::<PyBytes>().ok().map(|b| b.as_bytes());
+    let mut lo = 0;
+    let mut hi = match bytes {
+        Some(b) => b.len(),
+        None => data.len()?,
+    } / 32;
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        let p = mid * 32;
+        let part;
+        let item = if let Some(b) = bytes {
+            &b[p..p + 32]
+        } else {
+            part = data.get_item(PySlice::new(data.py(), p as isize, (p + 32) as isize, 1))?;
+            part.cast::<PyBytes>()?.as_bytes()
+        };
+        match item.cmp(key) {
+            std::cmp::Ordering::Equal => return Ok(true),
+            std::cmp::Ordering::Less => lo = mid + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+        }
+    }
+    Ok(false)
+}
+
+#[pyfunction]
+fn join_blocks<'py>(
+    py: Python<'py>,
+    blocks: Vec<(Bound<'py, PyBytes>, usize, usize)>,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let mut length = 0usize;
+    for (block, lo, hi) in &blocks {
+        if hi < lo || *hi > block.as_bytes().len() {
+            return Err(PyValueError::new_err("invalid image range"));
+        }
+        length = length
+            .checked_add(hi - lo)
+            .ok_or_else(|| PyValueError::new_err("oversize image range"))?;
+    }
+    PyBytes::new_with_writer(py, length, |writer| {
+        for (block, lo, hi) in blocks {
+            writer.write_bytes(&block.as_bytes()[lo..hi])?;
+        }
+        Ok(())
+    })
+}
+
+#[pyfunction]
+fn file_links(py: Python<'_>, mut rows: Vec<(i64, u64, u64, u8)>) -> Vec<(u64, u64)> {
+    py.detach(move || {
+        rows.sort_unstable();
+        let mut writes = HashMap::new();
+        let mut edges = Vec::new();
+        for (stamp, id, key, code) in rows {
+            match code {
+                11 => {
+                    writes.insert(key, (stamp, id));
+                }
+                23 | 26 => {
+                    writes.remove(&key);
+                }
+                1 => {
+                    if let Some(&(time, source)) = writes.get(&key) {
+                        if time < stamp {
+                            edges.push((source, id));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        edges
+    })
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<Signatures>()?;
+    m.add_function(wrap_pyfunction!(substitutions, m)?)?;
+    m.add_function(wrap_pyfunction!(fixup, m)?)?;
+    m.add_function(wrap_pyfunction!(usn, m)?)?;
+    m.add_function(wrap_pyfunction!(contains_key, m)?)?;
+    m.add_function(wrap_pyfunction!(join_blocks, m)?)?;
+    m.add_function(wrap_pyfunction!(file_links, m)?)?;
+    Ok(())
+}

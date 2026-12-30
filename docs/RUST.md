@@ -1,0 +1,48 @@
+# Analizator Rust 0.3.0
+
+Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
+jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
+[Instalacja i weryfikacja](INSTALL.md#moduł-rust)
+
+| Obszar | Rust | Python i inne biblioteki |
+| --- | --- | --- |
+| EVTX | Odczyt tablicy podstawień BinXML, typy proste, SID, GUID, UTF-16 | Szablony, pola zagnieżdżone, typy specjalne, odzysk i reguły |
+| NTFS | Weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3 | Atrybuty MFT, interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
+| Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
+| NSRL | Wyszukiwanie w dużym posortowanym indeksie ścieżek odłożonych do etapu III, również mmap | Haszowanie przez hashlib, sprawdzenie baz referencyjnych, budowa kolejki i punkty wznowienia |
+| Incydent | Sortowanie i kojarzenie zapisu, usunięcia i uruchomienia pliku poza GIL | Izolacja źródła i hosta, drzewo procesów, ocena powiązań oraz GUI |
+| Obraz w RAM | Kopiowanie zakresów z wielu bloków wprost do bufora wynikowego | Odczyt nośnika, limity RAM, planowanie, izolacja procesów i cache |
+
+## Kontrola wyników
+
+W katalogu repozytorium z zainstalowanymi zależnościami testowymi i rozszerzeniem wykonaj
+
+```sh
+python -m pytest -q tests/test_native_core.py tests/test_evtx_rust.py
+python -m scripts.benchmark_evtx --backend compare --runs 5
+python -m scripts.benchmark_native
+```
+
+Porównanie EVTX korzysta z publicznej próbki repozytorium. Obie ścieżki
+sprawdzają skrót wejścia, kompletne wyjście z polem `timestamp_basis`,
+kolejność 2286 rekordów (w tym 25 odzyskanych) oraz 337 trafień na silnik.
+W pomiarze na macOS ARM64 z CPython 3.15.2 mediana dekodowania z pięciu
+przebiegów wyniosła 395 ms w Pythonie i 380 ms z rozszerzeniem.
+
+Mikrotesty porównują wyniki przed pomiarem. Przykładowe mediany z siedmiu
+powtórzeń na tej samej maszynie podano w milisekundach.
+
+| Operacja | Python | Z Rust |
+| --- | ---: | ---: |
+| 12 000 nagłówków | 4,57 | 0,96 |
+| 10 000 wyszukań w indeksie 100 000 kluczy w pamięci | 12,66 | 1,44 |
+| Te same wyszukania w mmap | 13,85 | 8,33 |
+| Korekta sektorów 4000 rekordów FILE | 2,12 | 0,51 |
+| Korekta sektorów 4000 stron RCRD | 5,71 | 0,86 |
+| 10 000 rekordów USN v2 | 9,97 | 6,92 |
+| Powiązania zapisów i uruchomień z 50 000 przygotowanych zdarzeń | 11,47 | 3,63 |
+| Połączenie dwóch fragmentów bloków RAM w odczyt 8 MiB | 0,23 | 0,12 |
+
+Wyniki dotyczą wyłącznie wymienionych operacji. Pomiar całego skanu wymaga
+tego samego obrazu, ustawień, baz reguł, wersji programu i warunków cache.
+Należy porównać również pokrycie, błędy odczytu, wyniki i zużycie pamięci.

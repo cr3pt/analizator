@@ -12,8 +12,10 @@ from typing import Any
 
 from analizator.diagnostics import event
 from analizator.imageio.raw import RawImage
+from analizator.native_core import kernel
 from analizator.scan_resources import available_memory, reserve_image
 
+_join_blocks = kernel("join_blocks")
 BLOCK = 8 << 20
 GIB = 1 << 30
 
@@ -152,6 +154,16 @@ class Blocks:
     def read_at(self, offset: int, length: int) -> bytes:
         if min(offset, length) < 0 or offset + length > self.plan.logical:
             raise ValueError("outside logical image")
+        if _join_blocks and length > BLOCK - offset % BLOCK:
+            # Keep block references alive through eviction. Write each partial range once.
+            spans = []
+            while length:
+                index, pos = divmod(offset, BLOCK)
+                n = min(length, BLOCK - pos)
+                spans.append((self.block(index), pos, pos+n))
+                offset += n
+                length -= n
+            return _join_blocks(spans)
         pieces = []
         while length:
             index, pos = divmod(offset, BLOCK)

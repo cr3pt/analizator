@@ -23,7 +23,8 @@ from scripts.check_evtx_public import selections
 
 SAMPLE = Path(__file__).resolve().parents[1] / "tests/data/evtx/security.evtx.gz"
 INPUT_SHA = "5f29a03cf8c1b4bfbd82c4074ccc81ecfe85d7ee15375afc352ed5025c9a4d8d"
-EVENTS_SHA = "ac136e13a473aa0f7e7a95cacbc1cec4e1494eaae570763b8572cabe4458ef3c"
+# Includes timestamp_basis. Removing that field reproduces the original fixture digest.
+EVENTS_SHA = "78efa97a3e092ba83fffd81f2722e1aaa98248f0ef17868aacaa02dcfdf4a7b7"
 EVENT_COUNT = 2286
 Row = dict[str, Any]
 
