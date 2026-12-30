@@ -29,22 +29,31 @@ class Plan:
     loaders: int
     compact: bool = False
 
-    def reservation(self, available: int) -> int:
+    def reservation(self, available: int, engine_reserve: int = 0) -> int:
         """Charge image and compact-mode headroom before any parser pool is sized."""
         if not self.compact:
             return self.capacity
         budget = available * 4 // 5
         # Leave space for the two loaders, IPC copies and native decoder scratch.
-        return max(self.capacity + (512 << 20), budget - available // 4)
+        charge = self.capacity + (512 << 20)
+        return charge if engine_reserve else max(charge, budget - available // 4)
 
 
-def plan(logical: int, available: int, cpus: int) -> Plan:
+def plan(logical: int, available: int, cpus: int, *, engine_reserve: int = 0) -> Plan:
     # Preserve room for parser processes, queues, and decoder scratch inside the 80% target.
     budget = max(0, available) * 4 // 5
-    usable = max(0, budget - max(2 * GIB, budget // 3))
+    # If possible leave two structural parser slots alongside both engines.
+    if engine_reserve:
+        from analizator.parallel_digests import LANE_RESERVE, MIN_LANE_MEMORY, STRUCTURAL_RESERVE
+
+        mixed = engine_reserve + 2 * (MIN_LANE_MEMORY + LANE_RESERVE + STRUCTURAL_RESERVE)
+        if mixed + 8 * BLOCK <= budget:
+            engine_reserve = mixed
+    usable = max(0, budget - max(2 * GIB, budget // 3, engine_reserve))
     # Prefer a complete image when it needs at least a third of available RAM.
     # Keep 4 GiB for loaders and analysis even when the image almost fits.
-    if logical > 0 and available <= 3 * logical and logical + 4 * GIB <= budget:
+    headroom = max(4 * GIB, engine_reserve + (512 << 20))
+    if logical > 0 and available <= 3 * logical and logical + headroom <= budget:
         return Plan(logical, logical, min(2, (logical + BLOCK - 1) // BLOCK), compact=True)
     if logical <= 0 or (logical > usable and usable < 8 * BLOCK):
         return Plan(logical, 0, 0)
@@ -242,7 +251,8 @@ def _report(cache: Blocks, callback: Callable[[int, int, int, int], None]) -> It
 
 
 @contextmanager
-def scan_ram(fs: Any, progress: Callable[[int, int, int, int], None] | None = None) -> Iterator[None]:
+def scan_ram(fs: Any, progress: Callable[[int, int, int, int], None] | None = None, *,
+             engine_reserve: int = 0) -> Iterator[None]:
     img = fs._img
     ewf = False
     if type(img) is not RawImage:
@@ -257,9 +267,9 @@ def scan_ram(fs: Any, progress: Callable[[int, int, int, int], None] | None = No
         available = available_memory()
     except (ImportError, OSError):
         available = 0
-    config = plan(info.size, available, os.process_cpu_count() or 1)
+    config = plan(info.size, available, os.process_cpu_count() or 1, engine_reserve=engine_reserve)
     mode = "off" if not config.capacity else "full" if config.capacity == info.size else "rolling"
-    charge = config.reservation(available)
+    charge = config.reservation(available, engine_reserve)
     event("image_ram", mode=mode, logical=info.size, available=available, capacity=config.capacity,
           loaders=config.loaders, compact=config.compact, analysis_budget=max(0, available * 4 // 5 - charge))
     if not config.capacity:
