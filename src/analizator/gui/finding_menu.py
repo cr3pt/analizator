@@ -1,5 +1,6 @@
 """Context actions tied to the selected saved results and verified disk scope."""
 import hashlib
+import json
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -149,6 +150,33 @@ class FindingMenus:
             return None
         return target, path
 
+    def file_tree(self, path: str) -> None:
+        from analizator.gui.process_tree_view import show_tree
+
+        case, target = self.win.case, self.win._vm_open_target()
+        if case is None or target is None:
+            self.win._error(tr("Open the volume with the selected file."))
+            return
+        try:
+            matches = [e for e in case.evidence() if e.path == target.image]
+        except ERRORS as exc:
+            self.win._error(str(exc))
+            return
+        if len(matches) != 1 or target.partition is None:
+            self.win._error(tr("This finding has no verified file source."))
+            return
+        origin = {"evidence_id": matches[0].id, "path_key": path_key(target.image), "partition": target.partition,
+                  "volume": target.volume, "snapshot": target.snapshot, "shadow": target.shadow}
+        show_tree(self.win, origin, path)
+
+    def finding_tree(self, case, row: dict[str, Any]) -> None:
+        from analizator.gui.process_tree_view import show_tree
+
+        if case is not self.win.case or self._result_scope(row) is None:
+            return
+        direct = row.get("kind") in ("evtx_event", "browser_download")
+        show_tree(self.win, row["_source_origin"], "" if direct else row["_source_path"], row.get("id"))
+
     def file_creation(self, path: str) -> None:
         target = self.win._vm_open_target()
         if target is None or self.win.case is None:
@@ -232,6 +260,19 @@ class FindingMenus:
             return partial(self._file_action, clicked_row, name, self.win.case, self.win.session) if can_open else None
 
         source_actions.add(menu, "Go to file", callback("reveal"), reason=reason)
+        tree_row = clicked_row
+        if clicked_row.get("module") in ("detect.sigma", "detect.external", "detect.evtx_rules"):
+            try:
+                payload = json.loads(clicked_row["detail"])
+                ident = payload.get("artifact_id") if isinstance(payload, dict) else None
+            except (ValueError, KeyError, TypeError, RecursionError):
+                ident = None
+            if type(ident) is int:
+                tree_row = next((r for r in self.win.artifacts.all_rows
+                                 if r.get("id") == ident and r.get("module") == "windows.evtx"), clicked_row)
+        source_actions.add(menu, "Show process tree", partial(self.finding_tree, self.win.case, tree_row),
+                           ready=self._result_scope(tree_row) is not None,
+                           reason="This finding has no verified file source.")
         source_actions.add(menu, "Go to file creation on the timeline", callback("creation"), reason=reason)
         callbacks = {name: callback(name)
                      for name in ("export", "hashes", "sha256", "pdf", "documents", "vm")}

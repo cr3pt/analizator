@@ -8,6 +8,37 @@ _KNOWN = "ETAP III – analiza plików o znanym pochodzeniu (istnieją w bazie N
 _NSRL_STAGES = "\n".join((_IMAGE, _UNKNOWN, _KNOWN))
 
 PL: dict[str, str] = {
+    "Process start": "Uruchomienie procesu",
+    "Network connection": "Połączenie sieciowe",
+    "Process exit": "Zakończenie procesu",
+    "File creation or overwrite": "Utworzenie lub nadpisanie pliku",
+    "File stream": "Strumień pliku",
+    "File deletion": "Usunięcie pliku",
+    "Executable file": "Plik wykonywalny",
+    "Process tree":
+        "Drzewo procesów",
+    "Show process tree":
+        "Pokaż drzewo procesów",
+    "Event 11 records creation or overwrite. Paths without drive letters are candidate matches. PID links are tentative.":
+        "Sysmon 11 oznacza utworzenie lub nadpisanie. Ścieżki bez litery dysku dają możliwe dopasowania. Relacje po PID są przybliżone.",
+    "No matching process event. The tree below shows other records from this volume.":
+        "Brak pasującego zdarzenia procesu. Poniżej pozostałe wpisy z tego woluminu.",
+    "No usable Sysmon or Security 4688 records for this volume.":
+        "Brak użytecznych zapisów Sysmon lub Security 4688 dla tego woluminu.",
+    "Incomplete events: {}":
+        "Niepełne zdarzenia: {}",
+    "Find process by name, PID, command line or GUID":
+        "Szukaj po nazwie procesu, PID, wierszu polecenia lub GUID",
+    "Browser downloads matching the path (context only)":
+        "Pobrania z przeglądarki powiązane ścieżką (poszlaka)",
+    "Conflicting records":
+        "Sprzeczne wpisy",
+    "Possible parent":
+        "Możliwy rodzic",
+    "Missing start":
+        "Brak zapisu startu",
+    "No matching process.":
+        "Brak pasującego procesu.",
     "IIS logs": "Logi IIS",
     "Apache logs": "Logi Apache",
     "NGINX logs": "Logi NGINX",

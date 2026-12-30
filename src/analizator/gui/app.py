@@ -191,6 +191,7 @@ class MainWindow(QMainWindow):
             interrupted.clicked.connect(lambda _checked=False, alerts=alerts: self.show_interrupted(alerts))
             table.toolbar.addWidget(interrupted)
         self.finding_menus = FindingMenus(self)
+        self.files.process_tree_requested.connect(self.finding_menus.file_tree)
         self.files.creation_requested.connect(self.finding_menus.file_creation)
         self.files.scan_busy = lambda: self.scanning
         self.files.analysis_ready = self.finding_menus.files_ready

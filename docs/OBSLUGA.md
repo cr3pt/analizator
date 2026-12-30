@@ -504,6 +504,27 @@ W wynikach wybierz moduł `mysql`. Otwórz plik źródłowy, np. `binlog.000001`
 - Artefakt konta nie zawiera skrótu hasła. Treść SQL i obraz wiersza mogą zawierać dane poufne. Sprawdź je przed udostępnieniem raportu.
 
 
+### Drzewo procesów
+
+Kliknij prawym przyciskiem plik w **Plikach**, zapisany wynik w **Artefaktach**, **ALERTS**
+lub **Niezgodnych typach plików** i wybierz **Pokaż drzewo procesów**. Widok korzysta
+z zapisanych wyników EVTX i historii pobrań. Wymaga zapisanego pochodzenia wyniku.
+Dla alertu Sigma powiązanego ze zdarzeniem EVTX otwiera kontekst tego zdarzenia.
+
+1. Na liście dopasowań sprawdź komputer, czas, pełną ścieżkę i identyfikator zdarzenia.
+   Sysmon 11 wskazuje proces tworzący lub nadpisujący plik. Sysmon 1 i Security 4688
+   wskazują uruchomienie procesu. Ta sama ścieżka mogła należeć do różnych plików.
+2. Przejdź do rodzica i rozwiń procesy potomne. Panel szczegółów pokazuje dostępne polecenia,
+   zapytania DNS, połączenia, operacje na plikach i numery rekordów. **Pokaż na osi czasu**
+   prowadzi do zaznaczonego zdarzenia. W razie potrzeby wyczyść filtry osi czasu.
+3. Porównaj ścieżki z pobraniami przeglądarki. Adres strony, odsyłacz i łańcuch pobrania
+   są poszlakami. Samo pobranie nie dowodzi wykonania pliku ani złośliwości strony.
+
+Sysmon łączy procesy przez ProcessGuid i ParentProcessGuid na tym samym komputerze i w tym
+samym źródle. W Security 4688 dopasowanie PID i ścieżki do wcześniejszego procesu jest hipotezą.
+Zdarzenie 4689 zamyka przypisanie PID. Brak zapisu startu, luki w dzienniku i brak litery dysku
+ograniczają wnioskowanie. Drzewo nie przypisuje utworzenia pliku na podstawie samej daty MACB.
+
 ### Ślady działania ransomware
 
 W skanie wstępnym i pełnym detektor `ransomware` czyta do końca każdy dostępny,
