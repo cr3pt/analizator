@@ -130,8 +130,8 @@ i [Sysmon](https://learn.microsoft.com/en-us/windows/security/operating-system-s
 - Etap może wypisać zero trafień, bo na woluminie nie ma odpowiednich struktur.
   Nie jest to wynik „bezpieczny”. Zależne etapy nadal czekają na dane wejściowe,
   a niezależne mogą nakładać się w granicach wspólnego budżetu CPU i RAM.
-- W skanie wstępnym niektóre etapy pojawiają się dwukrotnie: **Pliki nierozpoznane**
-  i **Rozpoznane pliki w tle**. To ten sam detektor na dwóch rozłącznych grupach
+- W skanie wstępnym niektóre etapy pojawiają się dwukrotnie: **ETAP II – analiza plików o nieznanym pochodzeniu (brak w bazie NSRL)**
+  i **ETAP III – analiza plików o znanym pochodzeniu (istnieją w bazie NSRL)**. To ten sam detektor na dwóch rozłącznych grupach
   wejściowych, po klasyfikacji NSRL, nie dwukrotny skan tego samego pliku.
 - Czasy etapów i ich zapis: [Czas etapów skanu](SKAN.md#czas-etapów-skanu).
 

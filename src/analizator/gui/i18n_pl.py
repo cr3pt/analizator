@@ -2,6 +2,11 @@
 """Polish GUI labels for gui/i18n.tr (T-040g). Keys are the English labels (or EN keys)."""
 from analizator.detect.logon_basis import POLISH as LOGON_BASIS_PL
 
+_IMAGE = "ETAP I – analiza obrazu"
+_UNKNOWN = "ETAP II – analiza plików o nieznanym pochodzeniu (brak w bazie NSRL)"
+_KNOWN = "ETAP III – analiza plików o znanym pochodzeniu (istnieją w bazie NSRL)"
+_NSRL_STAGES = "\n".join((_IMAGE, _UNKNOWN, _KNOWN))
+
 PL: dict[str, str] = {
     "IIS logs": "Logi IIS",
     "Apache logs": "Logi Apache",
@@ -473,35 +478,37 @@ PL: dict[str, str] = {
     "Set a hash database below to enable preliminary scan.":
         "Aby włączyć skanowanie wstępne, wybierz bazę skrótów w ustawieniach detektorów.",
     "Hash database first, then unrecognized files. Recognized files are scanned afterward in the background.":
-        "Najpierw baza skrótów, potem pliki nierozpoznane. Rozpoznane pliki zostaną sprawdzone w tle.",
+        _NSRL_STAGES,
     "Run the selected detectors without using the hash database to change scan order.":
         "Uruchom wybrane detektory bez dzielenia plików na kolejki według bazy skrótów.",
     "Register this image in the case without scanning": "Zarejestruj obraz w sprawie bez skanowania",
     "The device is acquired before the volume can be opened.": "Przed otwarciem woluminu zostanie wykonany obraz urządzenia.",
     "The selected memory dump is still analyzed separately.": "Wskazany zrzut pamięci zostanie przeanalizowany osobno.",
-    "Defer known files until after the first NSRL pass": "Skanuj pliki znane z NSRL dopiero po nierozpoznanych",
+    "Defer known files until after the first NSRL pass": "Analizuj pliki znane z NSRL w etapie III",
     "This hash-database order requires a full scan with a hash database.": "Ta kolejność wymaga pełnego skanu z bazą skrótów.",
-    "First NSRL pass saved": "Zapisano pierwszy przebieg NSRL",
-    "Stage 3: Scan known files (NSRL)…": "Etap 3: Skanuj znane pliki (NSRL)…",
+    "First NSRL pass saved": "Zapisano wyniki etapu II",
+    "Stage 3: Scan known files (NSRL)…": f"{_KNOWN}…",
     "Stage 4: DEEP SEARCH…": "Etap 4: DEEP SEARCH…",
     "SHA256_HISTORY_INTEGRITY": "Błąd integralności SHA-256 pliku {path}: plik oznaczono jako zhaszowany, ale brakuje zapisu skrótu lub zapis jest nieprawidłowy albo sprzeczny. Niczego nie skopiowano.",
-    "NSRL_KNOWN_OFFER": "Zeskanować teraz znane pliki? Ten etap możesz też uruchomić później z menu Skanuj.",
-    "NSRL_KNOWN_NEEDS_FIRST": "Przed skanowaniem znanych plików ukończ analizę nierozpoznanych plików tego woluminu.",
-    "NSRL_REVIEW_LLM": "Wyniki analizy nierozpoznanych plików zapisano. Otworzyć lokalnego asystenta LLM przed przejściem do plików znanych? Nic nie zostanie wysłane bez zgody w oknie asystenta.",
-    "Label this as a preliminary scan. With a hash database, both full and preliminary scans analyze unrecognized files before known files.": "Oznacz ten przebieg jako skan wstępny. Z bazą skrótów oba tryby analizują najpierw nierozpoznane, potem znane pliki.",
+    "NSRL_KNOWN_OFFER": "Rozpocząć teraz etap III? Ten etap możesz też uruchomić później z menu Skanuj.",
+    "NSRL_KNOWN_NEEDS_FIRST": "Przed etapem III ukończ etap II dla tego woluminu.",
+    "NSRL_REVIEW_LLM": "Zapisano wyniki etapu II. Otworzyć lokalnego asystenta LLM przed etapem III? Nic nie zostanie wysłane bez zgody w oknie asystenta.",
+    "Label this as a preliminary scan. With a hash database, both full and preliminary scans analyze unrecognized files before known files.": (
+        "Oznacz ten przebieg jako skan wstępny. Domyślna kolejność w obu trybach z NSRL:\n" + _NSRL_STAGES
+    ),
     "Preliminary scan": "Skanowanie wstępne",
     "Preliminary scan requires a hash database.": "Skanowanie wstępne wymaga bazy skrótów.",
     "Check the hash database first. Scan unrecognized files before recognized files.":
-        "Najpierw porównaj skróty z bazą. Przeskanuj pliki nierozpoznane przed rozpoznanymi.",
-    "Unrecognized files": "Pliki nierozpoznane",
-    "Recognized files in background": "Rozpoznane pliki w tle",
-    "NSRL and file types (one pass)": "NSRL i typy plików (jeden przebieg)",
-    "File signatures from the NSRL pass": "Sygnatury z przebiegu NSRL",
-    "preliminary: hash database and file types in one pass": "NSRL i typy plików (jeden przebieg)",
-    "preliminary: first analysis ready": "Pierwsza analiza zapisana",
+        _NSRL_STAGES,
+    "Unrecognized files": _UNKNOWN,
+    "Recognized files in background": _KNOWN,
+    "NSRL and file types (one pass)": _IMAGE,
+    "File signatures from the NSRL pass": f"{_IMAGE} · sygnatury plików",
+    "preliminary: hash database and file types in one pass": _IMAGE,
+    "preliminary: first analysis ready": "Zapisano wyniki etapu II",
     "Classification complete ({n} workers)": "Klasyfikacja zakończona (procesy: {n})",
-    "preliminary: hash database": "Skanowanie wstępne: porównywanie skrótów z bazą",
-    "preliminary: recognized files": "Weryfikacja rozpoznanych plików w tle",
+    "preliminary: hash database": _IMAGE,
+    "preliminary: recognized files": _KNOWN,
     "Open saved media": "Otwórz zapisany nośnik",
     "Saved media: {scope}": "Zapisany nośnik: {scope}",
     "Saved volume or snapshot unavailable. Select it before scanning.":
@@ -563,7 +570,7 @@ PL: dict[str, str] = {
     "Rescan memory dump...": "Skanuj zrzut pamięci od początku...",
     "Deep search: file formats": "DEEP SEARCH: rozpoznawanie formatów",
     "Deep search: browser history": "DEEP SEARCH: historia przeglądarek",
-    "DEEP_SEARCH_NEEDS_STANDARD": "Przed DEEP SEARCH ukończ standardowe skanowanie tego woluminu, wraz z etapem odłożonych znanych plików, jeśli dotyczy.",
+    "DEEP_SEARCH_NEEDS_STANDARD": "Przed DEEP SEARCH ukończ standardowe skanowanie tego woluminu, wraz z etapem III, jeśli dotyczy.",
     "DEEP_SEARCH_CONFIRM": "Poszukać przeniesionych plików i uzupełnić analizę obsługiwanych formatów, "
                            "jeśli zwykłego etapu nie potwierdzono? Program nie powtórzy całego standardowego skanu.",
     "RESCAN_CONFIRM": "Rozpocząć skan od początku dla {path}? Program wyzeruje postęp dla tych ustawień. "
