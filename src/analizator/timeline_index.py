@@ -151,7 +151,7 @@ def describe(module, kind, path, ns, data):
     original = parse_rfc3339_ns(raw) if isinstance(raw, str) else None
     if original is not None and ns is not None and abs(original - ns) > 10**9:
         warnings.append("Rozbieżność zegarów > 1 s")
-    if target:
+    if target and (module != "windows.evtx" or target != path):
         add("path", target)
     return target, label, links, " · ".join(warnings) or None
 
@@ -234,14 +234,32 @@ def criteria(q):
         args.extend([q.sid, path, q.sid, path, q.sid, q.sid, path])
         if q.mode == "download":
             sql += " AND e.label LIKE 'browser_download%'"
+    elif q.mode in ("before", "after"):
+        # UNION prevents cycles. Only traverse explicit host + GUID edges recursively.
+        src, dst = ("process", "parent") if q.mode == "before" else ("parent", "process")
+        sql += """ AND (e.eid IN (
+          WITH RECURSIVE lineage(value) AS (
+            SELECT value FROM tl_links WHERE sid=? AND eid=? AND kind='process'
+            UNION
+            SELECT b.value FROM lineage x JOIN tl_links a ON a.value=x.value AND a.kind=? AND a.sid=?
+            JOIN tl_links b ON b.eid=a.eid AND b.kind=? AND b.sid=?
+          )
+          SELECT eid FROM tl_links WHERE sid=? AND kind='process' AND value IN lineage
+          UNION SELECT b.eid FROM tl_links a JOIN tl_links b ON b.sid=a.sid AND b.kind=a.kind AND b.value=a.value
+            WHERE a.sid=? AND a.eid=? AND a.kind IN ('path','ntfs','url','session')
+          UNION SELECT eid FROM tl_links WHERE sid=? AND kind='path' AND value=?
+        ) OR e.fid IN (SELECT fid FROM tl_files WHERE sid=? AND normalized=?))"""
+        args.extend([q.sid, q.anchor, src, q.sid, dst, q.sid, q.sid, q.sid, q.anchor,
+                     q.sid, norm(q.value), q.sid, norm(q.value)])
     elif q.mode in ("process", "user", "network", "url"):
         keys = {"process": ("process",), "user": ("user", "session"),
                 "network": ("network", "process"), "url": ("url",)}[q.mode]
         marks = ",".join("?" for _ in keys)
         sql += f""" AND e.eid IN (SELECT b.eid FROM tl_links a JOIN tl_links b
             ON b.sid=a.sid AND b.kind=a.kind AND b.value=a.value
-            WHERE a.eid=? AND a.sid=? AND a.kind IN ({marks}))"""
-        args.extend([q.anchor, q.sid, *keys])
+            WHERE (a.eid=? OR (? AND a.eid IN (SELECT eid FROM tl_links WHERE sid=? AND kind='path' AND value=?)))
+              AND a.sid=? AND a.kind IN ({marks}))"""
+        args.extend([q.anchor, not q.anchor, q.sid, norm(q.value), q.sid, *keys])
         if q.mode == "network":
             sql += " AND EXISTS(SELECT 1 FROM tl_links l WHERE l.eid=e.eid AND l.kind='network')"
     elif q.mode == "search":

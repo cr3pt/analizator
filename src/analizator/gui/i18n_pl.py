@@ -8,6 +8,22 @@ _KNOWN = "ETAP III – analiza plików o znanym pochodzeniu (istnieją w bazie N
 _NSRL_STAGES = "\n".join((_IMAGE, _UNKNOWN, _KNOWN))
 
 PL: dict[str, str] = {
+    "Show full file history": "Pokaż pełną historię pliku",
+    "Show full process history": "Pokaż pełną historię procesu",
+    "Show file writer": "Pokaż proces, który utworzył plik",
+    "First occurrence": "Pokaż pierwsze wystąpienie",
+    "Last occurrence": "Pokaż ostatnie wystąpienie",
+    "Show user activity": "Pokaż aktywność użytkownika",
+    "Show network connections": "Pokaż powiązane połączenia sieciowe",
+    "Show download source": "Pokaż źródło pobrania",
+    "Show preceding chain": "Pokaż łańcuch wcześniejszych zdarzeń",
+    "Show subsequent events": "Pokaż następstwa tego zdarzenia",
+    "Narrow time range": "Zawęź czas",
+    "Custom range…": "Własny przedział…",
+    "Seconds on each side": "Liczba sekund w każdą stronę",
+    "Missing event time.": "Brak czasu zdarzenia.",
+    "No indexed event for this artifact.": "Brak zdarzenia dla tego artefaktu w indeksie osi czasu.",
+    "No unique timeline source. Check the image and scan scope.": "Nie można jednoznacznie ustalić źródła osi czasu. Sprawdź obraz i zakres skanu.",
     "Build disk export…": "Zbuduj eksport z dysku…",
     "Failed operations in last run: {}": "Błędy operacji w ostatnim przebiegu: {}",
     "Case archive": "Archiwum sprawy",

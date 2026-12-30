@@ -167,6 +167,9 @@ class FindingMenus:
             return
         origin = {"evidence_id": matches[0].id, "path_key": path_key(target.image), "partition": target.partition,
                   "volume": target.volume, "snapshot": target.snapshot, "shadow": target.shadow}
+        if relation.startswith("timeline:"):
+            self.win.ct.indexed.from_path(origin, path, relation.removeprefix("timeline:"))
+            return
         show_tree(self.win, origin, path, None, relation)
 
     def finding_tree(self, case, row: dict[str, Any], relation: str = "") -> None:
@@ -274,6 +277,15 @@ class FindingMenus:
         for title, relation in source_actions.PROCESS_ACTIONS:
             source_actions.add(menu, title, partial(self.finding_tree, self.win.case, tree_row, relation),
                                ready=linked, reason="This finding has no verified file source.")
+        if linked:
+            case = self.win.case
+
+            def timeline(mode):
+                if case is self.win.case:
+                    self.win.ct.indexed.from_artifact(tree_row["id"], mode)
+
+            source_actions.timeline_menu(menu.addMenu(tr("Timeline")), timeline,
+                                         timed=type(tree_row.get("ts_ns")) is int)
         source_actions.add(menu, "Go to file creation on the timeline", callback("creation"), reason=reason)
         callbacks = {name: callback(name)
                      for name in ("export", "hashes", "sha256", "pdf", "documents", "vm")}

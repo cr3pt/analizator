@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 
 from analizator.cli_output import printable
 from analizator.gui.i18n import tr
-from analizator.gui.source_actions import PROCESS_ACTIONS
+from analizator.gui.source_actions import PROCESS_ACTIONS, timeline_menu
 from analizator.gui.open_task import OpenCancelled, run_open
 from analizator.gui.process_tree import Event, Forest, Key, Row, build
 
@@ -205,6 +205,16 @@ class ProcessTree(QDialog):
             for title, relation in PROCESS_ACTIONS[1:]:
                 action = menu.addAction(tr(title))
                 action.triggered.connect(lambda checked=False, mode=relation: self._navigate(key, mode))
+            node = self.forest.nodes[key]
+            event = node.start or next(iter(node.events), None)
+            if item is self.tree.currentItem() and self.current_event:
+                event = self.current_event
+            if event:
+                def jump(mode):
+                    self.accept()
+                    self.win.ct.indexed.from_artifact(event.row["id"], mode)
+
+                timeline_menu(menu.addMenu(tr("Timeline")), jump, timed=event.stamp is not None)
             menu.exec(self.tree.viewport().mapToGlobal(pos))
         finally:
             menu.deleteLater()

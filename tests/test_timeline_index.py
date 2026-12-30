@@ -151,8 +151,31 @@ def test_case_window_paging_bookmark_and_zoom(tmp_path, monkeypatch):
         assert panel.selected()["ns"] == (idx.PAGE+1)*10**9
         panel.reset()
         wait()
+        panel.from_path(ORIGIN, "/x123", "last")
+        wait()
+        assert panel.selected()["path"] == "/x123" and panel.query.reverse
+        panel.navigate(panel.selected(), "range:5")
+        wait()
+        assert len(panel.rows) == 11
         panel.zoom(.5)
         wait()
         assert panel.query.lo > idx.MIN
     finally:
         win.close()
+
+
+def test_chain_direction():
+    case = CaseDB(":memory:")
+    db = case._db
+    sid = setup(db)
+    parent = "11111111-2222-3333-4444-555555555555"
+    child = "11111111-2222-3333-4444-555555555556"
+    for art in (event(1, 1, ProcessGuid=parent), event(1, 2, ProcessGuid=child, ParentProcessGuid=parent),
+                event(22, 3, ProcessGuid=child, QueryName="example.invalid"), event(22, 4)):
+        case.add_artifact(art)
+    idx.project(db, SOURCE, 0)
+    rows = idx.page(db, idx.Query(sid))[0]
+    for query in (idx.Query(sid, hi=2, mode="before", anchor=rows[2]["eid"]),
+                  idx.Query(sid, lo=2, mode="after", anchor=rows[0]["eid"])):
+        assert len(idx.page(db, query)[0]) == 2
+    case.close()

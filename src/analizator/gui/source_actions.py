@@ -37,3 +37,17 @@ def file_actions(menu: QMenu, path: str, *, ordinary: bool, ready: bool,
         if documents_archive or named_archive(path):
             add(menu, "Inspect documents in this archive in VM…", documents, ready=ready, reason=reason)
         add(menu, "Analyze file in VM…", vm, ready=ready, reason=reason)
+
+
+def timeline_menu(menu, invoke, *, timed=True):
+    for mode, title in (("file", "Show full file history"), ("process", "Show full process history"),
+                        ("writer", "Show file writer"), ("first", "First occurrence"), ("last", "Last occurrence"),
+                        ("user", "Show user activity"), ("network", "Show network connections"),
+                        ("download", "Show download source")):
+        add(menu, title, lambda mode=mode: invoke(mode))
+    if timed:
+        add(menu, "Show preceding chain", lambda: invoke("before"))
+        add(menu, "Show subsequent events", lambda: invoke("after"))
+        window = menu.addMenu(tr("Narrow time range"))
+        for seconds, label in ((1, "±1 s"), (5, "±5 s"), (30, "±30 s"), (300, "±5 min"), (0, "Custom range…")):
+            add(window, label, lambda seconds=seconds: invoke(f"range:{seconds}"))
