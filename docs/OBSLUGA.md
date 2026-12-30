@@ -345,12 +345,17 @@ pełnego skanu, również przy wznawianiu jego wcześniejszego checkpointu.
    asystenta LLM. Samo otwarcie okna niczego nie wysyła. Asystent wymaga
    potwierdzenia zapytania i pokazuje opcje zakresu danych sprawy.
 3. **ETAP III – analiza plików o znanym pochodzeniu (istnieją w bazie NSRL)**.
-   Odłożone pliki trafiają do drugiego przebiegu tych samych detektorów plikowych.
+   Detektory plikowe pobierają pliki z kolejki utworzonej w etapie I.
+   Wyniki etapu II pozostają w sprawie, a wyniki etapu III je uzupełniają.
+   Możesz rozpocząć etap III od razu lub później z menu **Skanuj**.
+   Jeśli kolejka jest pusta, skaner kończy etap bez przetwarzania plików.
    Powrót z okna LLM nie cofa checkpointu. Jeśli w międzyczasie zmienił się obraz,
    baza, reguły lub ustawienia, program nie wznawia w ciemno.
 
-Po poprawnym zakończeniu obu przebiegów GUI proponuje osobny **DEEP SEARCH**.
-   W CLI uruchom go osobno w tej samej sprawie, dla tego samego obrazu i woluminu.
+Po zakończeniu skanu standardowego GUI może zaproponować uzupełnienie
+pominiętych modułów, a następnie osobny [DEEP SEARCH](SKAN.md#deep-search).
+Wymaga on potwierdzenia i zakończonego skanu standardowego dla tego samego
+źródła. W CLI uruchom go osobno w tej samej sprawie, dla tego samego obrazu i woluminu.
 
 Rozmiar listy NSRL nie wyłącza już odkładania znanych plików. Duże kolejki
 typów pobierają metadane partiami z bazy sprawy. Procesy skanujące mogą
