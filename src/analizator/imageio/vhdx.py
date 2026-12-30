@@ -14,6 +14,9 @@ import uuid
 
 from analizator.contracts.types import ImageInfo
 from analizator.imageio.blob import Blob, as_blob
+from analizator.native_core import kernel
+
+_crc32c = kernel("crc32c")
 
 SIGNATURE = b"vhdxfile"
 KIB, MIB = 1024, 1 << 20
@@ -48,6 +51,8 @@ _CRC3 = _advance(_CRC2, _CRC)
 
 
 def crc32c(data: bytes) -> int:
+    if _crc32c and type(data) is bytes:
+        return _crc32c(data)
     c = 0xFFFFFFFF
     # Slicing by four. Explicit little-endian words also work on big-endian hosts.
     end = len(data) & ~3

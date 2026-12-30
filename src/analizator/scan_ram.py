@@ -187,7 +187,12 @@ class Blocks:
     def read_at(self, offset: int, length: int) -> bytes:
         if min(offset, length) < 0 or offset + length > self.plan.logical:
             raise ValueError("outside logical image")
-        if _join_blocks and length > BLOCK - offset % BLOCK:
+        if not length:
+            return b""
+        index, pos = divmod(offset, BLOCK)
+        if length <= BLOCK - pos:
+            return self.block(index)[pos:pos + length]
+        if _join_blocks:
             # Keep block references alive through eviction. Write each partial range once.
             spans = []
             while length:

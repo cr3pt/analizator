@@ -1,4 +1,4 @@
-# Analizator Rust 0.6.0
+# Analizator Rust 0.7.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -81,3 +81,24 @@ parse_record na rekordzie FILE o wielkości 1024 bajtów z SI, FILE_NAME
 i 192 bajtami danych mediana sześciu przebiegów spadła z 97 do 70 ms
 po włączeniu file_attributes. Oba warianty MFT używały korekty sektorów
 w Rust. Wyniki nie opisują czasu pełnego skanu.
+
+## Indeks NSRL i odczyt obrazów 0.7.0
+
+Przy wyszukiwaniu w mapowanym indeksie ścieżek NSRL Rust pobiera ostatnie
+do 64 kluczy w jednym wycinku (do 2 KiB). Indeks pozostaje współdzielony.
+Odczyt mieszczący się w jednym bloku RAM korzysta bezpośrednio z wycinka
+tego bloku. Kolejka, reguły usuwania bloków i izolacja EWF pozostają bez zmian.
+Przy otwieraniu VHDX Rust wylicza CRC-32C nagłówków i tablic regionów poza GIL.
+Walidację nadal prowadzi Python. Starsze rozszerzenia i instalacje bez Rust
+korzystają z dotychczasowej funkcji CRC-32C.
+
+Linux x86-64, CPython 3.15.3, release, mediany z 10 naprzemiennych par
+pomiarów 0.6.0 i 0.7.0 na rozgrzanej pamięci podręcznej.
+
+| Operacja | 0.6.0 | 0.7.0 |
+| --- | ---: | ---: |
+| 4096 wyszukiwań w mmap, 131072 klucze, połowa trafień | 23,39 ms | 18,16 ms |
+| Otwarcie ext2.vhdx, info i zamknięcie | 6,30 ms | 0,35 ms |
+| 20000 odczytów po 512 B z jednego bloku RAM | 12,11 ms | 9,48 ms |
+
+Wyniki dotyczą tych operacji. Nie obejmują pełnego skanu ani importu bazy NSRL.

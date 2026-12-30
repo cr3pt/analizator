@@ -269,6 +269,21 @@ fn contains_key(data: &Bound<'_, PyAny>, key: &[u8]) -> PyResult<bool> {
         None => data.len()?,
     } / 32;
     while lo < hi {
+        // Finish a mapped search with one bounded slice instead of crossing
+        // the Python boundary for each of the last six comparisons.
+        if bytes.is_none() && hi - lo <= 64 {
+            let window = data.get_item(PySlice::new(
+                data.py(),
+                (lo * 32) as isize,
+                (hi * 32) as isize,
+                1,
+            ))?;
+            let tail = window.cast::<PyBytes>()?.as_bytes();
+            if tail.len() != (hi - lo) * 32 {
+                return Err(PyValueError::new_err("short scan priority index"));
+            }
+            return contains_key(&window, key);
+        }
         let mid = (lo + hi) / 2;
         let p = mid * 32;
         let part;

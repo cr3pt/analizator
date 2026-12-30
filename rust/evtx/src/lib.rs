@@ -55,6 +55,7 @@ fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     core_scan::register(m)?;
     classify::register(m)?;
     m.add_class::<image::ReadQueue>()?;
+    m.add_function(wrap_pyfunction!(image::crc32c, m)?)?;
     #[cfg(unix)]
     m.add_function(wrap_pyfunction!(image::read_raw, m)?)?;
     m.add_function(wrap_pyfunction!(utf16, m)?)?;
