@@ -520,3 +520,48 @@ def test_tail_pool_reuses_slots_while_structural_stage_is_still_running(monkeypa
                   lambda: lambda msg: published.append(msg["name"]), lambda _: None,
                   b"rules", None, None, deferred=deferred)
     assert published == ["signatures", "pagefile", "yara"]
+
+
+@pytest.mark.parametrize("free_gib", [10, 14, 24, 28, 36])
+def test_clamav_shares_memory_with_image_and_yara(monkeypatch, free_gib):
+    from analizator import scan_ram
+    from analizator.contracts.types import Partition
+
+    size = 15_430_000_000
+    available = free_gib << 30
+    fs = WorkerFs(None, Partition(0, 0, size, "none", ""))
+    monkeypatch.setattr(fs, "_eligible_parallel_source", lambda: True)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 18)
+    reserve = fs.engine_reserve(True)
+    image = scan_ram.plan(size, available, 18, engine_reserve=reserve)
+    charge = image.reservation(available, reserve)
+    remaining = available - (charge * 5 + 3) // 4
+    monkeypatch.setattr(parallel_digests, "available_memory", lambda: remaining)
+    if free_gib == 36:
+        assert image.capacity == size
+    assert fs.detector_plan("clamav").workers >= (3 if free_gib >= 14 else 2)
+    for count in (0, 10):
+        pools = fs.mixed_plan(count, ["clamav", "yara"])
+        if count and free_gib == 10:
+            assert not pools
+            continue
+        assert pools["clamav"].workers >= (3 if free_gib >= 24 or (not count and free_gib >= 14) else 2)
+        assert pools["yara"].workers >= 2
+        assert sum(plan.workers for plan in pools.values()) <= parallel_digests.cpu_budget(18)
+        cost = sum(fs._scan_cost(name, plan)[1] for name, plan in pools.items())
+        assert cost + charge + parallel_digests.HOST_RESERVE <= available * 4 // 5
+
+
+def test_small_engine_pools_and_serial_fallback(monkeypatch):
+    from analizator.contracts.types import Partition
+
+    fs = WorkerFs(None, Partition(0, 0, 15 << 30, "none", ""))
+    monkeypatch.setattr(fs, "_eligible_parallel_source", lambda: True)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 18)
+    monkeypatch.setattr(parallel_digests, "available_memory", lambda: 9 << 30)
+    assert fs.detector_plan("clamav").workers == 2
+    monkeypatch.setattr(parallel_digests, "available_memory", lambda: 3 << 30)
+    assert fs.detector_plan("clamav") is None
+    assert fs.detector_plan("yara").workers == 2
+    plan = parallel_digests.Plan(16, 1 << 30)
+    assert fs._group_share(["tcc"], plan, 0) == plan

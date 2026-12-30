@@ -29,6 +29,7 @@ META_MODULE = "worker.fs"
 FS_LIMITS = Limits(memory_bytes=2 << 30, enforce_memory=False, cpu_seconds=None, wall_seconds=None,
                    max_artifacts=None, stream_results=True)
 
+CLAMAV_RESIDENT = 2 << 30  # scheduling estimate, plus 1 GiB private workspace per slot
 CLAMAV_MEMORY = 6 << 30  # full official signature set: ~1.5 GB resident, more address space
 
 EntrySink = Callable[[FileEntry], None]
@@ -689,6 +690,17 @@ class WorkerFs:
             return self._img.kind != "encrypted-dmg"
         return Path(self._img.info().path).is_file()
 
+    def engine_reserve(self, yara: bool) -> int:
+        """Leave space for a reader and two ClamAV consumers, plus a concurrent YARA pool."""
+        from analizator.parallel_digests import HOST_RESERVE, MIN_LANE_MEMORY, Plan
+
+        if not self._eligible_parallel_source():
+            return 0
+        reserve = HOST_RESERVE + self._scan_cost("clamav", Plan(3, CLAMAV_RESIDENT))[1]
+        if yara:
+            reserve += self._scan_cost("yara", Plan(2, MIN_LANE_MEMORY))[1]
+        return reserve
+
     def _parallel_plan(self, detector: str | None = None) -> Plan | None:
         if not self._eligible_parallel_source():
             return None
@@ -706,7 +718,7 @@ class WorkerFs:
                 return None
         if detector == "clamav":
             # Each worker holds the engine and a private volatile workspace.
-            config = plan(self._part.length, CLAMAV_MEMORY, minimum_lane=CLAMAV_MEMORY,
+            config = plan(self._part.length, CLAMAV_RESIDENT, minimum_lane=CLAMAV_RESIDENT, min_workers=2,
                           scratch_per_lane=1 << 30)
         elif detector in ("groups", "signatures"):
             from analizator.parallel_digests import STRUCTURAL_RESERVE
@@ -714,7 +726,7 @@ class WorkerFs:
             config = plan(self._part.length, self._limits.memory_bytes, min_workers=2,
                           scratch_per_lane=STRUCTURAL_RESERVE if detector == "groups" else 0)
         else:
-            config = plan(self._part.length, self._limits.memory_bytes)
+            config = plan(self._part.length, self._limits.memory_bytes, min_workers=2 if detector == "yara" else 4)
         return config
 
     def pipeline_plan(self, engines: list[str]) -> tuple[dict[str, Plan], int]:
@@ -739,7 +751,7 @@ class WorkerFs:
         dedicated = classification_plan(self._part.length, cpus, available, self._limits.memory_bytes)
         for selected in ([engines, ["yara"]] if len(engines) > 1 else [engines]):
             pools = together(self._part.length, cpus, available - (budget * 5 + 3) // 4,
-                             self._limits.memory_bytes, CLAMAV_MEMORY, cpus, tuple(selected))
+                             self._limits.memory_bytes, CLAMAV_RESIDENT, cpus, tuple(selected))
             # For disk-backed scans overlap only if classification retains
             # at least half its slots, including more than a single consumer.
             if pools and dedicated and pools["groups"].workers >= max(3, (dedicated.workers + 1) // 2):
@@ -755,7 +767,7 @@ class WorkerFs:
             return {}
         try:
             return together(self._part.length, os.process_cpu_count() or 1, available_memory(),
-                            self._limits.memory_bytes, CLAMAV_MEMORY, structural, tuple(engines))
+                            self._limits.memory_bytes, CLAMAV_RESIDENT, structural, tuple(engines))
         except (ImportError, OSError):
             return {}
 
@@ -774,7 +786,7 @@ class WorkerFs:
         slots, ram = sum(x for x, _ in limits), sum(y for _, y in limits)
         queued: dict[str, Plan] = {}
         for name in tail:
-            lane = CLAMAV_MEMORY if name == "clamav" else max(
+            lane = CLAMAV_RESIDENT if name == "clamav" else max(
                 MIN_LANE_MEMORY, min(self._limits.memory_bytes, current["signatures"].lane_bytes))
             _, per_slot = self._scan_cost(name, Plan(1, lane))
             count = min(slots, ram // per_slot)
@@ -791,6 +803,17 @@ class WorkerFs:
 
     def group_plan(self) -> Plan | None:
         return self._parallel_plan("groups")
+
+    def _group_share(self, names: list[str], config: Plan, waiting: int) -> Plan:
+        from analizator.scan_priority import SPARSE_SHARDS
+
+        # A sparse discovery walk needs a reader and a consumer. With a known
+        # input queue, share slots with waiting stages. A lone job gets the pool.
+        if waiting and len(names) == 1 and names[0] in SPARSE_SHARDS:
+            routed = self.type_routes is not None and names[0] in self.type_routes
+            share = max(2, config.workers // (waiting + 1)) if routed else 2
+            return replace(config, workers=min(config.workers, share))
+        return config
 
     def _stage_task(self, names: list[str], config: Plan, priority: tuple[str, bytes] | None,
                     read_lock: Any, file_resume: dict[str, Any] | None) -> tuple[Group | ElasticGroup, int]:
@@ -865,9 +888,9 @@ class WorkerFs:
         phase = priority[0] if priority else None
         steps = [list(dict.fromkeys(scan_steps(names, phase))) for names in groups]
         resumes = file_resumes or ({file_resume["name"]: file_resume} if file_resume else {})
-        jobs = [lane._stage_task(names, config, priority, read_lock,
+        jobs = [lane._stage_task(names, self._group_share(names, config, len(groups) - i - 1), priority, read_lock,
                                 next((resumes[name] for name in stages if name in resumes), None))
-                for lane, names, stages in zip(lanes, groups, steps, strict=True)]
+                for i, (lane, names, stages) in enumerate(zip(lanes, groups, steps, strict=True))]
         event("detector_groups", workers=min(config.workers, sum(slots for _, slots in jobs)), lane_bytes=config.lane_bytes)
         run([task for task, _ in jobs], sink, begin, on_result, observe=observe, preview=preview,
             capacity=(config.workers, 0), costs=[(slots, 0) for _, slots in jobs],
@@ -925,9 +948,10 @@ class WorkerFs:
         group_steps = [list(dict.fromkeys(scan_steps(names, phase))) for names in groups]
         steps += group_steps
         steps += [[stage(name, phase)] for name, _, _ in tail]
-        jobs = [fs._stage_task(names, configs["groups"], priority, read_lock,
+        jobs = [fs._stage_task(names, self._group_share(names, configs["groups"], len(groups) - i - 1),
+                              priority, read_lock,
                               next((resumes[name] for name in stages if name in resumes), None))
-                for names, fs, stages in zip(groups, group_lanes, group_steps, strict=True)]
+                for i, (names, fs, stages) in enumerate(zip(groups, group_lanes, group_steps, strict=True))]
         tasks: list[Group | ElasticGroup] = [engine(name, fs, config) for name, fs, config in front]
         tasks += [task for task, _ in jobs]
         tasks += [engine(name, fs, config) for name, fs, config in tail]
@@ -984,7 +1008,7 @@ class WorkerFs:
         keys = unpack(packed)
         include = candidate(detector)
         step = stage(detector, phase)
-        limits = replace(self._limits, memory_bytes=config.lane_bytes,
+        limits = replace(self._limits, memory_bytes=CLAMAV_MEMORY if clamav is not None else config.lane_bytes,
                          max_file_bytes=TEMP_BYTES if clamav else 0)
         files = {RULES_FILE: yara_rules} if yara_rules is not None and detector == "yara" else {}
         dirs = read_dirs(clamav) if clamav is not None else ()
