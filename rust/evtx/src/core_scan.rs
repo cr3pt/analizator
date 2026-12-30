@@ -14,7 +14,7 @@ fn word(b: &[u8], p: usize) -> usize {
 }
 
 // Common BinXML substitutions in one crossing. Preserve Python wrapper types,
-// nested XML, malformed fields and arrays through the existing value decoder.
+// nested XML, malformed fields and special arrays through the existing value decoder.
 #[pyfunction]
 fn substitutions<'py>(
     py: Python<'py>,
@@ -42,6 +42,14 @@ fn substitutions<'py>(
                 values.append(<$ty>::from_le_bytes(*v))?
             }};
         }
+        macro_rules! array {
+            ($ty:ty) => {{
+                let items = b
+                    .chunks_exact(std::mem::size_of::<$ty>())
+                    .map(|part| <$ty>::from_le_bytes(part.try_into().expect("exact width")));
+                values.append(PyList::new(py, items)?)?
+            }};
+        }
         match d[2] {
             0 => values.append(py.None())?,
             1 => values.append(super::utf16(b))?,
@@ -59,6 +67,28 @@ fn substitutions<'py>(
             8 => number!(u32),
             9 => number!(i64),
             10 => number!(u64),
+            11 => number!(f32),
+            12 => number!(f64),
+            0x83 => array!(i8),
+            0x84 => array!(u8),
+            0x85 => array!(i16),
+            0x86 => array!(u16),
+            0x87 => array!(i32),
+            0x88 => array!(u32),
+            0x89 => array!(i64),
+            0x8a => array!(u64),
+            0x8b => array!(f32),
+            0x8c => array!(f64),
+            0x12 if n >= 16 => values.append(format!(
+                "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+                word(b, 0),
+                word(b, 2),
+                word(b, 6),
+                word(b, 8),
+                word(b, 10),
+                word(b, 12),
+                word(b, 14)
+            ))?,
             13 if n > 0 => values.append(b.iter().take(4).any(|x| *x != 0))?,
             19 => values.append(super::sid(b))?,
             vt => {
@@ -69,6 +99,48 @@ fn substitutions<'py>(
         pos += n;
     }
     Ok(Some((values, pending, pos)))
+}
+
+// Return bytes for resident values and a size for nonresident DATA. A failed probe never
+// mutates the record. The reference parser owns all diagnostics and mappings.
+#[pyfunction]
+fn file_attributes<'py>(
+    py: Python<'py>,
+    buf: &Bound<'py, PyByteArray>,
+    start: usize,
+    end: usize,
+) -> Option<Vec<(u32, Bound<'py, PyAny>)>> {
+    let data = buf.to_vec();
+    let mut rest = data.get(start..end)?;
+    let mut attrs = Vec::new();
+    loop {
+        let kind = u32::from_le_bytes(*rest.first_chunk()?);
+        if kind == u32::MAX {
+            return Some(attrs);
+        }
+        let length = u32::from_le_bytes(*rest[4..].first_chunk()?) as usize;
+        let attr = rest.get(..length)?;
+        if length < 24 || attr[9] != 0 {
+            return None;
+        }
+        if attr[8] != 0 {
+            if attr[8] != 1 || kind != 0x80 || length < 64 {
+                return None;
+            }
+            let size = u64::from_le_bytes(*attr[48..].first_chunk()?);
+            attrs.push((kind, size.into_pyobject(py).ok()?.into_any()));
+            rest = &rest[length..];
+            continue;
+        }
+        let size = u32::from_le_bytes(*attr[16..].first_chunk()?) as usize;
+        let offset = word(attr, 20);
+        if offset < 24 {
+            return None;
+        }
+        let value = attr.get(offset..)?.get(..size)?;
+        attrs.push((kind, PyBytes::new(py, value).into_any()));
+        rest = &rest[length..];
+    }
 }
 
 #[pyfunction]
@@ -268,6 +340,7 @@ fn file_links(py: Python<'_>, mut rows: Vec<(i64, u64, u64, u8)>) -> Vec<(u64, u
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Signatures>()?;
     m.add_function(wrap_pyfunction!(substitutions, m)?)?;
+    m.add_function(wrap_pyfunction!(file_attributes, m)?)?;
     m.add_function(wrap_pyfunction!(fixup, m)?)?;
     m.add_function(wrap_pyfunction!(usn, m)?)?;
     m.add_function(wrap_pyfunction!(contains_key, m)?)?;

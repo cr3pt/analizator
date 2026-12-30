@@ -157,3 +157,51 @@ def test_native_scan_keys_and_streams():
 
     with pytest.raises(OSError, match="test read error"):
         native(broken())
+
+
+def test_native_numeric_arrays_and_systemtime():
+    if not kernel("file_attributes"):
+        pytest.skip("requires native core 0.6")
+    parse = kernel("substitutions")
+    for kind in (11, 12, 18, *range(0x83, 0x8D)):
+        for size in (0, 1, 3, 4, 7, 8, 15, 16, 33, 255):
+            raw = bytes(i % 123 for i in range(size))
+            chunk = struct.pack("<HBx", size, kind) + raw
+            result = parse(chunk, 0, 1)
+            if kind in (11, 12) and size < (4 if kind == 11 else 8):
+                assert result is None
+                continue
+            if kind == 18 and size < 16:
+                assert result[1] == [(0, 4, size, kind)]
+                continue
+            assert result == ([evtx_binxml.value(kind, raw)], [], len(chunk))
+            assert parse(chunk[:-1], 0, 1) is None
+
+
+def test_native_resident_boundaries():
+    probe = kernel("file_attributes")
+    if probe is None:
+        pytest.skip("requires native core 0.6")
+    raw = ntfs_build.file_record(42, "żółć.txt", 5, (0, 1, 2, 3), data=b"a" * 512)
+    buf = ntfs_record.apply_fixup(raw, b"FILE")
+    end, = struct.unpack_from("<I", buf, 24)
+    assert [k for k, _ in probe(buf, 56, end)] == [16, 48, 128]
+    assert probe(buf, 56, end - 5) is None
+    assert probe(buf, end, 56) is None
+    assert probe(buf, 56, end + len(buf)) is None
+
+    def outcome(data, mapping):
+        try:
+            return ntfs_record.parse_record(data, mapping_for=mapping)
+        except ntfs_record.NtfsError as exc:
+            return str(exc)
+
+    cases = [raw, ntfs_build.record(2, [ntfs_build.attr(128, b"x", "ads")]),
+             ntfs_build.record(3, [ntfs_build.nonresident(128, 4096)])]
+    for pos in range(56, 80):
+        cases.append(raw[:pos] + b"\xff" + raw[pos + 1:])
+    for data in cases:
+        for mapping in (None, ""):
+            with patch.object(ntfs_record, "_file_attributes", None):
+                expected = outcome(data, mapping)
+            assert outcome(data, mapping) == expected
