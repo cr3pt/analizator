@@ -130,3 +130,30 @@ def test_native_raw_identity(tmp_path):
     path.write_bytes(bytes(256))
     with pytest.raises(OSError):
         read(str(path), expected, 0, 1)
+
+
+def test_native_scan_keys_and_streams():
+    import hashlib
+
+    from analizator.hashing import hash_chunks
+
+    native = kernel("file_hashes")
+    if native is None:
+        pytest.skip("requires native core 0.5")
+    keys = kernel("reference_keys")
+    for size in (0, 1, 55, 56, 64, 512, 1024, 4097, 65536):
+        body = random.Random(size).randbytes(size)
+        ref = hash_chunks([body])
+        assert native(iter([body[:2], b"", body[2:]])) == (size, ref.md5, ref.sha1, ref.sha256)
+        values = (ref.sha256.upper(), ref.sha1, ref.md5)
+        assert keys(*values) == tuple(bytes.fromhex(s) for s in values)
+        assert keys("z"*64, ref.sha1, ref.md5) is None
+    path = "/żółć/\ud800"
+    assert scan_priority.key(path) == hashlib.sha256(path.encode("utf8", "surrogatepass")).digest()
+
+    def broken():
+        yield b"header"
+        raise OSError("test read error")
+
+    with pytest.raises(OSError, match="test read error"):
+        native(broken())

@@ -65,8 +65,12 @@ def valid_header_routes(value: object) -> bool:
     return type(value) is list and bool(value) and value == [n for n in HEADER_ROUTES if n in value]
 
 
+_path_key = kernel("path_key")
+
+
 def key(path: str) -> bytes:
-    return hashlib.sha256(path.encode("utf-8", "surrogatepass")).digest()
+    encoded = path.encode("utf-8", "surrogatepass")
+    return _path_key(encoded) if _path_key else hashlib.sha256(encoded).digest()
 
 
 class KnownOrder:
