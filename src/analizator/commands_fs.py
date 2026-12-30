@@ -815,6 +815,9 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 nonlocal read_alerts
                 reason = packet.hash_reason
                 if reason == "read" and read_alerts < 32:
+                    # Worker warnings arrive at shutdown, possibly after a restart.
+                    if not read_alerts:
+                        errors.append("Incomplete hashes: see failed reads in file history")
                     digest_alert(store("hashes"), packet.entry.path, packet.entry.inode, reason)
                     read_alerts += 1
                 classified_rows.append(file_scan_history.Record(
@@ -917,6 +920,11 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 for lane, name in enumerate((n for n in engines if n in pools), 1):
                     step = stage(name, PHASES[0])
                     engine = copy(fs)
+                    if name == "clamav":
+                        # Only committed entries reach the feed. A separate read-only
+                        # connection looks up this run, source, job and file identity.
+                        engine.digest_cache = file_scan_history.DigestCache(
+                            case.dir / "case.db", run_id, source_id, job.key)
                     engine._catalog = None
                     engine.type_routes = None
                     status = ScanEta(estimate=False), ScanMetrics()

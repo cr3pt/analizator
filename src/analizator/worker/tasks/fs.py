@@ -120,7 +120,8 @@ def validate(params: Any) -> dict[str, Any]:
         if (p["scan_cached_sha256"] is not True or p["op"] != "scan"
                 or type(p["detectors"]) is not list
                 or not any(name in DIGEST_CACHE_DETECTORS for name in p["detectors"] if type(name) is str)
-                or p.get("priority_phase") not in ("unrecognized", "recognized")):
+                or (p.get("priority_phase") not in ("unrecognized", "recognized")
+                    and not (p.get("scan_feed") is True and p["detectors"] == ["clamav"]))):
             raise TaskParamsError("cached SHA-256 requires an eligible priority pass")
     if "scan_history" in p and (p["scan_history"] is not True or p["op"] not in ("scan", "digests")):
         raise TaskParamsError("file history is available only in scan or digest tasks")
@@ -323,6 +324,7 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
 
     t = tracker or NoTracker()
     fused = p.get("digest_classify") is True
+    reported_reads = 0
     feed_limit = None if fused else p["max_size"]
     t.plan(fs, ["hashes"], count_first=p.get("count_first", True))
     if p.get("digest_batch"):
@@ -373,7 +375,7 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
                     skipped.append("further oversized files skipped")
 
         def save(count: int, digest: str) -> None:
-            if not errors and not getattr(fs, "errors", []):
+            if len(errors) == reported_reads and not getattr(fs, "errors", []):
                 if trace is not None:
                     trace.flush()
                 t.emit({"phase": "hash_cursor", "cursor": [count, digest]})
@@ -386,7 +388,11 @@ def digest_artifacts(fs: Any, p: dict[str, Any], errors: list[str], tracker: Any
 
         for entry in t.walk(entries):
             if entry.kind == "file" and entry.path != "/":
-                yield read(fs, entry, p["max_size"], errors, activity)
+                before = len(errors)
+                result = read(fs, entry, p["max_size"], errors, activity)
+                yield result
+                if result.data.get("hash_reason") == "read":
+                    reported_reads += len(errors) - before
         return
     options = {"activity": activity} if activity is not None else {}
     for e, d in digest_files(fs, t.walk(entries), errors, p["max_size"], **options):

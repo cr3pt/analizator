@@ -4,12 +4,13 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from queue import Empty, Full, Queue, SimpleQueue
 from threading import Lock, Semaphore
 from typing import Any
 
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.ipc.messages import MAX_READ
 from analizator.known import digests_from
 from analizator.scan_catalog import MAX_CATALOG
 from analizator.scan_resources import available_memory
@@ -118,37 +119,83 @@ def together(size: int, cpus: int, available: int, worker_limit: int, clam_limit
 class ReadCache:
     """One immutable image window, one live classification, no IPC control data."""
 
+    PAGE = 64 << 10
+    OVERHEAD = 384
+
     def __init__(self, budget: int) -> None:
         self.budget = budget
         self.lock = Lock()
-        self.blocks: OrderedDict[tuple[int, int, int], bytes] = OrderedDict()
+        self.blocks: OrderedDict[tuple[int, int], tuple[int, bytes]] = OrderedDict()
         self.used = self.hits = self.reused = 0
 
+    def _store(self, file: int, start: int, data: bytes) -> None:
+        # Keep one contiguous span per page. Never fill gaps by reading beyond
+        # the caller's window. Dropping a disjoint span only costs a cache miss.
+        origin = start
+        end = start + len(data)
+        while start < end:
+            page = start // self.PAGE
+            stop = min(end, (page + 1) * self.PAGE)
+            key = file, page
+            chunk = data[start - origin:stop - origin]
+            left = start
+            old = self.blocks.pop(key, None)
+            if old is not None:
+                offset, block = old
+                self.used -= len(block) + self.OVERHEAD
+                if offset <= stop and offset + len(block) >= start:
+                    chunk = block[:max(0, start - offset)] + chunk + block[stop - offset:]
+                    left = min(start, offset)
+            charge = len(chunk) + self.OVERHEAD
+            if charge <= self.budget:
+                while self.used + charge > self.budget:
+                    _, (_, evicted) = self.blocks.popitem(last=False)
+                    self.used -= len(evicted) + self.OVERHEAD
+                self.blocks[key] = left, chunk
+                self.used += charge
+            start = stop
+
     def read(self, source: Any, req: Any) -> bytes:
-        # Only exact, previously authorized reads. Never widen a worker request
-        # or cache short reads/errors. Different segments have separate keys.
-        key = req.file, req.offset, req.length
-        charge = req.length + 384
-        if not req.length or charge > self.budget:
+        if not 0 < req.length <= MAX_READ or req.offset < 0 or self.budget <= self.OVERHEAD:
             return bytes(source(req))
+        end = req.offset + req.length
+        spans = []
         with self.lock:
-            data = self.blocks.get(key)
-            if data is not None:
-                self.blocks.move_to_end(key)
-                self.hits += 1
-                self.reused += len(data)
-                return data
-        # Preserve parallel pread. Simultaneous misses may independently read.
-        data = bytes(source(req))
-        if len(data) == req.length:
-            with self.lock:
+            for page in range(req.offset // self.PAGE, (end - 1) // self.PAGE + 1):
+                key = req.file, page
                 if key not in self.blocks:
-                    while self.used + charge > self.budget:
-                        _, old = self.blocks.popitem(last=False)
-                        self.used -= len(old) + 384
-                    self.blocks[key] = data
-                    self.used += charge
-        return data
+                    continue
+                offset, block = self.blocks[key]
+                lo, hi = max(req.offset, offset), min(end, offset + len(block))
+                if lo < hi:
+                    self.blocks.move_to_end(key)
+                    spans.append((lo, block[lo - offset:hi - offset]))
+        # Immutable snapshots survive eviction. No source I/O under the cache lock.
+        cursor = req.offset
+        chunks = []
+        fetched = []
+        reused = 0
+        for offset, block in [*spans, (end, b"")]:
+            if cursor < offset:
+                gap = req if offset - cursor == req.length else replace(req, offset=cursor, length=offset - cursor)
+                data = bytes(source(gap))
+                if len(data) > gap.length:
+                    raise OSError("overlong image read")
+                chunks.append(data)
+                if len(data) < gap.length:
+                    return b"".join(chunks)
+                fetched.append((cursor, data))
+            if block:
+                chunks.append(block)
+                reused += len(block)
+            cursor = offset + len(block)
+        with self.lock:
+            if reused:
+                self.hits += 1
+                self.reused += reused
+            for start, data in fetched:
+                self._store(req.file, start, data)
+        return b"".join(chunks)
 
 
 class FeedHandler:
@@ -305,7 +352,6 @@ def run_ordered(
         got: list[Artifact] = []
         index = 0
         missing = 0
-        batch_failed = False
         mark: list[Any] | None = None
         completed: dict[str, Any] | None = None
         paths: set[str] = set()
@@ -329,7 +375,11 @@ def run_ordered(
                 missing += len(entries) - len(got)
             if engine is not None and completed is None:
                 raise ValueError("worker requested more input before acknowledging its batch")
-            safe = not batch_failed and (not hashing or len(entries) == len(got))
+            # A validated read failure is a terminal classification recorded by the
+            # parent. An omitted reply still prevents advancing the cursor.
+            safe = not hashing or len(entries) == len(got)
+            if classify and not safe:
+                raise ValueError("incomplete classification batch")
             result = seq, len(entries), got.copy(), mark if safe else None, completed
             if stream is None:
                 results.put(result)
@@ -338,9 +388,8 @@ def run_ordered(
             got.clear()
 
         def request() -> bytes:
-            nonlocal seq, entries, index, paths, mark, completed, stream, batch_failed
+            nonlocal seq, entries, index, paths, mark, completed, stream
             finish()
-            batch_failed = False
             seq, entries, index = -1, [], 0
             paths = set()
             completed = None
@@ -356,7 +405,7 @@ def run_ordered(
             return b""
 
         def accept(a: Artifact) -> None:
-            nonlocal index, batch_failed
+            nonlocal index
             if seq < 0 or completed is not None or a.module not in permitted_modules or a.source_path not in paths:
                 raise ValueError("result outside its assigned scan batch")
             if not hashing:
@@ -373,7 +422,6 @@ def run_ordered(
                 packet = unpack(a, max_size)
                 if index >= len(entries) or packet.entry != entries[index]:
                     raise ValueError("classification outside its assigned batch or out of order")
-                batch_failed |= packet.hash_reason == "read" or (packet.entry.allocated and packet.prefix is None)
                 index += 1
                 got.append(a)
                 return

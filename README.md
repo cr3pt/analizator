@@ -45,9 +45,9 @@ zapisane partie etapu II, gdy etap I jeszcze oblicza skróty kolejnych plików.
 Przy wznowieniu lub mniejszej ilości zasobów skaner może pracować kolejno.
 
 Procesy skanujące korzystają ze wspólnej pamięci podręcznej obrazu w RAM.
-Identyczne żądanie odczytu może zostać obsłużone bez ponownego sięgania do
-źródła. Po usunięciu bloku z pamięci, przy innym zakresie bajtów lub po
-ponownym uruchomieniu programu detektor może odczytać dane ponownie.
+Przy częściowo pokrywających się odczytach skaner pobiera tylko brakujące
+fragmenty, jeśli pozostałe bajty są jeszcze w pamięci. Po wznowieniu skanu
+lub usunięciu bloku z RAM może być potrzebny ponowny odczyt.
 [Szczegóły skanowania i wznawiania](docs/SKAN.md#schemat-skanowania-z-nsrl).
 
 ## Wymagania i zakres analizy

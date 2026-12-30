@@ -318,8 +318,14 @@ Jeśli nie zmieszczą się obie pule, może rozpocząć od samego YARA.
 Przy wznowieniu i bez wystarczających zasobów detektory czekają na koniec
 klasyfikacji. Każdy zachowuje własny punkt wznowienia.
 
-Pamięć podręczna działa w obrębie jednego skanu i okna obrazu. Kluczem jest
-numer segmentu, pozycja i długość odczytu. Błędy i niepełne odczyty nie
+Jeśli nie uda się odczytać pliku, skaner zapisuje błąd w historii pliku
+i zachowuje częściowy status skanu także po wznowieniu. Potwierdzony błąd
+odczytu nie blokuje kolejnych punktów wznowienia ani przekazywania partii
+do detektorów. Brak odpowiedzi dla pliku nadal blokuje zatwierdzenie partii.
+
+Pamięć podręczna działa w obrębie jednego skanu, okna obrazu i segmentu.
+Gdy procesy żądają częściowo pokrywających się zakresów, skaner może
+uzupełnić z obrazu tylko brakujące bajty. Błędy i niepełne odczyty nie
 trafiają do pamięci podręcznej. W trybie równoległym program rezerwuje
 do 1/16 dostępnej pamięci, najwyżej 1 GiB. Statystyki `scan_read_cache`
 podają liczbę trafień i liczbę ponownie wykorzystanych bajtów.

@@ -307,6 +307,7 @@ def test_engines_share_reads_before_last_digest_and_defer_known(tmp_path, monkey
 
     from analizator.detect import clamav_lib
     from analizator.detect.hashlist import HashDB
+    from analizator.file_scan_history import content_identity
     from analizator.ipc.messages import ReadRequest
     from analizator.plugins.standard import clamav_scan
     from analizator.plugins.standard.yara_scan import RULES_FILE
@@ -347,6 +348,8 @@ def test_engines_share_reads_before_last_digest_and_defer_known(tmp_path, monkey
         def read(path, offset, n):
             if params["op"] == "digests":
                 hashed.append(path)
+                if interrupt and path == "/0":
+                    raise OSError("synthetic hash read failure")
                 if path == "/4":
                     assert all(event.wait(5) for event in started.values()), "engine waited for all hashes"
                     if interrupt and hashed.count(path) == 1:
@@ -362,9 +365,24 @@ def test_engines_share_reads_before_last_digest_and_defer_known(tmp_path, monkey
             results = digest_artifacts(SimpleNamespace(read=read), payload, warnings, ch=channel)
         else:
             assert params["scan_feed"]
+            options = {}
+            if params["detectors"] == ["clamav"]:
+                assert lane.digest_cache is not None
+                params = {**params, "scan_cached_sha256": True}
+
+                def lookup(entry):
+                    with lane.digest_cache.open() as get:
+                        value = get(content_identity(entry))
+                    if interrupt and entry.path == "/0":
+                        assert value is None
+                    else:
+                        assert value == hashlib.sha256(bodies[entry.path]).hexdigest()
+                    return value
+
+                options["cached_sha256"] = lookup
             payload = validate({**params, "size": part.length, "progress": True})
             results = scan_artifacts(SimpleNamespace(read=read), payload, warnings, files.get(RULES_FILE),
-                                     Tracker(on_progress), feed_entries=lambda done: feed(channel, None, done))
+                                     Tracker(on_progress), feed_entries=lambda done: feed(channel, None, done), **options)
         for art in results:
             on_artifact(art)
         return warnings
@@ -400,7 +418,9 @@ def test_engines_share_reads_before_last_digest_and_defer_known(tmp_path, monkey
         assert fs.feed_cache is None
         capsys.readouterr()
     assert main(args) == 0, capsys.readouterr().err
-    counts = json.loads(capsys.readouterr().out)["artifacts"]
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == ("partial" if interrupt else "complete")
+    counts = report["artifacts"]
     for engine in started:
         assert reads[engine][-1] == "/1" and set(reads[engine]) == set(bodies)
         assert counts[engine] == len(entries)

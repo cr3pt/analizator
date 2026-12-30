@@ -239,3 +239,97 @@ def test_dispatch_with_delayed_checkpoint_and_cancellation():
         with pytest.raises(KeyboardInterrupt), pipe.run({"one": lambda: pipe.walk("one", received.append)}, []):
             raise KeyboardInterrupt
         assert all(job.done() for job in pipe.jobs)
+
+
+def test_shared_ranges_read_only_gaps_across_pages():
+    from analizator.ipc.messages import ReadRequest
+    from analizator.parallel_digests import ReadCache
+
+    cache = ReadCache(1 << 20)
+    body = bytes(range(251)) * 1000
+    calls = []
+
+    def source(req):
+        calls.append((req.offset, req.length))
+        return body[req.offset:req.offset + req.length]
+
+    def read(start, length):
+        assert cache.read(source, ReadRequest(1, start, length)) == body[start:start + length]
+
+    read(65000, 800)
+    read(64900, 1000)
+    read(64950, 900)
+    read(65800, 200)
+    assert calls == [(65000, 800), (64900, 100), (65800, 100), (65900, 100)]
+    assert cache.reused == 1800
+    assert cache.used <= cache.budget
+
+
+@pytest.mark.parametrize("bad", [0, 50])
+def test_read_failure_is_checkpointed_and_delivered_in_order(monkeypatch, bad):
+    from analizator.scan_classification import read
+    from analizator.worker.tasks import scan_index
+
+    monkeypatch.setattr(scan_index, "SAVE_INTERVAL", 0)
+    files = [FileEntry(f"/{n}", n + 1, "file", 10) for n in range(240)]
+
+    class Source:
+        def read(self, path, offset, length):
+            if path == f"/{bad}":
+                raise OSError("unreadable")
+            return bytes(length)
+
+    def walk(emit):
+        for entry in files:
+            emit(entry)
+        return []
+
+    def digest(get, sink):
+        errors = []
+        while data := get():
+            for e in unpack(data, None):
+                sink(read(Source(), e, None, errors))
+        return errors
+
+    output, updates = [], []
+    errors = run_ordered(workers=2, max_size=None, walk=walk, digest=digest, sink=output.append,
+                         progress=updates.append, hash_checkpoint=True, classify=True, dispatch=True)
+    assert errors and len(output) == len(files)
+    assert output[bad].data["hash_reason"] == "read" and output[bad].data["digest"] is None
+    assert [u["cursor"][0] for u in updates if u["phase"] == "hash_cursor"] == [48, 96, 144, 192, 240]
+
+
+def test_classification_warning_cannot_replace_missing_packet():
+    def walk(emit):
+        emit(FileEntry("/missing", 1, "file", 10))
+        return []
+
+    def digest(get, _sink):
+        while get():
+            pass
+        return ["read error"]
+
+    with pytest.raises(ValueError, match="incomplete classification"):
+        run_ordered(workers=2, max_size=None, walk=walk, digest=digest, sink=lambda _: None, classify=True)
+
+
+def test_serial_cursor_survives_reported_failure(monkeypatch):
+    from types import SimpleNamespace
+
+    from analizator.worker.tasks import scan_index
+    from analizator.worker.tasks.fs import digest_artifacts
+    from analizator.worker.tasks.fs_progress import Tracker
+
+    monkeypatch.setattr(scan_index, "SAVE_INTERVAL", 0)
+
+    def read(path, offset, length):
+        if path == "/0":
+            raise OSError("test")
+        return bytes(length)
+
+    fs = SimpleNamespace(read=read, walk=lambda _: (FileEntry(f"/{n}", n+1, "file", 10) for n in range(3)))
+    params = dict(path="/", max_size=None, count_first=False, hash_checkpoint=True, digest_classify=True)
+    errors, updates = [], []
+    results = list(digest_artifacts(fs, params, errors, Tracker(updates.append)))
+    assert errors and results[0].data["hash_reason"] == "read"
+    assert [u["cursor"][0] for u in updates if u["phase"] == "hash_cursor"] == [1, 2, 3]

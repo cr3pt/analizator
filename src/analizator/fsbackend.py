@@ -451,7 +451,9 @@ class WorkerFs:
             params = {**params, "progress": True}
         from analizator.file_scan_history import DIGEST_CACHE_DETECTORS
 
-        cache = (self.digest_cache if self._sandbox and params["op"] == "scan" and params.get("priority_phase")
+        cache = (self.digest_cache if self._sandbox and params["op"] == "scan"
+                 and (params.get("priority_phase") or
+                      (params.get("scan_feed") is True and params["detectors"] == ["clamav"]))
                  and DIGEST_CACHE_DETECTORS.intersection(params["detectors"]) else None)
         with cache.open() if cache is not None else nullcontext() as lookup:
             extra = {}
