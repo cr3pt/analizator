@@ -1,9 +1,6 @@
-"""Scan RAM status and navigation within the open evidence tree."""
-from collections.abc import Callable
-from typing import Any
-
-from PySide6.QtCore import QModelIndex, Qt
-from PySide6.QtWidgets import QLabel, QMenu, QProgressBar, QVBoxLayout, QWidget
+"""Scan RAM status."""
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel, QProgressBar, QVBoxLayout, QWidget
 
 from analizator.gui.i18n import tr
 
@@ -36,24 +33,3 @@ class RamBar(QWidget):
         self.caption.setText(text)
         self.bar.setAccessibleName(text)
         self.setToolTip(text)
-
-
-def connect_path_menu(table: Any, reveal: Callable[[str], bool], error: Callable[[str], None]) -> None:
-    def clicked(index: QModelIndex) -> None:
-        if not index.isValid() or table.model.columns[index.column()][0] != "path":
-            return
-        row = table.model.rows[index.row()]
-        path = row.get("_source_path") or row.get("path")
-        if not isinstance(path, str) or not path:
-            return
-
-        def navigate() -> None:
-            if not reveal(path):
-                error(tr("File unavailable on the open volume."))
-
-        menu = QMenu(table.view)
-        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        menu.addAction(tr("Go to file")).triggered.connect(navigate)
-        menu.popup(table.view.viewport().mapToGlobal(table.view.visualRect(index).bottomLeft()))
-
-    table.view.clicked.connect(clicked)

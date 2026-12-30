@@ -144,12 +144,23 @@ class FindingMenus:
     def _source(self, row: dict[str, Any]) -> tuple[Target, str] | None:
         target = self.win._vm_open_target()
         path = row.get("_source_path")
-        if (target is None or not self.files_ready() or self._result_scope(row) != self.scope(target)
+        if (target is None or self.scope(target) is None or self._result_scope(row) != self.scope(target)
                 or not isinstance(path, str) or not path.startswith("/") or path == "/" or "\0" in path):
             return None
         return target, path
 
-    def _file_action(self, row: dict[str, Any], action: str) -> None:
+    def file_creation(self, path: str) -> None:
+        target = self.win._vm_open_target()
+        if target is None or self.win.case is None:
+            self.win._error(tr("Open the volume with the selected file."))
+            return
+        from analizator.gui.file_creation import locate
+
+        locate(self.win, target, path)
+
+    def _file_action(self, row: dict[str, Any], action: str, expected_case, expected_session) -> None:
+        if expected_case is not self.win.case or expected_session is not self.win.session:
+            return
         source = self._source(row)
         session = self.win.session
         case = self.win.case
@@ -158,14 +169,22 @@ class FindingMenus:
         target, path = source
         backend = session.fs
         try:
-            if action in ("sha256", "export", "hashes"):
+            if action == "reveal":
+                if not self.win.show_file(path):
+                    self.win._error(tr("File unavailable on the open volume."))
+            elif action == "creation":
+                self.file_creation(path)
+            elif action in ("sha256", "export", "hashes"):
                 entry, _ = run_open(self.win, tr("Reading source metadata…"),
                                     partial(backend.stat, path), self.win._log)
                 if (case is not self.win.case or session is not self.win.session or backend is not session.fs
-                        or self._source(row) != source or not entry.allocated or entry.kind not in ("file", "dir")
-                        or entry.path != path):
+                        or self._source(row) != source):
                     return
-                if action == "sha256" and entry.kind == "file":
+                if (not entry.allocated or entry.kind not in ("file", "dir") or entry.path != path
+                        or action == "sha256" and entry.kind != "file"):
+                    self.win._error(tr("File unavailable on the open volume."))
+                    return
+                if action == "sha256":
                     self.win.copy_file_sha256(path, (entry.inode, entry.size))
                 elif action == "export":
                     export_selected(self.win, selected=(target, path, entry.kind == "dir"))
@@ -205,11 +224,20 @@ class FindingMenus:
         # Destructive-to-workflow or source-reading actions apply to the clicked row only.
         # Bulk selection is used by Explain, never to export or open other files.
         can_open = self._source(clicked_row) is not None
-        callbacks = {name: partial(self._file_action, clicked_row, name) if can_open else None
+        reason = ("Open the matching image, partition, volume and snapshot."
+                  if can_open or (path.startswith("/") and self._result_scope(clicked_row) is not None)
+                  else "This finding has no verified file source.")
+
+        def callback(name: str):
+            return partial(self._file_action, clicked_row, name, self.win.case, self.win.session) if can_open else None
+
+        source_actions.add(menu, "Go to file", callback("reveal"), reason=reason)
+        source_actions.add(menu, "Go to file creation on the timeline", callback("creation"), reason=reason)
+        callbacks = {name: callback(name)
                      for name in ("export", "hashes", "sha256", "pdf", "documents", "vm")}
         source_actions.file_actions(menu, path, ordinary=True, ready=can_open, **callbacks,
                                     pdf_archive=self._is_pdf_archive(path), documents_archive=self._is_documents_archive(path),
-                                    reason="Open the verified source and finish a full scan.")
+                                    reason=reason, busy=self.win.scanning)
         source_actions.add(menu, "Explain alerts" if len(rows) > 1 else "Explain alert",
                            partial(self._explain, self.win.case, rows),
                            ready=self.explainable(rows),

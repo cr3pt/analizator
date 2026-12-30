@@ -1,6 +1,5 @@
 import json
 import os
-from types import SimpleNamespace
 
 import pytest
 
@@ -54,32 +53,16 @@ def test_ram_events(monkeypatch):
         assert scan_checklist.decode(json.dumps(dict(events[-1], ram_used=invalid))) is None
 
 
-def test_ram_bar_and_path_menu(monkeypatch):
+def test_ram_bar(monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     widgets = pytest.importorskip("PySide6.QtWidgets")
     from analizator.gui import i18n
-    from analizator.gui.image_feedback import RamBar, connect_path_menu
+    from analizator.gui.image_feedback import RamBar
 
-    app = widgets.QApplication.instance() or widgets.QApplication([])
+    _app = widgets.QApplication.instance() or widgets.QApplication([])
     monkeypatch.setattr(i18n, "_current", "pl")
     bar = RamBar()
     bar.display(dict(ram_used=4, ram_capacity=8, ram_size=16, ram_failures=0))
     assert bar.bar.value() == 50 and "rotacyjny" in bar.toolTip()
     bar.display(None)
     assert bar.isHidden()
-    view = widgets.QTableWidget(1, 2)
-    model = SimpleNamespace(columns=[("kind", "Kind"), ("path", "Path")],
-                            rows=[{"path": "/display", "_source_path": "/original"}])
-    seen, errors = [], []
-    connect_path_menu(SimpleNamespace(view=view, model=model), seen.append, errors.append)
-    view.clicked.emit(view.model().index(0, 0))
-    assert not view.findChildren(widgets.QMenu)
-    view.clicked.emit(view.model().index(0, 1))
-    app.processEvents()
-    menu = view.findChild(widgets.QMenu)
-    action, = menu.actions()
-    assert action.text() == "Przejdź do pliku"
-    model.rows.clear()
-    action.trigger()
-    menu.close()
-    assert seen == ["/original"] and len(errors) == 1

@@ -60,6 +60,7 @@ class FilesView(QSplitter):
     export_requested = Signal()  # context menu (T-064)
     hashlist_requested = Signal()
     file_sha256_requested = Signal(str, object)
+    creation_requested = Signal(str)
     file_history_requested = Signal(str)
     explain_files_requested = Signal(object)
     search_requested = Signal(str)
@@ -76,6 +77,7 @@ class FilesView(QSplitter):
         self._expanded_sizes: list[int] | None = None
         self._expanded_results = (False, False)
         self.hidden: set[str] = set()  # known-good paths not shown (View > Hide known files)
+        self.scan_busy = lambda: False
         self.analysis_ready = lambda: False
         self.pdf_archive = lambda path: path.casefold().endswith((".zip", ".tar"))
         self.tree = QTreeWidget()
@@ -340,7 +342,7 @@ class FilesView(QSplitter):
 
         def guarded(action):
             def run():
-                if session is self.session and fs is session.fs and self.analysis_ready():
+                if session is self.session and fs is not None and fs is session.fs:
                     action()
             return run
 
@@ -349,7 +351,11 @@ class FilesView(QSplitter):
             signal.emit()
 
         ready = self.analysis_ready()
-        source_actions.file_actions(menu, path, ordinary=ordinary, ready=ready, pdf_archive=self.pdf_archive(path),
+        if ordinary:
+            source_actions.add(menu, "Go to file creation on the timeline",
+                               guarded(lambda: self.creation_requested.emit(path)))
+        source_actions.file_actions(menu, path, ordinary=ordinary, ready=fs is not None, busy=self.scan_busy(),
+                                    pdf_archive=self.pdf_archive(path), reason="Open the volume with the selected file.",
                                     export=guarded(lambda: current(self.export_requested)),
                                     hashes=guarded(lambda: current(self.hashlist_requested)),
                                     sha256=guarded(lambda: self.file_sha256_requested.emit(path, tuple(identity)))

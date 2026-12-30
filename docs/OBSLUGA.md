@@ -361,9 +361,15 @@ zapisane wcześniej wyniki pozostają w sprawie.
 
 ### Menu kontekstowe wyników i lokalny LLM
 
-W zakładkach **Artefakty** i **ALERTS** kliknij wynik prawym przyciskiem,
-aby skopiować ścieżkę lub komórkę. Operacje na pliku (eksport, skróty,
+W zakładkach **Artefakty**, **ALERTS** i **Niezgodne typy plików** kliknij wynik prawym przyciskiem.
+**Przejdź do pliku** zaznacza go w zakładce **Pliki**. **Przejdź do utworzenia pliku na osi czasu**
+odczytuje czas utworzenia (B w MACB) z otwartego woluminu. Gdy go brakuje, program wskazuje
+najwcześniejszy dostępny ślad w metadanych lub zapisanych wynikach dla tej ścieżki i woluminu.
+Wiersz odczytany z woluminu jest tymczasowy. Nawigacja resetuje filtry tabeli osi czasu i sortowanie,
+a w razie potrzeby usuwa ograniczenie dat. Nie wymaga budowania pełnej osi czasu.
+Operacje na pliku (eksport, skróty,
 analiza w VM) wymagają otwartego właściwego nośnika, partycji i widoku.
+Nie trzeba kończyć pełnego skanu. Podczas aktywnego skanu eksport i lista skrótów są niedostępne.
 Jeśli starszy wynik nie ma zapisanego pochodzenia, program nie szuka pliku
 o tej samej nazwie na innym nośniku.
 
@@ -503,7 +509,7 @@ W wynikach wybierz moduł `mysql`. Otwórz plik źródłowy, np. `binlog.000001`
 Domyślny detektor `ransomware` działa na wybranym woluminie w skanowaniu wstępnym i pełnym
 (nie w Szybkim podglądzie). Szuka notatek z informacją o zaszyfrowaniu danych i żądaniem zapłaty.
 W tym samym katalogu sprawdza, czy pliki zachowały różne pierwotne rozszerzenia i mają wspólną,
-nietypową końcówkę. W zakładce **Artefakty** filtruj moduł `detect.ransomware`: wynik pokazuje
+nietypową końcówkę. W **ALERTS** lub **Artefaktach** wpisz `detect.ransomware` w trybie **Szukaj wszędzie**. Wynik pokazuje
 ścieżkę notatki oraz, gdy znaleziono takie powiązanie, przykładowe nazwy plików. Detektor czyta
 ograniczoną liczbę bajtów kandydatów w piaskownicy; nie otwiera odsyłaczy i nie kopiuje treści notatki do raportu.
 

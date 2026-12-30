@@ -92,7 +92,6 @@ from analizator.gui.files_view import ERRORS, FilesView
 from analizator.gui.filter_popup import evidence_tooltip
 from analizator.gui.finding_menu import FindingMenus
 from analizator.gui.i18n import tr
-from analizator.gui.image_feedback import connect_path_menu
 from analizator.gui.index_view import IndexView
 from analizator.gui.interrupted_scan import browse as browse_interrupted
 from analizator.gui.live_hits import LiveHitView
@@ -188,11 +187,12 @@ class MainWindow(QMainWindow):
         vm_queue.clicked.connect(self.inspect_clamav_queue)
         self.ct.alerts.toolbar.addWidget(vm_queue)
         for table, alerts in ((self.artifacts, False), (self.ct.alerts, True)):
-            connect_path_menu(table, self.show_file, self._error)
             interrupted = QPushButton(tr("Interrupted scans…"))
             interrupted.clicked.connect(lambda _checked=False, alerts=alerts: self.show_interrupted(alerts))
             table.toolbar.addWidget(interrupted)
         self.finding_menus = FindingMenus(self)
+        self.files.creation_requested.connect(self.finding_menus.file_creation)
+        self.files.scan_busy = lambda: self.scanning
         self.files.analysis_ready = self.finding_menus.files_ready
         self.files.pdf_archive = self.finding_menus._is_pdf_archive
         self.files.explain_files_requested.connect(self.finding_menus.files)
