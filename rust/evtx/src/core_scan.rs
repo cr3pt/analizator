@@ -9,6 +9,26 @@ use std::collections::HashMap;
 type Substitutions<'py> = (Bound<'py, PyList>, Vec<(usize, usize, usize, u8)>, usize);
 type UsnFields = (usize, usize, i64, i64, u32, String, u128, u128, u32, u32);
 
+// Find a lower bound for regex search. Ambiguous or invalid prefixes
+// disable pruning so a new signature cannot shadow an existing one.
+#[pyfunction]
+fn carve_start(py: Python<'_>, data: &[u8], prefixes: &[u8]) -> usize {
+    let mut suffix = [None; 256];
+    if prefixes.is_empty() || prefixes.len() % 3 != 0 {
+        return 0;
+    }
+    for p in prefixes.chunks_exact(3) {
+        if suffix[p[0] as usize].replace([p[1], p[2]]).is_some() {
+            return 0;
+        }
+    }
+    py.detach(|| {
+        data.windows(3)
+            .position(|w| suffix[w[0] as usize] == Some([w[1], w[2]]))
+            .unwrap_or(data.len())
+    })
+}
+
 fn word(b: &[u8], p: usize) -> usize {
     u16::from_le_bytes([b[p], b[p + 1]]) as usize
 }
@@ -353,6 +373,7 @@ fn file_links(py: Python<'_>, mut rows: Vec<(i64, u64, u64, u8)>) -> Vec<(u64, u
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(carve_start, m)?)?;
     m.add_class::<Signatures>()?;
     m.add_function(wrap_pyfunction!(substitutions, m)?)?;
     m.add_function(wrap_pyfunction!(file_attributes, m)?)?;

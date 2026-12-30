@@ -77,6 +77,26 @@ def test_messages_stream_and_limits(monkeypatch):
     assert "limit" in errors[0]
 
 
+@pytest.mark.skipif(carve._carve_start is None, reason="requires native core 0.8")
+def test_native_headers_and_window_parity(monkeypatch):
+    from itertools import combinations
+
+    start = carve._carve_start
+    assert start(b"xyz", b"") == start(b"xyz", b"ab") == start(b"xyz", b"abcade") == 0
+    monkeypatch.setattr(carve, "WINDOW", 8192)
+    samples = dict(jpeg=JPEG, png=png(), gif=GIF, pdf=PDF, zip=zipdata())
+    for kind, body in samples.items():
+        assert start(bytes(5000) + body, carve._PREFIXES[kind][:3]) == 5000
+    for width in range(2, 6):
+        for selected in combinations(samples, width):
+            types = list(reversed(selected))
+            buf = bytes(8190) + b"".join(samples.values()) + bytes(5000) + b"%PDx" + PDF + GIF[:-1]
+            with monkeypatch.context() as ref:
+                ref.setattr(carve, "_carve_start", None)
+                expected = list(carve_range(reader(buf), 0, len(buf), types))
+            assert list(carve_range(reader(buf), 0, len(buf), types)) == expected
+
+
 def test_interval_helpers():
     assert merge([(5, 7), (0, 2), (1, 3), (7, 9)]) == [(0, 3), (5, 9)]
     assert complement([(2, 4), (3, 6), (8, 10)], 12) == [(0, 2), (6, 8), (10, 12)]
