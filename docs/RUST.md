@@ -1,4 +1,4 @@
-# Analizator Rust 0.7.0
+# Analizator Rust 0.8.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -102,3 +102,24 @@ pomiarów 0.6.0 i 0.7.0 na rozgrzanej pamięci podręcznej.
 | 20000 odczytów po 512 B z jednego bloku RAM | 12,11 ms | 9,48 ms |
 
 Wyniki dotyczą tych operacji. Nie obejmują pełnego skanu ani importu bazy NSRL.
+
+## Carving wielu formatów 0.8.0
+
+Dla co najmniej dwóch wbudowanych formatów i okien od 4096 bajtów Rust
+wyszukuje poza GIL pierwszy możliwy trzybajtowy początek nagłówka.
+Python od tego miejsca sprawdza pełne sygnatury, końce plików i granice
+zakresu. Krótsze okna, pojedynczy format i instalacje bez rozszerzenia
+korzystają z pełnego wyszukiwania wyrażeniem regularnym.
+
+Linux x86-64, CPython 3.15.3, release. Mediany 10 naprzemiennych par
+wywołań list(carve_range(...)) na rozpakowanych buforach w RAM, wszystkie
+pięć formatów, z wyłączonym i włączonym filtrem Rust.
+
+| Próbka | Trafienia | Python | Z filtrem Rust |
+| --- | ---: | ---: | ---: |
+| security.evtx | 0 | 8,36 ms | 2,22 ms |
+| ntfs_idx.raw | 0 | 85,03 ms | 18,76 ms |
+| Dwa bloki zer po 512 KiB, między nimi PDF i GIF, na końcu ucięty PDF | 2 | 9,70 ms | 1,14 ms |
+
+Pomiar obejmuje wyszukiwanie i walidację w pamięci, bez odczytu dysku
+i zapisywania plików. Zysk zależy od rozmieszczenia prefiksów w danych.

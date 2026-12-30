@@ -12,7 +12,10 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from analizator.contracts.types import Artifact
+from analizator.native_core import kernel
 from analizator.recover import CHUNK, KIND, META_MODULE
+
+_carve_start = kernel("carve_start")
 
 WINDOW = 4 << 20
 MAX_HITS = 100_000
@@ -47,14 +50,23 @@ def _zip_end(buf: bytes) -> int | None:
     return end if end <= len(buf) else None
 
 
+# Build both search paths from the same literal prefixes.
+_PREFIXES = {"jpeg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n", "gif": b"GIF8",
+             "pdf": b"%PDF-1.", "zip": b"PK\x03\x04"}
+
+
 # type -> (header regex, end finder, max size)
 TYPES: dict[str, tuple[bytes, Callable[[bytes], int | None], int]] = {
-    "jpeg": (rb"\xff\xd8\xff[\xdb\xe0-\xef\xfe]", _footer(b"\xff\xd9"), 20 << 20),
-    "png": (rb"\x89PNG\r\n\x1a\n", _png_end, 50 << 20),
-    "gif": (rb"GIF8[79]a", _footer(b"\x00\x3b"), 20 << 20),
-    "pdf": (rb"%PDF-1\.[0-9]", _footer(b"%%EOF"), 50 << 20),
-    "zip": (rb"PK\x03\x04", _zip_end, 100 << 20),
+    "jpeg": (re.escape(_PREFIXES["jpeg"]) + rb"[\xdb\xe0-\xef\xfe]", _footer(b"\xff\xd9"), 20 << 20),
+    "png": (re.escape(_PREFIXES["png"]), _png_end, 50 << 20),
+    "gif": (re.escape(_PREFIXES["gif"]) + rb"[79]a", _footer(b"\x00\x3b"), 20 << 20),
+    "pdf": (re.escape(_PREFIXES["pdf"]) + rb"[0-9]", _footer(b"%%EOF"), 50 << 20),
+    "zip": (re.escape(_PREFIXES["zip"]), _zip_end, 100 << 20),
 }
+
+
+# Only prefilter the built-in expressions. The regex still validates the full header.
+_HEADERS = {name: TYPES[name][0] for name in _PREFIXES}
 
 
 def header_regex(types: list[str]) -> re.Pattern[bytes]:
@@ -70,12 +82,16 @@ def carve_range(read: Read, start: int, end: int, types: list[str]) -> Iterator[
     # Ungrouped alternatives let re skip bytes outside the set of header initials.
     # Only pay for named captures at an actual candidate.
     rx = named if len(types) == 1 else re.compile(b"|".join(TYPES[t][0] for t in types))
+    prefixes = b""
+    if _carve_start and len(types) > 1 and all(_HEADERS.get(t) == TYPES[t][0] for t in types):
+        prefixes = b"".join(_PREFIXES[t][:3] for t in types)
     pos = start
     while pos < end:
         win = read(pos, min(WINDOW, end - pos))
         if not win:
             return
-        m = rx.search(win)
+        lower = _carve_start(win, prefixes) if prefixes and type(win) is bytes and len(win) >= 4096 else 0
+        m = rx.search(win, lower)
         if m is None:
             pos += max(1, len(win) - 15)  # keep a header split across windows
             continue
