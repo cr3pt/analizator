@@ -10,7 +10,7 @@ from PySide6.QtCore import QItemSelectionModel, QSignalBlocker, QTimer
 from PySide6.QtWidgets import QApplication, QMenu
 
 from analizator.commands import Case
-from analizator.contracts.types import Artifact
+from analizator.contracts.types import Artifact, FileEntry
 from analizator.gui.app import MainWindow
 from analizator.gui.assistant_dialog import AssistantDialog
 from analizator.gui.casedata import CaseView
@@ -202,3 +202,52 @@ def test_custom_vm_menu_requires_completed_scope_and_one_file(qtbot, monkeypatch
     tree.topLevelItem(1).setSelected(True)
     assert not _menu(opener, name, trigger=True)[tr(name)]
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("alert_tab", [True, False])
+def test_file_actions_before_full_scan(qtbot, monkeypatch, tmp_path, alert_tab):
+    from analizator.gui import finding_menu
+
+    win, folder, image = _setup(qtbot, tmp_path)
+    _event(folder, image, "scan_start", "interrupted")
+    table = win.ct.alerts if alert_tab else win.artifacts
+    win.tabs.setCurrentWidget(table)
+    table.view.resizeColumnsToContents()
+    column = next(c for c in range(table.model.columnCount()) if not table.view.isColumnHidden(c))
+
+    def click(path, action):
+        i = next(i for i, row in enumerate(table.model.rows) if row["_source_path"] == path)
+        pos = table.view.visualRect(table.model.index(i, column)).center()
+        return _menu(lambda: win.finding_menus.menu(table, pos), action, trigger=True)
+
+    jump = "Go to file creation on the timeline"
+    actions = ("Go to file", jump, "Copy SHA-256", "Analyze file in VM…", "Export...", "Hash list...")
+    wrong_menu = click("/wrong.zip", "")
+    assert not any(wrong_menu[tr(name)] for name in actions)
+    path = "/sample.zip"
+    calls = []
+    win.session.fs = SimpleNamespace(stat=lambda p: (FileEntry(p, 22, "file", 10, mtime_ns=10, btime_ns=20), {}))
+    monkeypatch.setattr(win, "copy_file_sha256", lambda p, identity: calls.append((p, identity)))
+    monkeypatch.setattr(win, "inspect_image_vm", calls.append)
+    monkeypatch.setattr(finding_menu, "export_selected", lambda w, selected: calls.append(selected[1:]))
+    monkeypatch.setattr(finding_menu, "hash_list", lambda w, selected: calls.append(selected[1:]))
+    monkeypatch.setattr(win.files.tabs, "show_file", lambda *_: None)
+    for name in actions[2:]:
+        assert click(path, name)[tr(name)]
+    assert calls == [(path, (22, 10)), path, (path, False), (path, False)]
+    click(path, "Go to file")
+    assert win.tabs.currentWidget() is win.files
+    win.tabs.setCurrentWidget(table)
+    win.ct.timeline.filter.setText("unrelated")
+    click(path, jump)
+    assert win.tabs.currentWidget() is win.ct.timeline
+    selected = win.ct.timeline.selected()
+    assert selected["path"] == path and selected["ts_ns"] == 20 and selected["macb"] == "...B"
+
+    source = next(r for r in table.model.rows if r["_source_path"] == path)
+    wrong = {**source, "_source_origin": {**source["_source_origin"], "partition": 3}, "ts_ns": 1}
+    win.ct.timeline.set_rows([wrong, {**source, "ts_ns": 5}])
+    win.session.fs.stat = lambda p: (FileEntry(p, 22, "file", 10, mtime_ns=10), {})
+    win.finding_menus.file_creation(path)
+    assert win.ct.timeline.selected()["ts_ns"] == 5
+    assert win.statusBar().currentMessage() == tr("Creation time unavailable. Showing the earliest recorded trace.")

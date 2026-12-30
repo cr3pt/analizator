@@ -22,10 +22,11 @@ def file_actions(menu: QMenu, path: str, *, ordinary: bool, ready: bool,
                  export: Callable[[], object] | None, hashes: Callable[[], object] | None,
                  sha256: Callable[[], object] | None, pdf: Callable[[], object] | None,
                  documents: Callable[[], object] | None, vm: Callable[[], object] | None, pdf_archive: bool,
-                 documents_archive: bool = False,
+                 documents_archive: bool = False, busy: bool = False,
                  reason: str = "Available after a successful full scan.") -> None:
-    add(menu, "Export...", export, ready=ready, reason=reason)
-    add(menu, "Hash list...", hashes, ready=ready, reason=reason)
+    write_reason = "A scan is already running. Wait for it or cancel it first." if ready and busy else reason
+    add(menu, "Export...", export, ready=ready and not busy, reason=write_reason)
+    add(menu, "Hash list...", hashes, ready=ready and not busy, reason=write_reason)
     if ordinary:
         add(menu, "Copy SHA-256", sha256, ready=ready, reason=reason)
         if pdf_archive:
