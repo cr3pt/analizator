@@ -132,6 +132,7 @@ class MainWindow(QMainWindow):
         self.tz = tz
         self.examiner = _os_user()
         self.case: CaseView | None = None
+        self._locations: tuple[Evidence, ...] = ()
         self.session: Session | None = None
         self.image: str | None = None
         self.planned_source: tuple[str, int | None, int] | None = None
@@ -404,6 +405,7 @@ class MainWindow(QMainWindow):
         self.parts.clear()
         self.mail.image_changed()
         self.case = view
+        self._locations = tuple(evidence)
         self._followup_scans = ()
         self._read_saved_scans()
         self.status.setToolTip("")
@@ -497,7 +499,12 @@ class MainWindow(QMainWindow):
         if self.case is None:
             return
         try:
-            dialog = EvidenceLocations(self, self.case.evidence())
+            # The scan writer may hold an exclusive SQLite lock. Use the complete
+            # registration list, including RAM and AD1, not the filtered Files panel.
+            cached = self.scanning and self.scan_case == self.case.dir
+            if not cached:
+                self._locations = tuple(self.case.evidence())
+            dialog = EvidenceLocations(self, list(self._locations), cached=cached)
         except ERRORS as exc:
             self._error(str(exc))
             return
@@ -1877,6 +1884,12 @@ class MainWindow(QMainWindow):
             return
         same_case = self.case is not None and self.case.dir == self.scan_case
         if same_case:
+            if bg.job.args[:2] == ("memory", "scan"):
+                # A cancelled memory scan can also have registered a new dump.
+                try:
+                    self._locations = tuple(self.case.evidence())
+                except ERRORS as exc:
+                    self._log(str(exc))
             if bg.job.args[:1] == ("scan",):
                 self._apply_live_review()
             self.ct.refresh()

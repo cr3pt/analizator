@@ -490,6 +490,8 @@ PL: dict[str, str] = {
     "Path or text (first 64 KiB of text files)": "Ścieżka lub tekst (pierwsze 64 KiB wybranych plików tekstowych)",
     "Saved index · filters on this page": "Zapisany indeks · filtry dotyczą bieżącej strony",
     "No saved index. Open Interesting files to build one.": "Brak indeksu. Otwórz Ciekawe pliki, by go utworzyć.",
+    "Scan in progress. Showing the last loaded evidence list. Reopen after the scan to refresh.":
+        "Skanowanie w toku. Wyświetlono ostatnio wczytaną listę dowodów. Po skanie otwórz okno ponownie, aby odświeżyć listę.",
     "Evidence locations…": "Lokalizacje dowodów…",
     "Check recorded paths": "Sprawdź zapisane ścieżki",
     "Location status": "Stan lokalizacji",

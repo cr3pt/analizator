@@ -278,3 +278,43 @@ def test_missing_saved_snapshot_never_scans_live_volume(qapp, tmp_path, monkeypa
         assert Results(folder).get("case", "last-opened-disk") == expected
     finally:
         win.close()
+
+
+def test_locations_during_exclusive_scan_use_only_current_case(qapp, tmp_path, monkeypatch):
+    import sqlite3
+    from types import SimpleNamespace
+
+    win = MainWindow()
+    opened = []
+    errors = []
+
+    def inspect(dialog):
+        opened.append([r["path"] for r in dialog.table.all_rows])
+        dialog.check.click()
+        return 0
+
+    monkeypatch.setattr(win, "_error", errors.append)
+    monkeypatch.setattr(case_panel.EvidenceLocations, "exec", inspect)
+    try:
+        for name in ("first", "second"):
+            folder = tmp_path / (name + ".noindex")
+            paths = [str(tmp_path / (name + suffix)) for suffix in (".dd", ".mem", ".ad1")]
+            with closing(Case(str(folder), "Examiner", False)) as case:
+                for path, fmt in zip(paths, ("raw", "memory", "ad1")):
+                    case.db.add_evidence(ImageInfo(path, 8, fmt, 512))
+            assert win.open_case(str(folder), load_evidence=False)
+            with closing(sqlite3.connect(folder / "case.db")) as writer, monkeypatch.context() as scan:
+                writer.execute("BEGIN EXCLUSIVE")
+                scan.setattr(win, "scan_job", SimpleNamespace(running=True))
+                scan.setattr(win, "scan_case", folder)
+                win.panel.locations.click()
+                assert not errors
+                assert opened[-1] == paths
+                assert writer.in_transaction
+                writer.rollback()
+            with closing(Case(str(folder), "Examiner", False)) as case:
+                case.db.add_evidence(ImageInfo(str(folder / "new.dd"), 8, "raw", 512))
+            win.panel.locations.click()
+            assert opened[-1] == paths + [str(folder / "new.dd")]
+    finally:
+        win.close()
