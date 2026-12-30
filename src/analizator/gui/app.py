@@ -656,6 +656,7 @@ class MainWindow(QMainWindow):
         except ERRORS as exc:
             self.artifacts.set_rows([])
             self._error(str(exc))
+        self.ct.dashboard.refresh(self.artifacts.all_rows)
         self.ct.alerts.refresh(self.artifacts.all_rows)
         self.ct.file_types.refresh(self.artifacts.all_rows)
         title = tr("File type discrepancies")
@@ -1543,7 +1544,6 @@ class MainWindow(QMainWindow):
         job = jobs.match_ad1_job(str(self.case.dir), item.data(EVIDENCE_ID_ROLE), database, self.examiner)
         if self.run(job) == 0:
             self.refresh_artifacts()
-            self.ct.dashboard.refresh(self.artifacts.all_rows)
             self.tabs.setCurrentWidget(self.artifacts)
 
     def copy_file_sha256(self, path: str, identity: tuple[int, int]) -> None:

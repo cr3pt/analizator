@@ -56,6 +56,21 @@ def preview(fields, fallback, task=None):
     return title, values
 
 
+def artifact_preview(data, kind, path, fallback):
+    fields = data.get("fields")
+    code = data.get("event_id")
+    channel = str(data.get("channel")).lower()
+    if ((channel == "security" and code == 4698) or
+            (channel == "microsoft-windows-taskscheduler/operational" and code == 106)):
+        fallback = tr("Scheduled task created")
+    task = data if kind == "scheduled_task" else None
+    if task is not None:
+        fallback = tr("Scheduled task definition")
+        if not task.get("uri"):
+            task = {**task, "uri": path}
+    return preview(fields if isinstance(fields, dict) else data, fallback, task)
+
+
 def tooltip(item, lines):
     tip = "<qt>" + escape(lines).replace("\n", "<br>") + "</qt>"
     for column in range(item.columnCount()):
