@@ -1,4 +1,4 @@
-# Analizator Rust 0.5.0
+# Analizator Rust 0.6.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -6,8 +6,8 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
-| EVTX | Odczyt tablicy podstawień BinXML, typy proste, SID, GUID, UTF-16 | Szablony, pola zagnieżdżone, typy specjalne, odzysk i reguły |
-| NTFS | Weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3 | Atrybuty MFT, interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
+| EVTX | Odczyt tablicy podstawień BinXML, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Szablony, pola zagnieżdżone, typy specjalne, odzysk i reguły |
+| NTFS | Weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA | Mapowania i nazwane atrybuty MFT, interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
 | NSRL | MD5, SHA-1 i SHA-256 podczas klasyfikacji plików do 1 KiB, przygotowanie trzech kluczy bazy, SHA-256 ścieżek i wyszukiwanie w dużym posortowanym indeksie ścieżek odłożonych do etapu III, również mmap | Większe pliki przez hashlib, sprawdzenie baz referencyjnych, budowa kolejki i punkty wznowienia |
 | Incydent | Sortowanie i kojarzenie zapisu, usunięcia i uruchomienia pliku poza GIL | Izolacja źródła i hosta, drzewo procesów, ocena powiązań oraz GUI |
@@ -65,3 +65,19 @@ pomiar samych skrótów dał 3,48 ms dla hashlib i 3,90 ms dla RustCrypto.
 Przy 10 000 klasyfikacji po 1 KiB czas spadł ze 132 do 115 ms, a dla
 10 000 sprawdzeń w pustej bazie SQLite z 61 do 35 ms (najlepszy z pięciu
 przebiegów, CPython 3.15.3). Pomiar nie obejmuje odczytu fizycznego dysku.
+
+## BinXML i MFT 0.6.0
+
+Rust dekoduje także liczby zmiennoprzecinkowe, tablice liczbowe i SYSTEMTIME.
+Dla rekordów FILE do 4096 bajtów sprawdza granice atrybutów po korekcie
+końcówek sektorów. Gdy potrzebne jest mapowanie, występuje nazwany atrybut
+lub nie można potwierdzić poprawności struktury, cały zestaw atrybutów
+odczytuje Python z tego samego bufora. Większe rekordy nadal są analizowane.
+
+Linux x86-64, CPython 3.15.3, kompilacja release, dane syntetyczne w RAM.
+10 000 dekodowań jednej tablicy 64 liczb UInt32 zajęło 242 ms w 0.5.0
+i 13 ms w 0.6.0 (najlepszy z pięciu przebiegów). Dla 10 000 wywołań
+parse_record na rekordzie FILE o wielkości 1024 bajtów z SI, FILE_NAME
+i 192 bajtami danych mediana sześciu przebiegów spadła z 97 do 70 ms
+po włączeniu file_attributes. Oba warianty MFT używały korekty sektorów
+w Rust. Wyniki nie opisują czasu pełnego skanu.

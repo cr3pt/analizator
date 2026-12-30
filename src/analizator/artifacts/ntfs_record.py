@@ -13,6 +13,7 @@ from analizator.native_core import kernel
 from analizator.timeutil import from_filetime
 
 _fixup = kernel("fixup")
+_file_attributes = kernel("file_attributes")
 SECTOR = 512
 REF_MASK = (1 << 48) - 1
 ATTR_NAMES = {0x10: "$STANDARD_INFORMATION", 0x20: "$ATTRIBUTE_LIST", 0x30: "$FILE_NAME", 0x40: "$OBJECT_ID",
@@ -165,6 +166,16 @@ def parse_record(raw: bytes, number: int | None = None, *, mapping_for: str | No
     end = min(used, len(buf))
     if mapping_for is not None and not 48 <= aofs < used <= len(buf):
         raise NtfsError("invalid FILE record bounds")
+    if _file_attributes and mapping_for is None and 48 <= aofs < used <= len(buf) <= 4096:
+        attrs = _file_attributes(buf, aofs, end)
+        if attrs is not None:
+            for typ, value in attrs:
+                rec.attr_types.append(typ)
+                if isinstance(value, int):
+                    rec.streams.append(Stream("", value, False))
+                else:
+                    _resident(rec, typ, "", value)
+            return rec
     off = aofs
     while off + (16 if mapping_for is None else 4) <= end:
         typ, = struct.unpack_from("<I", buf, off)
