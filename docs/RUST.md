@@ -1,4 +1,4 @@
-# Analizator Rust 0.3.0
+# Analizator Rust 0.4.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -46,3 +46,12 @@ powtórzeń na tej samej maszynie podano w milisekundach.
 Wyniki dotyczą wyłącznie wymienionych operacji. Pomiar całego skanu wymaga
 tego samego obrazu, ustawień, baz reguł, wersji programu i warunków cache.
 Należy porównać również pokrycie, błędy odczytu, wyniki i zużycie pamięci.
+
+## Odczyt obrazu w wersji 0.4.0
+
+Rust obsługuje kolejkę pilnych bloków, odczyt cykliczny oraz przesuwane okno
+pamięci podręcznej. Na macOS i Linuksie zwykłe pliki RAW są czytane bez GIL
+bezpośrednio do bufora wynikowego, bez kopiowania bloków między procesami.
+Przed i po odczycie sprawdzane są urządzenie, identyfikator pliku, rozmiar
+oraz czasy modyfikacji i zmiany metadanych. Windows zachowuje odczyt procesowy.
+E01/Ex01 nadal dekoduje izolowany proces. Bez rozszerzenia działa kolejka Python.

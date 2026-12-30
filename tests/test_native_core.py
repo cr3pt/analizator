@@ -97,3 +97,36 @@ def test_link_order_and_wide_timestamps():
         with patch.object(incident_links, "_file_links", None):
             expected = incident_links._pairs(batch)
         assert incident_links._pairs(batch) == expected
+
+
+@pytest.mark.skipif(scan_ram._queue is None, reason="requires native core 0.4")
+@pytest.mark.parametrize("ahead", [0, 1, 4, 17])
+def test_native_read_queue(ahead):
+    ref = scan_ram._ReadQueue(17, ahead, 13)
+    native = scan_ram._queue(17, ahead, 13)
+    for index in (16, 3, 0, 6, 8, 15, 2):
+        assert ref.follow(index) == native.follow(index)
+        for urgent in (index, index, 9):
+            ref.push(urgent)
+            native.push(urgent)
+        for _ in range(5):
+            assert ref.take() == native.take()
+    ref.push(7)
+    native.push(7)
+    assert ref.drain() == native.drain() == [7]
+    assert ref.take() == native.take() == (None, False)
+
+
+@pytest.mark.skipif(scan_ram._read_raw is None, reason="requires native Unix reader")
+def test_native_raw_identity(tmp_path):
+    path = tmp_path / "image.001"
+    path.write_bytes(bytes(range(256)))
+    expected = scan_ram.identity(path.stat())
+    read = scan_ram._read_raw
+    assert read(str(path), expected, 7, 249) == scan_ram._raw(str(path), expected, 7, 249)
+    with pytest.raises(ValueError):
+        read(str(path), expected, 255, 2)
+    path.rename(tmp_path / "original")
+    path.write_bytes(bytes(256))
+    with pytest.raises(OSError):
+        read(str(path), expected, 0, 1)

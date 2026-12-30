@@ -16,6 +16,8 @@ from analizator.native_core import kernel
 from analizator.scan_resources import available_memory, reserve_image
 
 _join_blocks = kernel("join_blocks")
+_read_raw = kernel("read_raw")
+_queue = kernel("ReadQueue")
 BLOCK = 8 << 20
 GIB = 1 << 30
 
@@ -66,13 +68,43 @@ def _raw(path: str, expected: tuple[int, ...], start: int, length: int) -> bytes
         return data
 
 
+class _ReadQueue:
+    """Reference scheduler, including circular full prefetch and rolling demand windows."""
+
+    def __init__(self, count: int, ahead: int, first: int):
+        self.count, self.ahead = count, ahead
+        self.urgent: OrderedDict[int, None] = OrderedDict()
+        self.end = min(count, first + ahead)
+        self.order = iter(range(first, self.end)) if ahead else iter((first+i) % count for i in range(count))
+
+    def follow(self, index: int) -> bool:
+        if self.ahead and (index >= self.end - 1 or index < self.end - self.ahead - 1):
+            self.end = min(self.count, index + 1 + self.ahead)
+            self.order = iter(range(index + 1, self.end))
+            return True
+        return False
+
+    def push(self, index: int) -> None:
+        self.urgent[index] = None
+
+    def take(self) -> tuple[int | None, bool]:
+        if self.urgent:
+            return self.urgent.popitem(last=False)[0], True
+        return next(self.order, None), False
+
+    def drain(self) -> list[int]:
+        indices = list(self.urgent)
+        self.urgent.clear()
+        self.order = iter(())
+        return indices
+
+
 class Blocks:
     def __init__(self, config: Plan, read: Callable[[int, int], bytes], first: int = 0):
         self.plan, self.read = config, read
         self.lock = Condition()
         self.blocks: OrderedDict[int, bytes] = OrderedDict()
         self.waiting: dict[int, Future[bytes]] = {}
-        self.urgent: OrderedDict[int, None] = OrderedDict()
         self.closed = False
         self.unreadable: set[tuple[int, int]] = set()
         self.logical_retry: Callable[[int, int], bytes] | None = None
@@ -81,15 +113,8 @@ class Blocks:
         self.evictions = 0
         self.ahead = min(config.loaders * 2, config.capacity // BLOCK // 4) if config.capacity < config.logical else 0
         self.count = count
-        self.order: Iterator[int] = iter((first // BLOCK + i) % count for i in range(count))
-        if self.ahead:
-            self._window(first // BLOCK)
+        self.queue = (_queue or _ReadQueue)(count, self.ahead, first // BLOCK)
         self.threads: list[Thread] = []
-
-    def _window(self, start: int) -> None:
-        # Only follow actual demand. Never churn through the rest of a large image while idle.
-        self.end = min(self.count, start + self.ahead)
-        self.order = iter(range(start, self.end))
 
     def start(self) -> None:
         for i in range(self.plan.loaders):
@@ -100,9 +125,9 @@ class Blocks:
     def _next(self) -> int | None:
         with self.lock:
             while not self.closed:
-                if self.urgent:
-                    return self.urgent.popitem(last=False)[0]
-                index = next(self.order, None)
+                index, urgent = self.queue.take()
+                if urgent:
+                    return index
                 if index is None:
                     self.lock.wait()
                 elif index not in self.blocks and index not in self.waiting:
@@ -136,8 +161,7 @@ class Blocks:
         with self.lock:
             if self.closed:
                 raise OSError("image cache closed")
-            if self.ahead and (index >= self.end - 1 or index < self.end - self.ahead - 1):
-                self._window(index + 1)
+            if self.ahead and self.queue.follow(index):
                 self.lock.notify_all()
             data = self.blocks.get(index)
             if data is not None:
@@ -146,7 +170,7 @@ class Blocks:
                 return data
             if index not in self.waiting:
                 self.waiting[index] = Future()
-                self.urgent[index] = None
+                self.queue.push(index)
                 self.lock.notify()
             pending = self.waiting[index]
         return pending.result()
@@ -176,9 +200,8 @@ class Blocks:
     def close(self, cancel: Callable[[], None] | None = None) -> None:
         with self.lock:
             self.closed = True
-            for index in self.urgent:
+            for index in self.queue.drain():
                 self.waiting.pop(index).set_exception(OSError("image cache closed"))
-            self.urgent.clear()
             self.lock.notify_all()
         if cancel is not None:
             cancel()
@@ -256,6 +279,11 @@ def scan_ram(fs: Any, progress: Callable[[int, int, int, int], None] | None = No
                 yield
                 return
             reader = decoders.read
+        elif _read_raw is not None:
+            origin = identity(img.stat())
+
+            def reader(start: int, length: int) -> bytes:
+                return _read_raw(info.path, origin, start, length)
         else:
             origin = identity(img.stat())
             pool = stack.enter_context(ProcessPoolExecutor(config.loaders, mp_context=multiprocessing.get_context("spawn")))
