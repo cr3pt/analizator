@@ -105,12 +105,12 @@ def test_scan_cli_publishes_actual_checklist_for_a_synthetic_case(tmp_path, monk
     assert main(["scan", os.fspath(path), "--case", str(tmp_path / "case.noindex"), *disabled, *options]) == 0
     events = _events(capsys.readouterr().err)
     if preliminary:
-        assert {"rows": [["open_source", "done"], ["hashes", "pending"], ["signatures_unrecognized", "pending"],
-                         ["ransomware", "pending"], ["signatures_recognized", "pending"],
+        assert {"rows": [["open_source", "done"], ["hashes", "pending"], ["signatures", "pending"],
+                         ["ransomware", "pending"],
                          ["finalize", "pending"]]} in events
         assert {"name": "hashes", "state": "done"} in events
-        assert {"name": "signatures_recognized", "state": "skipped"} in events
-        assert {"name": "signatures_recognized", "state": "done"} not in events
+        assert {"name": "signatures", "state": "done"} in events
+        assert not any(e.get("name", "").startswith("signatures_") for e in events)
     else:
         assert {"rows": [["open_source", "done"], ["ransomware", "pending"], ["finalize", "pending"]]} in events
     assert {"name": "ransomware", "state": "active", "process_slots": 1} in events

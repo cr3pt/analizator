@@ -223,7 +223,12 @@ PL: dict[str, str] = {
     "File signatures": "Sygnatury plików",
     "USN Journal": "Dziennik USN",
     "NTFS transaction log": "Dziennik transakcji NTFS",
-    "Completed stages: {} / {}": "Ukończone etapy: {} / {}",
+    "Completed tasks: {} / {}": "Ukończone zadania: {} / {}",
+    "Stage I – image analysis": _IMAGE,
+    "Stage II – files absent from NSRL": _UNKNOWN,
+    "Stage III – files known to NSRL": _KNOWN,
+    "Stage IV – DEEP SEARCH": "ETAP IV – DEEP SEARCH",
+    "Finalization": "Zakończenie skanu",
     "Review individual findings that need attention": "Sprawdź pojedyncze znaleziska wymagające uwagi",
     "Saved findings marked critical, high or medium. Open details to verify the source.":
         "Zapisane znaleziska o wadze krytycznej, wysokiej lub średniej. Otwórz szczegóły, aby sprawdzić źródło.",
