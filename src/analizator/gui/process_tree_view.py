@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from analizator.cli_output import printable
+from analizator.gui.event_details import Indicators, preview, tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.source_actions import PROCESS_ACTIONS, timeline_menu
 from analizator.gui.open_task import OpenCancelled, run_open
@@ -107,9 +108,19 @@ class ProcessTree(QDialog):
         split.addWidget(self.tree)
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
-        split.addWidget(self.details)
+        right = QSplitter(Qt.Orientation.Vertical)
+        self.events = QTreeWidget()
+        self.events.setHeaderLabels([tr("Event"), tr("Time")])
+        self.events.setColumnWidth(0, 340)
+        self.events.setRootIsDecorated(False)
+        self.events.currentItemChanged.connect(self._pin)
+        right.addWidget(self.events)
+        right.addWidget(self.details)
+        split.addWidget(right)
         split.setSizes([620, 480])
         layout.addWidget(split)
+        self.indicators = Indicators()
+        layout.addLayout(self.indicators)
         self.downloads = []
         for hit in forest.downloads:
             data = hit["data"]
@@ -265,12 +276,33 @@ class ProcessTree(QDialog):
 
     def _describe(self, key, event):
         node = self.forest.nodes[key]
+        self.events.clear()
+        self.event_rows = []
+        self.indicators.show_values({})
+        self.current_event = None
+        self.jump.setEnabled(False)
+        self.details.setPlainText(node.image)
+        selected = None
+        for record in node.events:
+            title, values = preview(record.fields, _action(record.code))
+            item = QTreeWidgetItem(self.events, [title, record.row.get("time", "")])
+            tooltip(item, title + "\n" + _event(record))
+            self.event_rows.append((record, values, node))
+            if record is event:
+                selected = item
+        if selected:
+            self.events.setCurrentItem(selected)
+
+    def _pin(self, item, previous):
+        if item is None:
+            return
+        event, values, node = self.event_rows[self.events.indexOfTopLevelItem(item)]
         self.current_event = event
-        self.jump.setEnabled(event is not None and event.stamp is not None)
-        parts = [f"{key[0]} · {key[1]}\n{node.image}"]
-        if event:
-            parts.append(_event(event))
-        parts.extend(_event(e) for e in node.events if e is not event)
+        self.jump.setEnabled(event.stamp is not None)
+        self.indicators.show_values(values)
+        parts = [node.image, item.text(0), _event(event)]
+        if node.start and node.start is not event:
+            parts.append(_event(node.start))
         self.details.setPlainText("\n\n".join(parts))
 
     def _find(self):
