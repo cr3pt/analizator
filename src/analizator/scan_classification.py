@@ -8,8 +8,19 @@ from analizator.detect.disguised_name import shortcut_target
 from analizator.detect.hashlist import file_chunks
 from analizator.hashing import Digests, hash_chunks
 from analizator.ipc.messages import EntryMsg, decode, encode
+from analizator.native_core import kernel
 from analizator.plugins.standard import signatures
 from analizator.scan_activity import span
+
+_file_hashes = kernel("file_hashes")
+if _file_hashes is not None:
+    try:
+        hash_chunks(())  # Honor disabled algorithms on restricted Python builds.
+    except ValueError:
+        _file_hashes = None
+
+# For larger buffers the platform hashlib backend is faster on the benchmark.
+_SMALL_FILE = 1024
 
 MODULE = "detect.hashlist"
 KIND = "file_classification"
@@ -30,11 +41,13 @@ def read(fs: Any, e: FileEntry, limit: int | None, errors: list[str], activity: 
     reason = None
     length = min(e.size, signatures.HEADER_LEN)
 
+    native = _file_hashes if e.size <= _SMALL_FILE else None
+
     def capture() -> Iterator[bytes]:
         for block in file_chunks(fs, e):
             if len(prefix) < length:
                 prefix.extend(block[:length - len(prefix)])
-            yield block
+            yield bytes(block) if native is not None and type(block) is not bytes else block
 
     if not e.allocated:
         reason = "unallocated"
@@ -53,7 +66,10 @@ def read(fs: Any, e: FileEntry, limit: int | None, errors: list[str], activity: 
     else:
         try:
             with span(activity, "hashes", e.path):
-                digest = hash_chunks(capture())
+                if native is not None:
+                    digest = Digests(*native(capture()))
+                else:
+                    digest = hash_chunks(capture())
         except OSError as exc:
             reason = "read"
             errors.append(f"{e.path}: classification hash: {exc}")

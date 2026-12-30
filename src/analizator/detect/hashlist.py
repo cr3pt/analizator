@@ -11,10 +11,13 @@ from typing import TYPE_CHECKING
 
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.hashing import Digests, hash_chunks
+from analizator.native_core import kernel
 from analizator.scan_activity import Activity, span
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
+
+_reference_keys = kernel("reference_keys")
 
 DISPOSITIONS = ("good", "bad", "info")
 _ALGO_BY_LEN = {32: "md5", 40: "sha1", 64: "sha256"}
@@ -218,7 +221,9 @@ them into the query is inert.
             yield Match(n, d, algo, lb)
 
     def lookup_digests(self, d: Digests) -> list[Match]:
-        hashes = tuple(normalize(h) for h in (d.sha256, d.sha1, d.md5))
+        hashes = _reference_keys(d.sha256, d.sha1, d.md5) if _reference_keys else None
+        if hashes is None:
+            hashes = tuple(normalize(h) for h in (d.sha256, d.sha1, d.md5))
         if not any(hashes):
             return []
         return [Match(n, disposition, _ALGO_BY_LEN[len(h) * 2], label)

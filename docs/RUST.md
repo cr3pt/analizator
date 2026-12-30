@@ -1,4 +1,4 @@
-# Analizator Rust 0.4.0
+# Analizator Rust 0.5.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -9,7 +9,7 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 | EVTX | Odczyt tablicy podstawień BinXML, typy proste, SID, GUID, UTF-16 | Szablony, pola zagnieżdżone, typy specjalne, odzysk i reguły |
 | NTFS | Weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3 | Atrybuty MFT, interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
-| NSRL | Wyszukiwanie w dużym posortowanym indeksie ścieżek odłożonych do etapu III, również mmap | Haszowanie przez hashlib, sprawdzenie baz referencyjnych, budowa kolejki i punkty wznowienia |
+| NSRL | MD5, SHA-1 i SHA-256 podczas klasyfikacji plików do 1 KiB, przygotowanie trzech kluczy bazy, SHA-256 ścieżek i wyszukiwanie w dużym posortowanym indeksie ścieżek odłożonych do etapu III, również mmap | Większe pliki przez hashlib, sprawdzenie baz referencyjnych, budowa kolejki i punkty wznowienia |
 | Incydent | Sortowanie i kojarzenie zapisu, usunięcia i uruchomienia pliku poza GIL | Izolacja źródła i hosta, drzewo procesów, ocena powiązań oraz GUI |
 | Obraz w RAM | Kopiowanie zakresów z wielu bloków wprost do bufora wynikowego | Odczyt nośnika, limity RAM, planowanie, izolacja procesów i cache |
 
@@ -55,3 +55,13 @@ bezpośrednio do bufora wynikowego, bez kopiowania bloków między procesami.
 Przed i po odczycie sprawdzane są urządzenie, identyfikator pliku, rozmiar
 oraz czasy modyfikacji i zmiany metadanych. Windows zachowuje odczyt procesowy.
 E01/Ex01 nadal dekoduje izolowany proces. Bez rozszerzenia działa kolejka Python.
+
+## Klasyfikacja i NSRL 0.5.0
+
+Skaner pobiera nagłówek i skróty z jednego strumienia. Po błędzie odczytu
+zachowuje dostępny nagłówek, bez powtarzania odczytu i bez częściowego skrótu.
+Dla większych plików pozostaje hashlib. Na Linuksie x86-64 przy 1 MiB
+pomiar samych skrótów dał 3,48 ms dla hashlib i 3,90 ms dla RustCrypto.
+Przy 10 000 klasyfikacji po 1 KiB czas spadł ze 132 do 115 ms, a dla
+10 000 sprawdzeń w pustej bazie SQLite z 61 do 35 ms (najlepszy z pięciu
+przebiegów, CPython 3.15.3). Pomiar nie obejmuje odczytu fizycznego dysku.
