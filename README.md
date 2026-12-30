@@ -14,18 +14,35 @@ możesz wykonywać w terminalu.
 
 ## Jak przebiega skan z NSRL
 
-Przy włączonej opcji **Skanuj pliki znane z NSRL dopiero po nierozpoznanych**
-Analizator podczas jednego odczytu pliku liczy trzy skróty i zachowuje w RAM
-do 512 bajtów nagłówka. Po porównaniu skrótów z bazą rozpoznaje typ z tych
-bajtów. W historii sprawy zapisuje SHA-256, wynik porównania i typ pliku.
+Przy wybranej bazie NSRL i domyślnie zaznaczonej opcji **Analizuj pliki znane
+z NSRL w etapie III** skaner dzieli pliki na dwie grupy już w etapie I.
+**Etap III pobiera odłożone pliki z etapu I. Wyniki etapu II pozostają w sprawie.**
 
-![Schemat skanowania z NSRL](docs/skan-nsrl.svg)
+![Etap I rozdziela pliki między etapy II i III. Oba zapisują wyniki w tej samej sprawie. Po skanie standardowym możesz wybrać DEEP SEARCH.](docs/skan-nsrl.svg)
 
-Na początku nowego skanu YARA i ClamAV mogą pracować równolegle z hashowaniem
-kolejnych plików. Zależy to od źródła, liczby rdzeni i dostępnego RAM.
-Przy wznowieniu lub mniejszym budżecie zasobów program może wykonać etapy
-kolejno. Puste pliki i dopasowania do list ostrzegawczych pozostają w pierwszym
-przebiegu. Analizy całego woluminu zachowują pełny kontekst.
+1. **ETAP I – analiza obrazu.** Podczas jednego odczytu pliku skaner oblicza
+   MD5, SHA-1 i SHA-256 oraz zachowuje w pamięci do 512 bajtów nagłówka.
+   Porównuje skróty z bazą, określa typ pliku i zapisuje w historii sprawy
+   SHA-256, wynik porównania i typ. Pliki znane z NSRL odkłada do etapu III.
+2. **ETAP II – analiza plików o nieznanym pochodzeniu (brak w bazie NSRL).**
+   W tej grupie pozostają też pliki puste, trafienia z list ostrzegawczych
+   i pliki z błędami odczytu. Błędy są raportowane. Moduły wymagające
+   kontekstu całego woluminu analizują go raz. Po zapisie wyników możesz
+   je przejrzeć i opcjonalnie otworzyć lokalnego asystenta LLM.
+   Wysłanie zapytania wymaga osobnego potwierdzenia.
+3. **ETAP III – analiza plików o znanym pochodzeniu (istnieją w bazie NSRL).**
+   W oknie programu wybierz rozpoczęcie teraz lub wróć później przez **Skanuj**.
+   Detektory plikowe analizują odłożoną grupę i dodają wyniki do tej samej sprawy.
+   Przy pustej kolejce etap kończy się bez ponownego skanowania plików.
+
+**Po skanie standardowym** program może zaproponować uzupełnienie pominiętych
+modułów, a następnie **Etap 4 – DEEP SEARCH** dla tego samego źródła.
+Pogłębione wyszukiwanie wymaga potwierdzenia. Możesz do niego wrócić przez
+**Skanuj** lub **Analiza** po zakończeniu wymaganych etapów.
+
+Etapy opisują przepływ plików. W nowym skanie YARA i ClamAV mogą już analizować
+zapisane partie etapu II, gdy etap I jeszcze oblicza skróty kolejnych plików.
+Przy wznowieniu lub mniejszej ilości zasobów skaner może pracować kolejno.
 
 Procesy skanujące korzystają ze wspólnej pamięci podręcznej obrazu w RAM.
 Identyczne żądanie odczytu może zostać obsłużone bez ponownego sięgania do
