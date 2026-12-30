@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QInput
 
 from analizator import timeline_index as idx
 from analizator.case_reader import case_snapshot
+from analizator.gui.event_details import Indicators, preview, tooltip
 from analizator.gui.i18n import tr
 from analizator.gui.source_actions import timeline_menu
 from analizator.timeutil import to_iso
@@ -33,6 +34,25 @@ def available(directory):
 def read_page(directory, query, chart):
     with case_snapshot(directory) as db:
         rows, more = idx.page(db, query)
+        for row in rows:
+            if row["aid"] and (row["module"] == "windows.evtx" or row["kind"] in
+                               ("scheduled_task", "browser_download", "browser_visit")):
+                raw = db.execute("SELECT data FROM artifacts WHERE id=?", (row["aid"],)).fetchone()
+                data = json.loads(raw[0])
+                fields = data.get("fields")
+                fallback = row["label"]
+                code = data.get("event_id")
+                channel = str(data.get("channel")).lower()
+                if ((channel == "security" and code == 4698) or
+                        (channel == "microsoft-windows-taskscheduler/operational" and code == 106)):
+                    fallback = tr("Scheduled task created")
+                task = data if row["kind"] == "scheduled_task" else None
+                if task is not None:
+                    fallback = tr("Scheduled task definition")
+                    if not task.get("uri"):
+                        task = {**task, "uri": row["path"]}
+                row["summary"], row["ioc"] = preview(fields if isinstance(fields, dict) else data,
+                                                     fallback, task)
         bins = idx.histogram(db, query) if chart else None
         missing = db.execute("SELECT count(*) FROM tl_events WHERE sid=? AND ns IS NULL", (query.sid,)).fetchone()[0]
         undated = db.execute("""SELECT count(*) FROM tl_files f WHERE sid=? AND NOT EXISTS
@@ -110,6 +130,9 @@ class IndexedTimeline(QWidget):
         split.addWidget(self.info)
         split.setSizes([480, 160])
         layout.addWidget(split)
+        self.indicators = Indicators()
+        layout.addLayout(self.indicators)
+        self.table.currentItemChanged.connect(lambda item, _: self.indicators.show_values({}) if not item else None)
         actions = QHBoxLayout()
         layout.addLayout(actions)
         self.prev = button(actions, "Previous page", self.back)
@@ -341,8 +364,11 @@ class IndexedTimeline(QWidget):
         try:
             for row in rows:
                 values = [to_iso(row["ns"], self.win.tz), row["module"] or "MACB",
-                          row["label"] or row["macb"], row["path"], row["warning"] or ""]
+                          row.get("summary") or row["label"] or row["macb"], row["path"], row["warning"] or ""]
                 item = QTreeWidgetItem(self.table, values)
+                indicators = row.get("ioc", {})
+                tooltip(item, "\n".join([v for v in values if v] +
+                                        [f"{key} = {value}" for value, key in indicators.items()]))
                 if row["eid"] == wanted or (wanted == -1 and current is None):
                     current = item
         finally:
@@ -426,7 +452,9 @@ class IndexedTimeline(QWidget):
         row = self.selected()
         if not row:
             return
-        values = [row["path"], row["label"] or row["macb"], "UTC " + to_iso(row["ns"])]
+        indicators = row.get("ioc", {})
+        self.indicators.show_values(indicators or ({row["path"]: tr("Path")} if row["path"] else {}))
+        values = [row["path"], row.get("summary") or "", row["label"] or row["macb"], "UTC " + to_iso(row["ns"])]
         if row["inode"] is not None:
             values.append(f"inode {row['inode']} · allocated={row['allocated']}")
         try:

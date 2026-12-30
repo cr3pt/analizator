@@ -8,6 +8,11 @@ _KNOWN = "ETAP III – analiza plików o znanym pochodzeniu (istnieją w bazie N
 _NSRL_STAGES = "\n".join((_IMAGE, _UNKNOWN, _KNOWN))
 
 PL: dict[str, str] = {
+    "Copy IoC": "Kopiuj IoC",
+    "Outbound connection": "Połączenie wychodzące",
+    "Inbound connection": "Połączenie przychodzące",
+    "DNS query": "Zapytanie DNS",
+    "Scheduled task created": "Utworzenie zadania harmonogramu",
     "Show full file history": "Pokaż pełną historię pliku",
     "Show full process history": "Pokaż pełną historię procesu",
     "Show file writer": "Pokaż proces, który utworzył plik",

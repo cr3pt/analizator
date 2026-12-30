@@ -119,6 +119,14 @@ def test_case_window_paging_bookmark_and_zoom(tmp_path, monkeypatch):
         db = case.db._db
         setup(db)
         write(db, "run", (Record(FileEntry(f"/x{i}", i, "file", 3, mtime_ns=i*10**9)) for i in range(1000)))
+        dns = event(22, 2000*10**9, QueryName="sample.invalid", QueryResults="192.0.2.1;")
+        case.db.add_artifact(dns)
+        case.db.add_artifact(event(3, 2001*10**9, DestinationIp="2001:db8::1", DestinationPort=443,
+                                   Initiated="true"))
+        task = event(4698, 2002*10**9, TaskName="<test>")
+        task.data.update(channel="Security", provider="Microsoft-Windows-Security-Auditing")
+        case.db.add_artifact(task)
+        idx.project(db, SOURCE, 0)
         db.commit()
     finally:
         case.close()
@@ -160,6 +168,23 @@ def test_case_window_paging_bookmark_and_zoom(tmp_path, monkeypatch):
         panel.zoom(.5)
         wait()
         assert panel.query.lo > idx.MIN
+        panel.go(idx.Query(panel.query.sid, lo=2000*10**9))
+        wait()
+        dns, net, task = [panel.table.topLevelItem(i) for i in range(3)]
+        assert "sample.invalid" in dns.toolTip(0)
+        assert "[2001:db8::1]:443" in net.text(2)
+        assert "&lt;test&gt;" in task.toolTip(2)
+        panel.table.setCurrentItem(dns)
+        assert "sample.invalid" in panel.info.toPlainText()
+        copied = []
+        from types import SimpleNamespace
+        monkeypatch.setattr("analizator.gui.event_details.QApplication",
+                            SimpleNamespace(clipboard=lambda: SimpleNamespace(setText=copied.append)))
+        panel.indicators.copy.click()
+        assert copied == ["sample.invalid"]
+        panel.from_artifact(panel.selected()["aid"], "range:1")
+        wait()
+        assert panel.selected()["ns"] == 2000*10**9
     finally:
         win.close()
 
