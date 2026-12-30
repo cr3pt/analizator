@@ -17,7 +17,8 @@ def names(win):
     return [win.files.tree.topLevelItem(i).text(0) for i in range(win.files.tree.topLevelItemCount())]
 
 
-def test_hide_known_files_in_tree_and_timeline(qapp, fake, tmp_path):  # noqa: F811
+def test_hide_known_files_in_tree_and_timeline(qapp, fake, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("analizator.gui.app.ask_yes", lambda *args, **kwargs: False)
     img, shown = fake
     hdb = str(tmp_path / "nsrl.db")
     db = HashDB(hdb)
@@ -31,7 +32,7 @@ def test_hide_known_files_in_tree_and_timeline(qapp, fake, tmp_path):  # noqa: F
         assert names(win) == ["Library", "note.txt"] and win.known == set()
         assert win.run_scan([], hashdb=hdb) == 0
         assert win.known == {"/note.txt"} and names(win) == ["Library", "note.txt"]  # off by default
-        assert win.ct.build_timeline() == 0
+        assert win.ct.export_disk_timeline() == 0
         fs_rows = lambda: [r["path"] for r in win.ct.timeline.model.rows if r["source"] == "fs"]  # noqa: E731
         assert "/note.txt" in fs_rows()
 

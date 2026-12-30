@@ -180,6 +180,7 @@ class Checkpoint:
                 finalization: dict[str, Any] | None = None, lane: int = 0,
                 review_handoff: tuple[str, str, bool] | None = None) -> None:
         with self.db:
+            last = self.db.execute("SELECT max(id) FROM artifacts").fetchone()[0] or 0
             insert = "INSERT INTO artifacts SELECT id,module,kind,source_path,timestamp_ns,data,attack,review_key "
             if self.finding_scope is None:
                 self.db.execute(insert + "FROM pending WHERE lane=? ORDER BY rowid", (lane,))
@@ -189,6 +190,8 @@ class Checkpoint:
                                 "AND NOT EXISTS (SELECT 1 FROM scan_finding_keys k WHERE k.scope=? "
                                 "AND k.key=p.finding_key) GROUP BY p.finding_key)) ORDER BY rowid",
                                 (lane, lane, self.finding_scope))
+                from analizator.timeline_index import project
+                project(self.db, self.finding_scope, last)
                 self.db.execute("INSERT OR IGNORE INTO scan_finding_keys SELECT ?,finding_key "
                                 "FROM pending WHERE lane=? AND finding_key IS NOT NULL", (self.finding_scope, lane))
             self.db.execute("DELETE FROM pending WHERE lane=?", (lane,))
