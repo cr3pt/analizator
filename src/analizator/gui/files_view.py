@@ -60,6 +60,7 @@ class FilesView(QSplitter):
     export_requested = Signal()  # context menu (T-064)
     hashlist_requested = Signal()
     file_sha256_requested = Signal(str, object)
+    process_tree_requested = Signal(str)
     creation_requested = Signal(str)
     file_history_requested = Signal(str)
     explain_files_requested = Signal(object)
@@ -352,6 +353,7 @@ class FilesView(QSplitter):
 
         ready = self.analysis_ready()
         if ordinary:
+            source_actions.add(menu, "Show process tree", guarded(lambda: self.process_tree_requested.emit(path)))
             source_actions.add(menu, "Go to file creation on the timeline",
                                guarded(lambda: self.creation_requested.emit(path)))
         source_actions.file_actions(menu, path, ordinary=ordinary, ready=fs is not None, busy=self.scan_busy(),

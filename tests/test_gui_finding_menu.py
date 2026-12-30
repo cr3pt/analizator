@@ -251,3 +251,15 @@ def test_file_actions_before_full_scan(qtbot, monkeypatch, tmp_path, alert_tab):
     win.finding_menus.file_creation(path)
     assert win.ct.timeline.selected()["ts_ns"] == 5
     assert win.statusBar().currentMessage() == tr("Creation time unavailable. Showing the earliest recorded trace.")
+
+
+def test_process_tree_opens_from_saved_alert_without_disk_session(qtbot, tmp_path, monkeypatch):
+    from analizator.gui import process_tree_view
+
+    win, _, _ = _setup(qtbot, tmp_path)
+    row = win.ct.alerts.all_rows[0]
+    win.files.session = win.session = None
+    opened = []
+    monkeypatch.setattr(process_tree_view, "show_tree", lambda *args: opened.append(args))
+    win.finding_menus.finding_tree(win.case, row)
+    assert opened == [(win, row["_source_origin"], row["_source_path"], row["id"])]
