@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.detect.macho import kind as macho_kind
+from analizator.native_core import kernel
 from analizator.scan_activity import Activity, span
 
 if TYPE_CHECKING:
@@ -137,8 +138,18 @@ _BY_FIRST = tuple(tuple(s for s in SIGNATURES if s.magics[0][0] or s.magics[0][1
                   for b in range(256))
 
 
+_matcher = kernel("Signatures")
+_native_rules = _matcher([s.magics for s in SIGNATURES]) if _matcher else None
+
+
 def identify(header: bytes) -> Signature | None:
     if not header:
+        return None
+    if _native_rules is not None and type(header) is bytes:
+        for index in _native_rules.matches(header):
+            sig = SIGNATURES[index]
+            if not sig.validate or sig.validate(header):
+                return sig
         return None
     for sig in _BY_FIRST[header[0]]:
         if _matches(sig, header):

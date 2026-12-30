@@ -307,8 +307,18 @@ plan_app() {
     for x in ${EXTRAS//,/ }; do flags="$flags --extra $x"; done
     add "Srodowisko deweloperskie: $SRC/.venv z extras dev,$EXTRAS" "cd $(q "$SRC") && uv sync --python $PY_VER $flags"
   else
-    add "analizator[$EXTRAS] jako narzedzie uv (izolowany venv, skrot analizator)" \
-      "uv tool install --force --python $PY_VER $(q "analizator[$EXTRAS] @ $SRC")"
+    local base="uv tool install --force --python $PY_VER $(q "analizator[$EXTRAS] @ $SRC")"
+    local native="${ANALIZATOR_RUST_WHEEL:-}"
+    if [ -n "$native" ]; then
+      [ -f "$native" ] && [[ "$native" == *.whl ]] || die "ANALIZATOR_RUST_WHEEL: podaj lokalny plik .whl"
+      native="$(cd "$(dirname "$native")" && pwd)/${native##*/}"
+      add "analizator[$EXTRAS] z lokalnym pakietem Rust" "$base --with $(q "$native")"
+    elif have cargo && [ -f "$SRC/rust/evtx/Cargo.toml" ] && [ "${ANALIZATOR_RUST:-auto}" != off ]; then
+      add "analizator[$EXTRAS] z lokalnym modulem Rust (w razie bledu wersja Python)" \
+        "$base --with $(q "$SRC/rust/evtx") || { echo 'UWAGA: instalacja z Rust nie powiodla sie. Ponawiam bez rozszerzenia.' >&2; $base; }"
+    else
+      add "analizator[$EXTRAS] jako narzedzie uv (izolowany venv, skrot analizator)" "$base"
+    fi
     add "Dopisanie katalogu narzedzi uv do PATH w plikach startowych powloki (jesli go brakuje)" \
       "d=\$(uv tool dir --bin); case \":\$AI_ORIG_PATH:\" in *\":\$d:\"*) echo \"\$d jest juz w PATH\" ;; *) env PATH=\"\$AI_ORIG_PATH\" \"\$(command -v uv)\" tool update-shell ;; esac"
   fi

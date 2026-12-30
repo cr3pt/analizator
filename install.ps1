@@ -163,8 +163,19 @@ function Add-AppSteps([string]$src, [string]$extras) {
         foreach ($x in $extras.Split(",")) { if ($x) { $flags += " --extra $x" } }
         Add-Step "Srodowisko deweloperskie: $src\.venv z extras dev,$extras" "Set-Location '$src'; & `$script:Uv sync --python $PyVer $flags"
     } else {
-        Add-Step "analizator[$extras] jako narzedzie uv (izolowany venv, skrot analizator.exe)" `
-            "& `$script:Uv tool install --force --python $PyVer 'analizator[$extras] @ $src'"
+        $base = "& `$script:Uv tool install --force --python $PyVer 'analizator[$extras] @ $src'"
+        if ($env:ANALIZATOR_RUST_WHEEL) {
+            $wheel = Get-Item -LiteralPath $env:ANALIZATOR_RUST_WHEEL -ErrorAction Stop
+            if ($wheel.PSIsContainer -or $wheel.Extension -ne '.whl') { Fail 'ANALIZATOR_RUST_WHEEL: podaj lokalny plik .whl' }
+            $path = $wheel.FullName.Replace("'", "''")
+            Add-Step "analizator[$extras] z lokalnym pakietem Rust" "$base --with '$path'"
+        } elseif ((Have 'cargo') -and $env:ANALIZATOR_RUST -ne 'off' -and
+                  (Test-Path -LiteralPath (Join-Path $src.Replace("''", "'") 'rust/evtx/Cargo.toml'))) {
+            Add-Step "analizator[$extras] z lokalnym modulem Rust (w razie bledu wersja Python)" `
+                "$base --with '$src/rust/evtx'; if (`$LASTEXITCODE) { Warn 'Instalacja z Rust nie powiodla sie. Ponawiam bez rozszerzenia.'; $base }"
+        } else {
+            Add-Step "analizator[$extras] jako narzedzie uv (izolowany venv, skrot analizator.exe)" $base
+        }
         # uv sprawdza PATH procesu, a skrypt dopisal do niego ~/.local/bin: sprawdzamy PATH sprzed zmian.
         Add-Step "Dopisanie katalogu narzedzi uv do PATH uzytkownika (jesli go brakuje)" `
             '$env:PATH = $script:OrigPath; & $script:Uv tool update-shell; Add-LocalBin'

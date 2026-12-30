@@ -10,6 +10,29 @@ Te opcje pomijają reguły i bazy. Pobranie Pythona i pakietów nadal może wyma
 Po instalacji sprawdź `analizator --version` i `analizator --help`. Jeśli powłoka nie znajduje polecenia, otwórz nowy terminal i sprawdź, czy katalog z `uv tool dir --bin` jest w PATH.
 Uruchom `analizator gui`, aby sprawdzić dostępność interfejsu.
 
+## Moduł Rust
+
+W standardowej instalacji z klonu repozytorium `install.sh` i `install.ps1`
+sprawdzają dostępność Cargo. Jeśli jest dostępne, instalator próbuje zbudować
+lokalny pakiet `analizator-evtx` 0.3.0 z katalogu `rust/evtx` i dodać go do
+tego samego środowiska uv. Budowa wymaga Rust 1.85 lub nowszego i może pobrać
+zależności. Przy braku Cargo lub błędzie automatycznej budowy dostępny jest
+wariant Python. Ustaw `ANALIZATOR_RUST=off`, aby pominąć automatyczną budowę.
+
+Bez kompilatora możesz wskazać przez `ANALIZATOR_RUST_WHEEL` ścieżkę do zaufanego
+pliku `.whl` dla swojej platformy, architektury i wersji CPython. Ta opcja ma
+pierwszeństwo. Błąd instalacji jawnie wybranego pakietu zatrzymuje instalację.
+Na maszynie budującej pakiet uruchom `uv build --wheel --python 3.15 rust/evtx`.
+W środowisku deweloperskim po synchronizacji użyj `uv pip install ./rust/evtx`.
+
+Na macOS i Linux sprawdź moduł w środowisku zainstalowanego narzędzia.
+
+```sh
+"$(uv tool dir)/analizator/bin/python" -I -c 'from analizator.native_core import kernel; print("Rust" if kernel("substitutions") else "Python")'
+```
+
+[Zakres migracji i odtwarzanie pomiarów](RUST.md)
+
 ## macOS i Linux: `./install.sh`
 ```
 git clone https://github.com/cr3pt/analizator

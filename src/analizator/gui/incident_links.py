@@ -1,9 +1,12 @@
 """Directed incident links derived from saved evidence, independently of display filters."""
+import re
 from collections import defaultdict
 from dataclasses import dataclass
-import re
 
 from analizator.gui.process_tree import build, scope
+from analizator.native_core import kernel
+
+_file_links = kernel("file_links")
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +23,24 @@ class Link:
 def _path(value):
     path = value.replace("\\", "/").removeprefix("//?/").casefold()
     return path if re.match(r"^[a-z]:/.+", path) else ""
+
+
+def _pairs(files):
+    if _file_links:
+        try:
+            return _file_links(files)
+        except OverflowError:
+            pass  # Older cases may contain dates outside the signed nanosecond range.
+    writes = {}
+    pairs = []
+    for stamp, ident, key, code in sorted(files):
+        if code in (23, 26):
+            writes.pop(key, None)
+        elif code == 11:
+            writes[key] = stamp, ident
+        elif key in writes and writes[key][0] < stamp:
+            pairs.append((writes[key][1], ident))
+    return pairs
 
 
 def reconstruct(rows):
@@ -46,6 +67,7 @@ def reconstruct(rows):
         ends = {key: min(e.stamp for e in node.events if e.code == 5)
                 for key, node in nodes.items() if any(e.code == 5 for e in node.events)}
         files = []
+        paths = {}
         for key, node in nodes.items():
             if node.conflict:
                 continue
@@ -65,14 +87,11 @@ def reconstruct(rows):
                 if event.code in (1, 11, 23, 26):
                     path = _path(event.get("Image" if event.code == 1 else "TargetFilename"))
                     if path:
-                        files.append((event.stamp, event.row["id"], (key[0], path), event))
+                        token = paths.setdefault((key[0], path), len(paths))
+                        files.append((event.stamp, event.row["id"], token, event.code))
         # A recorded write and a later launch at the same path do not establish file identity.
-        writes = {}
-        for _, _, key, event in sorted(files):
-            if event.code in (23, 26):
-                writes.pop(key, None)
-            elif event.code == 11:
-                writes[key] = event
-            elif key in writes:
-                connect(writes[key], event, "Sysmon 11 → 1 · same path after write", False)
+        for source, target in _pairs(files):
+            edge = Link(source, target, "Sysmon 11 → 1 · same path after write", False)
+            links[source].append(edge)
+            links[target].append(edge)
     return dict(links)

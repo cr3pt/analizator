@@ -258,3 +258,11 @@ def test_vm_installer_platform_default_and_opt_out(tmp_path, system, arch, expec
         assert "setup-native.sh" not in proc.stdout
     proc, _ = _run(tmp_path, stubs, "--dry-run", "--no-rules", "--without-vm", uname=system, arch=arch)
     assert proc.returncode == 0 and "setup-native.sh" not in proc.stdout
+
+
+def test_cargo_installs_local_accelerator_in_standard_plan(tmp_path):
+    proc, log = _run(tmp_path, {"cargo": "exit 1", "uv": "exit 0", "apt-get": "exit 0",
+                                "dpkg-query": "exit 0", "cc": "exit 0"}, "--dry-run", "--no-rules")
+    assert proc.returncode == 0, proc.stderr
+    assert "--with '" + str(ROOT / "rust/evtx") + "'" in proc.stdout
+    assert "cargo " not in log

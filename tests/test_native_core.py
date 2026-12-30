@@ -1,0 +1,99 @@
+"""Compare the release extension against the Python reference on identical bytes."""
+import mmap
+import random
+import struct
+from tempfile import TemporaryFile
+from unittest.mock import patch
+
+import pytest
+
+from analizator import scan_priority, scan_ram
+from analizator.artifacts import evtx_binxml, ntfs_record
+from analizator.gui import incident_links
+from analizator.native_core import kernel
+from analizator.plugins.standard import ntfs_usn, signatures
+from tests import ntfs_build
+
+pytestmark = pytest.mark.skipif(kernel("substitutions") is None, reason="requires native core 0.3")
+
+
+def test_substitutions():
+    rng = random.Random(512)
+    data = [(t, rng.randbytes(13)) for t in range(22)]
+    desc = b"".join(struct.pack("<HBx", len(b), t) for t, b in data)
+    chunk = desc + b"".join(b for t, b in data)
+    parse = kernel("substitutions")
+    values, pending, stop = parse(chunk, 0, len(data))
+    assert stop == len(chunk)
+    for i, pos, size, kind in pending:
+        values[i] = evtx_binxml.value(kind, chunk[pos:pos+size])
+    with patch.object(evtx_binxml, "_NATIVE", None):
+        expected = [evtx_binxml.value(t, b) for t, b in data]
+    assert values == expected
+    assert list(map(type, values)) == list(map(type, expected))
+    assert parse(chunk[:-1], 0, len(data)) is None
+    assert parse(chunk, len(chunk)+1, 0) is None
+    assert parse(chunk, 0, 2**31) is None
+
+
+def test_headers():
+    rng = random.Random(511)
+    headers = [rng.randbytes(i) for i in range(513)]
+    for rule in signatures.SIGNATURES:
+        header = bytearray(512)
+        for offset, prefix in rule.magics:
+            header[offset:offset+len(prefix)] = prefix
+        headers.append(bytes(header))
+    assert signatures._native_rules
+    with patch.object(signatures, "_native_rules", None):
+        reference = [signatures.identify(h) for h in headers]
+    assert [signatures.identify(h) for h in headers] == reference
+
+
+def test_fixup_and_usn():
+    assert ntfs_record._fixup and ntfs_usn._usn
+    for magic in (b"FILE", b"RCRD", b"INDX", b"RSTR"):
+        page = ntfs_build.with_fixup(bytearray(magic + bytes(4092)), 48, 8)
+        with patch.object(ntfs_record, "_fixup", None):
+            expected = ntfs_record.apply_fixup(page, magic)
+        assert ntfs_record.apply_fixup(page, magic) == expected
+        with pytest.raises(ntfs_record.NtfsError, match="sector 7"):
+            ntfs_record.apply_fixup(page[:-2]+b"xx", magic)
+        with pytest.raises(ntfs_record.NtfsError, match="bad update"):
+            ntfs_record.apply_fixup(page[:100], magic)
+    v3 = struct.pack("<IHHQQQQqqIIIIHH", 80, 3, 0, 3, 4, 5, 6, -7, 0, 9, 10, 0, 12, 4, 76)
+    for raw in (ntfs_build.usn_v2(2, 1700000000000000000, "A😀", 256, 1, 2),
+                v3 + b"A\x00B\x00", v3 + bytes(4), v3 + b"x"):
+        for n in range(len(raw)+1):
+            sample = b"prefix" + raw[:n]
+            with patch.object(ntfs_usn, "_usn", None):
+                expected = ntfs_usn.parse_usn(sample, 6, 100)
+            assert ntfs_usn.parse_usn(sample, 6, 100) == expected
+
+
+def test_index_and_cache():
+    assert scan_priority._contains_key and scan_ram._join_blocks
+    with TemporaryFile() as f:
+        keys = [bytes([i])*32 for i in range(0, 256, 2)]
+        packed = b"".join(keys)
+        f.write(packed)
+        f.flush()
+        with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            for data in (packed, mm):
+                index = scan_priority._SortedKeys(data)
+                for i in range(256):
+                    key = bytes([i])*32
+                    assert (key in index) == (key in keys)
+    assert scan_ram._join_blocks([(b"abc", 1, 3), (b"def", 0, 2)]) == b"bcde"
+    with pytest.raises(ValueError):
+        scan_ram._join_blocks([(b"abc", 2, 4)])
+
+
+def test_link_order_and_wide_timestamps():
+    assert incident_links._file_links
+    rng = random.Random(42)
+    rows = [(rng.randrange(500), i, rng.randrange(100), rng.choice([1, 11, 23, 26])) for i in range(5000)]
+    for batch in (rows, [*rows, (2**70, len(rows), 1, 1)]):
+        with patch.object(incident_links, "_file_links", None):
+            expected = incident_links._pairs(batch)
+        assert incident_links._pairs(batch) == expected

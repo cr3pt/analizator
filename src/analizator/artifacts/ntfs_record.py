@@ -9,8 +9,10 @@ libyal/libfsntfs documentation, Brian Carrier "File System Forensic Analysis" ch
 import struct
 from dataclasses import dataclass, field
 
+from analizator.native_core import kernel
 from analizator.timeutil import from_filetime
 
+_fixup = kernel("fixup")
 SECTOR = 512
 REF_MASK = (1 << 48) - 1
 ATTR_NAMES = {0x10: "$STANDARD_INFORMATION", 0x20: "$ATTRIBUTE_LIST", 0x30: "$FILE_NAME", 0x40: "$OBJECT_ID",
@@ -45,6 +47,11 @@ def apply_fixup(buf: bytes, sig: bytes) -> bytearray:
     """Copy of a multi-sector record with the update sequence array applied (FILE, INDX, RCRD, RSTR)."""
     if len(buf) < 8 or buf[:4] != sig:
         raise NtfsError(f"no {sig.decode()} signature")
+    if _fixup and type(buf) is bytes:
+        try:
+            return _fixup(buf)
+        except ValueError as exc:
+            raise NtfsError(str(exc)) from exc
     ofs, count = struct.unpack_from("<HH", buf, 4)
     if count < 1 or ofs + count * 2 > len(buf) or (count - 1) * SECTOR > len(buf):
         raise NtfsError("bad update sequence array")

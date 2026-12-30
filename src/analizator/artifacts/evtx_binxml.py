@@ -258,22 +258,32 @@ class Parser:
         end = pos + 4 * min(count, 10_000)
         if end > len(self.c):
             raise BinXmlError("substitution descriptors out of bounds")
+        batch = getattr(_NATIVE, "substitutions", None)
+        if batch and count <= 10_000 and type(self.c) is bytes:
+            result = batch(self.c, pos, count)
+            if result is not None:
+                decoded, pending, stop = result
+                for index, start, length, kind in pending:
+                    decoded[index] = self._substitution(start, length, kind, depth)
+                return ("template", tpl, decoded), stop
         descs = struct.iter_unpack("<HBx", self.c[pos:end])
         pos += 4 * count
         values: list[Any] = []
         for size, vt in descs:
-            raw = self.c[pos:pos + size]
-            if len(raw) != size:
-                raise BinXmlError("substitution value out of bounds")
-            if vt == 0x21:
-                values.append(self.fragment(pos, pos + size, depth + 1)[0])
-            else:
-                try:
-                    values.append(value(vt, raw))
-                except (BinXmlError, struct.error, ValueError):
-                    values.append(raw.hex())
+            values.append(self._substitution(pos, size, vt, depth))
             pos += size
         return ("template", tpl, values), pos
+
+    def _substitution(self, pos: int, size: int, vt: int, depth: int) -> Any:
+        raw = self.c[pos:pos + size]
+        if len(raw) != size:
+            raise BinXmlError("substitution value out of bounds")
+        if vt == 0x21:
+            return self.fragment(pos, pos + size, depth + 1)[0]
+        try:
+            return value(vt, raw)
+        except (BinXmlError, struct.error, ValueError):
+            return raw.hex()
 
     def _definition(self, off: int, depth: int) -> Node | None:
         if off not in self.templates:

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Final
 
 from analizator.contracts.types import FileEntry
+from analizator.native_core import kernel
 from analizator.plugins.registry import BUILTINS
 
 # These stages need the intact volume, or aggregate several files into one finding.
@@ -52,6 +53,7 @@ def review_options_stamp(disabled: Iterable[str], hashdb: str | None, yara: str 
     return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 
+_contains_key = kernel("contains_key")
 KEY_BYTES: Final = 32
 MEMORY_KEYS: Final = 65_536
 
@@ -105,6 +107,8 @@ class _SortedKeys:
     def __contains__(self, value: object) -> bool:
         if not isinstance(value, bytes):
             return False
+        if _contains_key and type(value) is bytes:
+            return _contains_key(self.data, value)
         lo, hi = 0, len(self.data) // KEY_BYTES
         while lo < hi:
             mid = (lo + hi) // 2

@@ -13,10 +13,12 @@ from typing import TYPE_CHECKING
 
 from analizator.artifacts.ntfs_record import attr_flags, ft, ref_split
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.native_core import kernel
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
+_usn = kernel("usn")
 MODULE = "windows.usnjrnl"
 PATH = "/$Extend/$UsnJrnl:$J"
 MAX_PATH = "/$Extend/$UsnJrnl:$Max"
@@ -56,6 +58,12 @@ def parse_usn(buf: bytes, off: int, base: int = 0) -> tuple[UsnRecord | None, in
     """(record or None, its length) at buf[off]; length 0 = not a record (zeros or garbage)."""
     if off + 8 > len(buf):
         return None, 0
+    if _usn and type(buf) is bytes and off >= 0:
+        item = _usn(buf, off)
+        if item is not None:
+            length, major, usn, ts, reason, name, fref, pref, attrs, src = item
+            return UsnRecord(base + off, major, usn, ft(ts) if ts > 0 else None,
+                             reason, name, fref, pref, attrs, src), length
     length, major = struct.unpack_from("<IH", buf, off)
     if length < 8 or length % 8 or length > MAX_RECORD or major not in (2, 3, 4):
         return None, 0
