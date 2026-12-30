@@ -144,6 +144,15 @@ PL: dict[str, str] = {
         "Zapisane znaleziska o wadze krytycznej, wysokiej lub średniej. Otwórz szczegóły, aby sprawdzić źródło.",
     "No recorded alerts. This does not mean the evidence is safe.":
         "Brak zapisanych alertów. To nie znaczy, że w materiale nie ma zagrożeń.",
+    "Ransomware indicators: {}. Search for detect.ransomware to review them.":
+        "Liczba alertów ransomware: {}. Aby je zobaczyć, wyszukaj detect.ransomware.",
+    "Decryption ID found": "Znaleziono DECRYPTION ID",
+    "Encryption claim": "Informacja o zaszyfrowaniu",
+    "Recovery instructions": "Instrukcja odzyskania danych",
+    "Payment reference": "Wzmianka o płatności",
+    "Contact details": "Dane kontaktowe",
+    "Victim ID": "Identyfikator ofiary",
+    "Threat or warning": "Groźba lub ostrzeżenie",
     "Possible ransom note": "Możliwa notatka z żądaniem okupu",
     "Possible ransomware impact": "Możliwe ślady działania ransomware",
     "ClamAV match": "Trafienie ClamAV",

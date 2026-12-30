@@ -185,7 +185,7 @@ def scan_artifacts(fs: Any, p: dict[str, Any], errors: list[str],
                 if name == "deep_formats":
                     options["covered"] = frozenset(p.get("deep_covered", ()))
                 if trace is not None:
-                    if name in ("signatures", "browsers", "evtx", "minidump", "mysql"):
+                    if name in ("signatures", "browsers", "evtx", "minidump", "mysql", "ransomware"):
                         options["trace"] = trace
                     elif feed_entries is not None:
                         def audited(source: Iterator[FileEntry], detector: str = name) -> Iterator[FileEntry]:

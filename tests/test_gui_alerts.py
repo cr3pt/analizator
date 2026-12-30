@@ -35,6 +35,7 @@ def test_alerts_list_uses_saved_findings_and_opens_record_details(qapp, tmp_path
         assert win.open_case(folder, load_evidence=False)
         assert win.session is None
         alerts = win.ct.alerts
+        assert "detect.ransomware" in alerts.description.text()
         assert win.tabs.tabText(win.tabs.indexOf(alerts)) == "ALERTS (3)"
         assert [row["id"] for row in alerts.model.rows] == [critical, high, medium]
         assert "Fixture.Match" in alerts.model.rows[0]["finding"]
