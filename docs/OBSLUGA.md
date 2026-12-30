@@ -511,6 +511,11 @@ lub **Niezgodnych typach plików** i wybierz **Pokaż drzewo procesów**. Widok 
 z zapisanych wyników EVTX i historii pobrań. Wymaga zapisanego pochodzenia wyniku.
 Dla alertu Sigma powiązanego ze zdarzeniem EVTX otwiera kontekst tego zdarzenia.
 
+W tym samym menu i na węzłach drzewa możesz wybrać **Pokaż parent process**
+lub **Pokaż child process**. Pierwsza opcja zaznacza bezpośredniego rodzica, druga rozwija
+gałąź i udostępnia listę wszystkich bezpośrednich dzieci. Jeśli plik ma kilka dopasowań,
+wybierz zdarzenie z górnej listy. Brak zapisanego powiązania nie wyklucza istnienia procesu.
+
 1. Na liście dopasowań sprawdź komputer, czas, pełną ścieżkę i identyfikator zdarzenia.
    Sysmon 11 wskazuje proces tworzący lub nadpisujący plik. Sysmon 1 i Security 4688
    wskazują uruchomienie procesu. Ta sama ścieżka mogła należeć do różnych plików.

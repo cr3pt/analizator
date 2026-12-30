@@ -7,6 +7,9 @@ from analizator.gui.i18n import tr
 from analizator.vm.archive_scope import named_archive
 
 
+PROCESS_ACTIONS = (("Show process tree", ""), ("Show parent process", "parent"), ("Show child process", "child"))
+
+
 def add(menu: QMenu, text: str, callback: Callable[[], object] | None, *, ready: bool = True,
         reason: str = "Available after a successful full scan.") -> None:
     action = menu.addAction(tr(text))

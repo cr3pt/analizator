@@ -150,7 +150,7 @@ class FindingMenus:
             return None
         return target, path
 
-    def file_tree(self, path: str) -> None:
+    def file_tree(self, path: str, relation: str = "") -> None:
         from analizator.gui.process_tree_view import show_tree
 
         case, target = self.win.case, self.win._vm_open_target()
@@ -167,15 +167,15 @@ class FindingMenus:
             return
         origin = {"evidence_id": matches[0].id, "path_key": path_key(target.image), "partition": target.partition,
                   "volume": target.volume, "snapshot": target.snapshot, "shadow": target.shadow}
-        show_tree(self.win, origin, path)
+        show_tree(self.win, origin, path, None, relation)
 
-    def finding_tree(self, case, row: dict[str, Any]) -> None:
+    def finding_tree(self, case, row: dict[str, Any], relation: str = "") -> None:
         from analizator.gui.process_tree_view import show_tree
 
         if case is not self.win.case or self._result_scope(row) is None:
             return
         direct = row.get("kind") in ("evtx_event", "browser_download")
-        show_tree(self.win, row["_source_origin"], "" if direct else row["_source_path"], row.get("id"))
+        show_tree(self.win, row["_source_origin"], "" if direct else row["_source_path"], row.get("id"), relation)
 
     def file_creation(self, path: str) -> None:
         target = self.win._vm_open_target()
@@ -270,9 +270,10 @@ class FindingMenus:
             if type(ident) is int:
                 tree_row = next((r for r in self.win.artifacts.all_rows
                                  if r.get("id") == ident and r.get("module") == "windows.evtx"), clicked_row)
-        source_actions.add(menu, "Show process tree", partial(self.finding_tree, self.win.case, tree_row),
-                           ready=self._result_scope(tree_row) is not None,
-                           reason="This finding has no verified file source.")
+        linked = self._result_scope(tree_row) is not None
+        for title, relation in source_actions.PROCESS_ACTIONS:
+            source_actions.add(menu, title, partial(self.finding_tree, self.win.case, tree_row, relation),
+                               ready=linked, reason="This finding has no verified file source.")
         source_actions.add(menu, "Go to file creation on the timeline", callback("creation"), reason=reason)
         callbacks = {name: callback(name)
                      for name in ("export", "hashes", "sha256", "pdf", "documents", "vm")}

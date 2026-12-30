@@ -79,3 +79,42 @@ def test_tree_expands_to_file_writer(request):
     assert dialog.tree.currentItem().parent().text(0) == "browser.exe"
     assert dialog.current_event.row["id"] == 3
     assert "child.exe test" in dialog.details.toPlainText()
+
+
+def test_relative_navigation_and_context_menu(request):
+    import pytest
+
+    pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from analizator.gui.i18n import tr
+    from analizator.gui.process_tree_view import ProcessTree
+
+    qtbot = request.getfixturevalue("qtbot")
+    other = "abcdef12-2222-3333-4444-555555555555"
+    rows = [event(1, 1, ProcessGuid=A, Image="browser.exe"),
+            event(2, 1, ProcessGuid=B, ParentProcessGuid=A, Image="child.exe"),
+            event(3, 1, ProcessGuid=other, ParentProcessGuid=A, Image="helper.exe")]
+    owner = QWidget()
+    qtbot.addWidget(owner)
+    dialog = ProcessTree(owner, build(rows, SOURCE, selected=1), "", 1, "child")
+    qtbot.addWidget(dialog)
+    dialog.show()
+    assert dialog.relatives.count() == 2
+    dialog.relatives.activated.emit(1)
+    assert dialog.current_event.row["id"] == 3
+
+    def choose_parent():
+        menu = QApplication.activePopupWidget()
+        menu.close()
+        next(a for a in menu.actions() if a.text() == tr("Show parent process")).trigger()
+
+    QTimer.singleShot(0, choose_parent)
+    dialog._menu(dialog.tree.visualItemRect(dialog.items["pc", B]).center())
+    assert dialog.current_event.row["id"] == 1
+    assert "child.exe" in dialog.notice.text()
+    dialog._navigate(("pc", A), "parent")
+    assert dialog.notice.text() == tr("No recorded parent for this process.")
+    dialog._navigate(("pc", B), "child")
+    assert dialog.notice.text() == tr("No recorded children for this process.")
