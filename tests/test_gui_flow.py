@@ -53,6 +53,10 @@ def qapp():
 
 @pytest.fixture
 def fake(monkeypatch, tmp_path):
+    from analizator import commands, hashing, partitions
+    from analizator.gui import model
+    from analizator.imageio.raw import RawImage
+
     monkeypatch.setattr(commands_fs, "FS_FACTORY", lambda img, part: FakeFs())
     monkeypatch.setattr(commands_fs, "USE_WORKER", False)
     monkeypatch.setattr(runner, "IN_PROCESS", True)
@@ -60,6 +64,12 @@ def fake(monkeypatch, tmp_path):
     monkeypatch.setattr(QMessageBox, "exec", lambda self: shown.append(self.text()) or 0)
     img = tmp_path / "disk.dd"
     img.write_bytes(bytes(64 * 512))
+    # Use the synthetic image backend only for this fixture, including the GUI hash job.
+    for module in (commands, commands_fs, model):
+        monkeypatch.setattr(module, "open_evidence", lambda path, **kwargs: RawImage(path))
+    monkeypatch.setattr(commands, "media_digests", lambda image, progress=None: hashing.hash_image(image, progress=progress))
+    for module in (commands_fs, model):
+        monkeypatch.setattr(module, "scan_partitions", lambda image, *args: partitions.scan(image))
     return str(img), shown
 
 
@@ -155,7 +165,9 @@ def test_timeline_tz_range_annotations_report_verify(qapp, fake, tmp_path, monke
         win.new_case(str(tmp_path / "t"))
         win.add_image(img)
         assert win.run_scan([]) == 0
-        assert ct.build_timeline() == 0 and win.tabs.currentWidget() is ct.timeline
+        assert ct.build_timeline() == 0 and win.tabs.currentWidget() is ct.indexed
+        assert ct.timeline_file is None
+        assert ct.export_disk_timeline() == 0 and win.tabs.currentWidget() is ct.timeline
         assert ct.timeline_file and "/exports/timeline-disk-pall-v0-" in ct.timeline_file
         rows = ct.timeline.model.rows
         assert any(r["path"] == "/note.txt" and r["time"] == "1970-01-01T00:00:03.000000000Z" for r in rows)
@@ -200,13 +212,17 @@ def test_timeline_tz_range_annotations_report_verify(qapp, fake, tmp_path, monke
         from analizator.gui.report_preview import ReportOptions
 
         monkeypatch.setattr("analizator.gui.case_tabs.review_report", lambda *_: ReportOptions())
-        assert ct.export_report(str(tmp_path / "raport")) == 0 and (tmp_path / "raport.html").is_file()
-        assert ct.export_report(str(tmp_path / "raport.pdf")) == 0
-        assert (tmp_path / "raport.pdf").read_bytes().startswith(b"%PDF")
+        assert ct.export_report(str(win.case.dir / "raport")) == 0 and (win.case.dir / "raport.html").is_file()
+        assert ct.export_report(str(win.case.dir / "raport.pdf")) == 0
+        assert (win.case.dir / "raport.pdf").read_bytes().startswith(b"%PDF")
         res = ct.verify_audit()
         assert res.ok and res.entries >= 8 and "Audit log OK" in shown[-1]
-        # reopening the case shows the latest timeline export again
+        # A legacy export has no verified source. Require an explicit selection.
         again = MainWindow(case=win.ct.win.case.dir.as_posix())
+        assert again.ct.timeline_file is None
+        saved = again.ct.exports.findData(ct.timeline_file)
+        assert saved > 0
+        again.ct._select_export(saved)
         assert again.ct.timeline_file == ct.timeline_file and again.ct.timeline.all_rows
         again.close()
     finally:

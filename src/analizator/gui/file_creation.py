@@ -37,6 +37,8 @@ def locate(win: MainWindow, target: Target, path: str) -> None:
             or win._vm_open_target() != target):
         return
 
+    if win.ct.archive_pending:
+        win.ct._events()
     table = win.ct.timeline
     event = next((e for e in events if "B" in e.macb), None)
     birth = event is not None

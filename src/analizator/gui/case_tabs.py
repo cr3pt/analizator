@@ -23,6 +23,7 @@ from analizator.gui.files_view import ERRORS
 from analizator.gui.filtered_export import save_table
 from analizator.gui.i18n import tr
 from analizator.gui.incident import super_timeline
+from analizator.gui.indexed_timeline import IndexedTimeline
 from analizator.gui.logon_view import Logons
 from analizator.gui.relations_view import Relations
 from analizator.gui.report_preview import review_report
@@ -48,6 +49,8 @@ EXPORTS = "exports"
 class CaseTabs:
     def __init__(self, win: MainWindow, tabs: QTabWidget) -> None:
         self.win = win
+        self.indexed = IndexedTimeline(win)
+        self.archive_pending = False
         self.timeline = FilterTable(TIMELINE_COLUMNS)
         self.timeline.compact(("origin", "id", "kind", "evtx_record_status", "attack", "timestamp_utc",
                                "source_time", "source_time_utc", "source_zone_status"))
@@ -78,8 +81,8 @@ class CaseTabs:
         self.tz_box.setToolTip(tr("Time zone for every displayed time"))
         self.tz_box.activated.connect(lambda _i: self.set_tz(self.tz_box.currentText()))
         self.timeline.toolbar.insertWidget(1, self.tz_box)
-        build = QPushButton(tr("Build timeline"))
-        build.clicked.connect(self.build_timeline)
+        build = QPushButton(tr("Build disk export…"))
+        build.clicked.connect(self.export_disk_timeline)
         self.timeline.toolbar.addWidget(build)
         for view, table in (("timeline", self.timeline), ("artifacts", self.win.artifacts)):
             export = QPushButton(tr("Export table view…"))
@@ -106,7 +109,8 @@ class CaseTabs:
         sections = (
             (self.alerts, "ALERTS", "Review individual findings that need attention"),
             (self.file_types, "File type discrepancies", "Review files with content or names that contradict their extensions"),
-            (self.timeline, "Timeline", "Sort evidence and artifacts by recorded time"),
+            (self.indexed, "Timeline", "Indexed disk events by evidence source"),
+            (self.timeline, "Case archive", "Sort evidence and artifacts by recorded time"),
             (self.annotations, "Notes && tags", "Review notes, tags and bookmarks in this case"),
             (self.dashboard, "Incident overview", "See findings by severity, category and source"),
             (self.relations, "Correlations", "Compare records and inspect their source evidence"),
@@ -122,12 +126,18 @@ class CaseTabs:
         tabs.currentChanged.connect(self._tab_changed)
 
     def _tab_changed(self, index: int) -> None:
+        if self.win.tabs.widget(index) is self.timeline and self.archive_pending:
+            self._events()
         if self.win.tabs.widget(index) is self.logons:
             self.logons.populate()
         if self.win.tabs.widget(index) is self.relations:
             self.relations.populate()
 
     def locate_event(self, ident: int) -> None:
+        if self.indexed.locate(ident):
+            return
+        if self.archive_pending:
+            self._events()
         for i, row in enumerate(self.timeline.model.rows):
             if row.get("id") == ident:
                 self.win.tabs.setCurrentWidget(self.timeline)
@@ -237,12 +247,13 @@ class CaseTabs:
         try:
             self.annotations.set_rows(self.win.case.annotations(self.win.tz) if self.win.case else [])
             self._exports()
-            self._events()
+            self.archive_pending = self.indexed.refresh(self.win.case) and self.win.tabs.currentWidget() is not self.timeline
+            if not self.archive_pending:
+                self._events()
         except (*ERRORS, UnicodeDecodeError) as exc:
             message(self.win, str(exc))
 
     def _exports(self) -> None:
-        previous = self.exports.currentIndex() >= 0 and self.exports.currentData() is None
         self.exports.clear()
         self.exports.addItem(tr("Case artifacts only"), None)
         case = self.win.case
@@ -253,8 +264,6 @@ class CaseTabs:
         files.sort(key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
         for path in files:
             self.exports.addItem(path.name, str(path))
-        if self.timeline_file is None and files and not previous:
-            self.timeline_file = str(files[0])
         index = self.exports.findData(self.timeline_file) if self.timeline_file else 0
         self.exports.setCurrentIndex(max(0, index))
         self.timeline_file = self.exports.currentData()
@@ -264,6 +273,7 @@ class CaseTabs:
         self._events()
 
     def _events(self) -> None:
+        self.archive_pending = False
         disk = []
         error = ""
         self.disk_source_loaded = False
@@ -280,6 +290,13 @@ class CaseTabs:
             message(self.win, error)
 
     def build_timeline(self) -> int:
+        if self.indexed.refresh(self.win.case):
+            self.win.tabs.setCurrentWidget(self.indexed)
+            return 0
+        self.win.tabs.setCurrentWidget(self.timeline)
+        return 0 if self.win.case is not None else 1
+
+    def export_disk_timeline(self) -> int:
         target = self.win.target()
         if self.win.case is None or target is None:
             message(self.win, "Open a case and select an evidence item first.")
@@ -308,6 +325,9 @@ class CaseTabs:
         if current in (self.dashboard, self.alerts, self.file_types):
             item = current.selected()
             return ("artifact", str(item["id"])) if item else None
+        if current is self.indexed:
+            event = self.indexed.selected()
+            return ("artifact", str(event["aid"])) if event and event["aid"] else None
         if current is self.timeline or current is self.win.artifacts:
             row = self.timeline.selected() if current is self.timeline else self.win.artifacts.selected()
             if row and row.get("id"):

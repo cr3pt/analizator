@@ -140,6 +140,8 @@ def begin(db: sqlite3.Connection, *, run_id: str, source_id: str, job_key: str,
     # Do not use executescript(): it commits unrelated case/checkpoint writes.
     for sql in _SCHEMA:
         db.execute(sql)
+    from analizator.timeline_index import prepare
+    prepare(db, source_id, origin_json)
     db.execute("INSERT INTO file_history_runs VALUES (?,?,?,?,?,?,'running',NULL)",
                (run_id, source_id, job_key, json.dumps(selected), origin_json, time.time_ns()))
 
@@ -239,10 +241,13 @@ class DigestCache:
 def write(db: sqlite3.Connection, run_id: str, records: Iterable[Record]) -> None:
     """Batch metadata only; classification can be unknown even when a route exists."""
     _run_id(run_id)
-    lookup = db.execute("SELECT status,detectors FROM file_history_runs WHERE run_id=?", (run_id,)).fetchone()
+    from analizator.timeline_index import index_files, sid
+    lookup = db.execute("SELECT status,detectors,source_id FROM file_history_runs WHERE run_id=?", (run_id,)).fetchone()
     if lookup is None or lookup[0] != "running":
         raise ValueError("file history run is not active")
     selected = frozenset(json.loads(lookup[1]))
+    scope = sid(db, lookup[2])
+    batch: dict[bytes, FileEntry] = {}
     files: list[tuple[Any, ...]] = []
     routes: list[tuple[Any, ...]] = []
     digests: list[tuple[str, bytes, str]] = []
@@ -250,6 +255,8 @@ def write(db: sqlite3.Connection, run_id: str, records: Iterable[Record]) -> Non
 
     def flush() -> None:
         db.executemany(_UPSERT_FILE, files)
+        index_files(db, scope, batch)
+        batch.clear()
         if routes:
             db.executemany(_UPSERT_ROUTE, routes)
         if digests:
@@ -266,6 +273,9 @@ def write(db: sqlite3.Connection, run_id: str, records: Iterable[Record]) -> Non
             raise ValueError("invalid file history classification")
         entry = record.entry
         key, path, inode = _identity(entry)
+        if record.detector is None or record.detector in ("hashes", "signatures") or any(
+                v is not None for v in (entry.atime_ns, entry.ctime_ns, entry.btime_ns)):
+            batch[key] = entry
         files.append((run_id, key, path, inode, entry.size, entry.allocated, entry.mtime_ns, record.file_type))
         if record.sha256 is not None:
             _scope(record.sha256)
