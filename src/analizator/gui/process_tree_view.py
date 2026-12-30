@@ -3,12 +3,13 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
+    QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit, QPushButton,
     QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
 )
 
 from analizator.cli_output import printable
 from analizator.gui.i18n import tr
+from analizator.gui.source_actions import PROCESS_ACTIONS
 from analizator.gui.open_task import OpenCancelled, run_open
 from analizator.gui.process_tree import Event, Forest, Key, Row, build
 
@@ -52,9 +53,10 @@ def _event(event: Event) -> str:
 
 
 class ProcessTree(QDialog):
-    def __init__(self, win: MainWindow, forest: Forest, path: str, selected: int | None):
+    def __init__(self, win: MainWindow, forest: Forest, path: str, selected: int | None, relation: str = ""):
         super().__init__(win)
         self.win, self.forest = win, forest
+        self.relation = relation
         self.setWindowTitle(tr("Process tree"))
         self.resize(1120, 720)
         layout = QVBoxLayout(self)
@@ -72,6 +74,15 @@ class ProcessTree(QDialog):
         self.targets.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.targets.setVisible(bool(forest.focus))
         layout.addWidget(self.targets)
+        self.notice = _label("")
+        self.notice.hide()
+        layout.addWidget(self.notice)
+        self.related_keys: list[Key] = []
+        self.relatives = QComboBox()
+        self.relatives.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.relatives.activated.connect(self._choose_relative)
+        self.relatives.hide()
+        layout.addWidget(self.relatives)
         tools = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Find process by name, PID, command line or GUID"))
@@ -118,6 +129,8 @@ class ProcessTree(QDialog):
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.current_event: Event | None = None
         self.jump.setEnabled(False)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._menu)
         self.tree.itemExpanded.connect(self._expand)
         self.tree.currentItemChanged.connect(self._show)
         for node in forest.nodes.values():
@@ -125,7 +138,10 @@ class ProcessTree(QDialog):
                 self._add(node.key, self.tree)
         self.targets.activated.connect(self._focus)
         if forest.focus:
-            self._focus(0)
+            first = next((i for i, (key, _) in enumerate(forest.focus)
+                          if relation and self._relations(key, relation)), 0)
+            self.targets.setCurrentIndex(first)
+            self._focus(first)
         elif not forest.nodes:
             self.details.setPlainText(tr("No usable Sysmon or Security 4688 records for this volume."))
 
@@ -171,12 +187,69 @@ class ProcessTree(QDialog):
     def _focus(self, index):
         if index >= 0:
             key, event = self.forest.focus[index]
+            self._navigate(key, self.relation, event)
+
+    def _relations(self, key: Key, relation: str) -> list[Key]:
+        node = self.forest.nodes[key]
+        if relation == "parent":
+            return [node.parent] if node.parent else []
+        return node.children if relation == "child" else []
+
+    def _menu(self, pos):
+        item = self.tree.itemAt(pos)
+        if item is None:
+            return
+        key = tuple(item.data(0, Qt.ItemDataRole.UserRole))
+        menu = QMenu(self.tree)
+        try:
+            for title, relation in PROCESS_ACTIONS[1:]:
+                action = menu.addAction(tr(title))
+                action.triggered.connect(lambda checked=False, mode=relation: self._navigate(key, mode))
+            menu.exec(self.tree.viewport().mapToGlobal(pos))
+        finally:
+            menu.deleteLater()
+
+    def _choose_relative(self, index):
+        if index >= 0:
+            self._select(tuple(self.relatives.itemData(index)))
+
+    def _navigate(self, key: Key, relation: str, event: Event | None = None):
+        self.notice.hide()
+        self.relatives.hide()
+        self.relatives.clear()
+        linked = self._relations(key, relation)
+        self.related_keys = linked
+        if not linked:
             self._select(key)
-            self._describe(key, event)
+            if event:
+                self._describe(key, event)
+            if relation:
+                self.notice.setText(tr("No recorded parent for this process." if relation == "parent"
+                                       else "No recorded children for this process."))
+                self.notice.show()
+            return
+        source = self.forest.nodes[key]
+        name = f"{source.image or '?'} (PID {source.pid or '?'})"
+        if relation == "parent":
+            self.notice.setText(tr("Parent of {}").format(name))
+        else:
+            self.notice.setText(name + " · " + tr("Direct children: {}").format(len(linked)))
+            for child in linked:
+                node = self.forest.nodes[child]
+                stamp = node.start.row.get("time", "") if node.start else ""
+                self.relatives.addItem(f"{node.image or '?'} · PID {node.pid or '?'} · {stamp} · {child[1]}", list(child))
+            self.relatives.show()
+        self.notice.show()
+        self._select(linked[0])
 
     def _show(self, item, previous):
         if item:
             key = tuple(item.data(0, Qt.ItemDataRole.UserRole))
+            if key not in self.related_keys:
+                self.notice.hide()
+                self.relatives.hide()
+            elif self.relatives.count():
+                self.relatives.setCurrentIndex(self.related_keys.index(key))
             node = self.forest.nodes[key]
             self._describe(key, node.start or next(iter(node.events), None))
 
@@ -201,7 +274,7 @@ class ProcessTree(QDialog):
             node = self.forest.nodes[key]
             command = node.start.get("CommandLine") if node.start else ""
             if needle in f"{node.image} {node.pid or ''} {key[1]} {command}".casefold():
-                self._select(key)
+                self._navigate(key, "")
                 return
         self.details.setPlainText(tr("No matching process."))
         self.jump.setEnabled(False)
@@ -212,7 +285,7 @@ class ProcessTree(QDialog):
             self.win.ct.locate_event(self.current_event.row["id"])
 
 
-def show_tree(win: MainWindow, origin: dict, path: str = "", selected: int | None = None) -> None:
+def show_tree(win: MainWindow, origin: dict, path: str = "", selected: int | None = None, relation: str = "") -> None:
     case, rows = win.case, win.artifacts.all_rows
     if case is None:
         return
@@ -221,6 +294,6 @@ def show_tree(win: MainWindow, origin: dict, path: str = "", selected: int | Non
     except OpenCancelled:
         return
     if case is win.case and rows is win.artifacts.all_rows:
-        dialog = ProcessTree(win, forest, path, selected)
+        dialog = ProcessTree(win, forest, path, selected, relation)
         dialog.exec()
         dialog.deleteLater()

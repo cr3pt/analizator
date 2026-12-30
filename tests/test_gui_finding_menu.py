@@ -261,5 +261,6 @@ def test_process_tree_opens_from_saved_alert_without_disk_session(qtbot, tmp_pat
     win.files.session = win.session = None
     opened = []
     monkeypatch.setattr(process_tree_view, "show_tree", lambda *args: opened.append(args))
-    win.finding_menus.finding_tree(win.case, row)
-    assert opened == [(win, row["_source_origin"], row["_source_path"], row["id"])]
+    for mode in ("", "parent", "child"):
+        win.finding_menus.finding_tree(win.case, row, mode)
+        assert opened[-1] == (win, row["_source_origin"], row["_source_path"], row["id"], mode)

@@ -17,6 +17,12 @@ PL: dict[str, str] = {
     "Executable file": "Plik wykonywalny",
     "Process tree":
         "Drzewo procesów",
+    "Show parent process": "Pokaż parent process",
+    "Show child process": "Pokaż child process",
+    "No recorded parent for this process.": "Brak zapisanego powiązania z procesem nadrzędnym.",
+    "No recorded children for this process.": "Brak zapisanych procesów potomnych.",
+    "Direct children: {}": "Bezpośrednie procesy potomne: {}",
+    "Parent of {}": "Proces nadrzędny dla {}",
     "Show process tree":
         "Pokaż drzewo procesów",
     "Event 11 records creation or overwrite. Paths without drive letters are candidate matches. PID links are tentative.":
