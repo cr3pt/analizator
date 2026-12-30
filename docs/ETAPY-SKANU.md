@@ -1,8 +1,9 @@
 # Co robi każdy etap skanu dysku?
 
 Nazwy poniżej odpowiadają wierszom w oknie **Postęp skanów**. Plan zależy od
-wybranego trybu, profilu woluminu, detektorów i baz. Nagłówki grup w „Postępie”
-pomagają czytać listę; nie zmieniają kolejności wykonania. Mechanizmy analizy RAM, wyszukiwanie tekstu
+wybranego trybu, profilu woluminu, detektorów i baz. W oknie [Postęp skanów](OBSLUGA.md#okno-postępu-skanów)
+zadania są ułożone według etapów skanu. W obrębie etapu zachowują kolejność planu.
+Poniższy katalog opisuje detektory według ich przeznaczenia. Mechanizmy analizy RAM, wyszukiwanie tekstu
 oraz analiza wybranego pliku w VM nie są etapami tego skanu.
 
 ## macho

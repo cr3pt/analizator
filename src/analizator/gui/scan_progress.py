@@ -30,7 +30,6 @@ from analizator.gui.current_files import CurrentFiles
 from analizator.gui.i18n import tr
 from analizator.gui.image_feedback import RamBar
 from analizator.gui.scan_health import REPORT_LATE, ScanHealth
-from analizator.scan_scope import GROUP_LABELS, detector_group
 from analizator.scan_timing import StageTimes
 
 MAX_SCANS = 20
@@ -97,6 +96,35 @@ def stage_label(name: str) -> str:
             return f"{stage_label(name.removesuffix(suffix))} · {tr(phase_label)}"
     return tr(_STAGE_LABELS[name]) if name in _STAGE_LABELS else name.replace("_", " ")
 
+_PHASES = ("Stage I – image analysis", "Stage II – files absent from NSRL",
+           "Stage III – files known to NSRL", "Stage IV – DEEP SEARCH", "Finalization")
+
+
+def _checklist_layout(rows, fused):
+    """Keep scan plan order within phases and preserve the original keys for live updates."""
+    phased = fused or any(name.endswith(("_unrecognized", "_recognized")) for name, _ in rows)
+    deep = any(name in ("deep_formats", "deep_browsers") for name, _ in rows)
+    if not phased and not deep:
+        return tuple((name, False) for name, _ in rows)
+    groups: list[list[str]] = [[] for _ in _PHASES]
+    for name, _ in rows:
+        if name in ("evtx_rules", "finalize"):
+            groups[4].append(name)
+        elif name in ("deep_formats", "deep_browsers") or (deep and not phased):
+            groups[3].append(name)
+        elif name in ("open_source", "hashes", "signatures"):
+            groups[0].append(name)
+        elif name.endswith("_recognized"):
+            groups[2].append(name)
+        else:
+            # Whole-volume detectors run once during the first detector pass.
+            groups[1].append(name)
+    layout: list[tuple[str, bool]] = []
+    for title, names in zip(_PHASES, groups):
+        if names:
+            layout.append((title, True))
+            layout.extend((name, False) for name in names)
+    return tuple(layout)
 
 
 def stage_duration(ms: int) -> str:
@@ -195,7 +223,7 @@ class ScanProgressWindow(QDialog):
         self._file_jobs: dict[int, BackgroundJob] = {}
         self._select_new_on_show = False
         self._rendered: tuple[Scan, tuple[tuple[int, str], ...]] | None = None
-        self._checklist_rendered: tuple[tuple, bool] | None = None
+        self._checklist_rendered: tuple[tuple, bool, bool] | None = None
         self._checklist_layout: tuple[tuple[str, bool], ...] = ()
         self._status_icons: dict[str, QIcon] = {}
         self.table = QTableWidget(0, 3)
@@ -483,26 +511,16 @@ class ScanProgressWindow(QDialog):
         if self._checklist_rendered == snapshot:
             return
         self._checklist_rendered = snapshot
-        self.checklist_title.setText(tr("Completed stages: {} / {}").format(
+        self.checklist_title.setText(tr("Completed tasks: {} / {}").format(
             sum(state == "done" for _, state in rows), len(rows)))
         scroll = self.checklist.verticalScrollBar()
         position = scroll.value()
-        by_group: dict[str, list[str]] = {group: [] for group in GROUP_LABELS}
-        for name, _ in rows:
-            group = detector_group(name.removesuffix("_unrecognized").removesuffix("_recognized"))
-            by_group[group].append(name)
-        use_headers = sum(bool(names) for names in by_group.values()) > 1
-        ordered: list[tuple[str, bool]] = []
-        for group, names in by_group.items():
-            if names and use_headers:
-                ordered.append((group, True))
-            ordered.extend((name, False) for name in names)
-        layout = tuple(ordered)
+        layout = _checklist_layout(rows, fused)
         if layout != self._checklist_layout:
             self.checklist.clear()
             self._checklist_layout = layout
             for name, header in layout:
-                self.checklist.addItem(tr(GROUP_LABELS[name]) if header else "")
+                self.checklist.addItem(tr(name) if header else "")
                 if header:
                     item = self.checklist.item(self.checklist.count() - 1)
                     font = item.font()
@@ -517,9 +535,7 @@ class ScanProgressWindow(QDialog):
             state, count, queued, found, duration = status_by_name[name]
             mark, status = _STATE_LABELS[state]
             item = self.checklist.item(i)
-            label = (tr("NSRL and file types (one pass)") if fused and name == "hashes"
-                     else tr("File signatures from the NSRL pass") if fused and name == "signatures"
-                     else stage_label(name))
+            label = stage_label(name.removesuffix("_unrecognized").removesuffix("_recognized"))
             text = f"{mark}  {label} · {tr(status)}"
             if duration is not None:
                 text += f" · {duration}"

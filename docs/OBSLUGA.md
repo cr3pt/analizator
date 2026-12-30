@@ -171,8 +171,14 @@ zwalniana także po zakończeniu, anulowaniu lub błędzie skanu. Ekran nadal
 może zgasnąć. Ręczne uśpienie, zamknięcie pokrywy i decyzje ochronne
 systemu nadal działają. Opcja nie zmienia ustawień zasilania macOS.
 
-Dla skanów dysku okno pokazuje listę zaplanowanych etapów. Ptaszek oznacza ukończony etap;
-jego wyniki są już zapisane. Niezależny etap nie czeka z zapisem na wcześniejszy etap.
+W skanie z NSRL lista zadań jest podzielona na **ETAP I** (otwarcie obrazu,
+skróty i sygnatury), **ETAP II** (pliki spoza NSRL oraz analizy całego woluminu),
+**ETAP III** (pliki odłożone) i **Zakończenie skanu**. Osobny skan pogłębiony
+ma nagłówek **ETAP IV – DEEP SEARCH**. Licznik **Ukończone zadania** pomija nagłówki.
+Ten sam detektor w dwóch etapach ma osobny stan i czas w każdym z nich.
+
+Ptaszek oznacza zakończone zadanie z zapisanymi wynikami. Niezależne zadania
+mogą zapisywać wyniki w innej kolejności, niż pokazuje lista.
 Etapy w toku są zielone, ukończone niebieskie, a przerwane z powodu błędu
 czerwone. Oczekujące, pominięte i ręcznie przerwane etapy zachowują zwykły
 kolor. Każdy stan ma też symbol i opis. Przy aktywnym detektorze liczba
