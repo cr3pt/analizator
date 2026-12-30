@@ -355,6 +355,8 @@ class FilesView(QSplitter):
         if ordinary:
             for title, relation in source_actions.PROCESS_ACTIONS:
                 source_actions.add(menu, title, guarded(lambda mode=relation: self.process_tree_requested.emit(path, mode)))
+            source_actions.timeline_menu(menu.addMenu(tr("Timeline")),
+                lambda mode: guarded(lambda: self.process_tree_requested.emit(path, "timeline:" + mode))(), timed=False)
             source_actions.add(menu, "Go to file creation on the timeline",
                                guarded(lambda: self.creation_requested.emit(path)))
         source_actions.file_actions(menu, path, ordinary=ordinary, ready=fs is not None, busy=self.scan_busy(),

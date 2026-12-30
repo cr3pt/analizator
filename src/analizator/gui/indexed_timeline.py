@@ -8,17 +8,19 @@ from dataclasses import replace
 from math import log1p
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
                                QPlainTextEdit, QPushButton, QSplitter, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
 from analizator import timeline_index as idx
 from analizator.case_reader import case_snapshot
 from analizator.gui.i18n import tr
+from analizator.gui.source_actions import timeline_menu
 from analizator.timeutil import to_iso
 
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="case-timeline")
-MODES = {"file": "File history", "process": "Process history", "user": "User and session",
+MODES = {"before": "Show preceding chain", "after": "Show subsequent events",
+         "file": "File history", "process": "Process history", "user": "User and session",
          "network": "Network activity", "url": "Browser URL", "writer": "File writer", "download": "Downloads",
          "warnings": "Time anomalies", "marks": "Bookmarks", "search": "Search", "": "All events"}
 
@@ -98,6 +100,8 @@ class IndexedTimeline(QWidget):
         self.table.setHeaderLabels([tr(k) for k in ("Time", "Source", "Event", "Path", "Time anomalies")])
         for i, width in enumerate((255, 135, 250, 380)):
             self.table.setColumnWidth(i, width)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self.menu)
         self.table.currentItemChanged.connect(self.details)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.info = QPlainTextEdit()
@@ -198,6 +202,66 @@ class IndexedTimeline(QWidget):
             self.status.setText(str(exc))
         return False
 
+    def menu(self, pos):
+        item = self.table.itemAt(pos)
+        if item is None:
+            return
+        self.table.setCurrentItem(item)
+        row = self.selected()
+        menu = QMenu(self.table)
+        timeline_menu(menu, lambda mode: self.navigate(row, mode))
+        menu.exec(self.table.viewport().mapToGlobal(pos))
+        menu.deleteLater()
+
+    def from_path(self, origin, path, mode):
+        if self.refresh(self.win.case):
+            with case_snapshot(self.directory) as db:
+                scopes = [s["sid"] for s in idx.sources(db) if json.loads(s["origin"]) == origin]
+            if len(scopes) == 1:
+                return self.navigate(dict(sid=scopes[0], path=path, eid=0, aid=None), mode)
+        self.win._error(tr("No unique timeline source. Check the image and scan scope."))
+
+    def from_artifact(self, aid, mode):
+        if self.refresh(self.win.case):
+            with case_snapshot(self.directory) as db:
+                row = db.execute("""SELECT e.sid,e.ns,e.eid,e.aid,
+                    coalesce((SELECT value FROM tl_links WHERE eid=e.eid AND kind='display'),a.source_path) AS path
+                    FROM tl_events e JOIN artifacts a ON a.id=e.aid WHERE e.aid=?""", (aid,)).fetchone()
+            if row:
+                return self.navigate(dict(row), mode)
+        self.win._error(tr("No indexed event for this artifact."))
+
+    def navigate(self, row, mode):
+        sid = row["sid"]
+        anchor = row["eid"] if row["aid"] else 0
+        query = idx.Query(sid)
+        focus = -1
+        if mode.startswith("range:") or mode in ("before", "after"):
+            ns = row["ns"]
+            if ns is None:
+                return self.win._error(tr("Missing event time."))
+            if mode.startswith("range:"):
+                seconds = int(mode.split(":")[1])
+                if not seconds:
+                    seconds, ok = QInputDialog.getInt(self, tr("Custom range…"), tr("Seconds on each side"), 5, 1)
+                    if not ok:
+                        return
+                span = seconds * 10**9
+                query = idx.Query(sid, max(idx.MIN, ns-span), min(idx.MAX, ns+span))
+                focus = row["eid"]
+            elif mode == "before":
+                query = idx.Query(sid, hi=ns-1, reverse=True)
+            else:
+                query = idx.Query(sid, lo=ns+1)
+        if not mode.startswith("range:"):
+            if mode in ("first", "last"):
+                query = replace(query, reverse=mode == "last")
+                mode = "file"
+            query = replace(query, mode=mode, value=row["path"] or "", anchor=anchor)
+        self.search.clear()
+        self.go(query, focus)
+        self.win.tabs.setCurrentWidget(self)
+
     def reset(self):
         self.search.clear()
         if self.source.currentData() is not None:
@@ -279,7 +343,7 @@ class IndexedTimeline(QWidget):
                 values = [to_iso(row["ns"], self.win.tz), row["module"] or "MACB",
                           row["label"] or row["macb"], row["path"], row["warning"] or ""]
                 item = QTreeWidgetItem(self.table, values)
-                if row["eid"] == wanted:
+                if row["eid"] == wanted or (wanted == -1 and current is None):
                     current = item
         finally:
             self.table.setUpdatesEnabled(True)
