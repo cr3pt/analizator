@@ -8,6 +8,15 @@ _KNOWN = "ETAP III – analiza plików o znanym pochodzeniu (istnieją w bazie N
 _NSRL_STAGES = "\n".join((_IMAGE, _UNKNOWN, _KNOWN))
 
 PL: dict[str, str] = {
+    "Automatic": "Automatyczne",
+    "To verify": "Do weryfikacji",
+    "Open linked event": "Otwórz powiązane zdarzenie",
+    "Finding causal links…": "Wyszukiwanie powiązań przyczynowych…",
+    "Select an event to inspect causal links": "Wybierz zdarzenie, aby sprawdzić powiązania przyczynowe",
+    "No recorded link for this event": "Brak udokumentowanego powiązania dla tego zdarzenia",
+    "Link analysis failed": "Błąd analizy powiązań",
+    "Security 4688 · parent PID and path": "Security 4688 · PID i ścieżka procesu nadrzędnego",
+    "Sysmon 11 → 1 · same path after write": "Sysmon 11 → 1 · uruchomienie ze ścieżki zapisanego pliku",
     "Incident reconstruction": "Rekonstrukcja incydentu",
     "Earlier events": "Wcześniejsze zdarzenia",
     "Later events": "Późniejsze zdarzenia",

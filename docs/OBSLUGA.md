@@ -593,6 +593,23 @@ Panel obejmuje całą sprawę. Przed powiązaniem zdarzeń sprawdź komputer i �
 Sąsiednie kafelki mogą pochodzić z różnych dowodów. Do sprawdzenia powiązań
 procesów użyj [drzewa procesów](#drzewo-procesów).
 
+#### Powiązania przyczynowe
+
+Po otwarciu zakładki program w tle sprawdza zapisane zdarzenia Windows.
+Na kafelku widać liczbę powiązań każdego rodzaju. Kliknij kafelek i wybierz
+powiązanie z listy pod nim. Zapis `#12 → #35` wskazuje kierunek od wcześniejszego
+artefaktu do późniejszego. Obok numerów widnieje podstawa dopasowania.
+
+| Oznaczenie | Jak je interpretować |
+| --- | --- |
+| **Automatyczne** | Sysmon łączy uruchomienie procesu z jego działaniem przez `ProcessGuid` albo uruchomienie rodzica i dziecka przez `ProcessGuid` i `ParentProcessGuid`. To zapis relacji procesów, bez oceny ich intencji. |
+| **Do weryfikacji** | Security 4688 wskazuje zgodny PID i ścieżkę rodzica lub Sysmon 11 poprzedza uruchomienie z tej samej pełnej ścieżki w Sysmon 1. Sprawdź możliwość ponownego użycia PID, podmiany pliku i luk w logach. |
+
+**Otwórz powiązane zdarzenie** przenosi do drugiego rekordu. Jeśli filtr ukrywa
+ten rekord, program szuka go na osi czasu, zachowując filtry panelu.
+Analiza wymaga datowanych wpisów z rozpoznanym komputerem i źródłem.
+Sama kolejność wpisów nie tworzy powiązania. Brak etykiety nie wyklucza związku.
+
 ### Przykład analizy alertu
 
 W **Panelu incydentu** kliknij **Wysoka**. W przykładzie sześć wpisów spełnia filtr. Pierwszy dotyczy `obraz.jpg`. Detektor `extension_mismatch` wskazuje rozbieżność między rozszerzeniem a rozpoznaną zawartością.
