@@ -25,6 +25,8 @@
 | Sprawdzić, co robi `macho` lub inny wiersz w Postępie | [Etapy skanowania dysku](ETAPY-SKANU.md) |
 | Zapisać log po błędzie | [Diagnostyka GUI i CLI](SKAN.md#diagnostyka) |
 | Powiązać zdarzenia i przejrzeć pliki | [Analiza wyników](WYNIKI.md) |
+| Prześledzić historię pliku i procesu lub skopiować IoC | [Oś czasu i zdarzenia](OBSLUGA.md#4-ustal-kolejność-zdarzeń) |
+| Wyeksportować widok, przygotować raport i sprawdzić manifest | [Przekazanie wyników](DFIR-48-50-RAPORT.md) |
 | Sprawdzić, co zmieniło się na dysku wokół alertu | [Oś czasu MACB w praktyce](MACB.md) |
 | Otworzyć zapisane wyniki bez obrazu lub przebudować indeks | [Powrót do analizy](WYNIKI.md#powrót-do-analizy) |
 

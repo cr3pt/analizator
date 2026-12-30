@@ -69,12 +69,12 @@ Plan obejmuje **60 kandydatów na samodzielne zmiany na main** (zakres 50–70).
 
 - [x] **41** [Pochodzenie w szczegółach artefaktu](OBSLUGA.md#pochodzenie-artefaktu-i-odnośnik-w-sprawie): zapisany lokalizator, dowód i źródło pól; brak powiązania pozostaje jawny.
 - [x] **42** Odnośnik `artifact:ID` kopiuje tylko identyfikator artefaktu w danej sprawie, bez nazwy ani ścieżki dowodu.
-- [x] **43** [Eksport widoku Artefaktów i Osi czasu](DFIR-43-EKSPORT-WIDOKU.md): widoczne wiersze z zastosowanymi filtrami, źródłem i zakresem UTC, oddzielone od raportu sprawy.
+- [x] **43** [Eksport widoku Artefaktów i Archiwum sprawy](DFIR-48-50-RAPORT.md#eksport-widoku): widoczne wiersze z zastosowanymi filtrami, źródłem i zakresem UTC, oddzielone od raportu sprawy.
 - [x] **44** [Wnioski analityka](WNIOSKI-RAPORT.md): jawne, podpisane oddzielnie od alertów w HTML/PDF, ze źródłem i ograniczeniami.
 - [x] **45** [Parametry raportu i skanu](OBSLUGA.md#parametry-raportu-i-skanu): ustawienia eksportu w audycie, wybrane ustawienia skanu w raporcie bez poleceń, ścieżek programów i sekretów.
-- [x] **46** [Manifest przekazania](DFIR-46-47-HANDOFF.md): wersjonowany zakres, rozmiary i SHA-256 wybranych eksportów; bez kopiowania dowodów lub pamięci.
-- [x] **47** [Weryfikacja manifestu](DFIR-46-47-HANDOFF.md#weryfikacja) tylko do odczytu: wynik zgodny, brak, różnica lub niemożliwy odczyt. Zgodność nie dowodzi autentyczności.
-- [x] **48** [Podgląd przed zapisem raportu](DFIR-48-PODGLAD-RAPORTU.md): zakres i próbki danych, limit wierszy oraz jawna, domyślnie wyłączona opcja LLM.
+- [x] **46** [Manifest przekazania](DFIR-48-50-RAPORT.md#manifest-przekazania): wersjonowany zakres, rozmiary i SHA-256 wybranych eksportów; bez kopiowania dowodów lub pamięci.
+- [x] **47** [Weryfikacja manifestu](DFIR-48-50-RAPORT.md#weryfikacja) tylko do odczytu: wynik zgodny, brak, różnica lub niemożliwy odczyt. Zgodność nie dowodzi autentyczności.
+- [x] **48** [Podgląd przed zapisem raportu](DFIR-48-50-RAPORT.md#sprawdź-przed-zapisaniem): zakres i próbki danych, limit wierszy oraz jawna, domyślnie wyłączona opcja LLM.
 - [x] **49** [Porównanie znaczenia raportów HTML/PDF/JSON](DFIR-48-50-RAPORT.md#porównaj-formaty): te same sprawdzone fakty, brak czasu i status audytu; ograniczenia PDF opisane.
 - [x] **50** [Odtworzenie wniosku z raportu i manifestu](DFIR-48-50-RAPORT.md#odtwórz-wniosek): niezależny odczyt bajtów i rekordu 755 z publicznego EVTX.
 

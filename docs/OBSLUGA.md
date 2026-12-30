@@ -7,8 +7,8 @@ Zrzuty pokazują polski interfejs z ukrytym panelem bocznym sprawy. Wyniki zale�
 
 Po [instalacji](INSTALL.md) uruchom `analizator` bez argumentów. W kreatorze **Otwórz dowód** wybierz nową sprawę, podaj katalog, nazwę i osobę badającą. Do wznowienia pracy wybierz istniejący katalog zawierający `case.db`. Na macOS używaj końcówki `.noindex`. Dyski zewnętrzne wybierzesz w oknie plików przez skrót **Volumes** na pasku bocznym. Jeśli wolumin nie pojawia się na liście, sprawdź, czy macOS go zamontował, albo wklej pełną ścieżkę bezpośrednio w pole **Obraz**.
 
-Górny pasek prowadzi przez główne kroki: otwórz dowód lub sprawę, dodaj obraz, skanuj,
-zbuduj oś czasu i przygotuj raport. **Rescan**, **Indeks sprawy** oraz pozostałe narzędzia
+Otwórz dowód lub sprawę, dodaj obraz i rozpocznij skan. Już w etapie I możesz
+[sprawdzać kolejność zdarzeń](#4-ustal-kolejność-zdarzeń). Po analizie przygotuj raport. **Rescan**, **Indeks sprawy** oraz pozostałe narzędzia
 są w menu **Analiza**. Podpowiedź po najechaniu na zakładkę mówi, co znajdziesz w danym widoku.
 
 Wskaż obraz i sprawdź partycję oraz wolumen. W przykładzie partycja 1 to EFI, a partycja 2 zawiera APFS. Dla obrazu szyfrowanego podaj wymagane dane odblokowania i podstawę prawną w kreatorze.
@@ -311,8 +311,9 @@ wpisać fragment, a przy **Rodzaju** wybrać odnotowany rodzaj. Szczegóły
 oznaczają dane trafienia, a nie zawartość pliku na obrazie.
 
 **Wyczyść filtry** usuwa wyszukiwany tekst, szybkie filtry i filtry kolumn
-w tej zakładce. Zakres czasu ustawiony na osi czasu nadal może ograniczać
-zapisane Artefakty; zmienisz go osobno na osi czasu. **Eksportuj widok…**
+w tej zakładce. Zakres dat z zakładki **Archiwum sprawy** nadal może ograniczać
+zapisane Artefakty. Zmień go osobno w archiwum. Przybliżanie wykresu w zakładce
+**Oś czasu** dotyczy tylko tej osi. **Eksportuj widok…**
 zapisuje tylko widoczne, zapisane artefakty i odnotowuje szybkie filtry
 w metadanych. **Eksportuj oznaczone…** nadal działa niezależnie od widoku:
 obejmuje wszystkie zapisane artefakty z oznaczeniem *Do eksportu*.
@@ -370,10 +371,12 @@ W zakładkach **Artefakty**, **ALERTS** i **Niezgodne typy plików** kliknij wyn
 **Przejdź do pliku** zaznacza go w zakładce **Pliki**. **Przejdź do utworzenia pliku na osi czasu**
 odczytuje czas utworzenia (B w MACB) z otwartego woluminu. Gdy go brakuje, program wskazuje
 najwcześniejszy dostępny ślad w metadanych lub zapisanych wynikach dla tej ścieżki i woluminu.
-Wiersz odczytany z woluminu jest tymczasowy. Nawigacja resetuje filtry tabeli osi czasu i sortowanie,
-a w razie potrzeby usuwa ograniczenie dat. Nie wymaga budowania pełnej osi czasu.
-Operacje na pliku (eksport, skróty,
-analiza w VM) wymagają otwartego właściwego nośnika, partycji i widoku.
+Ta opcja otwiera **Archiwum sprawy**. Wiersz odczytany z woluminu jest tymczasowy.
+Program resetuje filtry i sortowanie archiwum, a w razie potrzeby usuwa ograniczenie dat.
+Aby znaleźć najstarszy wpis w zapisanym indeksie, wybierz **Oś czasu → Pokaż pierwsze
+wystąpienie**. [Porównaj dostępne sposoby nawigacji](#4-ustal-kolejność-zdarzeń).
+
+Operacje na pliku (eksport, skróty, analiza w VM) wymagają otwartego właściwego nośnika, partycji i widoku.
 Nie trzeba kończyć pełnego skanu. Podczas aktywnego skanu eksport i lista skrótów są niedostępne.
 Jeśli starszy wynik nie ma zapisanego pochodzenia, program nie szuka pliku
 o tej samej nazwie na innym nośniku.
@@ -524,10 +527,12 @@ wybierz zdarzenie z górnej listy. Brak zapisanego powiązania nie wyklucza istn
 1. Na liście dopasowań sprawdź komputer, czas, pełną ścieżkę i identyfikator zdarzenia.
    Sysmon 11 wskazuje proces tworzący lub nadpisujący plik. Sysmon 1 i Security 4688
    wskazują uruchomienie procesu. Ta sama ścieżka mogła należeć do różnych plików.
-2. Przejdź do rodzica i rozwiń procesy potomne. Panel szczegółów pokazuje dostępne polecenia,
-   zapytania DNS, połączenia, operacje na plikach i numery rekordów. **Pokaż na osi czasu**
-   prowadzi do zaznaczonego zdarzenia. W razie potrzeby wyczyść filtry osi czasu.
-3. Porównaj ścieżki z pobraniami przeglądarki. Adres strony, odsyłacz i łańcuch pobrania
+2. Przejdź do rodzica i rozwiń procesy potomne. Wybierz proces, a na liście jego zdarzeń
+   najedź na wpis, aby podejrzeć szczegóły. Kliknij go, aby zachować szczegóły w panelu
+   i wybrać wartość do skopiowania przyciskiem **Kopiuj IoC**.
+3. Wybierz **Pokaż na osi czasu**, aby przejść do zaznaczonego zdarzenia. Jeśli brakuje go
+   w indeksie, program szuka rekordu w **Archiwum sprawy**. Sprawdź wtedy filtry archiwum.
+4. Porównaj ścieżki z pobraniami przeglądarki. Adres strony, odsyłacz i łańcuch pobrania
    są poszlakami. Samo pobranie nie dowodzi wykonania pliku ani złośliwości strony.
 
 Sysmon łączy procesy przez ProcessGuid i ParentProcessGuid na tym samym komputerze i w tym
@@ -638,7 +643,7 @@ W **Polach rekordu** rozwiń grupę albo listę i zaznacz pole, aby przeczytać 
 postać komórki do porównania, a **Kopiuj oryginał** kopiuje pełną treść komórki niezależnie
 od ograniczeń wyświetlania. To nie jest eksport surowego pliku dowodowego.
 
-W Artefaktach i na Osi czasu domyślnie widać najważniejsze kolumny. **Więcej kolumn**
+W zakładkach **Artefakty** i **Archiwum sprawy** domyślnie widać najważniejsze kolumny. **Więcej kolumn**
 pokazuje pola techniczne. Zamiast bloku JSON w głównej tabeli widać krótki opis albo
 **Otwórz szczegóły**; kopiowanie i filtrowanie nadal korzystają z pełnych danych.
 
@@ -660,14 +665,77 @@ jest ważny tylko w tej sprawie; nie zawiera ścieżki hosta ani nazwy dowodu.
 
 ## 4. Ustal kolejność zdarzeń
 
-W panelu incydentu zaznacz datowany wpis i wybierz **Pokaż na osi czasu**. Jeśli go nie widzisz, wyczyść filtry i sprawdź strefę czasową. Porównaj zdarzenia z sąsiednich minut, w tym historię przeglądarki i polecenia powłoki.
+Jeśli zaczynasz od alertu, kliknij go prawym przyciskiem i wybierz **Oś czasu →
+Pokaż pełną historię pliku**. Jeśli zaczynasz od incydentu, zaznacz datowany wpis
+i wybierz **Pokaż na osi czasu**. Sprawdź źródło i strefę czasową przed porównaniem zdarzeń.
 
-![Rozszerzona oś czasu w UTC z 613 datowanymi artefaktami i jednym pominiętym](screenshots/os-czasu.png)
+| Widok | Kiedy go użyć |
+| --- | --- |
+| **Oś czasu** | Do analizy jednego źródła. Wybierz numer dowodu, partycję, wolumin i właściwą migawkę. W tym widoku możesz prześledzić historię pliku lub procesu, zawęzić czas i zapisać zakładkę. |
+| **Archiwum sprawy** | Do przeglądania datowanych artefaktów całej sprawy, także bez przypisania do źródła dyskowego. Tu możesz wczytać istniejący eksport JSON lub po otwarciu woluminu wybrać **Zbuduj eksport z dysku…**. |
 
-W trybie **Tylko artefakty sprawy** widać 613 z 614 wpisów. Jeden nie ma daty. Aby uwzględnić też czasy plików, otwórz wolumen i wybierz **Zbuduj oś czasu** lub wskaż istniejący eksport. W notatce zapisz ID, strefę czasową i podstawy wniosku.
+Od etapu I program zapisuje czasy plików MACB w indeksie sprawy. Podczas skanu
+otwarta oś odświeża się po zapisie kolejnych partii. Po anulowaniu pozostają
+zatwierdzone wyniki. Wznów skan, aby uzupełnić brakujące dane. Jeśli starsza
+sprawa nie ma indeksu MACB, do odtworzenia pełnej osi potrzebny jest ponowny
+skan dysku. Dotychczasowe wyniki możesz nadal przeglądać w archiwum.
 
-[Oś czasu MACB w praktyce](MACB.md) wyjaśnia znaczenie liter i pokazuje, jak
-sprawdzić, co zmieniło się na dysku wokół alertu.
+### Jak ustalić, skąd pochodzi plik
+
+Podmenu **Oś czasu** znajdziesz pod prawym przyciskiem w **Plikach**, **Artefaktach**,
+**ALERTS**, **Niezgodnych typach plików** i na węźle [drzewa procesów](#drzewo-procesów).
+Na samej osi kliknij zdarzenie prawym przyciskiem. Przejście wymaga jednoznacznego
+źródła dla pliku lub wpisu w indeksie dla wybranego artefaktu.
+
+1. Wybierz **Pokaż pierwsze wystąpienie** lub **Pokaż ostatnie wystąpienie**.
+   Program zaznaczy najstarszy lub najnowszy datowany wpis z historii pliku.
+   Najwcześniejszy ślad może pochodzić np. z pobrania. Jeśli szukasz czasu
+   utworzenia z metadanych systemu plików, użyj osobnej opcji
+   **Przejdź do utworzenia pliku na osi czasu** opisanej w [menu wyników](#menu-kontekstowe-wyników-i-lokalny-llm).
+2. Wybierz **Pokaż źródło pobrania** i sprawdź adresy zapisane przez przeglądarkę.
+   Następnie wybierz **Pokaż proces, który utworzył plik**. Zdarzenie Sysmon 11
+   może oznaczać zarówno utworzenie, jak i nadpisanie pliku.
+3. Na znalezionym zdarzeniu wybierz **Pokaż pełną historię procesu**,
+   **Pokaż aktywność użytkownika** lub **Pokaż powiązane połączenia sieciowe**.
+   Możesz też zaznaczyć wpis, wybrać rodzaj powiązania na dole osi i kliknąć **Koreluj**.
+4. Na datowanym wpisie wybierz **Pokaż łańcuch wcześniejszych zdarzeń** albo
+   **Pokaż następstwa tego zdarzenia**. Sprawdź identyfikatory procesu i rodzica
+   oraz komputer. Zgodność ścieżki, sesji lub czasu sama nie dowodzi związku przyczynowego.
+5. Aby zobaczyć również inne zdarzenia z tego źródła, wybierz **Zawęź czas**.
+   Dostępne są zakresy ±1 s, ±5 s, ±30 s i ±5 min. W opcji **Własny przedział…**
+   wpisz liczbę sekund po każdej stronie zdarzenia.
+
+### Szczegóły zdarzenia i kopiowanie IoC
+
+Na osi czasu lub na liście zdarzeń procesu najedź na wpis, aby zobaczyć podgląd.
+Kliknij wpis, aby szczegóły pozostały widoczne po odsunięciu kursora. Na liście
+obok **Kopiuj IoC** wybierz pole i kliknij przycisk. Do schowka trafi sama wartość,
+bez nazwy pola. Przycisk jest nieaktywny, gdy lista jest pusta.
+
+| Zdarzenie | Co sprawdzić |
+| --- | --- |
+| Zapytanie DNS | Nazwę domeny w `QueryName` oraz poszczególne odpowiedzi w `QueryResults`, jeśli dziennik je zawiera. |
+| Połączenie sieciowe | Docelowy adres IP, port i nazwę hosta. Możesz skopiować sam adres lub parę adres i port, np. `192.0.2.10:443`. Pole `Initiated` określa kierunek. Jeśli go brakuje, program pokazuje ogólne określenie „Połączenie sieciowe”. |
+| Utworzenie zadania harmonogramu | Na osi sprawdź nazwę `TaskName` w zdarzeniu Security 4698 albo TaskScheduler 106. Osobny wpis **Definicja zadania w Harmonogramie** pokazuje URI lub ścieżkę i dostępne akcje. Sama definicja nie potwierdza wykonania zadania. |
+
+### Wykres, zakładki i kompletność danych
+
+- Wyszukaj fragment ścieżki, nazwę procesu, użytkownika, IP lub URL.
+  Tabela pokazuje do 300 wpisów na stronę. Licznik nad wykresem obejmuje cały
+  wybrany zakres. Użyj przycisków **Poprzednia strona** i **Następna strona**.
+- Kliknij słupek wykresu, aby otworzyć jego przedział. Wysokość słupków ma skalę
+  logarytmiczną. Zaznacz zdarzenie i wybierz **Przybliż** lub **Oddal**.
+  **Wszystkie zdarzenia** przywraca pełny zakres bieżącego źródła.
+- Wybierz **Oznacz zdarzenie** lub **Oznacz przedział** i wpisz opis. Zakładki
+  są zapisane w bazie sprawy. Wybierz opis z listy **Zakładki**, aby wrócić do czasu
+  zdarzenia lub przedziału. Zakładka przedziału zapisuje granice czasu, bez filtrów wyszukiwania.
+- Sprawdź liczbę artefaktów bez czasu, plików bez MACB i błędów operacji ostatniego
+  przebiegu. Porównaj te liczby z ostrzeżeniami skanu. **Anomalie czasowe** pomagają
+  znaleźć m.in. zmiany czasu utworzenia, rozbieżności zegarów i luki w numeracji EVTX.
+  Sama luka nie przesądza o usunięciu wpisów.
+
+Więcej informacji zawierają [opis indeksu osi czasu](TIMELINE-INDEX.md)
+i [przewodnik po znacznikach MACB](MACB.md).
 
 ### Czas w artefaktach i na osi
 
@@ -691,7 +759,7 @@ W szczegółach wyniku (**Cały wiersz**) osobno widać podstawę daty, rozdziel
 zapisu zdarzenia i rozdzielczość zapisu źródła. W CSV/JSON służą do tego
 `timestamp_basis`, `timestamp_precision_ns` i `source_precision_ns`.
 
-Kolumna **Status rekordu EVTX** w Artefaktach, na Osi czasu i w Powiązaniach rozróżnia
+Kolumna **Status rekordu EVTX** w Artefaktach, Archiwum sprawy i Powiązaniach rozróżnia
 rekord aktywny, odzyskany z wolnego miejsca w bloku oraz rekord spoza liczby bloków
 zadeklarowanej w nagłówku pliku. Odzysk z dodatkowych bloków jest przydatny np. wtedy,
 gdy Windows nie zdążył zaktualizować nagłówka. Nie potwierdza to jednak, że rekordy
@@ -781,7 +849,14 @@ Dla surowego pliku bez nagłówka potwierdź pochodzenie zrzutu. Błąd braku sy
 
 ## 6. Przygotuj raport
 
-Wybierz **Raport**, format HTML lub PDF i nowy plik docelowy. W terminalu możesz wykonać tę samą operację i sprawdzić dziennik.
+Wybierz **Raport**, format HTML, PDF lub JSON i nowy plik docelowy. W oknie
+**Sprawdź raport przed zapisem** przejrzyj próbki, limit wierszy i ustawienie
+dołączania odpowiedzi LLM. Raport obejmuje całą sprawę. Do zapisania widocznych
+wierszy po filtrowaniu użyj **Eksportuj widok…** w Artefaktach lub Archiwum sprawy.
+[Przewodnik po eksporcie i przekazaniu wyników](DFIR-48-50-RAPORT.md) opisuje też
+tworzenie i weryfikację manifestu.
+
+W terminalu możesz wygenerować raport i sprawdzić dziennik.
 
 ```bash
 analizator report --case APFS-Demo.noindex --out APFS-Demo.noindex/raport.pdf --examiner Demo
