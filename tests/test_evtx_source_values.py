@@ -42,3 +42,23 @@ def test_source_values_match_python() -> None:
         with patch.object(evtx_binxml, "_NATIVE", None):
             expected = source_values(root)
         assert source_values(root) == expected
+
+
+def test_sort_keys_survive_growth_and_reuse() -> None:
+    # Vary UTF-8 lengths, repeat labels and mix temporary str() results with
+    # stored names. Each sibling also needs an independent attribute sort.
+    labels = ["β" * 256, "é", "a\x00b", "", "😀", 42, False, "42", "é"]
+    root = Node("Event", {"Ω": "last", "": "first"})
+    for i, label in enumerate(labels * 16):
+        root.children.append(Node("Data", {"z": i, "Name": label, "a": -i}, [
+            Node("Data", {"Name": "inner"}, [f"child-{i}"]),
+            Node("Data", {"Other": "unnamed"}, ["text"]),
+        ]))
+    with patch.object(evtx_binxml, "_NATIVE", None):
+        expected = source_values(root)
+    assert source_values(root) == expected
+    collect = getattr(evtx_binxml._NATIVE, "source_values", None)
+    if collect is not None:
+        from analizator.artifacts.evtx_file import _str
+
+        assert collect(root, Node, _str) == expected
