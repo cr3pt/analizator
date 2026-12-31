@@ -1,6 +1,8 @@
 use pyo3::prelude::*;
 mod classify;
 mod core_scan;
+mod records;
+mod relations;
 mod image;
 use std::fmt::Write;
 
@@ -53,6 +55,8 @@ fn utf16(data: &[u8]) -> String {
 fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 1)?;
     core_scan::register(m)?;
+    records::register(m)?;
+    relations::register(m)?;
     classify::register(m)?;
     m.add_class::<image::ReadQueue>()?;
     m.add_function(wrap_pyfunction!(image::crc32c, m)?)?;

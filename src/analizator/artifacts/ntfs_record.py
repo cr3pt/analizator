@@ -15,6 +15,7 @@ from analizator.timeutil import from_filetime
 _native_filename = kernel("ntfs_filename")
 _native_times = kernel("ntfs_times")
 _fixup = kernel("fixup")
+_stream_attributes = kernel("stream_attributes")
 _file_attributes = kernel("file_attributes")
 SECTOR = 512
 REF_MASK = (1 << 48) - 1
@@ -186,6 +187,19 @@ def parse_record(raw: bytes, number: int | None = None, *, mapping_for: str | No
                     rec.streams.append(Stream("", value, False))
                 else:
                     _resident(rec, typ, "", value)
+            return rec
+    if _stream_attributes and 48 <= aofs < used <= len(buf) <= 65536:
+        try:
+            streams = _stream_attributes(bytes(buf[aofs:end]), mapping_for)
+        except UnicodeEncodeError:  # Python strings may contain isolated surrogates
+            streams = None
+        if streams is not None:
+            for typ, name, value, runs in streams:
+                rec.attr_types.append(typ)
+                if isinstance(value, int):
+                    rec.streams.append(Stream(name, value, False, mapping=StreamMapping(*runs) if runs else None))
+                else:
+                    _resident(rec, typ, name, value)
             return rec
     off = aofs
     while off + (16 if mapping_for is None else 4) <= end:

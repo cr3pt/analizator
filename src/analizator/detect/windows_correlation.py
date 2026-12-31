@@ -9,6 +9,9 @@ from typing import Any
 
 from analizator.detect.chainsaw_rules import field_name
 from analizator.detect.sigma_rule import Event, Unsupported
+from analizator.native_core import kernel
+
+_native = kernel("Correlation")
 
 OPS = {"eq": operator.eq, "gt": operator.gt, "gte": operator.ge, "lt": operator.lt,
        "lte": operator.le, "neq": operator.ne}
@@ -138,6 +141,7 @@ class Evidence:
 
 @dataclass
 class Bucket:
+    native: Any = field(default=None, repr=False, compare=False)
     updated: int = 0
     count: int = 0
     values: Counter[str] = field(default_factory=Counter)
@@ -167,11 +171,20 @@ class Scan:
             while self.buckets and next(iter(self.buckets.values())).updated < ts - p.span:
                 self.buckets.popitem(last=False)
         if group not in self.buckets:
-            self.buckets[group] = Bucket()
+            self.buckets[group] = Bucket(native=_native() if _native and p.span is not None else None)
         b = self.buckets[group]
         if p.span is not None:
             b.updated = ts
             self.buckets.move_to_end(group)
+        if b.native is not None:
+            # Keep the original timestamps and evidence for reporting and exact
+            # fallback if the input exceeds the native integer/string domain.
+            try:
+                return self._advance(group, b, ts, matched, event)
+            except (OverflowError, UnicodeEncodeError):
+                b.native = None
+                if p.distinct:
+                    b.values = Counter(item[2] for item in b.recent)
         if p.kind.startswith("temporal"):
             assert p.span is not None
             if p.kind == "temporal_ordered":
@@ -220,9 +233,47 @@ class Scan:
                     del b.values[old]
         return self.result(group, b)
 
-    def result(self, group: tuple[str, ...], b: Bucket) -> Event | None:
+    def _advance(self, group: tuple[str, ...], b: Bucket, ts: int,
+                 matched: dict[int, Evidence], event: Event) -> Event | None:
         p = self.plan
-        n = len(b.values) if p.distinct else b.count
+        assert p.span is not None
+        if p.kind == "temporal_ordered":
+            complete = None
+            for i, older, save in b.native.ordered(ts, p.span, list(matched)):
+                start, combined = ts, matched[i]
+                if i:
+                    prev = (b.previous if older else b.sequence)[i - 1]
+                    start = prev[0]
+                    combined = Evidence.merge((prev[2], combined))
+                if save:
+                    b.previous[i] = b.sequence[i]
+                b.sequence[i] = start, ts, combined
+                if i == len(p.refs) - 1:
+                    complete = combined
+            if complete is None:
+                return None
+            evidence = complete
+        elif p.kind == "temporal":
+            ready = b.native.temporal(ts, p.span, list(matched), len(p.refs))
+            for i, part in matched.items():
+                b.sequence[i] = ts, ts, part
+            if not ready:
+                return None
+            evidence = Evidence.merge(b.sequence[i][2] for i in range(len(p.refs)))
+        else:
+            value = str(event[p.distinct]) if p.distinct else ""
+            expired, count = b.native.count(ts, p.span, value if p.distinct else None)
+            b.recent.append((ts, next(iter(matched.values())), value))
+            for _ in range(expired):
+                b.recent.popleft()
+            b.count = len(b.recent)
+            return self.result(group, b, count)
+        return evidence.attach({"correlation": p.kind, "group": group, "span_ns": p.span})
+
+    def result(self, group: tuple[str, ...], b: Bucket, n: int | None = None) -> Event | None:
+        p = self.plan
+        if n is None:
+            n = len(b.values) if p.distinct else b.count
         if not OPS[p.op](n, p.threshold):
             return None
         info: Event = {"correlation": p.kind, "group": group, "count": n, "span_ns": p.span}
