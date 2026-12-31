@@ -260,3 +260,37 @@ def test_ntfs_clocks_and_names():
             expected_name = ntfs_record._filename(value)
         assert ntfs_record._filename(value) == expected_name
         assert ntfs_record._filename(value + b"padding") == expected_name
+
+
+def test_native_evidence_merge_order_and_truncation():
+    native = kernel("merge_evidence")
+    if native is None:
+        pytest.skip("requires native evidence merge")
+    for parts in [(), ((1, 2), (2, 3)), (tuple(range(200)),),
+                  ((-1, 0, 1), tuple(range(120, 260)))]:
+        ids = []
+        truncated = False
+        for part in parts:
+            for value in part:
+                if value in ids:
+                    continue
+                if len(ids) == 128:
+                    ids.pop(0)
+                    truncated = True
+                ids.append(value)
+        assert native(parts) == (ids, truncated)
+    rng = random.Random(523)
+    for _ in range(100):
+        parts = tuple(tuple(rng.randrange(-50, 250) for _ in range(rng.randrange(80)))
+                      for _ in range(rng.randrange(5)))
+        ids = []
+        truncated = False
+        for part in parts:
+            for value in part:
+                if value in ids:
+                    continue
+                if len(ids) == 128:
+                    ids.pop(0)
+                    truncated = True
+                ids.append(value)
+        assert native(parts) == (ids, truncated)

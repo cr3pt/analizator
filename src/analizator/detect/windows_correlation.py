@@ -10,6 +10,7 @@ from typing import Any
 from analizator.detect.chainsaw_rules import field_name
 from analizator.detect.sigma_rule import Event, Unsupported
 from analizator.native_core import kernel
+from analizator.native_core import kernel
 
 _native = kernel("Correlation")
 
@@ -19,6 +20,7 @@ SYMBOLS = {"==": "eq", "=": "eq", ">": "gt", ">=": "gte", "<": "lt", "<=": "lte"
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 LEGACY = re.compile(r"(.+?)\s*\|\s*count\(\s*([\w.-]*)\s*\)\s*(?:by\s+([\w., -]+?))?\s*"
                     r"(>=|<=|==|!=|=|<|>)\s*([0-9]+)\s*", re.S)
+_merge_evidence = kernel("merge_evidence")
 
 
 def duration(text: Any) -> int:
@@ -116,6 +118,13 @@ class Evidence:
 
     @classmethod
     def merge(cls, parts: Iterable["Evidence"]) -> "Evidence":
+        parts = tuple(parts)
+        if _merge_evidence:
+            try:
+                ids, truncated = _merge_evidence(tuple(tuple(part.ids) for part in parts))
+                return cls(tuple(ids), bool(truncated))
+            except (OverflowError, TypeError):
+                pass
         seen: dict[int, None] = {}
         truncated = False
         for part in parts:

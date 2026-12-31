@@ -1,4 +1,4 @@
-# Analizator Rust 0.11.0
+# Analizator Rust 0.12.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -180,3 +180,13 @@ pozostają identyczne. Pomiar nie obejmuje ładowania reguł ani zapisu artefakt
 
 Testy porównawcze znajdują się w `tests/test_rust_records.py`. Przed ich
 uruchomieniem należy zbudować rozszerzenie z tego samego commitu.
+
+## Scalanie dowodów korelacji w wersji 0.12.0
+
+Rust może deduplikować identyfikatory dowodów korelacji w jednym wywołaniu,
+z zachowaniem limitu 128 elementów, kolejności oraz flagi skrócenia. Python
+pozostaje ścieżką awaryjną dla wartości spoza zakresu `i64` i starszych kół.
+
+Na Linux x86-64, CPython 3.12, dla 30 części po 40 identyfikatorów 10 000
+operacji trwało 16,4 s w Pythonie oraz 0,71 s w Rust. Pomiar obejmuje wyłącznie
+scalanie list w pamięci, bez zapisu artefaktów.
