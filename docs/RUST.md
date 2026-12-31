@@ -1,4 +1,4 @@
-# Analizator Rust 0.9.0
+# Analizator Rust 0.10.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -103,6 +103,17 @@ pomiarów 0.6.0 i 0.7.0 na rozgrzanej pamięci podręcznej.
 
 Wyniki dotyczą tych operacji. Nie obejmują pełnego skanu ani importu bazy NSRL.
 
+## Indeks reguł Sigma 0.9.0
+
+Reguły są indeksowane po `product`, `category` i `service` podczas jednego
+przebiegu. Dla każdego zdarzenia Rust zwraca wyłącznie pasujących kandydatów.
+Python nadal wykonuje pełne dopasowanie pól, modyfikatorów i korelacji, a przy
+braku rozszerzenia używana jest dotychczasowa pętla po regułach.
+
+Linux x86-64, CPython 3.15.3, release, 300 syntetycznych zdarzeń i 1200 reguł.
+Trzy pomiary bez indeksu trwały 341 ms, a z indeksem 101 ms. Wyniki reguł
+pozostają identyczne. Pomiar nie obejmuje ładowania reguł ani zapisu artefaktów.
+
 ## Carving wielu formatów 0.8.0
 
 Dla co najmniej dwóch wbudowanych formatów i okien od 4096 bajtów Rust
@@ -140,3 +151,14 @@ W osobnej próbie pełnego `parse_record` na 10 000 syntetycznych rekordów
 z nazwą `Zażółć.txt` i czterema bajtami danych mediana spadła z 27,91 ms
 do 18,42 ms przy zachowaniu wcześniejszych funkcji Rust w obu wariantach.
 Pomiar nie obejmuje odczytu obrazu ani zapisu do bazy.
+
+## Indeks reguł Sigma w wersji 0.10.0
+
+Reguły są indeksowane po `product`, `category` i `service` podczas jednego
+przebiegu. Dla każdego zdarzenia Rust zwraca wyłącznie pasujących kandydatów.
+Python nadal wykonuje pełne dopasowanie pól, modyfikatorów i korelacji. Przy
+braku rozszerzenia używana jest dotychczasowa pętla po regułach.
+
+Linux x86-64, CPython 3.15.3, release, 300 syntetycznych zdarzeń i 1200 reguł.
+Trzy pomiary bez indeksu trwały 341 ms, a z indeksem 101 ms. Wyniki reguł
+pozostają identyczne. Pomiar nie obejmuje ładowania reguł ani zapisu artefaktów.

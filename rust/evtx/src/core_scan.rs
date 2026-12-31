@@ -9,6 +9,43 @@ use std::collections::HashMap;
 type Substitutions<'py> = (Bound<'py, PyList>, Vec<(usize, usize, usize, u8)>, usize);
 type UsnFields = (usize, usize, i64, i64, u32, String, u128, u128, u32, u32);
 
+#[pyclass]
+pub struct RuleIndex {
+    rules: Vec<(Option<String>, Option<String>, Option<String>)>,
+}
+
+#[pymethods]
+impl RuleIndex {
+    #[new]
+    fn new(rules: Vec<(Option<String>, Option<String>, Option<String>)>) -> Self {
+        Self { rules }
+    }
+
+    fn candidates(
+        &self,
+        product: &str,
+        categories: Vec<String>,
+        services: Vec<String>,
+    ) -> Vec<usize> {
+        self.rules
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (p, c, s))| {
+                if p.as_deref().is_some_and(|v| v != product)
+                    || c.as_deref()
+                        .is_some_and(|v| !categories.iter().any(|x| x == v))
+                    || s.as_deref()
+                        .is_some_and(|v| !services.iter().any(|x| x == v))
+                {
+                    None
+                } else {
+                    Some(i)
+                }
+            })
+            .collect()
+    }
+}
+
 // Find a lower bound for regex search. Ambiguous or invalid prefixes
 // disable pruning so a new signature cannot shadow an existing one.
 #[pyfunction]
@@ -414,6 +451,7 @@ fn file_links(py: Python<'_>, mut rows: Vec<(i64, u64, u64, u8)>) -> Vec<(u64, u
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<RuleIndex>()?;
     m.add_function(wrap_pyfunction!(carve_start, m)?)?;
     m.add_class::<Signatures>()?;
     m.add_function(wrap_pyfunction!(substitutions, m)?)?;

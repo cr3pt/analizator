@@ -112,6 +112,17 @@ def test_mapped_lookup_tail_and_crc():
                     assert (key in index) == (key in expected)
 
 
+def test_sigma_rule_index_filters_only_logsource():
+    index = kernel("RuleIndex")
+    if index is None:
+        pytest.skip("requires native rule index")
+    rules = index([(None, None, None), ("windows", "process_creation", None),
+                   ("linux", None, "auth"), ("windows", None, "security")])
+    assert rules.candidates("windows", ("process_creation",), ("security",)) == [0, 1, 3]
+    assert rules.candidates("linux", ("file_event",), ("auth",)) == [0, 2]
+    assert rules.candidates("macos", ("process_creation",), ("auth",)) == [0]
+
+
 def test_link_order_and_wide_timestamps():
     assert incident_links._file_links
     rng = random.Random(42)
