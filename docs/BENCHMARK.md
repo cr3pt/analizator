@@ -24,7 +24,9 @@ Obraz 100 GB nie zmiescil sie w kontenerze: zmierzono 2 GiB RAW (pol losowe, pol
   Dla 1 mln plikow ~45 s; akceptowalne, bez zmian.
 - Hashowanie i akwizycja RAW sa ograniczone przez hashlib/dysk, nie przez Pythona.
 
-## Decyzja: Rust
+## Historyczna decyzja T-022 o Rust
+
+Poniższy wniosek dotyczył pomiaru z 7 grudnia 2026 r. Aktualne decyzje i wyniki zawiera [plan migracji Rust](PLAN-RUST.md).
 Na razie NIE przepisujemy na Rust. Kandydaci, gdyby pomiary na prawdziwym sprzecie to potwierdzily:
 1. Writer E01 (81 MB/s): najpierw kompresja zlib w puli watkow (zlib zwalnia GIL), potem ewentualnie Rust.
 2. Odczyt plikow przez pytsk3 (callback Img_Info w Pythonie): stala sesja workera i wieksze okna.
