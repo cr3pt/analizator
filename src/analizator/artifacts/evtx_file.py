@@ -11,6 +11,7 @@ import struct
 from collections.abc import Callable, Iterator
 from typing import Any
 
+from analizator.artifacts import evtx_binxml
 from analizator.artifacts.evtx_binxml import (
     BinXmlError,
     FileTime,
@@ -176,6 +177,10 @@ def _record(p: Parser, pos: int, limit: int) -> tuple[dict[str, Any] | None, int
     size, rid, written = struct.unpack_from("<IQQ", c, pos + 4)
     if size < 28 or pos + size > limit or c[pos + size - 4:pos + size] != struct.pack("<I", size):
         return None, 0
+    return _decode(p, pos, size, rid, written), size
+
+
+def _decode(p: Parser, pos: int, size: int, rid: int, written: int) -> dict[str, Any] | None:
     items, _ = p.fragment(pos + 24, pos + size - 4)
     roots = [n for it in items for n in instantiate(it) if isinstance(n, Node)]
     ev = to_event(roots[0]) if roots else None
@@ -187,11 +192,31 @@ def _record(p: Parser, pos: int, limit: int) -> tuple[dict[str, Any] | None, int
             ev["time_ns"] = ft.ns if ft else None
             if ft is not None:
                 ev["timestamp_basis"] = "evtx_record_header"
-    return ev, size
+    return ev
 
 
 def chunk_events(chunk: bytes, errors: list[str], where: str, *, base: int | None = None) -> Iterator[dict[str, Any]]:
     p = Parser(chunk)
+    frames = getattr(evtx_binxml._NATIVE, "event_frames", None)
+    layout = frames(chunk) if frames and type(chunk) is bytes else None
+    if layout is not None:
+        free, records = layout
+        bad = 0
+        for pos, size, rid, written in records:
+            try:
+                ev = _decode(p, pos, size, rid, written)
+            except (BinXmlError, struct.error, IndexError, ValueError, RecursionError):
+                bad += 1
+                continue
+            if ev is not None:
+                ev["recovered"] = False
+                if base is not None:
+                    ev["record_offset"] = base + pos
+                yield ev
+        yield from _slack(p, free, errors, where, base)
+        if bad:
+            errors.append(f"evtx: {where}: {bad} damaged record(s) in a chunk")
+        return
     free, = struct.unpack_from("<I", chunk, 48)
     free = min(max(free, 512), CHUNK)
     pos, bad = 512, 0

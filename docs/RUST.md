@@ -1,4 +1,4 @@
-# Analizator Rust 0.12.1
+# Analizator Rust 0.13.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -6,19 +6,37 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
-| EVTX | Odczyt tablicy podstawień BinXML, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i reguły |
-| NTFS | Weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
+| Skan | Plan etapów NSRL, kontrola kolejności wznowienia, wybór pozostałych detektorów i granic partii wraz z kursorem | Rejestr wtyczek, wykonanie zadań, kontrola przerwania i IPC |
+| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych w szablonach, odczyt tablicy podstawień BinXML, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
+| Detekcja | Wybór kandydatów według źródła dla dużych grup, porównania literałów Sigma, korelacje obsługiwane przez rozszerzenie | Kompilacja warunków, wyrażenia regularne, porównania Unicode bez rozróżniania wielkości liter, pozostałe reguły |
+| NTFS | Granice wpisów indeksu i odzysk wpisów z niewykorzystanego miejsca, weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
 | NSRL | MD5, SHA-1 i SHA-256 podczas klasyfikacji plików do 1 KiB, przygotowanie trzech kluczy bazy, SHA-256 ścieżek i wyszukiwanie w dużym posortowanym indeksie ścieżek odłożonych do etapu III, również mmap | Większe pliki przez hashlib, sprawdzenie baz referencyjnych, budowa kolejki i punkty wznowienia |
 | Incydent | Sortowanie i kojarzenie zapisu, usunięcia i uruchomienia pliku poza GIL | Izolacja źródła i hosta, prezentacja drzewa procesów, ocena powiązań oraz GUI |
-| Obraz w RAM | Kopiowanie zakresów z wielu bloków wprost do bufora wynikowego | Odczyt nośnika, limity RAM, planowanie, izolacja procesów i cache |
+| Obraz w RAM | Kopiowanie zakresów z wielu bloków wprost do bufora wynikowego, współdzielone zakresy odczytu i usuwanie najdawniej używanych stron | Odczyt brakujących fragmentów, wybór budżetu RAM, izolacja procesów |
+| Wyniki | Publikacja partii SQLite z deduplikacją w zakresie źródła i zachowaniem kolejności | Normalizacja artefaktu, obliczanie klucza, projekcja osi czasu i zatwierdzenie transakcji z punktem wznowienia |
+
+Jeśli rozszerzenie jest zainstalowane, aplikacja domyślnie używa dostępnych
+funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
+należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
+stron po stronie procesu obsługującego odczyty. Granice procesów nadal
+wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Pomiar 0.13.0
+
+Linux x86_64, CPython 3.15.3, kompilacja release, publiczna próbka opisana
+poniżej, pięć przebiegów. Mediana dekodowania wyniosła 346,9 ms z Rust
+i 417,6 ms w Pythonie. Szczytowe RSS procesu całego benchmarku wyniosło
+odpowiednio 56,5 i 55,1 MiB. Obie wersje dały identyczny skrót zdarzeń.
+Sama Sigma zajęła odpowiednio 24,6 i 24,0 ms. Ten pomiar nie określa
+czasu pełnego skanu obrazu ani wydajności innych platform.
 
 ## Kontrola wyników
 
 W katalogu repozytorium z zainstalowanymi zależnościami testowymi i rozszerzeniem wykonaj
 
 ```sh
-python -m pytest -q tests/test_native_core.py tests/test_evtx_rust.py
+python -m pytest -q tests/test_native_core.py tests/test_evtx_rust.py tests/test_rust_engine.py
 python -m scripts.benchmark_evtx --backend compare --runs 5
 python -m scripts.benchmark_native
 ```

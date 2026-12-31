@@ -1,6 +1,12 @@
 use pyo3::prelude::*;
 mod classify;
 mod core_scan;
+mod engine;
+mod template;
+mod schedule;
+mod predicates;
+mod results;
+mod layout;
 mod records;
 mod relations;
 mod image;
@@ -55,6 +61,12 @@ fn utf16(data: &[u8]) -> String {
 fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 1)?;
     core_scan::register(m)?;
+    engine::register(m)?;
+    template::register(m)?;
+    schedule::register(m)?;
+    predicates::register(m)?;
+    results::register(m)?;
+    layout::register(m)?;
     records::register(m)?;
     relations::register(m)?;
     classify::register(m)?;

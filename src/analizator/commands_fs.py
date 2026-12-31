@@ -30,6 +30,7 @@ from analizator.known import (  # noqa: F401 - digests_from re-exported
     hidden_paths,
     record_hashes_resumable,
 )
+from analizator.native_core import kernel
 from analizator.parallel_scan_groups import Consumer
 from analizator.plugins.registry import CLI_SPECS, STAGE_BY_MODULE
 from analizator.plugins.standard.yara_scan import Coverage, compile_rules, validate_coverage
@@ -519,21 +520,27 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
             errors.extend(job.state.get("warnings", []))
             completed = list(job.state.get("done", []))
             yara_coverage = job.state.get("yara_coverage")
-            primary_headers = [n for n in dets if n == "signatures"] if preliminary else []
-            after_headers = [n for n in dets if n not in primary_headers]
-            phases = ((PHASES[0], after_headers), (PHASES[1], [d for d in after_headers if d in FILE_ENGINES])
-                      ) if preliminary else ((None, dets),)
-            groups = list(dict.fromkeys([*primary_headers,
-                                         *(name for phase, detectors in phases for name in scan_steps(detectors, phase))]))
+            native_plan = kernel("ScanPlan")
+            scheduler = native_plan(FILE_ENGINES, PHASES) if native_plan else None
+            if scheduler is not None and all(type(n) is str and n.isascii() for n in completed):
+                primary_headers, after_headers, phases, groups, first_phase = scheduler.schedule(
+                    dets, preliminary, completed, scan_steps)
+            else:
+                primary_headers = [n for n in dets if n == "signatures"] if preliminary else []
+                after_headers = [n for n in dets if n not in primary_headers]
+                phases = ((PHASES[0], after_headers), (PHASES[1], [d for d in after_headers if d in FILE_ENGINES])
+                          ) if preliminary else ((None, dets),)
+                groups = list(dict.fromkeys([*primary_headers,
+                                             *(name for phase, detectors in phases for name in scan_steps(detectors, phase))]))
+                if [name for name in groups if name in completed] != completed:
+                    raise ValueError("invalid disk checkpoint")
+                if preliminary:
+                    first_phase = set(scan_steps(primary_headers)) | set(scan_steps(after_headers, PHASES[0]))
+                    if any(name.endswith("_recognized") for name in completed) and not first_phase.issubset(completed):
+                        raise ValueError("invalid preliminary checkpoint")
             preliminary_info = job.state.get("preliminary")
             hash_fields = ("hash_cursor", "hash_known", "hash_done", "fused_run")
             hash_state = {k: job.state[k] for k in hash_fields if k in job.state}
-            if [name for name in groups if name in completed] != completed:
-                raise ValueError("invalid disk checkpoint")
-            if preliminary:
-                first_phase = set(scan_steps(primary_headers)) | set(scan_steps(after_headers, PHASES[0]))
-                if any(name.endswith("_recognized") for name in completed) and not first_phase.issubset(completed):
-                    raise ValueError("invalid preliminary checkpoint")
             non_header_groups = [n for n in groups if n not in primary_headers]
             plan = ["open_source", *(["hashes"] if preliminary else []), *primary_headers, *non_header_groups,
                     *(["clamav"] if skipped else []), *(["hashes"] if hdb is not None and not preliminary else []),
@@ -569,6 +576,8 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                                        if rules else None, "clamav": clam[1] if clam else None, **skipped})
 
             def remaining(requested: list[str], phase: str | None) -> list[str]:
+                if scheduler is not None:
+                    return scheduler.remaining(requested, phase, completed)
                 return [n for n in requested if stage(n, phase) not in completed
                         and not (n == "cron" and stage("shellhistory", phase) in completed)]
 
@@ -907,7 +916,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
 
                 def release_cache() -> None:
                     fs.feed_cache = None
-                    cache.blocks.clear()
+                    cache.close()
                     diagnostics.event("scan_read_cache", hits=cache.hits, reused_bytes=cache.reused)
 
                 stack.callback(release_cache)
@@ -945,7 +954,7 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     fs.digest_pool = None
                     pipeline = None
                 # Subsequent pools budget against currently available memory.
-                cache.budget = cache.used
+                cache.freeze_budget()
 
             def require_valid_digests(digest_run: str) -> None:
                 # The classifier has just published its committed history, including on resume.

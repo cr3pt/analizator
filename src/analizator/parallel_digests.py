@@ -12,12 +12,15 @@ from typing import Any
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.ipc.messages import MAX_READ
 from analizator.known import digests_from
+from analizator.native_core import kernel
 from analizator.scan_catalog import MAX_CATALOG
 from analizator.scan_resources import available_memory
 from analizator.worker.digest_batch import CONTROL_FILE, MAX_BATCH_BYTES, pack
 from analizator.worker.open_progress import OpenProgress, current_progress
 
 MIN_VOLUME = 1 << 30
+_ranges = kernel("SharedRanges")
+_scan_queue = kernel("ScanQueue")
 MIN_LANE_MEMORY = 768 << 20
 BATCH_ENTRIES = 48
 BATCH_DATA = 8 << 20
@@ -127,8 +130,24 @@ class ReadCache:
         self.lock = Lock()
         self.blocks: OrderedDict[tuple[int, int], tuple[int, bytes]] = OrderedDict()
         self.used = self.hits = self.reused = 0
+        self.native = _ranges(budget, self.PAGE, self.OVERHEAD) if _ranges and budget > self.OVERHEAD else None
+
+    def freeze_budget(self) -> None:
+        with self.lock:
+            self.budget = self.used
+            if self.native is not None:
+                self.native.freeze_budget()
+
+    def close(self) -> None:
+        with self.lock:
+            self.native = None
+            self.blocks.clear()
+            self.used = self.budget = 0
 
     def _store(self, file: int, start: int, data: bytes) -> None:
+        if self.native is not None:
+            self.used = self.native.store(file, start, data)
+            return
         # Keep one contiguous span per page. Never fill gaps by reading beyond
         # the caller's window. Dropping a disjoint span only costs a cache miss.
         origin = start
@@ -156,20 +175,24 @@ class ReadCache:
             start = stop
 
     def read(self, source: Any, req: Any) -> bytes:
-        if not 0 < req.length <= MAX_READ or req.offset < 0 or self.budget <= self.OVERHEAD:
+        if (not 0 < req.length <= MAX_READ or req.offset < 0 or self.budget <= self.OVERHEAD
+                or not 0 <= req.file < 2**64 or req.offset + req.length >= 2**64):
             return bytes(source(req))
         end = req.offset + req.length
-        spans = []
         with self.lock:
-            for page in range(req.offset // self.PAGE, (end - 1) // self.PAGE + 1):
-                key = req.file, page
-                if key not in self.blocks:
-                    continue
-                offset, block = self.blocks[key]
-                lo, hi = max(req.offset, offset), min(end, offset + len(block))
-                if lo < hi:
-                    self.blocks.move_to_end(key)
-                    spans.append((lo, block[lo - offset:hi - offset]))
+            if self.native is not None:
+                spans = self.native.lookup(req.file, req.offset, req.length)
+            else:
+                spans = []
+                for page in range(req.offset // self.PAGE, (end - 1) // self.PAGE + 1):
+                    key = req.file, page
+                    if key not in self.blocks:
+                        continue
+                    offset, block = self.blocks[key]
+                    lo, hi = max(req.offset, offset), min(end, offset + len(block))
+                    if lo < hi:
+                        self.blocks.move_to_end(key)
+                        spans.append((lo, block[lo - offset:hi - offset]))
         # Immutable snapshots survive eviction. No source I/O under the cache lock.
         cursor = req.offset
         chunks = []
@@ -289,10 +312,12 @@ def run_ordered(
         batch_mark = None
         skipped: list[str] = []
 
-        def send() -> None:
-            nonlocal size, wire, batch_mark, seq
-            if not batch:
-                return
+        single = module in SINGLE_FILE_BATCHES
+        limits = (1 if single else BATCH_ENTRIES, BATCH_DATA, MAX_BATCH_BYTES)
+        planner = _scan_queue(limits, header_bytes) if _scan_queue else None
+
+        def enqueue(items: list[FileEntry], mark: list[Any] | None) -> None:
+            nonlocal seq
             while not control.cancelled():
                 if slots.acquire(timeout=0.1):
                     break
@@ -303,13 +328,19 @@ def run_ordered(
                 streams.put(stream)
             while not control.cancelled():
                 try:
-                    ready.put((seq, batch.copy(), batch_mark, stream), timeout=0.1)
+                    ready.put((seq, items, mark, stream), timeout=0.1)
                     break
                 except Full:
                     continue
             else:
                 raise RuntimeError("digest walk cancelled")
             seq += 1
+
+        def send() -> None:
+            nonlocal size, wire
+            if not batch:
+                return
+            enqueue(batch.copy(), batch_mark)
             batch.clear()
             size = wire = 0
 
@@ -326,9 +357,15 @@ def run_ordered(
                 return
             if position is not None and not position.advance(e):
                 return
+            prefix_only = classify and (not e.allocated or (max_size is not None and e.size > max_size))
+            if planner is not None:
+                mark = position.mark() if position is not None else None
+                for items, boundary in planner.push(e, e.size, len(e.path), prefix_only, mark):
+                    enqueue(items, boundary)
+                return
             estimated = 12 * len(e.path) + 512
             read_cost = e.size if header_bytes is None else min(e.size, header_bytes)
-            if classify and (not e.allocated or (max_size is not None and e.size > max_size)):
+            if prefix_only:
                 read_cost = min(read_cost, 512)
             if batch and (size + read_cost > BATCH_DATA or wire + estimated > MAX_BATCH_BYTES):
                 send()
@@ -337,13 +374,16 @@ def run_ordered(
                 batch_mark = position.mark()
             size += read_cost
             wire += estimated
-            if len(batch) >= BATCH_ENTRIES or module in SINGLE_FILE_BATCHES:
+            if len(batch) >= BATCH_ENTRIES or single:
                 send()
 
         errors = walk(take)
         if position is not None:
             position.finish()
-        send()
+        if planner is None:
+            send()
+        elif (tail := planner.finish()) is not None:
+            enqueue(*tail)
         return [*errors, *skipped], seq
 
     def consume(producer: Future[Any]) -> list[str]:

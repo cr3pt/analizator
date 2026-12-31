@@ -55,6 +55,11 @@ class Node:
     children: list[Any] = field(default_factory=list)  # Node | Sub | str
 
 
+class _TemplateRoot(Node):
+    __slots__ = ("plan",)
+    plan: Any
+
+
 @dataclass(frozen=True, slots=True)
 class FileTime:
     ns: int
@@ -297,7 +302,7 @@ class Parser:
                     nodes: list[Node] = []
                     for parent, kind, name, text, slot in ops:
                         if kind == 1:
-                            node = Node(self.name(name))
+                            node = Node(self.name(name)) if parent else _TemplateRoot(self.name(name))
                             nodes.append(node)
                             if parent:
                                 nodes[parent - 1].children.append(node)
@@ -307,6 +312,10 @@ class Parser:
                                 nodes[parent - 1].attrs[self.name(name)] = value
                             else:
                                 nodes[parent - 1].children.append(value)
+                    plan = getattr(_NATIVE, "TemplatePlan", None)
+                    if plan is not None and isinstance(nodes[0], _TemplateRoot):
+                        nodes[0].plan = plan([(parent, kind, self.name(name) if kind in (1, 6) else None, text, slot)
+                                              for parent, kind, name, text, slot in ops])
                     self.nodes += count
                     self.templates[off] = nodes[0]
                     return nodes[0]
@@ -319,6 +328,10 @@ def instantiate(item: Any, values: list[Any] | None = None) -> list[Any]:
     """Template instances with their values filled in: plain Nodes and text."""
     if isinstance(item, tuple) and item[0] == "template":
         _, tpl, vals = item
+        if (plan := getattr(tpl, "plan", None)) is not None:
+            rendered = plan.render(vals, Node)
+            if rendered is not None:
+                return rendered
         return [] if tpl is None else instantiate(tpl, vals)
     if isinstance(item, Sub):
         v = values[item.index] if values is not None and item.index < len(values) else None
