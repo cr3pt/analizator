@@ -9,6 +9,25 @@ use std::collections::HashMap;
 type Substitutions<'py> = (Bound<'py, PyList>, Vec<(usize, usize, usize, u8)>, usize);
 type UsnFields = (usize, usize, i64, i64, u32, String, u128, u128, u32, u32);
 
+#[pyfunction]
+fn merge_evidence(parts: Vec<Vec<i64>>) -> (Vec<i64>, bool) {
+    let mut ids = Vec::new();
+    let mut truncated = false;
+    for part in parts {
+        for id in part {
+            if ids.contains(&id) {
+                continue;
+            }
+            if ids.len() == 128 {
+                ids.remove(0);
+                truncated = true;
+            }
+            ids.push(id);
+        }
+    }
+    (ids, truncated)
+}
+
 #[pyclass]
 pub struct RuleIndex {
     rules: Vec<(Option<String>, Option<String>, Option<String>)>,
@@ -451,6 +470,7 @@ fn file_links(py: Python<'_>, mut rows: Vec<(i64, u64, u64, u8)>) -> Vec<(u64, u
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(merge_evidence, m)?)?;
     m.add_class::<RuleIndex>()?;
     m.add_function(wrap_pyfunction!(carve_start, m)?)?;
     m.add_class::<Signatures>()?;
