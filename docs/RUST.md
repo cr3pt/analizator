@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.12
+# Analizator Rust 0.13.13
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -21,6 +21,20 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Sortowanie tekstu źródłowego w wersji 0.13.13
+
+Przy zbieraniu `source_values_v1` Rust zapisuje klucze sortowania w jednym
+buforze na zdarzenie. Zapamiętuje zakresy bajtów UTF-8 i ponownie wykorzystuje
+miejsce po posortowaniu każdej grupy. Bufor jest zwalniany po wywołaniu.
+Kolejność równych kluczy pozostaje stabilna.
+
+Na 2286 drzewach z `security.evtx.gz` poprzednia implementacja tworzyła
+osobne ciągi dla 76 623 niepustych kluczy. Porównano oba moduły release
+na tych samych drzewach w jednym procesie (Linux x86_64, CPython 3.15).
+W dwóch seriach po 30 prób na wariant przy zmiennej kolejności mediana
+czasu `source_values` spadła z 39,60 do 37,46 ms i z 36,41 do 34,75 ms.
+Teksty były identyczne. Pomiar obejmuje tylko zbieranie tekstu zdarzeń.
 
 ### Typowane podstawienia BinXML w wersji 0.13.12
 

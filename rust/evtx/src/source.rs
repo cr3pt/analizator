@@ -40,19 +40,29 @@ fn source_values<'py>(
         root.getattr(attrs)?.cast_into::<PyDict>()?,
         root.getattr(name)?.eq("Data")?,
     )];
+    // Keep sort keys in one event-local buffer. Ranges remain valid when
+    // the buffer grows, including labels created by Python str().
+    let mut keys = String::new();
     let mut branches = Vec::new();
     let mut attributes = Vec::new();
     while let Some((node, attributes_dict, data)) = stack.pop() {
         // Sort attribute keys, but never include Data's label in searchable text.
-        for (key, value) in attributes_dict.iter() {
-            let key = key.cast::<PyString>()?.to_str()?;
-            if !data || key != "Name" {
-                attributes.push((key.to_owned(), value));
+        if !attributes_dict.is_empty()
+            && !(data && attributes_dict.len() == 1 && attributes_dict.contains(label)?)
+        {
+            for (key, value) in attributes_dict.iter() {
+                let key = key.cast::<PyString>()?.to_str()?;
+                if !data || key != "Name" {
+                    let start = keys.len();
+                    keys.push_str(key);
+                    attributes.push((start..keys.len(), value));
+                }
             }
-        }
-        attributes.sort_by(|a, b| a.0.cmp(&b.0));
-        for (_, v) in attributes.drain(..) {
-            append(&values, &v, format)?;
+            attributes.sort_by(|a, b| keys[a.0.clone()].cmp(&keys[b.0.clone()]));
+            for (_, v) in attributes.drain(..) {
+                append(&values, &v, format)?;
+            }
+            keys.clear();
         }
         for child in node.getattr(children)?.cast::<PyList>()?.iter() {
             if !child.is_instance(node_type)? {
@@ -70,10 +80,13 @@ fn source_values<'py>(
             } else {
                 tag
             };
-            branches.push((key.to_str()?.to_owned(), (child, dict, is_data)));
+            let start = keys.len();
+            keys.push_str(key.to_str()?);
+            branches.push((start..keys.len(), (child, dict, is_data)));
         }
         // Stable ordering is significant for repeated Data elements.
-        branches.sort_by(|a, b| a.0.cmp(&b.0));
+        branches.sort_by(|a, b| keys[a.0.clone()].cmp(&keys[b.0.clone()]));
+        keys.clear();
         stack.extend(branches.drain(..).rev().map(|(_, entry)| entry));
     }
     intern!(py, "\n").call_method1(intern!(py, "join"), (values,))
