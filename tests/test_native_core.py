@@ -228,3 +228,24 @@ def test_native_resident_boundaries():
             with patch.object(ntfs_record, "_file_attributes", None):
                 expected = outcome(data, mapping)
             assert outcome(data, mapping) == expected
+
+
+@pytest.mark.skipif(kernel("ntfs_filename") is None, reason="requires native core 0.9")
+def test_ntfs_clocks_and_names():
+    clocks = struct.pack("<4Q", 0, 1, 116444736000000000, 2**64 - 1)
+    rng = random.Random(901)
+    assert ntfs_record._native_times(clocks[:-1]) is None
+    for raw in (clocks, *(rng.randbytes(32) for _ in range(100))):
+        with patch.object(ntfs_record, "_native_times", None):
+            expected = ntfs_record._times(raw, 0)
+        assert ntfs_record._times(raw, 0) == expected
+    for name in (b"", "żółć🚀".encode("utf-16-le"), b"\x00\xd8", b"\x00\xdc", rng.randbytes(510)):
+        value = rng.randbytes(8) + clocks + rng.randbytes(24) + bytes([len(name) // 2, 255]) + name
+        for end in (0, 64, 65, len(value) - 1):
+            assert ntfs_record._native_filename(value[:end]) is None
+            with pytest.raises(ntfs_record.NtfsError):
+                ntfs_record._filename(value[:end])
+        with patch.object(ntfs_record, "_native_filename", None):
+            expected_name = ntfs_record._filename(value)
+        assert ntfs_record._filename(value) == expected_name
+        assert ntfs_record._filename(value + b"padding") == expected_name

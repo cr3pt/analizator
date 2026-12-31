@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from analizator.native_core import kernel
 from analizator.timeutil import from_filetime
 
+_native_filename = kernel("ntfs_filename")
+_native_times = kernel("ntfs_times")
 _fixup = kernel("fixup")
 _file_attributes = kernel("file_attributes")
 SECTOR = 512
@@ -119,11 +121,20 @@ class Record:
 
 
 def _times(v: bytes, off: int) -> dict[str, int | None]:
+    if _native_times and off == 0 and type(v) is bytes and len(v) >= 32:
+        b, m, c, a = _native_times(v)
+        return {"b": b, "m": m, "c": c, "a": a}
     b, m, c, a = struct.unpack_from("<4Q", v, off)
     return {"b": ft(b), "m": ft(m), "c": ft(c), "a": ft(a)}
 
 
 def _filename(v: bytes) -> FileName:
+    if _native_filename and type(v) is bytes:
+        result = _native_filename(v)
+        if result is not None:
+            parent, name, ns, (b, m, c, a), size, flags = result
+            return FileName(parent, name, NAMESPACES.get(ns, str(ns)),
+                            {"b": b, "m": m, "c": c, "a": a}, size, flags)
     if len(v) < 66:
         raise NtfsError("short $FILE_NAME")
     n = v[64]

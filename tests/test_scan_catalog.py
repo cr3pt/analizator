@@ -83,7 +83,7 @@ def test_catalog_overflow_falls_back_without_loss_or_duplication():
 def test_cli_resumes_legacy_shared_header_pass(tmp_path, monkeypatch, capsys, mode):
     source = tmp_path / "source.raw"
     source.write_bytes(b"fixture")
-    path = tmp_path / "case"
+    path = tmp_path / "case.noindex"
     evtx = decompress((Path(__file__).parent / "data" / "evtx" / "system.evtx.gz").read_bytes())
     data = {
         "/plain.txt": b"A" * 5000,
@@ -177,7 +177,7 @@ def test_fresh_cli_classifies_first_then_dispatches_and_keeps_file_history(tmp_p
 
     source = tmp_path / "source.raw"
     source.write_bytes(b"fixture")
-    case = tmp_path / "case"
+    case = tmp_path / "case.noindex"
     data = {
         "/archive.jpg": minidump(["C:\\Windows\\lsass.exe"], []),
         "/log": decompress((Path(__file__).parent / "data" / "evtx" / "system.evtx.gz").read_bytes()),
@@ -408,7 +408,7 @@ def test_engines_share_reads_before_last_digest_and_defer_known(tmp_path, monkey
     monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((fs._img, fs, part)))
     monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [("detect.signature", "signatures")])
     monkeypatch.setattr(parallel_digests, "BATCH_ENTRIES", 1)
-    args = ["scan", str(source), "--case", str(tmp_path / "case"), "--hashdb", str(db),
+    args = ["scan", str(source), "--case", str(tmp_path / "case.noindex"), "--hashdb", str(db),
             "--yara", str(rules), "--clamav", str(signatures), "--progress", "--json"]
     if interrupt:
         monkeypatch.setattr(WorkerFs, "_parallel_plan", lambda *_: plan)

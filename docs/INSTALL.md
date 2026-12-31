@@ -14,7 +14,7 @@ Uruchom `analizator gui`, aby sprawdzić dostępność interfejsu.
 
 W standardowej instalacji z klonu repozytorium `install.sh` i `install.ps1`
 sprawdzają dostępność Cargo. Jeśli jest dostępne, instalator próbuje zbudować
-lokalny pakiet `analizator-evtx` 0.4.0 z katalogu `rust/evtx` i dodać go do
+lokalny pakiet `analizator-evtx` z katalogu `rust/evtx` i dodać go do
 tego samego środowiska uv. Budowa wymaga Rust 1.85 lub nowszego i może pobrać
 zależności. Przy braku Cargo lub błędzie automatycznej budowy dostępny jest
 wariant Python. Ustaw `ANALIZATOR_RUST=off`, aby pominąć automatyczną budowę.

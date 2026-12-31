@@ -34,6 +34,11 @@ def measure(label, module, attr, operation):
 
 def main():
     print("Operation          Python     Rust")
+    times = (1, 2, 3, 4)
+    name = ntfs_build.fn("Zażółć.txt", 5, times)
+    si = ntfs_build.si(times)
+    measure("MFT filename", ntfs_record, "_native_filename", lambda: [ntfs_record._filename(name) for _ in range(10000)])
+    measure("MFT clocks", ntfs_record, "_native_times", lambda: [ntfs_record._times(si, 0) for _ in range(10000)])
     rng = random.Random(273)
     headers = [rng.randbytes(512) for _ in range(10000)] + [b"%PDF-1.6", b"MZ"+bytes(62)]*1000
     measure("signatures", signatures, "_native_rules", lambda: [signatures.identify(h) for h in headers])
