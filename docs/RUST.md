@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.0
+# Analizator Rust 0.13.1
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -21,6 +21,20 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Porównywanie pól w wersji 0.13.1
+
+Rust sprawdza odwołania do innych pól zdarzenia w regułach Sigma i Hayabusa
+(`fieldref`, `equalsfield`, `endswithfield`). Przy `all` każde wskazane pole
+musi mieć przynajmniej jedną zgodną parę wartości. Python obsługuje m.in.
+konwersję liczb, długie listy oraz porównania ignorujące wielkość liter
+poza ASCII, gdzie Sigma i Hayabusa stosują różne zasady.
+
+Etap `fieldref` w benchmarku EVTX mierzy cztery warunki na już odczytanych
+zdarzeniach. Sprawdza każdą decyzję względem implementacji Python.
+W siedmiu przebiegach na Linux x86_64 z CPython 3.15.3 mediana dla 2286
+zdarzeń wyniosła 3,244 ms z rozszerzeniem release i 15,919 ms bez niego.
+Szczytowe RSS całego procesu benchmarku wyniosło odpowiednio 56,4 i 55,3 MiB.
 
 ### Pomiar 0.13.0
 

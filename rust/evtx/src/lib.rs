@@ -2,6 +2,7 @@ use pyo3::prelude::*;
 mod classify;
 mod core_scan;
 mod engine;
+mod field_refs;
 mod template;
 mod schedule;
 mod predicates;
@@ -62,6 +63,7 @@ fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 1)?;
     core_scan::register(m)?;
     engine::register(m)?;
+    field_refs::register(m)?;
     template::register(m)?;
     schedule::register(m)?;
     predicates::register(m)?;
