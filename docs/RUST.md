@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.11
+# Analizator Rust 0.13.12
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -7,7 +7,7 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
 | Skan | Plan etapów NSRL, kontrola kolejności wznowienia, wybór pozostałych detektorów i granic partii wraz z kursorem | Rejestr wtyczek, wykonanie zadań, kontrola przerwania i IPC |
-| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych i fragmentów w szablonach, odczyt tablicy podstawień BinXML, zbieranie wartości do wyszukiwania, płaskie pola EventData, dziewięć pól System i wybór atrybutów Tau, typy proste, tablice liczbowe, SYSTEMTIME, formatowanie FILETIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
+| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych i fragmentów w szablonach, odczyt tablicy podstawień BinXML z typami HexValue, GuidValue i FileTime, zbieranie wartości do wyszukiwania, płaskie pola EventData, dziewięć pól System i wybór atrybutów Tau, typy proste, tablice liczbowe, SYSTEMTIME, formatowanie FILETIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
 | Detekcja | Wybór kandydatów według źródła dla dużych grup, porównania literałów Sigma, korelacje obsługiwane przez rozszerzenie | Kompilacja warunków, wyrażenia regularne, porównania Unicode bez rozróżniania wielkości liter, pozostałe reguły |
 | NTFS | Granice wpisów indeksu i odzysk wpisów z niewykorzystanego miejsca, weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
@@ -21,6 +21,22 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Typowane podstawienia BinXML w wersji 0.13.12
+
+Rust dekoduje wartości szesnastkowe 32- i 64-bitowe, GUID i FILETIME
+bezpośrednio w trakcie odczytu tablicy podstawień. Zwraca te same klasy
+Pythona, dzięki czemu Tau zachowuje reguły normalizacji. Zbyt krótkie pola
+i zagnieżdżony XML nadal obsługuje parser. Starsze rozszerzenia korzystają
+z dotychczasowej funkcji `substitutions`.
+
+Na publicznej próbce `security.evtx.gz` zmiana wyeliminowała 12 599 osobnych
+wywołań `_substitution` dla tych typów. Na Linuksie x86_64 (CPython 3.15,
+release) mediana czasu `decode` dla 2286 zdarzeń spadła ze 156,15 do
+130,37 ms. Po rozgrzewce wykonano po 20 prób w zmiennej kolejności
+z włączoną i wyłączoną funkcją `typed_substitutions`. Każdy wynik przeszedł
+`verify_events` z `scripts/benchmark_evtx.py`. Czasy były zmienne i dotyczą
+wyłącznie dekodowania tej próbki.
 
 ### Atrybuty systemowe Tau w wersji 0.13.11
 

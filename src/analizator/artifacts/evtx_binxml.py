@@ -265,9 +265,10 @@ class Parser:
         end = pos + 4 * min(count, 10_000)
         if end > len(self.c):
             raise BinXmlError("substitution descriptors out of bounds")
-        batch = getattr(_NATIVE, "substitutions", None)
+        typed = getattr(_NATIVE, "typed_substitutions", None)
+        batch = typed or getattr(_NATIVE, "substitutions", None)
         if batch and count <= 10_000 and type(self.c) is bytes:
-            result = batch(self.c, pos, count)
+            result = batch(self.c, pos, count, (HexValue, GuidValue, FileTime)) if typed else batch(self.c, pos, count)
             if result is not None:
                 decoded, pending, stop = result
                 for index, start, length, kind in pending:
