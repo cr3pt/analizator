@@ -97,7 +97,7 @@ def _exception_category(exc: BaseException, *, file: bool) -> SkipCategory:
     return SkipCategory.INVALID_FILE_FORMAT if file else SkipCategory.INVALID_RULE
 
 
-BUILTIN = [
+BUILTIN: list[tuple[str, str, str, str, int, dict[str, object], str]] = [
     ("rdp", "Remote interactive logon", "low", "Security", 4624, {"LogonType": 10}, "t1021.001"),
     ("audit", "Security log cleared", "high", "Security", 1102, {}, "t1070.001"),
     ("task", "Scheduled task created", "medium", "Security", 4698, {}, "t1053.005"),
@@ -161,7 +161,17 @@ def _event_fields(d: Event) -> tuple[set[str], set[str], Event]:
 _rule_index = kernel("RuleIndex")
 
 
-def _routes(group: list[Entry]):
+@dataclass(slots=True)
+class _Routes:
+    # One result per index per stream. Only source eligibility is reusable,
+    # never the outcome of a rule or the event payload.
+    index: Any
+    services: frozenset[str] | None = None
+    categories: frozenset[str] | None = None
+    entries: tuple[Entry, ...] = ()
+
+
+def _routes(group: list[Entry]) -> _Routes | None:
     if not _rule_index or len(group) < 32:
         return None
     sources = [entry.rule.logsource for entry in group]
@@ -170,20 +180,28 @@ def _routes(group: list[Entry]):
     if any(type(ls[k]) is not str for ls in sources for k in ("category", "service") if k in ls):
         return None
     try:
-        return _rule_index([(None, ls.get("category"), ls.get("service")) for ls in sources])
+        return _Routes(_rule_index([(None, ls.get("category"), ls.get("service")) for ls in sources]))
     except UnicodeError:
         return None
 
 
-def _eligible(group, index, services, categories):
-    if index is not None:
-        try:
-            ids = index.candidates("", tuple(categories), tuple(services))
-        except (UnicodeError, TypeError):
-            pass
-        else:
-            return map(group.__getitem__, ids)
-    return group
+def _eligible(group, routes, services, categories):
+    if routes is None:
+        return group
+    if routes.services == services and routes.categories == categories:
+        return routes.entries
+    try:
+        ids = routes.index.candidates("", tuple(categories), tuple(services))
+    except (UnicodeError, TypeError):
+        return group
+    selected = map(group.__getitem__, ids)
+    # Unknown channels come from the input. Avoid retaining oversized names.
+    if any(len(name) > 256 for name in services):
+        return selected
+    routes.entries = tuple(selected)
+    routes.services = frozenset(services)
+    routes.categories = frozenset(categories)
+    return routes.entries
 
 
 Hits = dict[int, dict[tuple[str, tuple[str, ...]], tuple[Entry, Event, dict[int, Evidence]]]]
@@ -487,7 +505,7 @@ class Pack:
                 continue
             hits: Hits = {}
             services, categories, fields = _event_fields(d)
-            tau = hay = sigma = native_fields = lower = None
+            tau = sigma = native_fields = lower = None
             if z_all or eid in z_ids:
                 lower = event_columns(fields, ecs=need_ecs)
                 lower.pop("_sigma_fulltext", None)
@@ -521,7 +539,7 @@ class Pack:
                     elif entry.engine == "hayabusa_sigma":
                         aliases = self.aliases if d.get("user_data") else ordinary
                         if entry.native:
-                            if hay is None:
+                            if native_fields is None:
                                 hay = view(d, fields, aliases) if aliases else fields
                                 native_fields = native_view(d, hay, system_aliases)
                             event = native_fields

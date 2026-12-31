@@ -22,6 +22,39 @@ należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
 
+### R4.3 — wybór kandydatów EVTX
+
+Dla grup od 32 reguł z ograniczeniami źródła Python zapamiętuje ostatni
+wynik indeksu Rust w obrębie grupy i jednego wywołania skanu. Ponowne użycie
+wymaga zgodności całych zbiorów usług i kategorii. Długie nazwy usług
+(powyżej 256 znaków) przechodzą przez indeks bez zapamiętywania. Każde
+zdarzenie nadal przechodzi pełne dopasowanie wybranych reguł.
+
+Pomiar lokalny `python -m scripts.benchmark_evtx_routes --runs 10` korzysta
+z 2286 zdarzeń publicznego pliku Security. W grupie 128 reguł jedna dotyczy
+Security, pozostałe wskazują Sysmon przy tym samym EventID. Pomiar obejmuje
+skan przygotowanych wierszy bez dekodowania EVTX i kompilacji reguł.
+Po rozgrzewce kolejność wariantów zmienia się w każdym przebiegu. Wszystkie
+dały 337 zgodnych trafień bez pominięć. Poniżej mediany w ms na Linuksie
+x86_64, CPython 3.15.3, rozszerzenie 0.13.13 release.
+
+| Silnik | 1 Python | 1 z Rust | 128 Python | 128 z Rust |
+| --- | ---: | ---: | ---: | ---: |
+| Hayabusa | 14,99 | 14,84 | 31,38 | 23,49 |
+| Sigma | 27,43 | 26,40 | 34,62 | 21,34 |
+| Tau | 31,49 | 28,36 | 44,85 | 33,20 |
+| Zircolite | 20,27 | 16,61 | 22,72 | 18,87 |
+
+Dla dużej grupy osobne próby na tym samym zestawie źródeł dały 0,13–0,23 ms
+dla wywołań pustego indeksu (przybliżenie kosztu przejść Python–Rust),
+0,42–1,47 ms dla indeksu 128 reguł i 0,049–0,052 ms dla ponownego
+użycia wyboru. Sam warunek na przygotowanych polach zajął 1,23–2,92 ms.
+Tych czasów nie należy sumować. Dla pojedynczej reguły indeks pozostaje
+wyłączony. Porównanie całych skanów obejmuje też pozostałe funkcje Rust.
+Wpływ samego zapamiętywania na pełny czas jest zmienny. Dla Sigma w osobnej
+próbie 20 powtórzeń mediana wzrosła z 24,59 do 27,34 ms, a w 60 powtórzeniach
+spadła z 21,53 do 20,91 ms. Częste zmiany źródeł ograniczają korzyść.
+
 ### Sortowanie tekstu źródłowego w wersji 0.13.13
 
 Przy zbieraniu `source_values_v1` Rust zapisuje klucze sortowania w jednym

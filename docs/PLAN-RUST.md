@@ -10,7 +10,7 @@ Zaznaczona pozycja oznacza ukończenie opisanego kryterium, a nie całej technol
 
 | Kolejność | Pozycje | Dlaczego |
 | --- | --- | --- |
-| 1 | R4.3, R3.3 | Pomiar wykazał wolniejsze przypadki detekcji. Dekoder tworzy 65 119 węzłów na publicznej próbce. |
+| 1 | R3.3 | Gotowe drzewa publicznej próbki zawierają 65 119 węzłów. |
 | 2 | R5.3, R6.3 | Sprawdzamy koszt przetwarzania całych partii i odczytów, łącznie z kopiowaniem i IPC. |
 | 3 | R7.2–R7.5 | Potwierdzamy wyniki na dostępnych platformach i mierzymy cały skan. |
 
@@ -32,7 +32,7 @@ Zaznaczona pozycja oznacza ukończenie opisanego kryterium, a nie całej technol
 
 - [x] **R4.1** Indeks kandydatów, literały, porównania pól i warunki złożone. [Testy porównań](../tests/test_rust_field_refs.py) i [#535](https://github.com/cr3pt/analizator/pull/535).
 - [x] **R4.2** Okna korelacji i łączenie identyfikatorów z zachowaniem kolejności. [#536](https://github.com/cr3pt/analizator/pull/536), [#537](https://github.com/cr3pt/analizator/pull/537).
-- [ ] **R4.3** Powtórzyć pomiar Sigma, Hayabusa, Tau i Zircolite w zmiennej kolejności dla małych i większych zestawów reguł. Oddzielić koszt wyboru kandydatów, przejść Python–Rust i dopasowania. Zachować identyczne identyfikatory, źródła i liczniki pominięć.
+- [x] **R4.3** [Porównanie wyboru kandydatów i dopasowania](RUST.md#r43--wybór-kandydatów-evtx) dla 1 i 128 reguł w każdym z czterech silników. Zgodne źródła, kolejność i 337 trafień na wariant, bez pominięć. [Testy zmian źródła i błędnych rekordów](../tests/test_evtx_routes.py).
 
 ### R5 — NTFS i carving
 
