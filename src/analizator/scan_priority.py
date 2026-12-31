@@ -110,12 +110,14 @@ class _SortedKeys:
     def __init__(self, data: bytes | mmap.mmap) -> None:
         self.data = data
         self._starts: list[bytes] = []
-        # Workers map an immutable snapshot. Keep one key per 4 KiB so
-        # native lookup needs just one mmap slice, even on large indexes.
+        self._warmup = 0
+        # Sampling every block faults in the entire snapshot. Start with
+        # direct probes and defer that cost for short scans (one probe
+        # per 64 blocks, scaled to the size of the read-only mapping).
         if _contains_key and isinstance(data, mmap.mmap) and len(data) > MEMORY_KEYS * KEY_BYTES:
             with memoryview(data) as view:
                 if view.readonly:
-                    self._starts = [data[i:i + KEY_BYTES] for i in range(0, len(data), _BLOCK_BYTES)]
+                    self._warmup = len(data) // (64 * _BLOCK_BYTES)
 
     def __contains__(self, value: object) -> bool:
         if not isinstance(value, bytes):
@@ -125,6 +127,10 @@ class _SortedKeys:
                 block = max(0, bisect_right(self._starts, value) - 1)
                 start = block * _BLOCK_BYTES
                 return _contains_key(self.data[start:start + _BLOCK_BYTES], value)
+            if self._warmup and len(value) == KEY_BYTES:
+                self._warmup -= 1
+                if not self._warmup:
+                    self._starts = [self.data[i:i + KEY_BYTES] for i in range(0, len(self.data), _BLOCK_BYTES)]
             return _contains_key(self.data, value)
         lo, hi = 0, len(self.data) // KEY_BYTES
         while lo < hi:

@@ -97,16 +97,25 @@ def test_large_mapped_priority_snapshot():
         f.flush()
         with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
             index = scan_priority.unpack(mm)
+            assert isinstance(index, scan_priority._SortedKeys)
+            assert not index._starts
+            for _ in range(32):
+                assert b"short" not in index
+            assert keys[-1] in index and not index._starts
             probes = [*keys[::128], *keys[127::128], keys[-1], bytes(32), b"", b"x" * 33,
                       *((int.from_bytes(k, "big") - 1).to_bytes(32, "big") for k in keys[::128])]
             with patch.object(scan_priority, "_contains_key", None):
                 reference = scan_priority.unpack(mm)
                 expected = [k in reference for k in probes]
             assert [k in index for k in probes] == expected
+            assert index._starts == keys[::128]
+            assert [k in index for k in probes] == expected
         with pytest.raises(ValueError):
             _ = keys[0] in index
         with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_COPY) as writable:
             index = scan_priority.unpack(writable)
+            for key in keys[:32]:
+                assert key in index
             replacement = (int.from_bytes(keys[128], "big") - 1).to_bytes(32, "big")
             writable[4096:4128] = replacement
             assert replacement in index and keys[128] not in index
