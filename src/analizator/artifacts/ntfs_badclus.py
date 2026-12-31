@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from analizator.artifacts.ntfs_meta import parse_boot
 from analizator.artifacts.ntfs_record import SECTOR, NtfsError, StreamMapping, parse_record
 from analizator.contracts.protocols import FileSystem
+from analizator.native_core import kernel
+
+_native_count = kernel("bad_clusters")
 
 PATH = "/$BadClus:$Bad"
 MFT_BADCLUS = 8
@@ -29,6 +32,10 @@ def _count(mapping: StreamMapping, clusters: int, coverage: int) -> int:
     """Count only self-mapped runs; a hole consumes virtual space, not disk space."""
     if mapping.first_vcn != 0 or mapping.last_vcn != coverage - 1:
         raise NtfsError("the bad-cluster map is incomplete")
+    if _native_count and 0 <= clusters < 2**64 and 0 <= coverage < 2**64:
+        result = _native_count(mapping.pairs, clusters, coverage)
+        if result is not None:
+            return result
     vcn = lcn = marked = pos = 0
     data = mapping.pairs
     while pos < len(data):

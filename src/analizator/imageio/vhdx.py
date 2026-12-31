@@ -10,12 +10,14 @@ Refused: differencing disks (need the parent) and a non-empty log (unclean shutd
 would mean trusting and applying evidence-supplied writes; convert a copy with qemu-img instead).
 """
 import struct
+import sys
 import uuid
 
 from analizator.contracts.types import ImageInfo
 from analizator.imageio.blob import Blob, as_blob
 from analizator.native_core import kernel
 
+_ranges = kernel("vhdx_ranges")
 _crc32c = kernel("crc32c")
 
 SIGNATURE = b"vhdxfile"
@@ -158,7 +160,9 @@ class VhdxImage:
         bat_off, bat_len = regions[BAT]
         if entries > MAX_BAT or 8 * entries > bat_len:
             raise VhdxError("VHDX BAT does not cover the disk")
-        self._bat = struct.unpack(f"<{entries}Q", self._pread(8 * entries, bat_off))
+        table = self._pread(8 * entries, bat_off)
+        self._table = table if _ranges and sys.byteorder == "little" else None
+        self._bat = memoryview(table).cast("Q") if self._table is not None else struct.unpack(f"<{entries}Q", table)
 
     def info(self) -> ImageInfo:
         return ImageInfo(self._path, self._size, "vhdx", self._sector)
@@ -167,21 +171,29 @@ class VhdxImage:
         if offset < 0 or size < 0:
             raise ValueError("offset and size must be non-negative")
         end = min(offset + size, self._size)
+        if offset >= end:
+            return b""
+        if _ranges and self._table is not None:
+            ranges = _ranges(self._table, self._block, self._ratio, offset, end)
+            if ranges is not None:
+                return b"".join(self._extent(start, want) for start, want in ranges)
         parts: list[bytes] = []
         while offset < end:
             b, rel = divmod(offset, self._block)
             want = min(self._block - rel, end - offset)
             entry = self._bat[b + b // self._ratio]
-            if entry & 7 == FULLY_PRESENT:
-                start = (entry >> 20) * MIB + rel
-                data = self._blob.pread(want, start)
-                if len(data) != want:
-                    raise VhdxError(f"short allocated VHDX block at {start}")
-                parts.append(data)
-            else:
-                parts.append(bytes(want))
+            start = (entry >> 20) * MIB + rel if entry & 7 == FULLY_PRESENT else None
+            parts.append(self._extent(start, want))
             offset += want
         return b"".join(parts)
+
+    def _extent(self, start: int | None, want: int) -> bytes:
+        if start is None:
+            return bytes(want)
+        data = self._blob.pread(want, start)
+        if len(data) != want:
+            raise VhdxError(f"short allocated VHDX block at {start}")
+        return data
 
     def close(self) -> None:
         self._blob.close()

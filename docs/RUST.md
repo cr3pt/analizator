@@ -1,4 +1,4 @@
-# Analizator Rust 0.10.0
+# Analizator Rust 0.11.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -6,11 +6,11 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
-| EVTX | Odczyt tablicy podstawień BinXML, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Szablony, pola zagnieżdżone, typy specjalne, odzysk i reguły |
-| NTFS | Weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Mapowania i nazwane atrybuty MFT, interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
+| EVTX | Odczyt tablicy podstawień BinXML, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i reguły |
+| NTFS | Weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
 | NSRL | MD5, SHA-1 i SHA-256 podczas klasyfikacji plików do 1 KiB, przygotowanie trzech kluczy bazy, SHA-256 ścieżek i wyszukiwanie w dużym posortowanym indeksie ścieżek odłożonych do etapu III, również mmap | Większe pliki przez hashlib, sprawdzenie baz referencyjnych, budowa kolejki i punkty wznowienia |
-| Incydent | Sortowanie i kojarzenie zapisu, usunięcia i uruchomienia pliku poza GIL | Izolacja źródła i hosta, drzewo procesów, ocena powiązań oraz GUI |
+| Incydent | Sortowanie i kojarzenie zapisu, usunięcia i uruchomienia pliku poza GIL | Izolacja źródła i hosta, prezentacja drzewa procesów, ocena powiązań oraz GUI |
 | Obraz w RAM | Kopiowanie zakresów z wielu bloków wprost do bufora wynikowego | Odczyt nośnika, limity RAM, planowanie, izolacja procesów i cache |
 
 ## Kontrola wyników
@@ -156,9 +156,27 @@ Pomiar nie obejmuje odczytu obrazu ani zapisu do bazy.
 
 Reguły są indeksowane po `product`, `category` i `service` podczas jednego
 przebiegu. Dla każdego zdarzenia Rust zwraca wyłącznie pasujących kandydatów.
-Python nadal wykonuje pełne dopasowanie pól, modyfikatorów i korelacji. Przy
+W wersji 0.10 Python wykonywał dopasowanie pól, modyfikatorów i korelacji. Przy
 braku rozszerzenia używana jest dotychczasowa pętla po regułach.
 
 Linux x86-64, CPython 3.15.3, release, 300 syntetycznych zdarzeń i 1200 reguł.
 Trzy pomiary bez indeksu trwały 341 ms, a z indeksem 101 ms. Wyniki reguł
 pozostają identyczne. Pomiar nie obejmuje ładowania reguł ani zapisu artefaktów.
+
+## Wersja 0.11.0
+
+- BinXML korzysta z Rust do odczytu definicji szablonów, elementów, atrybutów,
+  tekstu i odwołań do podstawień. Python buduje obiekty i obsługuje zagnieżdżone
+  szablony oraz nietypowe tokeny. Obie ścieżki stosują te same limity parsera.
+- Rust śledzi okna czasowe Sigma, kolejność dopasowań, liczby zdarzeń i różnych
+  wartości. Python nadal wybiera grupy, składa dowody i obsługuje reguły bez okna.
+- Dla Security 4688 i 4689 Rust uwzględnia host, czas, zakończenie procesu,
+  PID i ścieżkę. Powiązania rodzica na tej podstawie wymagają weryfikacji.
+  Rust sprawdza również cykle w drzewie procesów.
+- NTFS obsługuje nazwane atrybuty i mapowania strumieni DATA, w tym weryfikację
+  przebiegów $BadClus. Błędne mapy przechodzą do parsera zgłaszającego przyczynę.
+- VHDX korzysta z surowej tablicy BAT na platformach little-endian. Rust
+  oblicza zakresy danych i dziur. Odczyt i kontrola długości pozostają w Pythonie.
+
+Testy porównawcze znajdują się w `tests/test_rust_records.py`. Przed ich
+uruchomieniem należy zbudować rozszerzenie z tego samego commitu.

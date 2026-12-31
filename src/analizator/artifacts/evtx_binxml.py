@@ -1,7 +1,7 @@
 # FILE: src/analizator/artifacts/evtx_binxml.py
 """Binary XML of Windows Event Logs (T-056a): tokens, templates, substitution values.
 
-Python parser with optional Rust scalar decoding (libevtx-python has no wheels for the Python we ship). A record is a
+Python parser with optional Rust template and scalar decoding (libevtx-python has no wheels for the Python we ship). A record is a
 template instance: the template (element tree with substitution slots) is parsed once per chunk
 and cached, each record only decodes its substitution array. Everything is bounds-checked;
 offsets are chunk-relative (the evidence is hostile). Layout per libyal's libevtx documentation.
@@ -289,6 +289,27 @@ class Parser:
         if off not in self.templates:
             self.templates[off] = None  # guards against a template that includes itself
             size, = self._u("<I", off + 20)
+            decode = getattr(_NATIVE, "template_ops", None)
+            if decode and type(self.c) is bytes and self.nodes < MAX_NODES:
+                result = decode(self.c, off + 24, off + 24 + size, MAX_NODES - self.nodes, MAX_DEPTH)
+                if result is not None:
+                    ops, count = result
+                    nodes: list[Node] = []
+                    for parent, kind, name, text, slot in ops:
+                        if kind == 1:
+                            node = Node(self.name(name))
+                            nodes.append(node)
+                            if parent:
+                                nodes[parent - 1].children.append(node)
+                        else:
+                            value = Sub(*slot) if slot is not None else text
+                            if kind == 6:
+                                nodes[parent - 1].attrs[self.name(name)] = value
+                            else:
+                                nodes[parent - 1].children.append(value)
+                    self.nodes += count
+                    self.templates[off] = nodes[0]
+                    return nodes[0]
             items, _ = self.fragment(off + 24, off + 24 + size, depth + 1)
             self.templates[off] = next((i for i in items if isinstance(i, Node)), None)
         return self.templates[off]

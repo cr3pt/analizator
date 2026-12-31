@@ -4,7 +4,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from analizator.native_core import kernel
 from analizator.plugins.standard.windows_evtx import sysmon_context
+
+_parents = kernel("security_parents")
+_cycles = kernel("process_cycles")
 
 Row = dict[str, Any]
 Key = tuple[str, str]
@@ -144,25 +148,7 @@ def build(rows: list[Row], origin: object, path: str = "", selected: int | None 
                 stub.image = stub.image or event.get("ParentImage")
                 stub.pid = stub.pid or _pid(context.get("parent_process_id"))
 
-    # Security has no ProcessGuid. Require an earlier active PID and matching parent path.
-    active: dict[tuple[str, int], Process] = {}
-    for host, event in sorted(security, key=lambda pair: pair[1].stamp or 0):
-        pid = _pid(event.fields.get("ProcessId"))
-        if event.code == 4689:
-            if pid:
-                active.pop((host, pid), None)
-            continue
-        child = _pid(event.fields.get("NewProcessId"))
-        key = host, f"4688/#{event.row['id']}"
-        node = nodes[key] = Process(key, event.get("NewProcessName"), child, start=event, events=[event])
-        parent_node = active.get((host, pid)) if pid else None
-        if (parent_node and parent_node.start and parent_node.image and pid != child
-                and _path(parent_node.image) == _path(event.get("ParentProcessName"))
-                and (parent_node.start.stamp or 0) < (event.stamp or 0)):
-            node.parent = parent_node.key
-            node.uncertain = True
-        if child:
-            active[host, child] = node
+    _security_nodes(nodes, security)
 
     for node in nodes.values():
         node.events.sort(key=lambda e: (e.stamp is None, e.stamp or 0, e.row["id"]))
@@ -174,20 +160,7 @@ def build(rows: list[Row], origin: object, path: str = "", selected: int | None 
                 node.parent = None
                 node.conflict = True
 
-    # Break cyclic records before handing anything to Qt, including same-time events.
-    done: set[Key] = set()
-    for node in nodes.values():
-        chain: set[Key] = set()
-        current = node
-        while current.parent and current.key not in done:
-            chain.add(current.key)
-            if current.parent in chain:
-                for key in chain:
-                    nodes[key].conflict = True
-                    nodes[key].parent = None
-                break
-            current = nodes[current.parent]
-        done.update(chain)
+    _break_cycles(nodes)
     for node in nodes.values():
         if node.parent:
             nodes[node.parent].children.append(node.key)
@@ -211,3 +184,76 @@ def build(rows: list[Row], origin: object, path: str = "", selected: int | None 
         if (path and matches(path, target)) or (_path(target) in related and re.match("^[a-z]:/", _path(target))):
             result.downloads.append({"row": row, "target": target, "data": data})
     return result
+
+
+def _security_nodes(nodes: dict[Key, Process], security: list[tuple[str, Event]]) -> None:
+    if _parents and security:
+        # Intern paths after Python's Windows normalization and Unicode casefold.
+        keys: dict[str, int] = {}
+
+        def token(value: str) -> int:
+            return keys.setdefault(value, len(keys) + 1)
+
+        rows = [(e.stamp, token(host), _pid(e.fields.get("ProcessId")) or 0,
+                 _pid(e.fields.get("NewProcessId")) or 0,
+                 token(_path(e.get("NewProcessName"))) if e.get("NewProcessName") else 0,
+                 token(_path(e.get("ParentProcessName"))), e.code == 4689) for host, e in security]
+        try:
+            starts = _parents(rows)
+        except OverflowError:
+            pass  # timestamps beyond i128 retain the reference implementation
+        else:
+            for index, parent in starts:
+                host, event = security[index]
+                key = host, f"4688/#{event.row['id']}"
+                node = nodes[key] = Process(key, event.get("NewProcessName"), _pid(event.fields.get("NewProcessId")),
+                                            start=event, events=[event])
+                if parent is not None:
+                    node.parent = host, f"4688/#{security[parent][1].row['id']}"
+                    node.uncertain = True
+            return
+    # Security has no ProcessGuid. Require an earlier active PID and matching parent path.
+    active: dict[tuple[str, int], Process] = {}
+    for host, event in sorted(security, key=lambda pair: pair[1].stamp or 0):
+        pid = _pid(event.fields.get("ProcessId"))
+        if event.code == 4689:
+            if pid:
+                active.pop((host, pid), None)
+            continue
+        child = _pid(event.fields.get("NewProcessId"))
+        key = host, f"4688/#{event.row['id']}"
+        node = nodes[key] = Process(key, event.get("NewProcessName"), child, start=event, events=[event])
+        parent_node = active.get((host, pid)) if pid else None
+        if (parent_node and parent_node.start and parent_node.image and pid != child
+                and _path(parent_node.image) == _path(event.get("ParentProcessName"))
+                and (parent_node.start.stamp or 0) < (event.stamp or 0)):
+            node.parent = parent_node.key
+            node.uncertain = True
+        if child:
+            active[host, child] = node
+
+
+def _break_cycles(nodes: dict[Key, Process]) -> None:
+    if _cycles and nodes:
+        keys = list(nodes)
+        indexes = {key: i for i, key in enumerate(keys)}
+        conflicts = _cycles([indexes[n.parent] if n.parent else None for n in nodes.values()])
+        if conflicts is not None:
+            for index in conflicts:
+                nodes[keys[index]].conflict = True
+                nodes[keys[index]].parent = None
+            return
+    # Break cyclic records before handing anything to Qt, including same-time events.
+    done: set[Key] = set()
+    for node in nodes.values():
+        chain: set[Key] = set()
+        current = node
+        while current.parent and current.key not in done:
+            chain.add(current.key)
+            if current.parent in chain:
+                for key in chain:
+                    nodes[key].conflict = True
+                    nodes[key].parent = None
+                break
+            current = nodes[current.parent]
+        done.update(chain)
