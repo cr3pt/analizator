@@ -62,6 +62,11 @@ class FileTime:
     ns: int
 
     def __str__(self) -> str:
+        render = getattr(_NATIVE, "format_filetime", None)
+        if render is not None and type(self.ns) is int and 0 <= self.ns < (1 << 127):
+            if (stamp := render(self.ns)) is not None:
+                return stamp
+
         import datetime
 
         secs, ns = divmod(self.ns, 1_000_000_000)
