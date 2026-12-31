@@ -132,21 +132,35 @@ def source_values(root: Node) -> str:
     return "\n".join(values)
 
 
+def _number(node: Node | None) -> int | None:
+    text = _text(node) if node is not None else ""
+    return int(text) if text.isdigit() else None
+
+
 def to_event(root: Node) -> dict[str, Any] | None:
     sys_el = next((c for c in root.children if isinstance(c, Node) and c.name == "System"), None)
     if sys_el is None:
         return None
     s = {c.name: c for c in sys_el.children if isinstance(c, Node)}
-    eid, rid, lvl = _text(s["EventID"]) if "EventID" in s else "", _text(s["EventRecordID"]) if "EventRecordID" in s else "", \
-        _text(s["Level"]) if "Level" in s else ""
+    collect = getattr(evtx_binxml._NATIVE, "system_values", None)
+    values = collect(s) if collect is not None else None
+    if values is None:
+        eid = _number(s.get("EventID"))
+        rid = _number(s.get("EventRecordID"))
+        lvl = _number(s.get("Level"))
+        channel = _text(s["Channel"]) if "Channel" in s else ""
+        computer = _text(s["Computer"]) if "Computer" in s else ""
+        metadata = {key: _text(s[key]) for key in ("Version", "Task", "Opcode", "Keywords") if key in s}
+    else:
+        eid, rid, lvl, channel, computer, metadata = values
     t = s["TimeCreated"].attrs.get("SystemTime") if "TimeCreated" in s else None
     ev: dict[str, Any] = {
-        "event_id": int(eid) if eid.isdigit() else None,
+        "event_id": eid,
         "provider": _str(s["Provider"].attrs.get("Name")) if "Provider" in s else "",
-        "channel": _text(s["Channel"]) if "Channel" in s else "",
-        "computer": _text(s["Computer"]) if "Computer" in s else "",
-        "record_id": int(rid) if rid.isdigit() else None,
-        "level": LEVELS.get(int(lvl), "") if lvl.isdigit() else "",
+        "channel": channel,
+        "computer": computer,
+        "record_id": rid,
+        "level": LEVELS.get(lvl, "") if lvl is not None else "",
         "user_sid": _str(s["Security"].attrs.get("UserID")) if "Security" in s else "",
         "time_ns": t.ns if isinstance(t, FileTime) else None,
     }
@@ -159,8 +173,8 @@ def to_event(root: Node) -> dict[str, Any] | None:
         empty.append("Provider")
     if empty:
         ev["empty_system_fields"] = empty
-    ev["level_id"] = int(lvl) if lvl.isdigit() else None
-    ev["system_fields"] = {key: _text(s[key]) for key in ("Version", "Task", "Opcode", "Keywords") if key in s}
+    ev["level_id"] = lvl
+    ev["system_fields"] = metadata
     if "Execution" in s:
         ev["thread_id"] = _str(s["Execution"].attrs.get("ThreadID"))
         ev["process_id"] = _str(s["Execution"].attrs.get("ProcessID"))
