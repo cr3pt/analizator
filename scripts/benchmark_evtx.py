@@ -54,7 +54,7 @@ def verify_events(events: list[Row]) -> None:
 
 
 def measure[T](
-    operation: Callable[[], T], verify: Callable[[T], None], runs: int
+    operation: Callable[[], T], verify: Callable[[T], None], runs: int, *, event_count: int = EVENT_COUNT
 ) -> dict[str, Any]:
     """Warm up first. Keep verification and allocation tracing outside timed intervals."""
     if runs < 1:
@@ -85,7 +85,7 @@ def measure[T](
         "wall_ms": [round(n / 1e6, 3) for n in elapsed],
         "median_ms": round(median / 1e6, 3),
         "median_cpu_ms": round(statistics.median(cpu) / 1e6, 3),
-        "events_per_second": round(EVENT_COUNT * 1e9 / median),
+        "events_per_second": round(event_count * 1e9 / median),
         "python_peak_bytes": peak,
     }
 
@@ -165,6 +165,32 @@ def compound_condition(events: list[Row], runs: int) -> dict[str, Any]:
     return stats
 
 
+def count_window(events: list[Row], runs: int) -> dict[str, Any]:
+    ordered = sorted((e["time_ns"], i, e["fields"]["SubjectUserSid"])
+                     for i, e in enumerate(events, 1)
+                     if type(e["time_ns"]) is int and isinstance(e["fields"].get("SubjectUserSid"), str))
+    inputs = [({"timestamp_ns": ts}, {"sid": sid}, {0: windows_correlation.Evidence((i,))})
+              for ts, i, sid in ordered]
+    plan = windows_correlation.Plan("value_count", (), 3600_000_000_000, threshold=2, distinct="sid")
+
+    def run() -> list[Row | None]:
+        scan = windows_correlation.Scan(plan)
+        return [scan.add(row, event, matches) for row, event, matches in inputs]
+
+    with patch.object(windows_correlation, "_native", None):
+        expected = run()
+    if len(inputs) != 2089 or sum(v is not None for v in expected) != 1912:
+        raise ValueError("unexpected correlation fixture")
+
+    def verify(actual: list[Row | None]) -> None:
+        if actual != expected:
+            raise ValueError("counts, timestamps or reported evidence differ from the reference")
+
+    stats = measure(run, verify, runs, event_count=len(inputs))
+    stats["native_window"] = windows_correlation.Scan(plan).compact
+    return stats
+
+
 def benchmark(runs: int) -> dict[str, Any]:
     with gzip.open(SAMPLE, "rb") as stream:
         data = stream.read(2166784 + 1)
@@ -205,6 +231,7 @@ def benchmark(runs: int) -> dict[str, Any]:
     stages["fieldref"] = field_comparisons(events, runs)
     stages["keywords"] = keyword_comparisons(events, runs)
     stages["compound"] = compound_condition(events, runs)
+    stages["count_window"] = count_window(events, runs)
     return {
         "binxml_scalars": "rust" if evtx_binxml._NATIVE is not None else "python",
         "python": platform.python_version(),

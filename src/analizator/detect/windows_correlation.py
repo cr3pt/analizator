@@ -164,6 +164,8 @@ class Scan:
     def __init__(self, plan: Plan, *, nested: bool = False):
         self.nested = nested
         self.plan = plan
+        self.compact = (not nested and plan.kind in ("event_count", "value_count")
+                        and plan.span is not None and hasattr(_native, "count_id"))
         self.buckets: OrderedDict[tuple[str, ...], Bucket] = OrderedDict()
 
     def add(self, row: Event, event: Event, matched: dict[int, Evidence]) -> Event | None:
@@ -186,11 +188,15 @@ class Scan:
             b.updated = ts
             self.buckets.move_to_end(group)
         if b.native is not None:
-            # Keep the original timestamps and evidence for reporting and exact
-            # fallback if the input exceeds the native integer/string domain.
             try:
                 return self._advance(group, b, ts, matched, event)
             except (OverflowError, UnicodeEncodeError):
+                # Argument conversion failed before insertion. Recover the previous
+                # window in order, then process the current row exactly once below.
+                if self.compact:
+                    while (item := b.native.pop_count()) is not None:
+                        stamp, rid, value = item
+                        b.recent.append((stamp, Evidence((rid,)), value))
                 b.native = None
                 if p.distinct:
                     b.values = Counter(item[2] for item in b.recent)
@@ -234,12 +240,12 @@ class Scan:
         # Multiple base selectors matching one row count as one occurrence.
         b.recent.append((ts, next(iter(matched.values())), value))
         while b.recent[0][0] < ts - p.span:
-            _, _, old = b.recent.popleft()
+            _, _, expired_value = b.recent.popleft()
             b.count -= 1
             if p.distinct:
-                b.values[old] -= 1
-                if not b.values[old]:
-                    del b.values[old]
+                b.values[expired_value] -= 1
+                if not b.values[expired_value]:
+                    del b.values[expired_value]
         return self.result(group, b)
 
     def _advance(self, group: tuple[str, ...], b: Bucket, ts: int,
@@ -271,6 +277,12 @@ class Scan:
             evidence = Evidence.merge(b.sequence[i][2] for i in range(len(p.refs)))
         else:
             value = str(event[p.distinct]) if p.distinct else ""
+            if self.compact:
+                ids = next(iter(matched.values())).ids
+                if not ids or type(ids[0]) is not int:
+                    raise OverflowError("non-native artifact ID")
+                b.count, count = b.native.count_id(ts, p.span, ids[0], value if p.distinct else None)
+                return self.result(group, b, count)
             expired, count = b.native.count(ts, p.span, value if p.distinct else None)
             b.recent.append((ts, next(iter(matched.values())), value))
             for _ in range(expired):
@@ -286,7 +298,13 @@ class Scan:
         if not OPS[p.op](n, p.threshold):
             return None
         info: Event = {"correlation": p.kind, "group": group, "count": n, "span_ns": p.span}
-        if b.recent:
+        if self.compact and b.native is not None and b.count:
+            ids = b.native.sample_ids()
+            info["first_artifact_id"] = ids[0]
+            if b.count > len(ids):
+                info["omitted_artifact_ids"] = b.count - len(ids)
+            info["artifact_ids"] = ids
+        elif b.recent:
             info["first_artifact_id"] = b.recent[0][1].ids[0]
             parts = [entry[1] for entry in islice(b.recent, 128)]
             if len(b.recent) > len(parts):

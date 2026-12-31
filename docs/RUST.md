@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.3
+# Analizator Rust 0.13.4
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -21,6 +21,22 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Okna korelacji w wersji 0.13.4
+
+Dla niezagnieżdżonych `event_count` i `value_count` z przedziałem czasu Rust
+utrzymuje jedną kolejkę zdarzeń na grupę. Nakładające się raporty współdzielą
+niezmienne identyfikatory. Po przekroczeniu 128 wystąpień raport nadal
+zawiera pierwszych 127 identyfikatorów, ostatni i liczbę pominiętych.
+Nietypowy czas lub tekst może wymusić przejście na Python. Wtedy program
+przenosi aktywne wpisy w kolejności i przetwarza bieżący rekord tylko raz.
+Zagnieżdżone korelacje zachowują pełne obiekty dowodowe w Pythonie.
+
+Etap `count_window` benchmarku EVTX liczy różne wartości `SubjectUserSid`
+w ruchomym oknie jednej godziny. Dla 2089 wejść uzyskano 1912 identycznych
+wyników. W siedmiu przebiegach na Linux x86_64 z CPython 3.15.3 mediana
+wyniosła 8,80 ms z Rust release i 19,02 ms w Pythonie. Szczytowe RSS całego
+procesu benchmarku wyniosło odpowiednio 56,3 i 55,6 MiB.
 
 ### Złożone warunki Sigma w wersji 0.13.3
 
