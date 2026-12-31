@@ -7,6 +7,7 @@ mod template;
 mod schedule;
 mod source;
 mod flat_fields;
+mod timestamp;
 mod predicates;
 mod results;
 mod layout;
@@ -71,6 +72,7 @@ fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     schedule::register(m)?;
     source::register(m)?;
     flat_fields::register(m)?;
+    m.add_function(wrap_pyfunction!(timestamp::format_filetime, m)?)?;
     predicates::register(m)?;
     results::register(m)?;
     layout::register(m)?;
