@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.4
+# Analizator Rust 0.13.5
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -21,6 +21,24 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Zagnieżdżone korelacje w wersji 0.13.5
+
+Rust sprawdza powtórzenia identyfikatorów w stałej tablicy, porównując
+pełne wartości także przy kolizjach. Pierwszych 127 różnych identyfikatorów
+zachowuje kolejność. Ostatnie miejsce pozostaje wymienne, zgodnie z regułą
+z wersji 0.12.1. Raporty mogą współdzielić niezmienne liczby z wcześniejszych
+wyników bez kopiowania wszystkich list wejściowych.
+
+Etap `nested_window` w `scripts.benchmark_evtx` podaje 1912 wyników
+`value_count` do godzinnego okna `event_count`. Pomiar obejmuje tylko
+drugie okno. Każdy przebieg sprawdza zgodność z Pythonem, w tym 1900
+trafień i 1008 raportów z flagą `evidence_truncated`.
+
+Na Linux x86_64 z CPython 3.15.3 mediana siedmiu przebiegów tego etapu
+spadła z 476,56 ms w rozszerzeniu 0.13.4 do 149,38 ms w 0.13.5 (release).
+Szczyt alokacji mierzonych przez `tracemalloc` spadł z 4,54 do 2,12 MB.
+Ten pomiar nie obejmuje pamięci przydzielanej bezpośrednio przez Rust.
 
 ### Okna korelacji w wersji 0.13.4
 
