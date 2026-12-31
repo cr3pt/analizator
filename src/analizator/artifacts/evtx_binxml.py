@@ -53,11 +53,8 @@ class Node:
     name: str
     attrs: dict[str, Any] = field(default_factory=dict)
     children: list[Any] = field(default_factory=list)  # Node | Sub | str
-
-
-class _TemplateRoot(Node):
-    __slots__ = ("plan",)
-    plan: Any
+    # A cached execution plan is not part of the decoded XML tree.
+    plan: Any = field(default=None, init=False, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,7 +299,7 @@ class Parser:
                     nodes: list[Node] = []
                     for parent, kind, name, text, slot in ops:
                         if kind == 1:
-                            node = Node(self.name(name)) if parent else _TemplateRoot(self.name(name))
+                            node = Node(self.name(name))
                             nodes.append(node)
                             if parent:
                                 nodes[parent - 1].children.append(node)
@@ -313,7 +310,7 @@ class Parser:
                             else:
                                 nodes[parent - 1].children.append(value)
                     plan = getattr(_NATIVE, "TemplatePlan", None)
-                    if plan is not None and isinstance(nodes[0], _TemplateRoot):
+                    if plan is not None:
                         nodes[0].plan = plan([(parent, kind, self.name(name) if kind in (1, 6) else None, text, slot)
                                               for parent, kind, name, text, slot in ops])
                     self.nodes += count
