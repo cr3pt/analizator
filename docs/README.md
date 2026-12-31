@@ -31,6 +31,8 @@
 | Otworzyć zapisane wyniki bez obrazu lub przebudować indeks | [Powrót do analizy](WYNIKI.md#powrót-do-analizy) |
 
 ## Rozwój i wydania
+
+- [Plan przejścia na Rust](PLAN-RUST.md) i [wyniki pomiarów](RUST.md)
 - [Bieżący plan rozwoju DFIR](ROADMAP-DFIR.md)
 
 - [Stan projektu](STATE.md), [plan z kryteriami odbioru](PLAN.md) i [zadania zamknięte bez pełnego wdrożenia](ZAMKNIETE.md)

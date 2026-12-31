@@ -2,7 +2,7 @@
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
-[Instalacja i weryfikacja](INSTALL.md#moduł-rust)
+[Plan migracji i stan zadań](PLAN-RUST.md) · [Instalacja i weryfikacja](INSTALL.md#moduł-rust)
 
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |

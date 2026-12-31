@@ -51,3 +51,37 @@ class BenchmarkTests(TestCase):
         with patch.object(bench.subprocess, "check_output", return_value=b'{"binxml_scalars":"python"}'):
             with self.assertRaises(ValueError):
                 bench.compare(1)
+
+
+class PlanTests(TestCase):
+    def test_only_local_platform_after_verified_comparison(self):
+        from tempfile import TemporaryDirectory
+
+        reports = {
+            backend: {
+                "system": "Linux", "machine": bench.platform.machine(), "python": bench.platform.python_version(),
+                "binxml_scalars": backend, "input_sha256": bench.INPUT_SHA, "events_sha256": bench.EVENTS_SHA,
+                "records": bench.EVENT_COUNT, "recovered": 25, "hits_per_engine": 337,
+                "process_peak_bytes": 2**20, "stages": {"decode": {"wall_ms": [2, 4, 3, 5, 1]}},
+            }
+            for backend in ("python", "rust")
+        }
+        original = "- [ ] **R7.1** Linux\n- [ ] **R7.2** macOS\n| Linux | — |\n"
+        with TemporaryDirectory() as tmp, patch.object(bench.platform, "system", return_value="Linux"):
+            path = bench.Path(tmp) / "plan.md"
+            path.write_text(original, encoding="utf-8")
+            for key, bad in (("process_peak_bytes", None), ("events_sha256", "bad"), ("system", "Windows"),
+                             ("records", 0), ("binxml_scalars", "python")):
+                with patch.dict(reports["rust"], {key: bad}), self.assertRaises(ValueError):
+                    bench.update_plan(reports, 5, path)
+                self.assertEqual(path.read_text(encoding="utf-8"), original)
+            bench.update_plan(reports, 5, path)
+            updated = path.read_text(encoding="utf-8")
+            self.assertIn("- [x] **R7.1** Linux\n- [ ] **R7.2** macOS", updated)
+            self.assertIn("| 5 | 3.00 | 3.00 | 1.00 | 1.00 |", updated)
+            bench.update_plan(reports, 5, path)
+            self.assertEqual(path.read_text(encoding="utf-8"), updated)
+            path.write_text(original * 2, encoding="utf-8")
+            with self.assertRaises(ValueError):
+                bench.update_plan(reports, 5, path)
+            self.assertEqual(path.read_text(encoding="utf-8"), original * 2)

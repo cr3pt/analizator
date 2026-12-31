@@ -309,15 +309,54 @@ def compare(runs: int) -> dict[str, Any]:
     return reports
 
 
+def update_plan(reports: dict[str, Any], runs: int, path: Path) -> None:
+    """Record a successful local comparison only for its actual platform."""
+    systems = {"Linux": ("Linux", "R7.1"), "Darwin": ("macOS", "R7.2"), "Windows": ("Windows", "R7.3")}
+    if runs < 5 or platform.system() not in systems:
+        raise ValueError("plan requires at least five runs on a supported platform")
+    name, task = systems[platform.system()]
+    medians, peaks = [], []
+    for backend in ("python", "rust"):
+        report = reports[backend]
+        expected = {
+            "system": platform.system(), "machine": platform.machine(), "python": platform.python_version(),
+            "binxml_scalars": backend, "input_sha256": INPUT_SHA, "events_sha256": EVENTS_SHA,
+            "records": EVENT_COUNT, "recovered": 25, "hits_per_engine": 337,
+        }
+        if any(report.get(k) != v for k, v in expected.items()):
+            raise ValueError("inconsistent benchmark report")
+        peak = report["process_peak_bytes"]
+        times = report["stages"]["decode"]["wall_ms"]
+        if not peak or peak < 0 or len(times) != runs or not all(0 < t < float("inf") for t in times):
+            raise ValueError("missing memory or timing measurements")
+        medians.append(f"{statistics.median(times):.2f}")
+        peaks.append(f"{peak / (1024 ** 2):.2f}")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    rows = [i for i, line in enumerate(lines) if line.startswith(f"| {name} |")]
+    tasks = [i for i, line in enumerate(lines) if line.startswith((f"- [ ] **{task}** ", f"- [x] **{task}** "))]
+    if len(rows) != 1 or len(tasks) != 1:
+        raise ValueError("missing or duplicate Rust plan entry")
+    lines[rows[0]] = "| " + " | ".join([
+        name, platform.machine(), platform.python_version(), str(runs), *medians, *peaks,
+    ]) + " |"
+    lines[tasks[0]] = lines[tasks[0]].replace("- [ ]", "- [x]", 1)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--backend", choices=("auto", "python", "rust", "compare"), default="auto",
                         help="compare runs Rust and Python in separate processes")
+    parser.add_argument("--update-plan", action="store_true", help="record this platform in docs/PLAN-RUST.md")
     args = parser.parse_args()
+    if args.update_plan and (args.backend != "compare" or args.runs < 5):
+        parser.error("--update-plan requires --backend compare and at least five runs")
     if args.runs < 1:
         parser.error("--runs must be positive")
     result = compare(args.runs) if args.backend == "compare" else run_backend(args.backend, args.runs)
+    if args.update_plan:
+        update_plan(result, args.runs, Path(__file__).resolve().parents[1] / "docs/PLAN-RUST.md")
     print(json.dumps(result, indent=2))
 
 
