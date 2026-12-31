@@ -25,7 +25,14 @@ def test_new_mapping_per_run():
                 assert bench.mapped_queries(f.fileno(), [key, b"x" * 32]) == [True, False]
             first, second = [call.args[0] for call in unpack.call_args_list]
             assert first is not second and first.closed and second.closed
-        f.write(b"x")
+
+
+@pytest.mark.parametrize("size", [31, 33])
+def test_invalid_mapping_size(size):
+    key = bytes(32)
+    # Do not rely on the file position left by a previous Windows mapping.
+    with TemporaryFile() as f:
+        f.write(bytes(size))
         f.flush()
         with pytest.raises(ValueError, match="invalid scan priority"):
             bench.mapped_queries(f.fileno(), [key])
