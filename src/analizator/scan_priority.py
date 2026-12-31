@@ -4,6 +4,7 @@ import json
 import mmap
 import re
 import sqlite3
+from bisect import bisect_right
 from collections.abc import Container, Iterable, Iterator
 from pathlib import Path
 from typing import Final
@@ -56,6 +57,7 @@ def review_options_stamp(disabled: Iterable[str], hashdb: str | None, yara: str 
 _contains_key = kernel("contains_key")
 KEY_BYTES: Final = 32
 MEMORY_KEYS: Final = 65_536
+_BLOCK_BYTES: Final = 128 * KEY_BYTES
 
 
 HEADER_ROUTES: Final = ("evtx", "minidump")
@@ -107,11 +109,22 @@ class KnownOrder:
 class _SortedKeys:
     def __init__(self, data: bytes | mmap.mmap) -> None:
         self.data = data
+        self._starts: list[bytes] = []
+        # Workers map an immutable snapshot. Keep one key per 4 KiB so
+        # native lookup needs just one mmap slice, even on large indexes.
+        if _contains_key and isinstance(data, mmap.mmap) and len(data) > MEMORY_KEYS * KEY_BYTES:
+            with memoryview(data) as view:
+                if view.readonly:
+                    self._starts = [data[i:i + KEY_BYTES] for i in range(0, len(data), _BLOCK_BYTES)]
 
     def __contains__(self, value: object) -> bool:
         if not isinstance(value, bytes):
             return False
         if _contains_key and type(value) is bytes:
+            if self._starts:
+                block = max(0, bisect_right(self._starts, value) - 1)
+                start = block * _BLOCK_BYTES
+                return _contains_key(self.data[start:start + _BLOCK_BYTES], value)
             return _contains_key(self.data, value)
         lo, hi = 0, len(self.data) // KEY_BYTES
         while lo < hi:
