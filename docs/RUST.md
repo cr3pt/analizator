@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.9
+# Analizator Rust 0.13.10
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -7,7 +7,7 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
 | Skan | Plan etapów NSRL, kontrola kolejności wznowienia, wybór pozostałych detektorów i granic partii wraz z kursorem | Rejestr wtyczek, wykonanie zadań, kontrola przerwania i IPC |
-| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych i fragmentów w szablonach, odczyt tablicy podstawień BinXML, zbieranie wartości do wyszukiwania, płaskie pola EventData, typy proste, tablice liczbowe, SYSTEMTIME, formatowanie FILETIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
+| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych i fragmentów w szablonach, odczyt tablicy podstawień BinXML, zbieranie wartości do wyszukiwania, płaskie pola EventData, dziewięć pól System, typy proste, tablice liczbowe, SYSTEMTIME, formatowanie FILETIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
 | Detekcja | Wybór kandydatów według źródła dla dużych grup, porównania literałów Sigma, korelacje obsługiwane przez rozszerzenie | Kompilacja warunków, wyrażenia regularne, porównania Unicode bez rozróżniania wielkości liter, pozostałe reguły |
 | NTFS | Granice wpisów indeksu i odzysk wpisów z niewykorzystanego miejsca, weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
@@ -21,6 +21,23 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Pola System w wersji 0.13.10
+
+Rust odczytuje w jednym wywołaniu EventID, EventRecordID, Level, Channel,
+Computer, Version, Task, Opcode i Keywords. Wymaga pojedynczych wartości
+oraz nieujemnych liczb całkowitych do 64 bitów w pierwszych trzech polach.
+Brak pola, inny układ lub starszy moduł powoduje konwersję całej grupy
+w Pythonie. Nadal rozróżniamy pustą wartość i brak pola.
+
+Na Linuksie x86_64 (CPython 3.15, release) wszystkie 2286 zdarzeń
+z `security.evtx.gz` użyło nowej funkcji. Dla tych samych drzew BinXML
+mediany czasu `to_event` spadły ze 100,64 do 90,45 ms oraz z 97,96
+do 79,07 ms w dwóch seriach po 21 prób na wariant ze zmianą kolejności.
+Wyniki były identyczne. W pomiarze pełnego dekodowania po 20 prób mediana
+spadła ze 137,67 do 131,42 ms. Wcześniejszy pomiar wersji roboczej
+dał odwrotny wynik, więc przy tym rozrzucie nie można oszacować stałego
+przyspieszenia całego dekodera.
 
 ### Formatowanie FILETIME w wersji 0.13.9
 
