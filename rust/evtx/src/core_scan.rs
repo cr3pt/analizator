@@ -143,6 +143,29 @@ fn substitutions<'py>(
     offset: usize,
     count: usize,
 ) -> PyResult<Option<Substitutions<'py>>> {
+    decode_substitutions(py, chunk, offset, count, None)
+}
+
+type Wrappers<'py> = (Bound<'py, PyAny>, Bound<'py, PyAny>, Bound<'py, PyAny>);
+
+#[pyfunction]
+fn typed_substitutions<'py>(
+    py: Python<'py>,
+    chunk: &[u8],
+    offset: usize,
+    count: usize,
+    wrappers: Wrappers<'py>,
+) -> PyResult<Option<Substitutions<'py>>> {
+    decode_substitutions(py, chunk, offset, count, Some(wrappers))
+}
+
+fn decode_substitutions<'py>(
+    py: Python<'py>,
+    chunk: &[u8],
+    offset: usize,
+    count: usize,
+    wrappers: Option<Wrappers<'py>>,
+) -> PyResult<Option<Substitutions<'py>>> {
     if count > chunk.len().saturating_sub(offset) / 4 || offset > chunk.len() {
         return Ok(None);
     }
@@ -170,6 +193,29 @@ fn substitutions<'py>(
                     .map(|part| <$ty>::from_le_bytes(part.try_into().expect("exact width")));
                 values.append(PyList::new(py, items)?)?
             }};
+        }
+        // Preserve the Python types used by Tau. A short field still goes
+        // through the parser's existing recovery path, including raw hex.
+        if let Some((hex, guid, time)) = &wrappers {
+            let wrapped = match d[2] {
+                0x14 => b
+                    .first_chunk::<4>()
+                    .map(|v| hex.call1((format!("0x{:08x}", u32::from_le_bytes(*v)),))),
+                0x15 => b
+                    .first_chunk::<8>()
+                    .map(|v| hex.call1((format!("0x{:016x}", u64::from_le_bytes(*v)),))),
+                0x0f if n >= 16 => Some(guid.call1((super::guid(b)?,))),
+                0x11 if n >= 8 => Some(match filetime(b) {
+                    Some(ns) => time.call1((ns,)),
+                    None => Ok(py.None().into_bound(py)),
+                }),
+                _ => None,
+            };
+            if let Some(value) = wrapped {
+                values.append(value?)?;
+                pos += n;
+                continue;
+            }
         }
         match d[2] {
             0 => values.append(py.None())?,
@@ -521,6 +567,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(carve_start, m)?)?;
     m.add_class::<Signatures>()?;
     m.add_function(wrap_pyfunction!(substitutions, m)?)?;
+    m.add_function(wrap_pyfunction!(typed_substitutions, m)?)?;
     m.add_function(wrap_pyfunction!(ntfs_times, m)?)?;
     m.add_function(wrap_pyfunction!(ntfs_filename, m)?)?;
     m.add_function(wrap_pyfunction!(file_attributes, m)?)?;
