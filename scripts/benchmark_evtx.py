@@ -137,6 +137,34 @@ def keyword_comparisons(events: list[Row], runs: int) -> dict[str, Any]:
     return stats
 
 
+def compound_condition(events: list[Row], runs: int) -> dict[str, Any]:
+    fields = [evtx_rules._event_fields(event)[2] for event in events]
+    definitions = {
+        "logon": {"EventID": 4624}, "privileged": {"EventID": 4672},
+        "type_service": {"LogonType": "5"}, "type_network": {"LogonType": "3"},
+        "system": {"TargetUserName": "SYSTEM"}, "service": {"SubjectUserName": "SYSTEM"},
+        "exclude_anon": {"TargetUserName": "ANONYMOUS LOGON"}, "exclude_local": {"IpAddress": "127.0.0.1"},
+    }
+    expr = "((logon and 1 of type_* and system) or (privileged and service)) and not 1 of exclude_*"
+    # Keep the leaf implementation identical so this measures only the change in control flow.
+    with patch.object(sigma_rule, "_literals", None):
+        selectors = {k: sigma_rule.selection(v) for k, v in definitions.items()}
+    with patch.object(sigma_rule, "_logic", None):
+        reference = sigma_rule.condition(expr, selectors)
+        expected = [reference(row) for row in fields]
+    if sum(expected) != 674:
+        raise ValueError("unexpected compound condition count")
+
+    def verify(actual: list[bool]) -> None:
+        if actual != expected:
+            raise ValueError("compound condition differs from the reference")
+
+    match = sigma_rule.condition(expr, selectors)
+    stats = measure(lambda: [match(row) for row in fields], verify, runs)
+    stats["native_condition"] = sigma_rule._logic is not None
+    return stats
+
+
 def benchmark(runs: int) -> dict[str, Any]:
     with gzip.open(SAMPLE, "rb") as stream:
         data = stream.read(2166784 + 1)
@@ -176,6 +204,7 @@ def benchmark(runs: int) -> dict[str, Any]:
             raise ValueError(f"incomplete {name} scan")
     stages["fieldref"] = field_comparisons(events, runs)
     stages["keywords"] = keyword_comparisons(events, runs)
+    stages["compound"] = compound_condition(events, runs)
     return {
         "binxml_scalars": "rust" if evtx_binxml._NATIVE is not None else "python",
         "python": platform.python_version(),
@@ -211,7 +240,7 @@ def run_backend(backend: str, runs: int) -> dict[str, Any]:
     with ExitStack() as stack:
         if backend == "python":
             for module, name in ((evtx_binxml, "_NATIVE"), (evtx_rules, "_rule_index"),
-                                 (sigma_match, "_rule_index"), (sigma_rule, "_literals"),
+                                 (sigma_match, "_rule_index"), (sigma_rule, "_literals"), (sigma_rule, "_logic"),
                                  (windows_correlation, "_native"), (windows_correlation, "_merge_evidence"),
                                  (windows_sigma, "_field_refs")):
                 stack.enter_context(patch.object(module, name, None))

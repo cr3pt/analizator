@@ -19,6 +19,7 @@ from typing import Any
 from analizator.native_core import kernel
 
 _literals = kernel("Literals")
+_logic = kernel("Condition")
 
 Event = dict[str, Any]
 Matcher = Callable[[Event], bool]
@@ -230,12 +231,37 @@ def condition(text: str, sels: dict[str, Matcher]) -> Matcher:
         raise Unsupported("aggregation or near condition")
     toks = _tokens(text)
     pos = 0
+    # Emit postfix operators only after their operands. The same parser
+    # validates the expression and builds the Python fallback.
+    program: list[tuple[int, int]] = []
+    tests: list[Matcher] = []
+    compiler = _logic
+
+    def leaf(matcher: Matcher) -> Matcher:
+        nonlocal compiler
+        # Repeated wildcards can expand a short expression into many tests.
+        # Bound only the extra compilation buffer, never the rule evaluation.
+        if compiler and len(program) >= 4096:
+            compiler = None
+            program.clear()
+            tests.clear()
+        if compiler:
+            program.append((0, len(tests)))
+            tests.append(matcher)
+        return matcher
+
+    def combine(ms: list[Matcher], require_all: bool) -> Matcher:
+        if len(ms) == 1:
+            return ms[0]
+        if compiler:
+            program.append((2 if require_all else 3, len(ms)))
+        return (lambda e: all(m(e) for m in ms)) if require_all else (lambda e: any(m(e) for m in ms))
 
     def group(names: str) -> list[Matcher]:
         keys = list(sels) if names == "them" else [k for k in sels if fnmatch.fnmatchcase(k, names)]
         if not keys:
             raise Unsupported(f"no selection matches {names!r}")
-        return [sels[k] for k in keys]
+        return [leaf(sels[k]) for k in keys]
 
     def atom() -> Matcher:
         nonlocal pos
@@ -251,16 +277,18 @@ def condition(text: str, sels: dict[str, Matcher]) -> Matcher:
             return m
         if t == "not":
             inner = atom()
+            if compiler:
+                program.append((1, 1))
             return lambda e: not inner(e)
         if t in ("1 of", "any of", "all of"):
             if pos >= len(toks):
                 raise Unsupported("'of' without a name")
             ms = group(toks[pos])
             pos += 1
-            return (lambda e: all(m(e) for m in ms)) if t == "all of" else (lambda e: any(m(e) for m in ms))
+            return combine(ms, t == "all of")
         if t not in sels:
             raise Unsupported(f"unknown selection {t!r}")
-        return sels[t]
+        return leaf(sels[t])
 
     def conj() -> Matcher:
         nonlocal pos
@@ -268,7 +296,7 @@ def condition(text: str, sels: dict[str, Matcher]) -> Matcher:
         while pos < len(toks) and toks[pos] == "and":
             pos += 1
             ms.append(atom())
-        return ms[0] if len(ms) == 1 else (lambda e: all(m(e) for m in ms))
+        return combine(ms, True)
 
     def expr() -> Matcher:
         nonlocal pos
@@ -276,11 +304,17 @@ def condition(text: str, sels: dict[str, Matcher]) -> Matcher:
         while pos < len(toks) and toks[pos] == "or":
             pos += 1
             ms.append(conj())
-        return ms[0] if len(ms) == 1 else (lambda e: any(m(e) for m in ms))
+        return combine(ms, False)
 
     m = expr()
     if pos != len(toks):
         raise Unsupported(f"trailing tokens in condition {text!r}")
+    if compiler and len(program) > 1:
+        plan = compiler(program)
+        predicates = tuple(tests)
+        program.clear()
+        tests.clear()
+        return lambda e: plan.evaluate(predicates, e)
     return m
 
 

@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.2
+# Analizator Rust 0.13.3
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -21,6 +21,22 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Złożone warunki Sigma w wersji 0.13.3
+
+Python sprawdza składnię i wybiera selekcje. Rust kompiluje operatory
+`and`, `or`, `not` i grupy `of` do instrukcji warunkowych. Każda instrukcja
+wywołuje jedną selekcję i na podstawie jej wyniku wybiera następną albo
+kończy ocenę. Kolejność wywołań pozostaje zgodna z wersją Python.
+Duże rozwinięcia wzorców nazw wracają do pełnej oceny w Pythonie, bez
+pomijania selekcji. Starsze rozszerzenia nadal korzystają z wersji Python.
+
+Etap `compound` benchmarku EVTX używa tych samych funkcji sprawdzających
+pola po obu stronach porównania. Na Linux x86_64 z CPython 3.15.3 mediana
+z dziewięciu przebiegów wyniosła 10,51 ms z Rust release i 13,00 ms
+w Pythonie. Oba warianty wskazały te same 674 spośród 2286 zdarzeń.
+Szczytowe RSS całego procesu benchmarku wyniosło odpowiednio 56,5 i 55,3 MiB.
+Pomiar czasu dotyczy jednego złożonego warunku po dekodowaniu zdarzeń.
 
 ### Słowa kluczowe Sigma w wersji 0.13.2
 
