@@ -16,6 +16,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from analizator.native_core import kernel
+
+_literals = kernel("Literals")
+
 Event = dict[str, Any]
 Matcher = Callable[[Event], bool]
 _MODS = {"contains", "startswith", "endswith", "all", "re", "i", "m", "s", "cased", "exists", "windash",
@@ -142,9 +146,22 @@ def _field(spec: str, values: Any) -> Matcher:
     if not vals:
         raise Unsupported(f"empty value list for {name}")
     fs = [_value_matcher(v, mods) for v in vals]
-    if "all" in mods:
-        return lambda e: all(_any_value(e.get(name), f) for f in fs)
-    return lambda e: any(_any_value(e.get(name), f) for f in fs)
+    reduce_hits = all if "all" in mods else any
+    compiled = None
+    if (_literals and set(mods) <= {"all", "cased", "contains", "startswith", "endswith"}
+            and all(type(v) is str and v.isascii() and not any(c in v for c in "*?\\") for v in vals)):
+        mode = next((i for i, key in enumerate(("contains", "startswith", "endswith"), 1) if key in mods), 0)
+        compiled = _literals(vals, mode, "cased" in mods, "all" in mods)
+
+    def match(e: Event) -> bool:
+        value = e.get(name)
+        if compiled is not None:
+            result = compiled(value)
+            if result is not None:
+                return result
+        return reduce_hits(_any_value(value, f) for f in fs)
+
+    return match
 
 
 def _any_value(x: Any, f: Callable[[Any], bool]) -> bool:

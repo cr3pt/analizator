@@ -12,6 +12,9 @@ from typing import Any
 from analizator import __version__, scan_findings
 from analizator.contracts.types import Artifact
 from analizator.filelock import locked
+from analizator.native_core import kernel
+
+_publish_lane = kernel("publish_lane")
 
 
 def file_stamp(path: Path, status: os.stat_result) -> str:
@@ -176,25 +179,35 @@ class Checkpoint:
     def has_pending(self, lane: int) -> bool:
         return self.db.execute("SELECT 1 FROM pending WHERE lane=? LIMIT 1", (lane,)).fetchone() is not None
 
+    def _promote(self, lane: int) -> None:
+        if _publish_lane is not None:
+            if self.finding_scope is not None:
+                from analizator.timeline_index import project
+                _publish_lane(self.db, lane, self.finding_scope, project)
+            else:
+                _publish_lane(self.db, lane, None, None)
+            return
+        last = self.db.execute("SELECT max(id) FROM artifacts").fetchone()[0] or 0
+        insert = "INSERT INTO artifacts SELECT id,module,kind,source_path,timestamp_ns,data,attack,review_key "
+        if self.finding_scope is None:
+            self.db.execute(insert + "FROM pending WHERE lane=? ORDER BY rowid", (lane,))
+        else:
+            self.db.execute(insert + "FROM pending WHERE lane=? AND (finding_key IS NULL OR rowid IN ("
+                            "SELECT min(p.rowid) FROM pending p WHERE p.lane=? AND p.finding_key IS NOT NULL "
+                            "AND NOT EXISTS (SELECT 1 FROM scan_finding_keys k WHERE k.scope=? "
+                            "AND k.key=p.finding_key) GROUP BY p.finding_key)) ORDER BY rowid",
+                            (lane, lane, self.finding_scope))
+            from analizator.timeline_index import project
+            project(self.db, self.finding_scope, last)
+            self.db.execute("INSERT OR IGNORE INTO scan_finding_keys SELECT ?,finding_key "
+                            "FROM pending WHERE lane=? AND finding_key IS NOT NULL", (self.finding_scope, lane))
+        self.db.execute("DELETE FROM pending WHERE lane=?", (lane,))
+
     def publish(self, state: dict[str, Any] | None = None, *,
                 finalization: dict[str, Any] | None = None, lane: int = 0,
                 review_handoff: tuple[str, str, bool] | None = None) -> None:
         with self.db:
-            last = self.db.execute("SELECT max(id) FROM artifacts").fetchone()[0] or 0
-            insert = "INSERT INTO artifacts SELECT id,module,kind,source_path,timestamp_ns,data,attack,review_key "
-            if self.finding_scope is None:
-                self.db.execute(insert + "FROM pending WHERE lane=? ORDER BY rowid", (lane,))
-            else:
-                self.db.execute(insert + "FROM pending WHERE lane=? AND (finding_key IS NULL OR rowid IN ("
-                                "SELECT min(p.rowid) FROM pending p WHERE p.lane=? AND p.finding_key IS NOT NULL "
-                                "AND NOT EXISTS (SELECT 1 FROM scan_finding_keys k WHERE k.scope=? "
-                                "AND k.key=p.finding_key) GROUP BY p.finding_key)) ORDER BY rowid",
-                                (lane, lane, self.finding_scope))
-                from analizator.timeline_index import project
-                project(self.db, self.finding_scope, last)
-                self.db.execute("INSERT OR IGNORE INTO scan_finding_keys SELECT ?,finding_key "
-                                "FROM pending WHERE lane=? AND finding_key IS NOT NULL", (self.finding_scope, lane))
-            self.db.execute("DELETE FROM pending WHERE lane=?", (lane,))
+            self._promote(lane)
             if review_handoff is not None:
                 scope, stamp, skipped = review_handoff
                 self.db.execute("INSERT OR REPLACE INTO case_meta VALUES (?,?)",

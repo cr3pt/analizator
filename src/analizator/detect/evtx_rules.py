@@ -55,6 +55,7 @@ from analizator.detect.zircolite_plan import (
     timestamp,
 )
 from analizator.detect.zircolite_rules import Parser, TimeParts, event_columns
+from analizator.native_core import kernel
 
 MODULE = "detect.evtx_rules"
 KIND = "evtx_rule_match"
@@ -155,6 +156,34 @@ def _event_fields(d: Event) -> tuple[set[str], set[str], Event]:
     for key, item in (d.get("system_fields") or {}).items():
         fields[key] = item
     return services, categories, fields
+
+
+_rule_index = kernel("RuleIndex")
+
+
+def _routes(group: list[Entry]):
+    if not _rule_index or len(group) < 32:
+        return None
+    sources = [entry.rule.logsource for entry in group]
+    if not any("category" in ls or "service" in ls for ls in sources):
+        return None
+    if any(type(ls[k]) is not str for ls in sources for k in ("category", "service") if k in ls):
+        return None
+    try:
+        return _rule_index([(None, ls.get("category"), ls.get("service")) for ls in sources])
+    except UnicodeError:
+        return None
+
+
+def _eligible(group, index, services, categories):
+    if index is not None:
+        try:
+            ids = index.candidates("", tuple(categories), tuple(services))
+        except (UnicodeError, TypeError):
+            pass
+        else:
+            return map(group.__getitem__, ids)
+    return group
 
 
 Hits = dict[int, dict[tuple[str, tuple[str, ...]], tuple[Entry, Event, dict[int, Evidence]]]]
@@ -442,6 +471,8 @@ class Pack:
             need_ecs |= any(k.startswith("process.") for k in db.cols)
         ordinary = {k: v for k, v in self.aliases.items() if not v.startswith("Event.UserData.")}
         system_aliases = {k: v for k, v in ordinary.items() if v.startswith("Event.System.")}
+        general = _routes(self.general)
+        routes = {key: _routes(group) for key, group in self.indexed.items()}
         for row in rows:
             d = row["data"]
             if not well_formed(d):
@@ -475,8 +506,8 @@ class Pack:
                         db.add(row, lower)
                     except sqlite3.Error as exc:
                         raise ValueError(f"Zircolite projection failed: {exc}") from exc
-            for group in (candidates or (), self.general):
-                for entry in group:
+            for group, index in ((candidates or (), routes.get(eid)), (self.general, general)):
+                for entry in _eligible(group, index, services, categories):
                     rule = entry.rule
                     ls = rule.logsource
                     if ("service" in ls and ls["service"] not in services or

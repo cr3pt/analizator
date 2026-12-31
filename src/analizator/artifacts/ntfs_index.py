@@ -11,6 +11,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from analizator.artifacts.ntfs_record import NtfsError, apply_fixup
+from analizator.native_core import kernel
+
+_index_ranges = kernel("index_ranges")
 
 ENTRY_SUBNODE = 0x01
 ENTRY_LAST = 0x02
@@ -47,9 +50,19 @@ def _entry_at(buf: bytes, off: int, end: int) -> tuple[Entry | None, int, int]:
     return Entry(bytes(buf[off + 16:off + 16 + klen]), bytes(buf[off + dofs:off + dofs + dlen])), elen, flags
 
 
-def _node(buf: bytes, hdr: int, limit: int, block: int | None, slack: bool) -> Iterator[Entry]:
+def _node(buf: bytes, hdr: int, limit: int, block: int | None, slack: bool, *, used_node: bool = True) -> Iterator[Entry]:
     """Entries of one node whose INDEX_HEADER starts at `hdr`; slack entries carved when asked."""
+    if _index_ranges and type(buf) is bytes and limit == len(buf):
+        ranges = _index_ranges(buf, hdr, used_node, slack)
+        if ranges is not None:
+            for a, b, c, d, carved in ranges:
+                yield Entry(buf[a:b], buf[c:d], carved, block)
+            return
     first, used, alloc = struct.unpack_from("<III", buf, hdr)
+    if not used_node:
+        if slack:
+            yield from _carve(buf, hdr + first, limit, block)
+        return
     off, end = hdr + first, min(hdr + used, limit)
     while off < end:
         e, elen, _ = _entry_at(buf, off, end)
@@ -102,11 +115,7 @@ def iter_alloc(data: bytes, block_size: int, bitmap: bytes | None, errors: list[
             errors.append(f"{what}: block {n}: {exc}")
             continue
         try:
-            if in_use:
-                yield from _node(buf, 24, len(buf), n, slack)
-            elif slack:
-                first = struct.unpack_from("<I", buf, 24)[0]
-                yield from _carve(buf, 24 + first, len(buf), n)
+            yield from _node(buf, 24, len(buf), n, slack, used_node=bool(in_use))
         except (NtfsError, struct.error) as exc:
             errors.append(f"{what}: block {n}: {exc}")
 

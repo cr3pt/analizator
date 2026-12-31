@@ -12,12 +12,14 @@ import sys
 import time
 import tracemalloc
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 from analizator.artifacts import evtx_binxml
 from analizator.artifacts.evtx_file import iter_file
+from analizator.detect import evtx_rules, sigma_match, sigma_rule, windows_correlation
 from analizator.detect.evtx_rules import Pack
 from scripts.check_evtx_public import selections
 
@@ -147,7 +149,12 @@ def run_backend(backend: str, runs: int) -> dict[str, Any]:
     native = evtx_binxml._NATIVE
     if backend == "rust" and not callable(getattr(native, "utf16", None)):
         raise RuntimeError("comparison requires analizator-evtx 0.2 or newer")
-    with patch.object(evtx_binxml, "_NATIVE", None if backend == "python" else native):
+    with ExitStack() as stack:
+        if backend == "python":
+            for module, name in ((evtx_binxml, "_NATIVE"), (evtx_rules, "_rule_index"),
+                                 (sigma_match, "_rule_index"), (sigma_rule, "_literals"),
+                                 (windows_correlation, "_native"), (windows_correlation, "_merge_evidence")):
+                stack.enter_context(patch.object(module, name, None))
         report = benchmark(runs)
     report["process_peak_bytes"] = process_peak()
     return report
