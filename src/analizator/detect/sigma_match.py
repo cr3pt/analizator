@@ -19,12 +19,14 @@ from typing import Any
 
 from analizator.contracts.types import Artifact
 from analizator.detect.sigma_rule import Rule, Unsupported, compile_rule
+from analizator.native_core import kernel
 
 MODULE = "detect.sigma"
 KIND = "sigma_match"
 MAX_RULE_FILE = 1 << 20
 LEVELS = ("informational", "low", "medium", "high", "critical")
 SEVERITY = {"informational": "info", "low": "low", "medium": "medium", "high": "high", "critical": "high"}
+_rule_index = kernel("RuleIndex")
 _MAC_PATHS = ("/Users/", "/private/", "/var/root/", "/Library/", "/System/")
 
 
@@ -131,12 +133,18 @@ def applies(rule: Rule, ev: Event) -> bool:
 def match(rules: Iterable[Rule], artifacts: Iterable[dict[str, Any]],
           seen: set[tuple[str, int]] | None = None) -> Iterator[Artifact]:
     rules = list(rules)
+    index = None
+    if _rule_index:
+        index = _rule_index([(r.logsource.get("product"), r.logsource.get("category"),
+                              r.logsource.get("service")) for r in rules])
     seen = seen if seen is not None else set()
     for a in artifacts:
         ev = to_event(a)
         if ev is None:
             continue
-        for r in rules:
+        candidates = index.candidates(ev.product, tuple(ev.categories), tuple(ev.services)) if index else range(len(rules))
+        for candidate in candidates:
+            r = rules[candidate]
             if (r.id, ev.artifact_id) in seen or not applies(r, ev):
                 continue
             try:
