@@ -19,7 +19,13 @@ from unittest.mock import patch
 
 from analizator.artifacts import evtx_binxml
 from analizator.artifacts.evtx_file import iter_file
-from analizator.detect import evtx_rules, sigma_match, sigma_rule, windows_correlation
+from analizator.detect import (
+    evtx_rules,
+    sigma_match,
+    sigma_rule,
+    windows_correlation,
+    windows_sigma,
+)
 from analizator.detect.evtx_rules import Pack
 from scripts.check_evtx_public import selections
 
@@ -84,6 +90,33 @@ def measure[T](
     }
 
 
+def field_comparisons(events: list[Row], runs: int) -> dict[str, Any]:
+    fields = [e["fields"] for e in events]
+
+    def compile_rules() -> tuple[Callable[[Row], bool], ...]:
+        return (
+            windows_sigma._field("SubjectUserSid|fieldref", "TargetUserSid"),
+            windows_sigma._field("SubjectUserName|fieldref|endswith", "TargetUserName", native=True),
+            windows_sigma._field("SubjectDomainName|fieldref", "TargetDomainName"),
+            windows_sigma._field("SubjectLogonId|fieldref|all", ["TargetLogonId", "SubjectLogonId"]),
+        )
+
+    def evaluate(rules: tuple[Callable[[Row], bool], ...]) -> list[list[bool]]:
+        return [[rule(row) for row in fields] for rule in rules]
+
+    with patch.object(windows_sigma, "_field_refs", None):
+        expected = evaluate(compile_rules())
+    if [sum(row) for row in expected] != [337, 1, 7, 337]:
+        raise ValueError("unexpected field reference counts")
+
+    def verify(actual: list[list[bool]]) -> None:
+        if actual != expected:
+            raise ValueError("field comparison differs from the reference")
+
+    compiled = compile_rules()
+    return measure(lambda: evaluate(compiled), verify, runs)
+
+
 def benchmark(runs: int) -> dict[str, Any]:
     with gzip.open(SAMPLE, "rb") as stream:
         data = stream.read(2166784 + 1)
@@ -114,9 +147,14 @@ def benchmark(runs: int) -> dict[str, Any]:
     for name, spec in selections(5).items():
         pack = Pack()
         pack.add({"title": name, **spec}, name)
-        stages[name] = measure(lambda pack=pack: list(pack.match(rows)), verify_hits, runs)
+
+        def detect(active: Pack = pack) -> list[Any]:
+            return list(active.match(rows))
+
+        stages[name] = measure(detect, verify_hits, runs)
         if pack.skipped or pack.incomplete:
             raise ValueError(f"incomplete {name} scan")
+    stages["fieldref"] = field_comparisons(events, runs)
     return {
         "binxml_scalars": "rust" if evtx_binxml._NATIVE is not None else "python",
         "python": platform.python_version(),
@@ -153,7 +191,8 @@ def run_backend(backend: str, runs: int) -> dict[str, Any]:
         if backend == "python":
             for module, name in ((evtx_binxml, "_NATIVE"), (evtx_rules, "_rule_index"),
                                  (sigma_match, "_rule_index"), (sigma_rule, "_literals"),
-                                 (windows_correlation, "_native"), (windows_correlation, "_merge_evidence")):
+                                 (windows_correlation, "_native"), (windows_correlation, "_merge_evidence"),
+                                 (windows_sigma, "_field_refs")):
                 stack.enter_context(patch.object(module, name, None))
         report = benchmark(runs)
     report["process_peak_bytes"] = process_peak()

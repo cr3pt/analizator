@@ -8,6 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from analizator.detect.sigma_rule import Event, Matcher, Unsupported, _wild, condition, selection
+from analizator.native_core import kernel
+
+_field_refs = kernel("FieldRefs")
 
 ALIASES = {
     "CategoryName": "Category Name", "DetectionUser": "Detection User", "DomainName": "SubjectDomainName",
@@ -31,6 +34,9 @@ def _reference(name: str, mods: list[str], values: list[Any], native: bool) -> M
         raise Unsupported("invalid fieldref modifiers")
     if not all(isinstance(v, str) and v for v in values):
         raise Unsupported("expected field names")
+    mode = {"contains": 1, "startswith": 2, "endswith": 3, "endswithfield": 3}[ops[0]] if ops else 0
+    exact_case = "cased" in mods or (native and not ops)
+    compiled = _field_refs(name, values, mode, exact_case, "all" in mods) if _field_refs and values else None
 
     def compare(x: str, y: str) -> bool:
         if native and not ops:
@@ -44,6 +50,10 @@ def _reference(name: str, mods: list[str], values: list[Any], native: bool) -> M
         return x.startswith(y) if ops[0] == "startswith" else x.endswith(y)
 
     def match(e: Event) -> bool:
+        if compiled is not None:
+            result = compiled(e)
+            if result is not None:
+                return result
         left = _items(e.get(name))
         combine = all if "all" in mods else any
         return combine(any(compare(x, y) for x in left for y in _items(e.get(ref))) for ref in values)
