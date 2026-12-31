@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.13
+# Analizator Rust 0.13.14
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -7,7 +7,7 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
 | Skan | Plan etapów NSRL, kontrola kolejności wznowienia, wybór pozostałych detektorów i granic partii wraz z kursorem | Rejestr wtyczek, wykonanie zadań, kontrola przerwania i IPC |
-| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych i fragmentów w szablonach, odczyt tablicy podstawień BinXML z typami HexValue, GuidValue i FileTime, zbieranie wartości do wyszukiwania, płaskie pola EventData, dziewięć pól System i wybór atrybutów Tau, typy proste, tablice liczbowe, SYSTEMTIME, formatowanie FILETIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
+| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych i fragmentów w szablonach, odczyt tablicy podstawień BinXML z typami HexValue, GuidValue i FileTime, zbieranie wartości do wyszukiwania, płaskie pola EventData, ścieżki i wartości prostych liści UserData, dziewięć pól System i wybór atrybutów Tau, typy proste, tablice liczbowe, SYSTEMTIME, formatowanie FILETIME, SID, GUID, UTF-16 | Nietypowe szablony, liście UserData z atrybutem Name lub wieloma fragmentami tekstu, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
 | Detekcja | Wybór kandydatów według źródła dla dużych grup, porównania literałów Sigma, korelacje obsługiwane przez rozszerzenie | Kompilacja warunków, wyrażenia regularne, porównania Unicode bez rozróżniania wielkości liter, pozostałe reguły |
 | NTFS | Granice wpisów indeksu i odzysk wpisów z niewykorzystanego miejsca, weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
@@ -21,6 +21,26 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### UserData w wersji 0.13.14
+
+Rust przechodzi drzewo iteracyjnie, wpisując wartości i odsyłacze do
+słowników w kolejności dokumentu. Pomija pośrednią listę liści i osobne
+listy dzieci dla każdego węzła. Jednego bufora ścieżki używa do końca
+sekcji. Powtórzenie nazwy w innej gałęzi zachowuje kolejny indeks wartości.
+Liść z atrybutem Name, złożony tekst lub nazwa niedająca się zakodować
+w UTF-8 kierują całą sekcję do Pythona bez publikacji częściowych wyników.
+Drzewo pozostaje potrzebne m.in. do tworzenia tekstu źródłowego zdarzenia.
+
+Na Linuksie x86_64 (CPython 3.15.3, release) porównano funkcję `_fields`
+z wersją 0.13.13 na tych samych drzewach. Dla 47 sekcji UserData z plików
+Security i System mediana czasu konwersji wszystkich sekcji spadła ze 104,77
+do 46,03 µs. Dla syntetycznego drzewa z ośmioma grupami po 64 liście
+i ośmioma powtarzającymi się nazwami spadła z 855,21 do 324,17 µs.
+Wykonano po 20 serii w zmiennej kolejności, odpowiednio po 100 i 20
+powtórzeń. Testy porównały 3887 pełnych zdarzeń wraz z pozycjami w pliku
+oraz rekordy i komunikaty błędów z uciętych próbek. Pomiar czasu dotyczy
+tylko konwersji UserData, która występuje w niewielkiej części tych zdarzeń.
 
 ### R4.3 — wybór kandydatów EVTX
 
