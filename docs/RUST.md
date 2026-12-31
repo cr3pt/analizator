@@ -29,7 +29,16 @@ kolejność 2286 rekordów (w tym 25 odzyskanych) oraz 337 trafień na silnik.
 W pomiarze na macOS ARM64 z CPython 3.15.2 mediana dekodowania z pięciu
 przebiegów wyniosła 395 ms w Pythonie i 380 ms z rozszerzeniem.
 
-Mikrotesty porównują wyniki przed pomiarem. Przykładowe mediany z siedmiu
+Mikrotesty sprawdzają wyniki przed pomiarem oraz po każdym przebiegu, poza
+mierzonym czasem. Dla 100 000 kluczy ścieżek NSRL warianty `mmap new` obejmują
+otwarcie nowego mapowania, 10 lub 10 000 zapytań (połowa trafień) i zamknięcie.
+Dłuższa seria obejmuje też budowę indeksu pomocniczego. Wariant `mmap warm`
+używa już przygotowanego indeksu. Nowe mapowanie nie opróżnia pamięci podręcznej
+systemu. Wiersze `traced bytes` pokazują szczyt alokacji śledzonych przez
+`tracemalloc` w oddzielnym przebiegu, łącznie z wynikami, bez stron mapowania
+i bez pełnego pomiaru pamięci natywnej. Przy aktywnym śledzeniu są pomijane.
+
+Przykładowe mediany z siedmiu
 powtórzeń na tej samej maszynie podano w milisekundach.
 
 | Operacja | Python | Z Rust |

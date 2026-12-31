@@ -1,6 +1,7 @@
 """Parity-checked microbenchmarks. No user case or disk image is read."""
 import mmap
 import random
+import tracemalloc
 from statistics import median
 from tempfile import TemporaryFile
 from time import perf_counter_ns
@@ -24,12 +25,37 @@ def measure(label, module, attr, operation):
     for _ in range(7):
         with patch.object(module, attr, None):
             start = perf_counter_ns()
-            operation()
+            result = operation()
             python.append(perf_counter_ns()-start)
+        if result != expected:
+            raise ValueError(f"{label} Python result mismatch")
+        del result
         start = perf_counter_ns()
-        operation()
+        result = operation()
         rust.append(perf_counter_ns()-start)
+        if result != expected:
+            raise ValueError(f"{label} Rust result mismatch")
+        del result
     print(f"{label:16} {median(python)/1e6:8.3f} {median(rust)/1e6:8.3f} ms  {median(python)/median(rust):.2f}x")
+
+
+def mapped_queries(fd, queries):
+    # Each call includes opening and closing the mapping and any index build.
+    with mmap.mmap(fd, 0, access=mmap.ACCESS_READ) as mm:
+        index = scan_priority.unpack(mm)
+        return [q in index for q in queries]
+
+
+def mapped_peak(fd, queries):
+    # Trace separately so allocation tracking cannot distort the timed runs.
+    if tracemalloc.is_tracing():
+        return None
+    tracemalloc.start()
+    try:
+        mapped_queries(fd, queries)
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
 
 
 def main():
@@ -49,9 +75,18 @@ def main():
     with TemporaryFile() as f:
         f.write(b"".join(keys))
         f.flush()
+        fd = f.fileno()
+        for batch in (queries[:5] + queries[-5:], queries):
+            measure(f"mmap new {len(batch)}", scan_priority, "_contains_key",
+                    lambda batch=batch: mapped_queries(fd, batch))
+            with patch.object(scan_priority, "_contains_key", None):
+                python_peak = mapped_peak(fd, batch)
+            rust_peak = mapped_peak(fd, batch)
+            if python_peak is not None and rust_peak is not None:
+                print(f"  traced bytes   {python_peak:8} {rust_peak:8}")
         with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
             index = scan_priority.unpack(mm)
-            measure("NSRL mmap", scan_priority, "_contains_key", lambda: [q in index for q in queries])
+            measure("mmap warm 10000", scan_priority, "_contains_key", lambda: [q in index for q in queries])
     for sig, size in ((b"FILE", 1024), (b"RCRD", 4096)):
         raw = ntfs_build.with_fixup(bytearray(sig + bytes(size-4)), 48, size//512)
         measure(sig.decode(), ntfs_record, "_fixup", lambda raw=raw, sig=sig: [ntfs_record.apply_fixup(raw, sig) for _ in range(4000)])
