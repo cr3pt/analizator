@@ -16,6 +16,7 @@ from analizator.native_core import kernel
 from analizator.recover import CHUNK, KIND, META_MODULE
 
 _carve_start = kernel("carve_start")
+_carve_start_at = kernel("carve_start_at")
 
 WINDOW = 4 << 20
 MAX_HITS = 100_000
@@ -90,28 +91,43 @@ def carve_range(read: Read, start: int, end: int, types: list[str]) -> Iterator[
         win = read(pos, min(WINDOW, end - pos))
         if not win:
             return
-        lower = _carve_start(win, prefixes) if prefixes and type(win) is bytes and len(win) >= 4096 else 0
-        m = rx.search(win, lower)
-        if m is None:
-            pos += max(1, len(win) - 15)  # keep a header split across windows
-            continue
-        if rx is not named:
-            m = named.match(win, m.start())
-            assert m is not None  # same alternatives in the same order
-        kind, hit = str(m.lastgroup), pos + m.start()
-        n = _find_end(read, kind, hit, min(TYPES[kind][2], end - hit))
-        if n is None:
-            pos = hit + 1
-            continue
-        yield kind, hit, n
-        pos = hit + n
+        # Keep the window across hits, including false positives. Only retry
+        # the unconsumed suffix where a header can straddle the next read.
+        base = pos
+        stop = base + len(win)
+        while pos < stop:
+            lower = pos - base
+            if prefixes and type(win) is bytes and len(win) - lower >= 4096:
+                if _carve_start_at:
+                    lower = _carve_start_at(win, prefixes, lower)
+                elif lower == 0:
+                    lower = _carve_start(win, prefixes)
+            m = rx.search(win, lower)
+            if m is None:
+                if stop == end:
+                    return
+                pos = max(base + 1, pos, stop - 15)
+                break
+            if rx is not named:
+                m = named.match(win, m.start())
+                assert m is not None  # same alternatives in the same order
+            kind, hit = str(m.lastgroup), base + m.start()
+            n = _find_end(read, kind, hit, min(TYPES[kind][2], end - hit), win, hit - base)
+            if n is None:
+                pos = hit + 1
+                continue
+            yield kind, hit, n
+            pos = hit + n
 
 
-def _find_end(read: Read, kind: str, hit: int, limit: int) -> int | None:
+def _find_end(read: Read, kind: str, hit: int, limit: int, win: bytes, offset: int) -> int | None:
     """Grow the buffer (64 KiB, x4 ...) so false headers rarely cost a full max-size read."""
     size = 64 << 10
     while True:
-        n = TYPES[kind][1](read(hit, min(size, limit)))
+        length = min(size, limit)
+        buf = win[offset:offset + length] if offset + length <= len(win) else read(hit, length)
+        n = TYPES[kind][1](buf)
+        del buf  # Release the previous probe before growing it.
         if n is not None or size >= limit:
             return n
         size *= 4

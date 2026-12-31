@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.14
+# Analizator Rust 0.13.15
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -21,6 +21,30 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Partie NTFS i carving w wersji 0.13.15
+
+Linux x86_64, CPython 3.15.3, moduł release, odczyt z pamięci. Mediany
+dziewięciu przebiegów iteratorów z tworzeniem listy wyników i kontrolą
+błędów wyniosły 22,23 ms z Rust i 26,30 ms w Pythonie dla 2048 rekordów
+MFT (pierwsze 16 rekordów z publicznego ntfs.raw.gz powtórzone 128 razy).
+Dla 16 384 syntetycznych rekordów USN v2 po 80 bajtów uzyskano 38,29
+i 54,53 ms. Wyniki i błędy były zgodne. Zachowano obecne dekodery.
+Największy zbędny koszt wystąpił w carvingu po kolejnych trafieniach.
+
+Rust rozpoczyna szukanie następnego prefiksu pod wskazanym indeksem
+w tym samym oknie. Python ponownie używa też dostępnych bajtów do
+sprawdzenia końca pliku. Z wcześniejszym rozszerzeniem dalsze szukanie
+w oknie wykonuje regex. Przy pięciu formatach i 256 krótkich PDF co
+16 KiB w 4 MiB liczba wywołań czytnika spadła z 528 do 1, a suma
+żądanych bajtów z 559 837 048 do 4 194 304. Mediana 24 naprzemiennych
+pomiarów z Rust przed i po zmianie wyniosła 31,86 i 4,57 ms. Publiczny
+ntfs.raw.gz bez trafień dał 35,55 i 35,77 ms, bez zauważalnego zysku.
+Pomiar obejmuje wyszukiwanie zakresów bez przesyłania treści i IPC.
+
+[Testy](../tests/test_rust_batches.py) zamykają iteratory i wznawiają
+od kolejnego rekordu lub końca trafienia. Test całego procesu skanu
+pozostaje w R7.4.
 
 ### UserData w wersji 0.13.14
 

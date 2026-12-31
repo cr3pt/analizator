@@ -114,19 +114,26 @@ impl RuleIndex {
 // disable pruning so a new signature cannot shadow an existing one.
 #[pyfunction]
 fn carve_start(py: Python<'_>, data: &[u8], prefixes: &[u8]) -> usize {
+    carve_start_at(py, data, prefixes, 0)
+}
+
+#[pyfunction]
+fn carve_start_at(py: Python<'_>, data: &[u8], prefixes: &[u8], offset: usize) -> usize {
+    let offset = offset.min(data.len());
     let mut suffix = [None; 256];
     if prefixes.is_empty() || prefixes.len() % 3 != 0 {
-        return 0;
+        return offset;
     }
     for p in prefixes.chunks_exact(3) {
         if suffix[p[0] as usize].replace([p[1], p[2]]).is_some() {
-            return 0;
+            return offset;
         }
     }
     py.detach(|| {
-        data.windows(3)
+        data[offset..]
+            .windows(3)
             .position(|w| suffix[w[0] as usize] == Some([w[1], w[2]]))
-            .unwrap_or(data.len())
+            .map_or(data.len(), |i| offset + i)
     })
 }
 
@@ -565,6 +572,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("merge_evidence_v2", m.getattr("merge_evidence")?)?;
     m.add_class::<RuleIndex>()?;
     m.add_function(wrap_pyfunction!(carve_start, m)?)?;
+    m.add_function(wrap_pyfunction!(carve_start_at, m)?)?;
     m.add_class::<Signatures>()?;
     m.add_function(wrap_pyfunction!(substitutions, m)?)?;
     m.add_function(wrap_pyfunction!(typed_substitutions, m)?)?;

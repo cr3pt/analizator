@@ -10,7 +10,7 @@ Zaznaczona pozycja oznacza ukończenie opisanego kryterium, a nie całej technol
 
 | Kolejność | Pozycje | Dlaczego |
 | --- | --- | --- |
-| 1 | R5.3, R6.3 | Sprawdzamy koszt przetwarzania całych partii i odczytów, łącznie z kopiowaniem i IPC. |
+| 1 | R6.3 | Sprawdzamy koszt odczytów, kopiowania i IPC. |
 | 2 | R7.2–R7.5 | Potwierdzamy wyniki na dostępnych platformach i mierzymy cały skan. |
 
 ## Lista kontrolna
@@ -37,7 +37,7 @@ Zaznaczona pozycja oznacza ukończenie opisanego kryterium, a nie całej technol
 
 - [x] **R5.1** Korekta sektorów, pola MFT, indeksy i rekordy USN v2/v3. [Kod](../rust/evtx/src/core_scan.rs) i [testy](../tests/test_rust_records.py).
 - [x] **R5.2** Wybór kandydatów carvingu wielu formatów. [Zakres](RUST.md#carving-wielu-formatów-080) i [testy](../tests/test_carve.py).
-- [ ] **R5.3** Porównać przetwarzanie partii MFT i USN oraz carving na granicy bloków. Sprawdzić offsety, brak powtórzeń, niepełne rekordy, anulowanie i wznowienie. Wybierać do migracji tylko operacje z potwierdzonym kosztem.
+- [x] **R5.3** Porównano partie MFT i USN oraz carving. Dla 256 PDF w 4 MiB liczba odczytów spadła z 528 do 1. [Pomiary](RUST.md#partie-ntfs-i-carving-w-wersji-01315) i [testy granic bloków, niepełnych rekordów, przerwania i wznowienia iteratorów](../tests/test_rust_batches.py).
 
 ### R6 — odczyt obrazu
 
