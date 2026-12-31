@@ -117,6 +117,26 @@ def field_comparisons(events: list[Row], runs: int) -> dict[str, Any]:
     return measure(lambda: evaluate(compiled), verify, runs)
 
 
+def keyword_comparisons(events: list[Row], runs: int) -> dict[str, Any]:
+    fields = [evtx_rules._event_fields(event)[2] for event in events]
+    words = ["powershell.exe", "cmd.exe", "lsass.exe", "services.exe", "svchost.exe",
+             "winlogon.exe", "explorer.exe", "rundll32.exe"]
+    with patch.object(sigma_rule, "_literals", None):
+        reference = sigma_rule.selection(words)
+        expected = [reference(row) for row in fields]
+    if sum(expected) != 547:
+        raise ValueError("unexpected keyword reference count")
+
+    def verify(actual: list[bool]) -> None:
+        if actual != expected:
+            raise ValueError("keyword decisions differ from the reference")
+
+    match = sigma_rule.selection(words)
+    stats = measure(lambda: [match(row) for row in fields], verify, runs)
+    stats["native_keywords"] = hasattr(sigma_rule._literals, "keywords")
+    return stats
+
+
 def benchmark(runs: int) -> dict[str, Any]:
     with gzip.open(SAMPLE, "rb") as stream:
         data = stream.read(2166784 + 1)
@@ -155,6 +175,7 @@ def benchmark(runs: int) -> dict[str, Any]:
         if pack.skipped or pack.incomplete:
             raise ValueError(f"incomplete {name} scan")
     stages["fieldref"] = field_comparisons(events, runs)
+    stages["keywords"] = keyword_comparisons(events, runs)
     return {
         "binxml_scalars": "rust" if evtx_binxml._NATIVE is not None else "python",
         "python": platform.python_version(),

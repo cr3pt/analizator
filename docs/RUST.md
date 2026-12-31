@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.1
+# Analizator Rust 0.13.2
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -21,6 +21,20 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Słowa kluczowe Sigma w wersji 0.13.2
+
+Rust sprawdza listy prostych słów ASCII w polach tekstowych zdarzenia.
+Każde pole przeszukuje osobno, używając jednego bufora do zmiany wielkości
+liter w ramach zdarzenia. Wzorce ze znakami wieloznacznymi, sekwencje
+ucieczki oraz porównania wymagające obsługi Unicode pozostają w Pythonie.
+
+Etap `keywords` polecenia `python -m scripts.benchmark_evtx --backend compare --runs 7`
+sprawdza osiem nazw procesów w 2286 wcześniej zdekodowanych zdarzeniach.
+Na Linux x86_64 z CPython 3.15.3 mediana wyniosła 15,45 ms z rozszerzeniem
+release i 190,37 ms w Pythonie. Wszystkie decyzje były zgodne, w tym 547
+trafień. Szczytowe RSS całego procesu benchmarku wyniosło odpowiednio
+55,5 i 56,2 MiB. Pomiar czasu dotyczy tylko tej selekcji.
 
 ### Porównywanie pól w wersji 0.13.1
 

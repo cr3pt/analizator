@@ -128,6 +128,10 @@ def _value_matcher(v: Any, mods: list[str]) -> Callable[[Any], bool]:
     return lambda x: x is not None and rx.fullmatch(str(x)) is not None
 
 
+def _plain_literals(values: list[Any]) -> bool:
+    return all(type(v) is str and v.isascii() and not any(c in v for c in "*?\\") for v in values)
+
+
 def _field(spec: str, values: Any) -> Matcher:
     name, *mods = spec.split("|")
     bad = [m for m in mods if m not in _MODS]
@@ -149,7 +153,7 @@ def _field(spec: str, values: Any) -> Matcher:
     reduce_hits = all if "all" in mods else any
     compiled = None
     if (_literals and set(mods) <= {"all", "cased", "contains", "startswith", "endswith"}
-            and all(type(v) is str and v.isascii() and not any(c in v for c in "*?\\") for v in vals)):
+            and _plain_literals(vals)):
         mode = next((i for i, key in enumerate(("contains", "startswith", "endswith"), 1) if key in mods), 0)
         compiled = _literals(vals, mode, "cased" in mods, "all" in mods)
 
@@ -172,7 +176,19 @@ def _keywords(words: list[Any]) -> Matcher:
     fs = [_value_matcher(w, ["contains"]) for w in words if not isinstance(w, (dict, list))]
     if len(fs) != len(words):
         raise Unsupported("mixed keyword list")
-    return lambda e: any(f(s) for s in _strings(e) for f in fs)
+    search = None
+    if _literals and hasattr(_literals, "keywords") and _plain_literals(words):
+        search = _literals(words, 1, False, False).keywords
+
+    def match(e: Event) -> bool:
+        strings = _strings(e)
+        if search is not None:
+            result = search(strings)
+            if result is not None:
+                return result
+        return any(f(s) for s in strings for f in fs)
+
+    return match
 
 
 def _strings(e: Event) -> list[str]:

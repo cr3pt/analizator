@@ -33,6 +33,33 @@ impl Literals {
         })
     }
 
+    // Sigma keyword lists are OR across both strings and patterns. Do not
+    // concatenate fields (false cross-field hits) or retain normalized events.
+    fn keywords(&self, values: &Bound<'_, PyList>) -> Option<bool> {
+        if self.mode != 1 || self.all || self.cased {
+            return None;
+        }
+        let mut scratch = String::new();
+        for value in values.iter() {
+            let text = value.cast_exact::<PyString>().ok()?.to_str().ok()?;
+            if !text.is_ascii() {
+                return None;
+            }
+            let haystack = if text.bytes().any(|b| b.is_ascii_uppercase()) {
+                scratch.clear();
+                scratch.push_str(text);
+                scratch.make_ascii_lowercase();
+                scratch.as_str()
+            } else {
+                text
+            };
+            if self.needles.iter().any(|s| haystack.contains(s.as_str())) {
+                return Some(true);
+            }
+        }
+        Some(false)
+    }
+
     fn __call__(&self, value: &Bound<'_, PyAny>) -> Option<bool> {
         if value.is_none() {
             return Some(false);
