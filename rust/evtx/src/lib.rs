@@ -8,6 +8,7 @@ mod schedule;
 mod predicates;
 mod results;
 mod layout;
+mod logic;
 mod records;
 mod relations;
 mod image;
@@ -69,6 +70,7 @@ fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     predicates::register(m)?;
     results::register(m)?;
     layout::register(m)?;
+    logic::register(m)?;
     records::register(m)?;
     relations::register(m)?;
     classify::register(m)?;
