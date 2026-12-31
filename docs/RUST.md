@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.6
+# Analizator Rust 0.13.7
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -7,7 +7,7 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
 | Skan | Plan etapów NSRL, kontrola kolejności wznowienia, wybór pozostałych detektorów i granic partii wraz z kursorem | Rejestr wtyczek, wykonanie zadań, kontrola przerwania i IPC |
-| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych w szablonach, odczyt tablicy podstawień BinXML, zbieranie wartości do wyszukiwania, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
+| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych w szablonach, odczyt tablicy podstawień BinXML, zbieranie wartości do wyszukiwania, płaskie pola EventData, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
 | Detekcja | Wybór kandydatów według źródła dla dużych grup, porównania literałów Sigma, korelacje obsługiwane przez rozszerzenie | Kompilacja warunków, wyrażenia regularne, porównania Unicode bez rozróżniania wielkości liter, pozostałe reguły |
 | NTFS | Granice wpisów indeksu i odzysk wpisów z niewykorzystanego miejsca, weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
@@ -21,6 +21,23 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Pola EventData w wersji 0.13.7
+
+Rust buduje słownik pól i osobne wartości Tau dla płaskiego EventData
+z unikalnymi nazwami i najwyżej jedną wartością na pole. Python nadal
+formatuje typy specjalne. Gdy brakuje nazwy, nazwy się powtarzają lub
+występują elementy zagnieżdżone albo wielowartościowe, Python przetwarza
+całą sekcję od początku. Wyniki częściowe z Rust nie trafiają do zdarzenia.
+UserData i starsze wersje rozszerzenia korzystają z dotychczasowej funkcji.
+
+Na Linuksie x86_64 (CPython 3.15, release) mediana czasu dekodowania
+2286 zdarzeń z publicznej próbki `security.evtx.gz` spadła z 255,99
+do 198,16 ms (22,6%). Po rozgrzewce wykonano po 11 prób `decode`
+z `scripts/benchmark_evtx.py`, naprzemiennie zmieniając kolejność wariantów
+z funkcją `flat_fields` i bez niej w tym samym procesie. Każdy wynik
+przeszedł `verify_events`. Wyniki dotyczą tej próbki, zależą od rozkładu pól
+i obciążenia maszyny. Nie należy porównywać czasów z osobnych sesji.
 
 ### Tekst źródłowy EVTX w wersji 0.13.6
 

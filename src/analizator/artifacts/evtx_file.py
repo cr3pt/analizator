@@ -62,6 +62,13 @@ def _fields(el: Node | None, paths: dict[str, list[tuple[str, int]]] | None = No
     out: dict[str, Any] = {}
     if el is None:
         return out
+    collect = getattr(evtx_binxml._NATIVE, "flat_fields", None)
+    if collect is not None and paths is None and overrides is not None and el.name == "EventData":
+        result = collect(el.children, Node, _str, _tau_scalar)
+        if result is not None:
+            fields, changes = result
+            overrides.update(changes)
+            return fields
     leaves: list[tuple[Node, str]] = []
     stack = [(c, c.name) for c in reversed(el.children) if isinstance(c, Node)]
     while stack:
