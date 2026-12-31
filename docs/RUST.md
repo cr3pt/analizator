@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.10
+# Analizator Rust 0.13.11
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -7,7 +7,7 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
 | Skan | Plan etapów NSRL, kontrola kolejności wznowienia, wybór pozostałych detektorów i granic partii wraz z kursorem | Rejestr wtyczek, wykonanie zadań, kontrola przerwania i IPC |
-| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych i fragmentów w szablonach, odczyt tablicy podstawień BinXML, zbieranie wartości do wyszukiwania, płaskie pola EventData, dziewięć pól System, typy proste, tablice liczbowe, SYSTEMTIME, formatowanie FILETIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
+| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych i fragmentów w szablonach, odczyt tablicy podstawień BinXML, zbieranie wartości do wyszukiwania, płaskie pola EventData, dziewięć pól System i wybór atrybutów Tau, typy proste, tablice liczbowe, SYSTEMTIME, formatowanie FILETIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
 | Detekcja | Wybór kandydatów według źródła dla dużych grup, porównania literałów Sigma, korelacje obsługiwane przez rozszerzenie | Kompilacja warunków, wyrażenia regularne, porównania Unicode bez rozróżniania wielkości liter, pozostałe reguły |
 | NTFS | Granice wpisów indeksu i odzysk wpisów z niewykorzystanego miejsca, weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
@@ -21,6 +21,22 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Atrybuty systemowe Tau w wersji 0.13.11
+
+Rust wybiera atrybuty Tau z sekcji System. Obie implementacje korzystają
+z tych samych stałych nazw kluczy. Każde zdarzenie otrzymuje własny słownik.
+Do wspólnej tabeli nie trafiają nazwy ani wartości z odczytanych rekordów.
+Python nadal formatuje typy specjalne, w tym GUID, FILETIME i HexValue.
+
+Na Linuksie x86_64 (CPython 3.15, release) porównano `to_event` z wersją
+0.13.10 na tych samych 2286 drzewach z publicznej próbki `security.evtx.gz`.
+Mediany czasu w dwóch seriach po 21 prób na wariant spadły z 98,68 do
+89,00 ms oraz z 90,51 do 84,61 ms. Wyniki i ich referencyjny SHA-256
+pozostały zgodne. Liczba obiektów kluczy w `tau_system` spadła z 9144 do 4.
+Po konwersji `tracemalloc` pokazał 6 094 650 zamiast 6 734 730 bajtów.
+Pomiar obejmuje alokacje Pythona podczas konwersji po załadowaniu modułów.
+Nie mierzy całkowitego zużycia RAM procesu ani czasu skanowania obrazu.
 
 ### Pola System w wersji 0.13.10
 

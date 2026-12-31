@@ -83,3 +83,38 @@ pub fn system_values<'py>(fields: &Bound<'py, PyDict>) -> PyResult<Option<Values
         metadata,
     )))
 }
+
+/// Select only the fixed Tau attributes. Reuse output keys from the shared
+/// schema and preserve both schema order and each node's attribute order.
+#[pyfunction]
+pub fn tau_system<'py>(
+    fields: &Bound<'py, PyDict>,
+    schema: &Bound<'py, PyDict>,
+    scalar: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let py = fields.py();
+    let attrs = intern!(py, "attrs");
+    let mut selected = Vec::with_capacity(4);
+    for (name, keys) in schema.iter() {
+        let Some(node) = fields.get_item(name)? else {
+            continue;
+        };
+        let keys = keys.cast::<PyDict>()?;
+        for (attr, value) in node.getattr(attrs)?.cast::<PyDict>()?.iter() {
+            if let Some(key) = keys.get_item(attr)? {
+                selected.push((key, value));
+            }
+        }
+    }
+    // Call Python only after leaving the dictionary iterators. In particular
+    // GUID and hex strings are subclasses with distinct normalization rules.
+    let result = PyDict::new(py);
+    for (key, value) in selected {
+        if value.is_exact_instance_of::<PyString>() || value.is_instance_of::<PyInt>() {
+            result.set_item(key, value)?;
+        } else {
+            result.set_item(key, scalar.call1((value,))?)?;
+        }
+    }
+    Ok(result)
+}

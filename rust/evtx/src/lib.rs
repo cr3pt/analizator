@@ -75,6 +75,7 @@ fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     flat_fields::register(m)?;
     m.add_function(wrap_pyfunction!(timestamp::format_filetime, m)?)?;
     m.add_function(wrap_pyfunction!(system_fields::system_values, m)?)?;
+    m.add_function(wrap_pyfunction!(system_fields::tau_system, m)?)?;
     predicates::register(m)?;
     results::register(m)?;
     layout::register(m)?;

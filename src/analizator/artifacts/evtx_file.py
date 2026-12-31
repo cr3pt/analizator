@@ -56,6 +56,29 @@ def _tau_scalar(value: Any) -> Any:
     return _str(value)
 
 
+# Only schema constants are shared. Never cache names or values from a record.
+_TAU_SYSTEM_KEYS = {
+    key: {attr: f"{key}_attributes.{attr}" for attr in (
+        "Guid", "SystemTime", "ProcessID", "ThreadID", "ActivityID",
+        "RelatedActivityID", "UserID", "Qualifiers", "EventSourceName",
+    )}
+    for key in ("Provider", "TimeCreated", "Execution", "Correlation", "Security", "EventID")
+}
+
+
+def _tau_system(fields: dict[str, Node]) -> dict[str, Any]:
+    collect = getattr(evtx_binxml._NATIVE, "tau_system", None)
+    if collect is not None:
+        return collect(fields, _TAU_SYSTEM_KEYS, _tau_scalar)
+    attrs = {}
+    for key, names in _TAU_SYSTEM_KEYS.items():
+        if key in fields:
+            for attr, item in fields[key].attrs.items():
+                if attr in names:
+                    attrs[names[attr]] = _tau_scalar(item)
+    return attrs
+
+
 def _fields(el: Node | None, paths: dict[str, list[tuple[str, int]]] | None = None,
             overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """EventData Data[@Name] (unnamed: Data_N) or the leaf elements of UserData."""
@@ -185,13 +208,7 @@ def to_event(root: Node) -> dict[str, Any] | None:
     ev["fields"] = _fields(data, ev.setdefault("user_paths", {}) if ev["user_data"] else None, overrides)
     if overrides:
         ev["tau_data"] = overrides
-    attrs = {}
-    for key in ("Provider", "TimeCreated", "Execution", "Correlation", "Security", "EventID"):
-        if key in s:
-            for attr, item in s[key].attrs.items():
-                if attr in ("Guid", "SystemTime", "ProcessID", "ThreadID", "ActivityID",
-                            "RelatedActivityID", "UserID", "Qualifiers", "EventSourceName"):
-                    attrs[f"{key}_attributes.{attr}"] = _tau_scalar(item)
+    attrs = _tau_system(s)
     if attrs:
         ev["tau_system"] = attrs
     return ev
