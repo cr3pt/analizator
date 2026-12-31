@@ -298,34 +298,26 @@ def test_ntfs_clocks_and_names():
 
 
 def test_native_evidence_merge_order_and_truncation():
-    native = kernel("merge_evidence")
+    from analizator.detect import windows_correlation as wc
+
+    native = kernel("merge_evidence_v2")
     if native is None:
-        pytest.skip("requires native evidence merge")
-    for parts in [(), ((1, 2), (2, 3)), (tuple(range(200)),),
-                  ((-1, 0, 1), tuple(range(120, 260)))]:
-        ids = []
-        truncated = False
-        for part in parts:
-            for value in part:
-                if value in ids:
-                    continue
-                if len(ids) == 128:
-                    ids.pop(0)
-                    truncated = True
-                ids.append(value)
-        assert native(parts) == (ids, truncated)
+        pytest.skip("requires native core 0.12.1")
+    assert wc._merge_evidence is native
+    cases = [(), ((1, 2), (2, 3)), (tuple(range(200)),),
+             ((-1, 0, 1), tuple(range(120, 260))),
+             (tuple(range(128)), (127, 128, 0, 127))]
     rng = random.Random(523)
     for _ in range(100):
-        parts = tuple(tuple(rng.randrange(-50, 250) for _ in range(rng.randrange(80)))
-                      for _ in range(rng.randrange(5)))
-        ids = []
-        truncated = False
-        for part in parts:
-            for value in part:
-                if value in ids:
-                    continue
-                if len(ids) == 128:
-                    ids.pop(0)
-                    truncated = True
-                ids.append(value)
-        assert native(parts) == (ids, truncated)
+        cases.append(tuple(tuple(rng.randrange(-50, 250) for _ in range(rng.randrange(80)))
+                           for _ in range(rng.randrange(5))))
+    for parts in cases:
+        evidence = [wc.Evidence(ids) for ids in parts]
+        with patch.object(wc, "_merge_evidence", None):
+            expected = wc.Evidence.merge(iter(evidence))
+        assert native(parts) == (list(expected.ids), expected.truncated)
+        assert wc.Evidence.merge(iter(evidence)) == expected
+        inherited = [wc.Evidence((), True), *evidence]
+        assert wc.Evidence.merge(iter(inherited)) == wc.Evidence(expected.ids, True)
+    wide = wc.Evidence((2**64, -1), True)
+    assert wc.Evidence.merge(iter([wide, wide])) == wide

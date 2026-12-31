@@ -1,4 +1,4 @@
-# Analizator Rust 0.12.0
+# Analizator Rust 0.12.1
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -190,12 +190,15 @@ pozostają identyczne. Pomiar nie obejmuje ładowania reguł ani zapisu artefakt
 Testy porównawcze znajdują się w `tests/test_rust_records.py`. Przed ich
 uruchomieniem należy zbudować rozszerzenie z tego samego commitu.
 
-## Scalanie dowodów korelacji w wersji 0.12.0
+## Scalanie dowodów korelacji w wersji 0.12.1
 
-Rust może deduplikować identyfikatory dowodów korelacji w jednym wywołaniu,
-z zachowaniem limitu 128 elementów, kolejności oraz flagi skrócenia. Python
-pozostaje ścieżką awaryjną dla wartości spoza zakresu `i64` i starszych kół.
+Po osiągnięciu 128 identyfikatorów każdy kolejny identyfikator spoza bieżącej
+listy zastępuje ostatnią pozycję. Pierwsze 127 pozostaje bez zmian. Korelacja
+dziedziczy też flagę `evidence_truncated` po skróconych wynikach częściowych.
+Wersja 0.12.0 usuwała najstarszy wpis, a adapter pomijał odziedziczoną flagę.
+Po aktualizacji aplikacja używa Pythona do tego scalania ze starszymi kołami
+i dla wartości spoza zakresu `i64`. Zapisane wcześniej wyniki pozostają bez zmian.
 
-Na Linux x86-64, CPython 3.12, dla 30 części po 40 identyfikatorów 10 000
-operacji trwało 16,4 s w Pythonie oraz 0,71 s w Rust. Pomiar obejmuje wyłącznie
-scalanie list w pamięci, bez zapisu artefaktów.
+Na Linux x86-64 z CPython 3.15.3 mediana pięciu prób po 1000 wywołań
+`Evidence.merge` wyniosła 186 ms w Pythonie i 66 ms z Rust. Każde wywołanie
+scalało 30 części po 40 kolejnych identyfikatorów (0–1199) w pamięci.
