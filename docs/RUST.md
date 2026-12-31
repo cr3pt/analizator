@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.5
+# Analizator Rust 0.13.6
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -7,7 +7,7 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
 | Skan | Plan etapów NSRL, kontrola kolejności wznowienia, wybór pozostałych detektorów i granic partii wraz z kursorem | Rejestr wtyczek, wykonanie zadań, kontrola przerwania i IPC |
-| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych w szablonach, odczyt tablicy podstawień BinXML, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
+| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych w szablonach, odczyt tablicy podstawień BinXML, zbieranie wartości do wyszukiwania, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
 | Detekcja | Wybór kandydatów według źródła dla dużych grup, porównania literałów Sigma, korelacje obsługiwane przez rozszerzenie | Kompilacja warunków, wyrażenia regularne, porównania Unicode bez rozróżniania wielkości liter, pozostałe reguły |
 | NTFS | Granice wpisów indeksu i odzysk wpisów z niewykorzystanego miejsca, weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
@@ -21,6 +21,20 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Tekst źródłowy EVTX w wersji 0.13.6
+
+Rust zbiera wartości `source_values_v1` przed wzbogaceniem zdarzenia.
+Zachowuje kolejność powtarzających się pól Data i pomija ich etykiety Name.
+Python nadal formatuje listy i wartości logiczne. Przy braku funkcji w module
+lub kluczu z niesparowanym surogatem działa dotychczasowe przejście w Pythonie.
+
+Na Linux x86_64 z CPythonem 3.15 i modułem release mediana czasu dekodowania
+2286 zdarzeń z publicznej próbki `security.evtx.gz` spadła z 334,71 do 293,66 ms
+(12,3%). W jednym procesie po rozgrzewce wykonano po 11 pomiarów funkcji
+`decode` z `scripts/benchmark_evtx.py`, zmieniając kolejność wariantów
+z włączoną i wyłączoną funkcją `source_values`. Każdy wynik przeszedł
+`verify_events`. Pomiar dotyczy dekodowania bez skanowania obrazu.
 
 ### Zagnieżdżone korelacje w wersji 0.13.5
 

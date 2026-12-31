@@ -5,6 +5,7 @@ mod engine;
 mod field_refs;
 mod template;
 mod schedule;
+mod source;
 mod predicates;
 mod results;
 mod layout;
@@ -67,6 +68,7 @@ fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     field_refs::register(m)?;
     template::register(m)?;
     schedule::register(m)?;
+    source::register(m)?;
     predicates::register(m)?;
     results::register(m)?;
     layout::register(m)?;

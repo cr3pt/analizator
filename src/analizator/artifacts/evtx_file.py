@@ -101,6 +101,13 @@ def _fields(el: Node | None, paths: dict[str, list[tuple[str, int]]] | None = No
 
 def source_values(root: Node) -> str:
     """Collect scalar values before adding case and detection metadata."""
+    collect = getattr(evtx_binxml._NATIVE, "source_values", None)
+    if collect is not None and type(root) is Node:
+        try:
+            return collect(root, Node, _str)
+        except UnicodeEncodeError:
+            # Python can sort keys containing lone surrogates without UTF-8 conversion.
+            pass
     values: list[str] = []
     stack = [root]
     while stack:
