@@ -155,3 +155,29 @@ def test_template_optional_and_nested():
     assert template.render(["x", [Node("nested")]], Node) is None
     with pytest.raises(ValueError):
         plan(tokens[1:])
+
+
+def test_template_fragment_expansion():
+    from analizator.artifacts.evtx_binxml import Node, Sub, instantiate
+
+    plan = kernel("TemplatePlan")
+    if not hasattr(plan, "render_fragments"):
+        pytest.skip("requires native fragment expansion")
+    tokens = [(0, 1, "Event", None, None), (1, 1, "Body", None, None),
+              (2, 14, None, None, (0, 33, True))]
+    template = plan(tokens)
+    root = Node("Event", children=[Node("Body", children=[Sub(0, 33, True)])])
+    nested = Node("Data", children=[Sub(0, 1, True)])
+    child = ("template", nested, ["x"])
+    absent = ("template", nested, [None])
+    for fragment in [[child], [absent], [Node("First"), child, absent, child]]:
+        expected = instantiate(root, [fragment])
+        assert template.render_fragments([fragment], Node, instantiate) == expected
+        assert template.render([fragment], Node) is None
+    root.plan = template
+    assert instantiate(("template", root, [[absent]])) == [Node("Event", children=[Node("Body")])]
+    for array in [[], ["a", "b"], [child, 1]]:
+        assert template.render_fragments([array], Node, instantiate) is None
+        assert instantiate(("template", root, [array])) == instantiate(root, [array])
+    with pytest.raises(ValueError):
+        template.render_fragments([[("template",)]], Node, instantiate)
