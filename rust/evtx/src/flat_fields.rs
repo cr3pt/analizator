@@ -1,4 +1,4 @@
-//! Common EventData shape. Build both maps privately so a fallback never
+//! Common EventData and UserData shapes. Build both maps privately so a fallback never
 //! publishes partial Tau overrides or changes duplicate-name handling.
 use pyo3::{
     intern,
@@ -59,7 +59,95 @@ fn flat_fields<'py>(
     Ok(Some((fields, overrides)))
 }
 
+/// Unnamed UserData leaves. Keep only the pending siblings and one path
+/// buffer. A repeated tag gets a global index even across different parents.
+#[pyfunction]
+fn user_fields<'py>(
+    nodes: &Bound<'py, PyList>,
+    node_type: &Bound<'py, PyAny>,
+    format: &Bound<'py, PyAny>,
+) -> PyResult<Option<Maps<'py>>> {
+    let py = nodes.py();
+    let fields = PyDict::new(py);
+    let paths = PyDict::new(py);
+    let mut path = String::new();
+    let mut stack = Vec::new();
+    for child in nodes.iter().rev() {
+        if child.is_instance(node_type)? {
+            stack.push((child, None));
+        }
+    }
+    while let Some((node, prefix)) = stack.pop() {
+        let tag = node.getattr(intern!(py, "name"))?.cast_into::<PyString>()?;
+        let Ok(name) = tag.to_str() else {
+            return Ok(None);
+        };
+        path.truncate(prefix.unwrap_or(0));
+        if prefix.is_some() {
+            path.push('.');
+        }
+        path.push_str(name);
+        let items = node
+            .getattr(intern!(py, "children"))?
+            .cast_into::<PyList>()?;
+        let before = stack.len();
+        for child in items.iter().rev() {
+            if child.is_instance(node_type)? {
+                stack.push((child, Some(path.len())));
+            }
+        }
+        if stack.len() != before {
+            continue;
+        }
+        // Named leaves can change suffixes and Tau overrides. Delegate the
+        // entire section, also for text assembled from multiple fragments.
+        if items.len() > 1
+            || node
+                .getattr(intern!(py, "attrs"))?
+                .cast::<PyDict>()?
+                .contains(intern!(py, "Name"))?
+        {
+            return Ok(None);
+        }
+        let text = if items.is_empty() {
+            intern!(py, "").clone().into_any()
+        } else {
+            let raw = items.get_item(0)?;
+            let value = if raw.is_exact_instance_of::<PyString>() {
+                raw
+            } else {
+                format.call1((raw,))?
+            };
+            value.call_method0(intern!(py, "strip"))?
+        };
+        let index = match fields.get_item(&tag)? {
+            None => {
+                fields.set_item(&tag, text)?;
+                0
+            }
+            Some(prev) => {
+                if let Ok(list) = prev.cast::<PyList>() {
+                    let i = list.len();
+                    list.append(text)?;
+                    i
+                } else {
+                    fields.set_item(&tag, PyList::new(py, [prev, text])?)?;
+                    1
+                }
+            }
+        };
+        let key = PyString::new(py, &path);
+        if let Some(entries) = paths.get_item(&key)? {
+            entries.cast::<PyList>()?.append((tag, index))?;
+        } else {
+            paths.set_item(key, PyList::new(py, [(tag, index)])?)?;
+        }
+    }
+    Ok(Some((fields, paths)))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(user_fields, m)?)?;
     m.add_function(wrap_pyfunction!(flat_fields, m)?)?;
     Ok(())
 }

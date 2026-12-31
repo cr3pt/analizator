@@ -10,9 +10,8 @@ Zaznaczona pozycja oznacza ukończenie opisanego kryterium, a nie całej technol
 
 | Kolejność | Pozycje | Dlaczego |
 | --- | --- | --- |
-| 1 | R3.3 | Gotowe drzewa publicznej próbki zawierają 65 119 węzłów. |
-| 2 | R5.3, R6.3 | Sprawdzamy koszt przetwarzania całych partii i odczytów, łącznie z kopiowaniem i IPC. |
-| 3 | R7.2–R7.5 | Potwierdzamy wyniki na dostępnych platformach i mierzymy cały skan. |
+| 1 | R5.3, R6.3 | Sprawdzamy koszt przetwarzania całych partii i odczytów, łącznie z kopiowaniem i IPC. |
+| 2 | R7.2–R7.5 | Potwierdzamy wyniki na dostępnych platformach i mierzymy cały skan. |
 
 ## Lista kontrolna
 
@@ -26,7 +25,7 @@ Zaznaczona pozycja oznacza ukończenie opisanego kryterium, a nie całej technol
 
 - [x] **R3.1** Granice rekordów, szablony, fragmenty i typowane podstawienia. [#540](https://github.com/cr3pt/analizator/pull/540), [#544](https://github.com/cr3pt/analizator/pull/544).
 - [x] **R3.2** Pola System, płaskie EventData, atrybuty Tau, czas i tekst źródłowy. [#539](https://github.com/cr3pt/analizator/pull/539), [#541](https://github.com/cr3pt/analizator/pull/541), [#542](https://github.com/cr3pt/analizator/pull/542), [#543](https://github.com/cr3pt/analizator/pull/543), [#545](https://github.com/cr3pt/analizator/pull/545).
-- [ ] **R3.3** Zmierzyć koszt tworzenia drzewa i konwersji zagnieżdżonych UserData. Sprawdzić możliwość pominięcia obiektów pośrednich. Porównać pełne rekordy, ścieżki, duplikaty, ucięte dane i błędy dekodera.
+- [x] **R3.3** Zmierzono koszt drzewa i konwersji UserData. Rust omija listy pośrednie dla pól bez atrybutu Name. [Pomiary](RUST.md#userdata-w-wersji-01314) i [testy pełnych rekordów, ścieżek, duplikatów i błędów](../tests/test_evtx_user_fields.py).
 
 ### R4 — detekcja i korelacje
 

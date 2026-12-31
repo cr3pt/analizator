@@ -85,6 +85,14 @@ def _fields(el: Node | None, paths: dict[str, list[tuple[str, int]]] | None = No
     out: dict[str, Any] = {}
     if el is None:
         return out
+    if el.name == "UserData" and paths is not None and not paths:
+        user_fields = getattr(evtx_binxml._NATIVE, "user_fields", None)
+        if user_fields is not None:
+            result = user_fields(el.children, Node, _str)
+            if result is not None:
+                fields, user_paths = result
+                paths.update(user_paths)
+                return fields
     collect = getattr(evtx_binxml._NATIVE, "flat_fields", None)
     if collect is not None and paths is None and overrides is not None and el.name == "EventData":
         result = collect(el.children, Node, _str, _tau_scalar)
