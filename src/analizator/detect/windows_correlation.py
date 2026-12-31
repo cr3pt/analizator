@@ -10,7 +10,6 @@ from typing import Any
 from analizator.detect.chainsaw_rules import field_name
 from analizator.detect.sigma_rule import Event, Unsupported
 from analizator.native_core import kernel
-from analizator.native_core import kernel
 
 _native = kernel("Correlation")
 
@@ -20,7 +19,8 @@ SYMBOLS = {"==": "eq", "=": "eq", ">": "gt", ">=": "gte", "<": "lt", "<=": "lte"
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 LEGACY = re.compile(r"(.+?)\s*\|\s*count\(\s*([\w.-]*)\s*\)\s*(?:by\s+([\w., -]+?))?\s*"
                     r"(>=|<=|==|!=|=|<|>)\s*([0-9]+)\s*", re.S)
-_merge_evidence = kernel("merge_evidence")
+# The 0.12.0 kernel evicts the oldest ID instead of the last one.
+_merge_evidence = kernel("merge_evidence_v2")
 
 
 def duration(text: Any) -> int:
@@ -117,12 +117,12 @@ class Evidence:
     truncated: bool = False
 
     @classmethod
-    def merge(cls, parts: Iterable["Evidence"]) -> "Evidence":
-        parts = tuple(parts)
+    def merge(cls, parts: Iterable[Evidence]) -> Evidence:
         if _merge_evidence:
+            parts = tuple(parts)
             try:
-                ids, truncated = _merge_evidence(tuple(tuple(part.ids) for part in parts))
-                return cls(tuple(ids), bool(truncated))
+                ids, truncated = _merge_evidence(tuple(part.ids for part in parts))
+                return cls(tuple(ids), truncated or any(part.truncated for part in parts))
             except (OverflowError, TypeError):
                 pass
         seen: dict[int, None] = {}

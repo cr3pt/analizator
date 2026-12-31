@@ -19,7 +19,8 @@ fn merge_evidence(parts: Vec<Vec<i64>>) -> (Vec<i64>, bool) {
                 continue;
             }
             if ids.len() == 128 {
-                ids.remove(0);
+                // Match dict.popitem(): keep the first 127 and replace the tail.
+                ids.pop();
                 truncated = true;
             }
             ids.push(id);
@@ -471,6 +472,7 @@ fn file_links(py: Python<'_>, mut rows: Vec<(i64, u64, u64, u8)>) -> Vec<(u64, u
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(merge_evidence, m)?)?;
+    m.add("merge_evidence_v2", m.getattr("merge_evidence")?)?;
     m.add_class::<RuleIndex>()?;
     m.add_function(wrap_pyfunction!(carve_start, m)?)?;
     m.add_class::<Signatures>()?;
