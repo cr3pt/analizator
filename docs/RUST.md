@@ -1,4 +1,4 @@
-# Analizator Rust 0.8.0
+# Analizator Rust 0.9.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -7,7 +7,7 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
 | EVTX | Odczyt tablicy podstawień BinXML, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Szablony, pola zagnieżdżone, typy specjalne, odzysk i reguły |
-| NTFS | Weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA | Mapowania i nazwane atrybuty MFT, interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
+| NTFS | Weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Mapowania i nazwane atrybuty MFT, interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
 | NSRL | MD5, SHA-1 i SHA-256 podczas klasyfikacji plików do 1 KiB, przygotowanie trzech kluczy bazy, SHA-256 ścieżek i wyszukiwanie w dużym posortowanym indeksie ścieżek odłożonych do etapu III, również mmap | Większe pliki przez hashlib, sprawdzenie baz referencyjnych, budowa kolejki i punkty wznowienia |
 | Incydent | Sortowanie i kojarzenie zapisu, usunięcia i uruchomienia pliku poza GIL | Izolacja źródła i hosta, drzewo procesów, ocena powiązań oraz GUI |
@@ -123,3 +123,20 @@ pięć formatów, z wyłączonym i włączonym filtrem Rust.
 
 Pomiar obejmuje wyszukiwanie i walidację w pamięci, bez odczytu dysku
 i zapisywania plików. Zysk zależy od rozmieszczenia prefiksów w danych.
+
+## Nazwy i czasy NTFS w wersji 0.9.0
+
+Rust odczytuje z `$FILE_NAME` pełne odwołanie do katalogu nadrzędnego,
+nazwę UTF-16LE, przestrzeń nazw, rozmiar, flagi oraz cztery czasy.
+Dla `$STANDARD_INFORMATION` przelicza czasy utworzenia, modyfikacji,
+zmiany metadanych i dostępu. Zachowuje dokładność FILETIME (100 ns).
+Wartość zerowa oznacza brak czasu. Ucięte nazwy są przekazywane
+parserowi Python, który zgłasza dotychczasowe błędy.
+
+Na macOS ARM64 z CPython 3.15.2 i pakietem release mediana siedmiu
+prób po 10 000 wywołań w pamięci wyniosła 9,29 ms w Pythonie i 3,72 ms
+w Rust dla nazwy oraz 3,90 ms i 1,26 ms dla czterech czasów.
+W osobnej próbie pełnego `parse_record` na 10 000 syntetycznych rekordów
+z nazwą `Zażółć.txt` i czterema bajtami danych mediana spadła z 27,91 ms
+do 18,42 ms przy zachowaniu wcześniejszych funkcji Rust w obu wariantach.
+Pomiar nie obejmuje odczytu obrazu ani zapisu do bazy.

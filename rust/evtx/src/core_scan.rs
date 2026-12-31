@@ -121,6 +121,47 @@ fn substitutions<'py>(
     Ok(Some((values, pending, pos)))
 }
 
+type Macb = (Option<i128>, Option<i128>, Option<i128>, Option<i128>);
+type FileName = (u64, String, u8, Macb, u64, u32);
+
+fn filetime(data: &[u8]) -> Option<i128> {
+    let ticks = u64::from_le_bytes(*data.first_chunk()?);
+    (ticks != 0).then(|| i128::from(ticks) * 100 - 11_644_473_600_000_000_000)
+}
+
+// $STANDARD_INFORMATION starts with the four clocks. $FILE_NAME places
+// them after the parent reference. Preserve 100 ns precision, including pre-1970.
+#[pyfunction]
+fn ntfs_times(data: &[u8]) -> Option<Macb> {
+    let clocks = data.get(..32)?;
+    Some((
+        filetime(clocks),
+        filetime(&clocks[8..]),
+        filetime(&clocks[16..]),
+        filetime(&clocks[24..]),
+    ))
+}
+
+#[pyfunction]
+fn ntfs_filename(data: &[u8]) -> Option<FileName> {
+    let units = usize::from(*data.get(64)?);
+    let name = data.get(66..66 + units * 2)?;
+    let text = char::decode_utf16(
+        name.chunks_exact(2)
+            .map(|p| u16::from_le_bytes([p[0], p[1]])),
+    )
+    .map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER))
+    .collect();
+    Some((
+        u64::from_le_bytes(*data.first_chunk()?),
+        text,
+        data[65],
+        ntfs_times(&data[8..])?,
+        u64::from_le_bytes(*data[48..].first_chunk()?),
+        u32::from_le_bytes(*data[56..].first_chunk()?),
+    ))
+}
+
 // Return bytes for resident values and a size for nonresident DATA. A failed probe never
 // mutates the record. The reference parser owns all diagnostics and mappings.
 #[pyfunction]
@@ -376,6 +417,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(carve_start, m)?)?;
     m.add_class::<Signatures>()?;
     m.add_function(wrap_pyfunction!(substitutions, m)?)?;
+    m.add_function(wrap_pyfunction!(ntfs_times, m)?)?;
+    m.add_function(wrap_pyfunction!(ntfs_filename, m)?)?;
     m.add_function(wrap_pyfunction!(file_attributes, m)?)?;
     m.add_function(wrap_pyfunction!(fixup, m)?)?;
     m.add_function(wrap_pyfunction!(usn, m)?)?;
