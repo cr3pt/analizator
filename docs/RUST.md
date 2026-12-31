@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.7
+# Analizator Rust 0.13.8
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -7,7 +7,7 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
 | Skan | Plan etapów NSRL, kontrola kolejności wznowienia, wybór pozostałych detektorów i granic partii wraz z kursorem | Rejestr wtyczek, wykonanie zadań, kontrola przerwania i IPC |
-| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych w szablonach, odczyt tablicy podstawień BinXML, zbieranie wartości do wyszukiwania, płaskie pola EventData, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
+| EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych i fragmentów w szablonach, odczyt tablicy podstawień BinXML, zbieranie wartości do wyszukiwania, płaskie pola EventData, typy proste, tablice liczbowe, SYSTEMTIME, SID, GUID, UTF-16 | Nietypowe szablony, pola zagnieżdżone, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
 | Detekcja | Wybór kandydatów według źródła dla dużych grup, porównania literałów Sigma, korelacje obsługiwane przez rozszerzenie | Kompilacja warunków, wyrażenia regularne, porównania Unicode bez rozróżniania wielkości liter, pozostałe reguły |
 | NTFS | Granice wpisów indeksu i odzysk wpisów z niewykorzystanego miejsca, weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
 | Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
@@ -21,6 +21,22 @@ funkcji Rust. Instalacja podstawowa nadal działa bez kompilatora. Bufory
 należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
+
+### Fragmenty BinXML w wersji 0.13.8
+
+Rust buduje drzewo szablonu nadrzędnego również wtedy, gdy podstawienie
+zawiera listę węzłów lub szablonów. Każdy fragment rozwija dotychczasowa
+funkcja `instantiate`. Kolejność dzieci pozostaje bez zmian. Niepusty fragment
+z samymi pominiętymi elementami opcjonalnymi zachowuje pusty węzeł rodzica.
+Tablice skalarne, mieszane i puste nadal trafiają do Pythona.
+
+Na publicznej próbce `security.evtx.gz` wszystkie 2286 zdarzeń zawierało
+zagnieżdżony fragment. Na Linuksie x86_64 (CPython 3.15, release) mediana
+czasu `decode` spadła ze 194,99 do 166,33 ms (14,7%). Po rozgrzewce wykonano
+po 12 prób w zmiennej kolejności, w tym samym procesie. Porównano plan
+udostępniający tylko `render` z planem obsługującym `render_fragments`.
+Każdy wynik przeszedł `verify_events` z `scripts/benchmark_evtx.py`.
+Pomiar dotyczy dekodowania tej próbki.
 
 ### Pola EventData w wersji 0.13.7
 

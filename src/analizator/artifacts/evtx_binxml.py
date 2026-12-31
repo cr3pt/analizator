@@ -326,7 +326,8 @@ def instantiate(item: Any, values: list[Any] | None = None) -> list[Any]:
     if isinstance(item, tuple) and item[0] == "template":
         _, tpl, vals = item
         if (plan := getattr(tpl, "plan", None)) is not None:
-            rendered = plan.render(vals, Node)
+            render = getattr(plan, "render_fragments", None)
+            rendered = render(vals, Node, instantiate) if render else plan.render(vals, Node)
             if rendered is not None:
                 return rendered
         return [] if tpl is None else instantiate(tpl, vals)
