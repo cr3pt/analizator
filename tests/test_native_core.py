@@ -89,6 +89,32 @@ def test_index_and_cache():
         scan_ram._join_blocks([(b"abc", 2, 4)])
 
 
+def test_large_mapped_priority_snapshot():
+    count = scan_priority.MEMORY_KEYS + 3
+    keys = [(2 * i + 2).to_bytes(32, "big") for i in range(count)]
+    with TemporaryFile() as f:
+        f.write(b"".join(keys))
+        f.flush()
+        with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            index = scan_priority.unpack(mm)
+            probes = [*keys[::128], *keys[127::128], keys[-1], bytes(32), b"", b"x" * 33,
+                      *((int.from_bytes(k, "big") - 1).to_bytes(32, "big") for k in keys[::128])]
+            with patch.object(scan_priority, "_contains_key", None):
+                reference = scan_priority.unpack(mm)
+                expected = [k in reference for k in probes]
+            assert [k in index for k in probes] == expected
+        with pytest.raises(ValueError):
+            _ = keys[0] in index
+        with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_COPY) as writable:
+            index = scan_priority.unpack(writable)
+            replacement = (int.from_bytes(keys[128], "big") - 1).to_bytes(32, "big")
+            writable[4096:4128] = replacement
+            assert replacement in index and keys[128] not in index
+        with mmap.mmap(f.fileno(), count * 32 - 1, access=mmap.ACCESS_READ) as short:
+            with pytest.raises(ValueError, match="invalid scan priority"):
+                scan_priority.unpack(short)
+
+
 def test_mapped_lookup_tail_and_crc():
     from analizator.imageio import vhdx
 
