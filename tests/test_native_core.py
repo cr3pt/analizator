@@ -321,3 +321,27 @@ def test_native_evidence_merge_order_and_truncation():
         assert wc.Evidence.merge(iter(inherited)) == wc.Evidence(expected.ids, True)
     wide = wc.Evidence((2**64, -1), True)
     assert wc.Evidence.merge(iter([wide, wide])) == wide
+
+
+def test_nested_evidence_collisions_and_invalid_ids():
+    from analizator.detect.windows_correlation import Evidence
+
+    merge = kernel("merge_evidence_v2")
+    if merge is None:
+        pytest.skip("requires native core 0.12.1")
+
+    # Force all entries to start in slot zero, including the replaceable tail.
+    collisions = [i for i in range(65536) if (i * 0x9E3779B97F4A7C15) >> 56 & 255 == 0]
+    prefix = tuple(collisions[:127])
+    a, b = collisions[127:129]
+    assert merge((prefix, (a, a), prefix)) == ([*prefix, a], False)
+    assert merge((prefix, (a, b, a), prefix)) == ([*prefix, a], True)
+    assert merge((prefix, [a, b, *prefix])) == ([*prefix, b], True)
+    assert merge([[a, a, b], [a]]) == ([a, b], False)
+    assert merge(((-(2**63), 2**63 - 1),)) == ([-(2**63), 2**63 - 1], False)
+
+    with pytest.raises(TypeError):
+        merge((prefix, (a, b, None)))
+    with pytest.raises(OverflowError):
+        merge((prefix, (a, b, 2**80)))
+    assert Evidence.merge([Evidence(prefix), Evidence((a, b, 2**80))]) == Evidence((*prefix, 2**80), True)

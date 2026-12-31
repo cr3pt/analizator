@@ -2,7 +2,7 @@
 use pyo3::{
     exceptions::PyValueError,
     prelude::*,
-    types::{PyByteArray, PyBytes, PyList, PySlice},
+    types::{PyByteArray, PyBytes, PyInt, PyList, PySlice, PyTuple},
 };
 use std::collections::HashMap;
 
@@ -10,23 +10,67 @@ type Substitutions<'py> = (Bound<'py, PyList>, Vec<(usize, usize, usize, u8)>, u
 type UsnFields = (usize, usize, i64, i64, u32, String, u128, u128, u32, u32);
 
 #[pyfunction]
-fn merge_evidence(parts: Vec<Vec<i64>>) -> (Vec<i64>, bool) {
-    let mut ids = Vec::new();
+fn merge_evidence(parts: &Bound<'_, PyAny>) -> PyResult<(Vec<Py<PyInt>>, bool)> {
+    // Match dict.popitem(): only the first 127 distinct IDs are permanent.
+    // Store their one-based positions, never the replaceable tail. At least
+    // half the slots are empty and the odd stride visits every slot.
+    let mut slots = [0u8; 256];
+    let mut ids = [0i64; 128];
+    let mut output = Vec::new();
+    let py = parts.py();
     let mut truncated = false;
-    for part in parts {
-        for id in part {
-            if ids.contains(&id) {
-                continue;
+    let mut insert = |id: i64, source: Option<&Bound<'_, PyAny>>| {
+        let hash = (id as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut slot = (hash >> 56) as usize;
+        let stride = ((hash >> 48) as usize & 255) | 1;
+        while slots[slot] != 0 {
+            if ids[slots[slot] as usize - 1] == id {
+                return;
             }
-            if ids.len() == 128 {
-                // Match dict.popitem(): keep the first 127 and replace the tail.
-                ids.pop();
-                truncated = true;
+            slot = (slot + stride) & 255;
+        }
+        let index = output.len().min(127);
+        if output.len() == 128 && ids[index] == id {
+            return;
+        }
+        // Overlapping reports can share the original immutable Python int.
+        // Convert subclasses and non-tuple inputs just as the old API did.
+        let number = match source.and_then(|v| v.cast_exact::<PyInt>().ok()) {
+            Some(original) => original.clone().unbind(),
+            None => id.into_pyobject(py).unwrap().unbind(),
+        };
+        ids[index] = id;
+        if output.len() == 128 {
+            output[index] = number;
+            truncated = true;
+        } else {
+            output.push(number);
+            if index < 127 {
+                slots[slot] = output.len() as u8;
             }
-            ids.push(id);
+        }
+    };
+    // Evidence.merge supplies immutable tuples. Borrow each ID rather than
+    // materialising a matrix for every overlapping window. Keep accepting
+    // other sequences through the original PyO3 conversion.
+    if let Ok(rows) = parts.cast_exact::<PyTuple>() {
+        for row in rows.iter_borrowed() {
+            if let Ok(values) = row.cast_exact::<PyTuple>() {
+                for value in values.iter_borrowed() {
+                    insert(value.extract::<i64>()?, Some(&value));
+                }
+            } else {
+                for value in row.extract::<Vec<i64>>()? {
+                    insert(value, None);
+                }
+            }
+        }
+    } else {
+        for value in parts.extract::<Vec<Vec<i64>>>()?.into_iter().flatten() {
+            insert(value, None);
         }
     }
-    (ids, truncated)
+    Ok((output, truncated))
 }
 
 #[pyclass]

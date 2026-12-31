@@ -165,29 +165,49 @@ def compound_condition(events: list[Row], runs: int) -> dict[str, Any]:
     return stats
 
 
-def count_window(events: list[Row], runs: int) -> dict[str, Any]:
+def count_window(events: list[Row], runs: int, *, nested: bool = False) -> dict[str, Any]:
     ordered = sorted((e["time_ns"], i, e["fields"]["SubjectUserSid"])
                      for i, e in enumerate(events, 1)
                      if type(e["time_ns"]) is int and isinstance(e["fields"].get("SubjectUserSid"), str))
     inputs = [({"timestamp_ns": ts}, {"sid": sid}, {0: windows_correlation.Evidence((i,))})
               for ts, i, sid in ordered]
     plan = windows_correlation.Plan("value_count", (), 3600_000_000_000, threshold=2, distinct="sid")
+    if nested:
+        # Forward the same ordered child reports to both implementations.
+        # Exclude constructing them from the timing of the parent window.
+        with patch.object(windows_correlation, "_native", None):
+            child = windows_correlation.Scan(plan)
+            forwarded = []
+            for row, event, matches in inputs:
+                report = child.add(row, event, matches)
+                if report:
+                    evidence = windows_correlation.Evidence(tuple(report["artifact_ids"]),
+                                                            bool(report.get("omitted_artifact_ids")))
+                    forwarded.append((row, event, {0: evidence}))
+        inputs = forwarded
+        plan = windows_correlation.Plan("event_count", (), plan.span, threshold=2)
 
     def run() -> list[Row | None]:
-        scan = windows_correlation.Scan(plan)
+        scan = windows_correlation.Scan(plan, nested=nested)
         return [scan.add(row, event, matches) for row, event, matches in inputs]
 
-    with patch.object(windows_correlation, "_native", None):
+    with patch.multiple(windows_correlation, _native=None, _merge_evidence=None):
         expected = run()
-    if len(inputs) != 2089 or sum(v is not None for v in expected) != 1912:
+    counts = len(inputs), sum(v is not None for v in expected)
+    if counts != ((1912, 1900) if nested else (2089, 1912)):
         raise ValueError("unexpected correlation fixture")
+    if nested and sum(bool(v and v.get("evidence_truncated")) for v in expected) != 1008:
+        raise ValueError("unexpected nested evidence truncation")
 
     def verify(actual: list[Row | None]) -> None:
         if actual != expected:
             raise ValueError("counts, timestamps or reported evidence differ from the reference")
 
     stats = measure(run, verify, runs, event_count=len(inputs))
-    stats["native_window"] = windows_correlation.Scan(plan).compact
+    if nested:
+        stats["native_merge"] = windows_correlation._merge_evidence is not None
+    else:
+        stats["native_window"] = windows_correlation.Scan(plan).compact
     return stats
 
 
@@ -232,6 +252,7 @@ def benchmark(runs: int) -> dict[str, Any]:
     stages["keywords"] = keyword_comparisons(events, runs)
     stages["compound"] = compound_condition(events, runs)
     stages["count_window"] = count_window(events, runs)
+    stages["nested_window"] = count_window(events, runs, nested=True)
     return {
         "binxml_scalars": "rust" if evtx_binxml._NATIVE is not None else "python",
         "python": platform.python_version(),
