@@ -1,4 +1,4 @@
-"""R7.4: compare isolated full CLI scans of the pinned public ext4 fixture.
+"""R7.4: compare isolated full CLI scans of pinned public ext4 or synthetic FAT16.
 
 Use two editable installations from this checkout, with the same dependencies.
 Only the second environment should contain the release extension. No case input.
@@ -19,12 +19,20 @@ import psutil
 
 from analizator import case_scans
 from analizator.detect.hashlist import HashDB
+from scripts.scan_fixture import ExpectedFile, synthetic
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = ROOT / "tests/data/ext4.raw.gz"
 IMAGE_SHA = "d88dd5f6774526a94ad74e061c6a4245fef302e03c917277fb4043e30ed8b434"
 KNOWN = "4a49638d0e1055fd9e4c17fef7fdf4d6ccf892b6d9c2f64164203c4bfb0ec92d"
 IOC = "02a2a6af2f1ecf4720d7d49d640f0d0a269a7ec733e41973bdd34f09dad0e252"
+PUBLIC = {
+    "/a_directory/a_file": ExpectedFile(53, KNOWN, disposition="good"),
+    "/a_directory/another_file": ExpectedFile(22, None),
+    "/passwords.txt": ExpectedFile(116, IOC, disposition="bad"),
+}
+FAT_SHA = "272d8791c7315a8ced779e94ba4cb18e216c5ad81899f0d819e1a417e0f764c5"
+
 # Workers start a fresh interpreter. Patching the parent would not switch them.
 CHECK = """
 import analizator, importlib.util, json, platform, pytsk3
@@ -48,16 +56,24 @@ def check(python: Path, native: bool) -> list[str]:
     return versions
 
 
-def prepare(directory: Path) -> tuple[Path, Path]:
-    raw = gzip.decompress(IMAGE.read_bytes())
-    if hashlib.sha256(raw).hexdigest() != IMAGE_SHA:
-        raise ValueError("unexpected public image")
-    image, database = directory / "ext4.raw", directory / "hashes.db"
+def prepare(directory: Path, fixture: str) -> tuple[Path, Path, dict[str, ExpectedFile], str]:
+    if fixture == "fat16":
+        raw, expected = synthetic()
+        digest = FAT_SHA
+    elif fixture == "ext4":
+        raw, expected = gzip.decompress(IMAGE.read_bytes()), PUBLIC
+        digest = IMAGE_SHA
+    else:
+        raise ValueError("unknown fixture")
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("unexpected image digest")
+    image, database = directory / f"{fixture}.raw", directory / "hashes.db"
     image.write_bytes(raw)
     with closing(HashDB(str(database))) as db:
-        db.import_lines("nsrl", "good", [KNOWN])
-        db.import_lines("ioc", "bad", [IOC])
-    return image, database
+        for name, disposition in (("nsrl", "good"), ("ioc", "bad")):
+            db.import_lines(name, disposition, [f.sha256 for f in expected.values()
+                                                if f.disposition == disposition and f.sha256])
+    return image, database, expected, digest
 
 
 def snapshot(case: Path) -> dict:
@@ -78,19 +94,38 @@ def snapshot(case: Path) -> dict:
     return dict(detectors=runs[0].detectors, files=files, routes=routes, known=known, artifacts=artifacts)
 
 
-def validate(summary: dict, result: dict) -> None:
+def validate(summary: dict, result: dict, expected: dict[str, ExpectedFile]) -> None:
     if summary.get("status") != "complete" or summary.get("errors") != 0:
         raise ValueError("partial or failed scan")
-    hashes = {path: sha for path, _, _, _, kind, sha in result["files"] if kind and sha}
-    if (hashes.get(b"/a_directory/a_file") != KNOWN or hashes.get(b"/passwords.txt") != IOC
-            or not result["routes"] or not result["detectors"]):
-        raise ValueError("missing classifications or routes")
-    if not any(path == "/a_directory/a_file" and sha == KNOWN and json.loads(lists) == ["nsrl"]
-               for path, sha, lists in result["known"]):
-        raise ValueError("missing known file")
-    if not any(row[1:3] == ("ioc_hash_match", "/passwords.txt") and json.loads(row[4])["sha256"] == IOC
-               for row in result["artifacts"]):
-        raise ValueError("missing IOC alert")
+    if not {"hashes", "signatures"}.issubset(result["detectors"]):
+        raise ValueError("missing detectors")
+    routes = set(result["routes"])
+    known = {(path, sha) for path, sha, lists in result["known"] if json.loads(lists) == ["nsrl"]}
+    alerts = [(row[2], json.loads(row[4]).get("sha256")) for row in result["artifacts"]
+              if row[1] == "ioc_hash_match"]
+    seen = set()
+    for path, inode, size, allocated, kind, sha in result["files"]:
+        name = path.decode("utf-8", "surrogateescape")
+        if name not in expected or not allocated:
+            continue
+        spec = expected[name]
+        if (name in seen or size != spec.size or not kind or kind == "unavailable"
+                or (spec.kind and kind != spec.kind) or not isinstance(sha, str)
+                or len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha)
+                or (spec.sha256 and sha != spec.sha256)):
+            raise ValueError(f"invalid classification or digest for {name}")
+        reason = "reference_known" if spec.disposition == "good" else "digest_saved"
+        if ((path, inode, "hashes", "checked", reason) not in routes
+                or (path, inode, "signatures", "checked", None) not in routes):
+            raise ValueError(f"incomplete routing for {name}")
+        seen.add(name)
+    if seen != expected.keys():
+        raise ValueError("missing allocated files")
+    if (known != {(p, f.sha256) for p, f in expected.items() if f.disposition == "good"}
+            or len(result["known"]) != len(known) or summary.get("known_files") != len(known)):
+        raise ValueError("incorrect NSRL results")
+    if len(alerts) != 1 or set(alerts) != {(p, f.sha256) for p, f in expected.items() if f.disposition == "bad"}:
+        raise ValueError("incorrect IOC alerts")
 
 
 class Samples:
@@ -135,22 +170,22 @@ def measure(command: list) -> tuple[dict, dict]:
                                        sampled_workers_peak_rss_bytes=samples.peak, workers_seen=len(samples.cpu))
 
 
-def compare(python: Path, rust: Path) -> dict:
+def compare(python: Path, rust: Path, fixture: str = "ext4") -> dict:
     if check(python, False) != check(rust, True):
         raise ValueError("different pytsk3, APSW or psutil versions")
-    report = {"system": platform.system(), "image_sha256": IMAGE_SHA}
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
-        image, db = prepare(root)
+        image, db, expected, digest = prepare(root, fixture)
+        report = {"system": platform.system(), "fixture": fixture, "image_sha256": digest}
         reference = None
         for label, executable in (("python", python), ("rust", rust)):
             case = root / (label + ".noindex")
             summary, metrics = measure([executable, "-I", "-m", "analizator", "scan", image,
                                         "--case", case, "--hashdb", db, "--json", "--fail-on-partial"])
-            if hashlib.sha256(image.read_bytes()).hexdigest() != IMAGE_SHA:
+            if hashlib.sha256(image.read_bytes()).hexdigest() != digest:
                 raise ValueError("image changed")
             result = snapshot(case)
-            validate(summary, result)
+            validate(summary, result, expected)
             if reference is not None:
                 previous, saved = reference
                 if previous != summary:
@@ -168,8 +203,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
     parser.add_argument("--rust", type=Path, required=True)
+    parser.add_argument("--fixture", choices=("ext4", "fat16"), default="ext4")
     args = parser.parse_args()
     try:
-        print(json.dumps(compare(args.python, args.rust), indent=2))
+        print(json.dumps(compare(args.python, args.rust, args.fixture), indent=2))
     except (ValueError, RuntimeError, subprocess.CalledProcessError, OSError, psutil.Error) as exc:
         parser.exit(1, f"Benchmark failed: {exc}\n")
