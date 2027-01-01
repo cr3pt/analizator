@@ -7,7 +7,7 @@ from analizator.contracts.types import Artifact, FileEntry
 from analizator.detect.disguised_name import shortcut_target
 from analizator.detect.hashlist import file_chunks
 from analizator.hashing import Digests, hash_chunks
-from analizator.ipc.messages import EntryMsg, decode, encode
+from analizator.ipc.messages import MAX_STR, EntryMsg, decode, encode
 from analizator.native_core import kernel
 from analizator.plugins.standard import signatures
 from analizator.scan_activity import span
@@ -33,12 +33,14 @@ class Packet:
     prefix: bytes | None
     sibling_dir: bool
     hash_reason: str | None
+    read_error: str | None = None
 
 
 def read(fs: Any, e: FileEntry, limit: int | None, errors: list[str], activity: Any = None) -> Artifact:
     prefix = bytearray()
     digest = None
     reason = None
+    read_error = None
     length = min(e.size, signatures.HEADER_LEN)
 
     native = _file_hashes if e.size <= _SMALL_FILE else None
@@ -72,7 +74,8 @@ def read(fs: Any, e: FileEntry, limit: int | None, errors: list[str], activity: 
                     digest = hash_chunks(capture())
         except OSError as exc:
             reason = "read"
-            errors.append(f"{e.path}: classification hash: {exc}")
+            read_error = str(exc)
+            errors.append(f"{e.path}: classification hash: {read_error}")
 
     sibling_dir = False
     if e.allocated and (sibling := shortcut_target(e.path)) and (stat := getattr(fs, "stat", None)):
@@ -83,6 +86,9 @@ def read(fs: Any, e: FileEntry, limit: int | None, errors: list[str], activity: 
         sibling_dir = bool(found is not None and found.kind == "dir" and found.allocated)
     data = {"entry": encode(EntryMsg(e)), "prefix": prefix.hex() if e.allocated and len(prefix) == length else None,
             "sibling_dir": sibling_dir, "hash_reason": reason, "digest": None}
+    if read_error is not None:
+        # The worker may stop after the cursor but before its final error list.
+        data["read_error"] = read_error[:MAX_STR]
     if digest is not None:
         data["digest"] = {"size": digest.size, "md5": digest.md5, "sha1": digest.sha1, "sha256": digest.sha256}
     return Artifact(MODULE, KIND, e.path, e.mtime_ns, data)
@@ -93,7 +99,7 @@ def unpack(art: Artifact, limit: int | None) -> Packet:
 
     data = art.data
     if (art.module != MODULE or art.kind != KIND
-            or set(data) != {"entry", "prefix", "sibling_dir", "hash_reason", "digest"}
+            or set(data) - {"read_error"} != {"entry", "prefix", "sibling_dir", "hash_reason", "digest"}
             or type(data["entry"]) is not dict or type(data["sibling_dir"]) is not bool):
         raise ValueError("invalid file classification record")
     msg = decode(data["entry"], frozenset({"entry"}), results=True)
@@ -126,7 +132,13 @@ def unpack(art: Artifact, limit: int | None) -> Packet:
         raise ValueError("invalid file classification reason")
     if data["sibling_dir"] and (not e.allocated or shortcut_target(e.path) is None):
         raise ValueError("invalid file classification sibling")
-    return Packet(e, d, prefix, data["sibling_dir"], reason)
+    detail = None
+    if "read_error" in data:
+        raw = data["read_error"]
+        if reason != "read" or type(raw) is not str or len(raw) > MAX_STR:
+            raise ValueError("invalid classification read error")
+        detail = raw
+    return Packet(e, d, prefix, data["sibling_dir"], reason, detail)
 
 
 class _SavedHeader:
