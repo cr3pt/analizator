@@ -8,11 +8,10 @@ from dataclasses import replace
 from typing import Any, BinaryIO
 
 from analizator.contracts.types import Artifact, FileEntry, ImageInfo
-from analizator.ipc.frames import read_frame, write_frame
+from analizator.ipc.frames import read_reply, write_frame
 from analizator.ipc.messages import (
     MAX_READ,
     MAX_STR,
-    PARENT_TO_WORKER,
     TIME_FIELDS,
     ArtifactMsg,
     CachedSha256,
@@ -25,7 +24,6 @@ from analizator.ipc.messages import (
     ReadResult,
     Stat,
     StatResult,
-    decode,
     encode,
 )
 from analizator.native_core import kernel
@@ -56,10 +54,9 @@ class Channel:
 
     def _ask(self, msg: ReadRequest | Stat | CachedSha256) -> ReadResult | StatResult | CachedSha256Result:
         self._send(msg)
-        raw = read_frame(self._inp)
-        if raw is None:
+        reply = read_reply(self._inp, msg.id if isinstance(msg, ReadRequest) else None)
+        if reply is None:
             raise RemoteReadError("parent closed the channel")
-        reply = decode(raw, PARENT_TO_WORKER)
         if isinstance(reply, ErrorMsg):
             raise RemoteReadError(reply.message)
         want = {ReadRequest: ReadResult, Stat: StatResult, CachedSha256: CachedSha256Result}[type(msg)]

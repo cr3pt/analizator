@@ -206,10 +206,18 @@ def _sha256(v: Any) -> str:
 
 
 def _decode_data(v: Any) -> bytes:
-    if type(v) is not str or len(v) > (MAX_READ // 3 + 1) * 4:
+    if type(v) is not str:
+        raise ProtocolError("data must be a base64 string within the read limit")
+    return decode_read_data(v)
+
+
+def decode_read_data(v: str | memoryview) -> bytes:
+    """Validate the same limits and alphabet for JSON strings and wire slices."""
+    if len(v) > (MAX_READ // 3 + 1) * 4:
         raise ProtocolError("data must be a base64 string within the read limit")
     try:
-        raw = base64.b64decode(v.encode("ascii"), validate=True)
+        data = v.encode("ascii") if isinstance(v, str) else v
+        raw = binascii.a2b_base64(data, strict_mode=True, ignorechars=b"")
     except (binascii.Error, UnicodeEncodeError) as exc:
         raise ProtocolError("data is not valid base64") from exc
     if len(raw) > MAX_READ:

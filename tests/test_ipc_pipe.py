@@ -3,16 +3,18 @@ import os
 import subprocess
 import sys
 import textwrap
+from pathlib import Path
 
 import pytest
 
-from analizator.ipc.frames import FrameError, read_frame, write_frame, write_read_result
+from analizator.ipc.frames import FrameError, read_frame, read_reply, write_frame, write_read_result
 from analizator.ipc.messages import (
     MAX_ID,
     MAX_READ,
     PARENT_TO_WORKER,
     WORKER_TO_PARENT,
     Hello,
+    ProtocolError,
     ReadRequest,
     ReadResult,
     decode,
@@ -64,3 +66,56 @@ def test_invalid_read_result_writes_nothing(ident, size):
     with pytest.raises(FrameError):
         write_read_result(out, ReadResult(ident, bytes(size)))
     assert not out.getvalue()
+
+
+def test_channel_reads_public_and_synthetic_frames_without_json(monkeypatch):
+    from analizator.worker.client import Channel
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("canonical response reached the JSON parser")
+
+    stream = io.BytesIO()
+    samples = [(Path(__file__).parent / "data/ext2.E01").read_bytes(), bytes(range(256)) * 4096, b""]
+    for ident, data in enumerate(samples, 1):
+        write_read_result(stream, ReadResult(ident, data))
+    stream.seek(0)
+    channel = Channel(stream, io.BytesIO())
+    monkeypatch.setattr("analizator.ipc.frames.json.loads", unexpected)
+    for data in samples:
+        assert channel.read(0, len(data)) == data
+    assert read_reply(stream, 4) is None
+
+
+def _wire(payload):
+    return io.BytesIO(len(payload).to_bytes(4, "big") + payload)
+
+
+@pytest.mark.parametrize("data", [
+    b'"', b'AA==","data":"AA==', b'AA==","extra":"', b'AA==!', b'AA', b'\xff', b'AA==\n',
+    b'A' * ((MAX_READ // 3 + 1) * 4), b'A' * ((MAX_READ // 3 + 2) * 4),
+], ids=["quote", "duplicate", "extra", "alphabet", "padding", "utf8", "newline", "decoded", "encoded"])
+def test_invalid_read_reply_preserves_protocol_errors(data):
+    payload = b'{"v":1,"type":"read_result","id":1,"data":"' + data + b'"}'
+    with pytest.raises((FrameError, ProtocolError)) as original:
+        decode(read_frame(_wire(payload)), PARENT_TO_WORKER)
+    with pytest.raises(type(original.value)) as current:
+        read_reply(_wire(payload), 1)
+    assert str(original.value) == str(current.value)
+
+
+def test_reply_fallback_and_channel_guards():
+    from analizator.worker.client import Channel, RemoteReadError
+
+    payload = br'{"v":1,"type":"read_result","id":1,"data":"\/w=="}'
+    assert read_reply(_wire(payload), 1) == ReadResult(1, b"\xff")
+    with pytest.raises(ProtocolError):
+        read_reply(_wire(payload.replace(b'"v":1', b'"v":2')), 1)
+    for ident, length in [(2, 1), (1, 0)]:
+        stream = io.BytesIO()
+        write_read_result(stream, ReadResult(ident, b"x"))
+        with pytest.raises(RemoteReadError):
+            Channel(io.BytesIO(stream.getvalue()), io.BytesIO()).read(0, length)
+        with pytest.raises(FrameError):
+            read_reply(io.BytesIO(stream.getvalue()[:-1]), ident)
+    with pytest.raises(FrameError):
+        read_reply(io.BytesIO(b"\x80\x00\x00\x01x"), 1)
