@@ -52,6 +52,7 @@ Zaznaczona pozycja oznacza ukończenie opisanego kryterium, a nie całej technol
 - [ ] **R7.2** macOS — publiczny EVTX, oddzielne procesy Python i Rust oraz pamięć szczytowa.
 - [ ] **R7.3** Windows — publiczny EVTX, oddzielne procesy Python i Rust oraz pamięć szczytowa.
 - [ ] **R7.4** Porównać pełny skan na tym samym syntetycznym obrazie, z tymi samymi regułami i NSRL. Uwzględnić skróty, klasyfikację, alerty, artefakty, błędy, wznowienie, czas CPU i szczyt pamięci pracowników. Test ≥100 GB na Apple Silicon z T-022 pozostaje do potwierdzenia na odpowiednim sprzęcie.
+  - [Porównanie po wznowieniu](../tests/test_rust_scan_resume.py) potwierdza zgodność SHA-256, typów, decyzji NSRL, artefaktów i ostrzeżeń po zmianie silnika w obu kierunkach. Na syntetycznym systemie plików po przerwaniu brakowało szczegółu błędu odczytu (1 zamiast 2 ostrzeżeń). Teraz oba przebiegi zwracają 2. Pozostaje pełny skan obrazu z izolacją i pomiarami CPU oraz pamięci.
 - [ ] **R7.5** Podsumować wyniki, regresje i pozostałe ścieżki Python. Oddzielić celowe pozostawienie biblioteki od braku testu. Zakończyć zakres R1–R7 bez dodawania kolejnych etapów.
 
 ## Pomiary EVTX

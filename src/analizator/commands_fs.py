@@ -824,11 +824,13 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                 nonlocal read_alerts
                 reason = packet.hash_reason
                 if reason == "read" and read_alerts < 32:
-                    # Worker warnings arrive at shutdown, possibly after a restart.
+                    # Keep a summary for older workers without per-file details.
                     if not read_alerts:
                         errors.append("Incomplete hashes: see failed reads in file history")
                     digest_alert(store("hashes"), packet.entry.path, packet.entry.inode, reason)
                     read_alerts += 1
+                if packet.read_error is not None:
+                    errors.append(f"{packet.entry.path}: classification hash: {packet.read_error}")
                 classified_rows.append(file_scan_history.Record(
                     packet.entry, detector="hashes",
                     state="checked" if reason is None else "failed" if reason == "read" else "skipped",
