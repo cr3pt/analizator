@@ -4,9 +4,12 @@ Wire format: 4-byte big-endian payload length N, then N bytes of UTF-8 JSON (one
 For opt-in worker results the high bit means another segment follows. Each segment
 has its own checked length. No allocation based on a claimed total size.
 """
+import base64
 import json
 import struct
 from typing import Any, BinaryIO
+
+from analizator.ipc.messages import MAX_ID, MAX_READ, PROTOCOL_VERSION, ReadResult
 
 MAX_FRAME = 4 * 1024 * 1024
 _HEADER = struct.Struct(">I")
@@ -49,6 +52,7 @@ def read_frame(stream: BinaryIO, max_frame: int = MAX_FRAME, *, results: bool = 
         return None
     header = first if len(first) == _HEADER.size else first + _read_exact(stream, _HEADER.size - len(first))
     (length,) = _HEADER.unpack(header)
+    payload: bytes | bytearray
     segmented = bool(length & _MORE)
     if segmented:
         if not results:
@@ -116,4 +120,23 @@ def write_frame(stream: BinaryIO, obj: dict[str, Any], max_frame: int = MAX_FRAM
             stream.write(part)
     else:
         raise FrameError(f"frame of {len(payload)} bytes exceeds limit {max_frame}")
+    stream.flush()
+
+
+def write_read_result(stream: BinaryIO, reply: ReadResult) -> None:
+    """Write the same single JSON frame without re-encoding a large ASCII string."""
+    if type(reply.id) is not int or not 0 <= reply.id <= MAX_ID:
+        raise FrameError("invalid read result id")
+    if len(reply.data) > MAX_READ:
+        raise FrameError("read result exceeds read limit")
+    # Only bounded integers and standard base64 (no JSON escapes) vary.
+    prefix = b'{"v":%d,"type":"read_result","id":%d,"data":"' % (PROTOCOL_VERSION, reply.id)
+    data = base64.b64encode(reply.data)
+    suffix = b'"}'
+    size = len(prefix) + len(data) + len(suffix)
+    if size > MAX_FRAME:
+        raise FrameError("read result exceeds frame limit")
+    stream.write(_HEADER.pack(size) + prefix)
+    stream.write(data)
+    stream.write(suffix)
     stream.flush()

@@ -51,6 +51,25 @@ dyskowego I/O. Brak Landlock i pyewf uniemożliwił pomiar izolowanego
 dekodera. [Testy zakresów](../tests/test_reader_spans.py) obejmują
 usuwanie stron z pamięci, końcówki segmentów i niepełny odczyt.
 
+#### Koszt odpowiedzi na pierwszy odczyt
+
+Po pomiarach z #550 proces nadrzędny zapisuje nagłówek, wynik Base64
+i końcówkę JSON bez budowania pośredniego tekstu całej odpowiedzi.
+Używa standardowego kodera Base64 z Pythona, więc zmiana działa również
+bez rozszerzenia. [Testy](../tests/test_ipc_pipe.py) porównują ramki bajt
+po bajcie, w tym pusty odczyt i 1 MiB. Odbiornik i granice izolacji
+pozostają bez zmian.
+
+Na tych samych zakresach i wersji CPython każdy wariant wykonał 40
+odczytów z pustą pamięcią aplikacji, w kolejności ABBA po jednej serii
+rozgrzewkowej. Każdy odczyt i powtórzenie z pamięci porównano ze źródłem.
+Mediana pierwszego odczytu RAW spadła z 7323 do 5050 µs, syntetycznego
+segmentu z 1700 do 1068 µs, a fizycznych bajtów ext2.E01 z 207 do 155 µs.
+Dla odpowiedzi 1 MiB szczyt dodatkowych alokacji nadawcy według
+`tracemalloc` zmalał z 4 194 550 do 1 398 330 bajtów przy zapisie do
+odbiornika bez buforowania. Ten pomiar nie obejmuje dekodera ani
+całkowitej pamięci procesu.
+
 ### Partie NTFS i carving w wersji 0.13.15
 
 Linux x86_64, CPython 3.15.3, moduł release, odczyt z pamięci. Mediany
