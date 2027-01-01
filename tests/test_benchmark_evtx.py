@@ -45,6 +45,45 @@ class BenchmarkTests(TestCase):
         with patch.object(bench.sigma_rule, "_literals", Matcher):
             self.assertEqual(bench._native_decisions(bench.sigma_rule, "_literals", keywords), 0)
 
+    def test_window_replay_counts_successes_only(self):
+        correlation = bench.windows_correlation
+
+        class Window:
+            def count(self, *args):
+                return 0, 1
+
+            def count_id(self, *args):
+                raise OverflowError
+
+            def pop_count(self):
+                return None
+
+        def reject(parts):
+            raise OverflowError
+
+        def replay(nested):
+            plan = correlation.Plan("event_count", (), 10, threshold=1)
+            scan = correlation.Scan(plan, nested=nested)
+            result = scan.add({"timestamp_ns": 1}, {}, {0: correlation.Evidence((7,))})
+            self.assertEqual(result["artifact_ids"], [7])
+
+        with patch.multiple(correlation, _native=Window, _merge_evidence=reject):
+            self.assertEqual(bench._window_calls(lambda: replay(False), nested=False), (0, 0))
+            self.assertEqual(bench._window_calls(lambda: replay(True), nested=True), (1, 0))
+            self.assertIs(correlation._native, Window)
+            self.assertIs(correlation._merge_evidence, reject)
+
+    def test_window_report_requires_updates_and_merges_separately(self):
+        for stage, key, limit in (("count_window", "native_updates", 2089),
+                                  ("nested_window", "native_updates", 1912),
+                                  ("nested_window", "native_merges", 1900),
+                                  ("compound", "native_decisions", bench.EVENT_COUNT)):
+            for bad in (None, False, 0, limit + 1):
+                stages = feature_stages(True)
+                stages[stage][key] = bad
+                with self.assertRaisesRegex(ValueError, key):
+                    bench._check_features({"stages": stages}, "rust")
+
     def test_reject_inconsistent_decision_totals(self):
         for native, bad in ((True, 0), (False, 1), (True, True), (True, -1), (True, None),
                             (True, bench.EVENT_COUNT + 1)):
@@ -115,9 +154,10 @@ def feature_stages(native):
     return {
         "fieldref": {"native_field_refs": native, "native_decisions": int(native)},
         "keywords": {"native_keywords": native, "native_decisions": int(native)},
-        "compound": {"native_condition": native},
-        "count_window": {"native_window": native},
-        "nested_window": {"native_merge": native},
+        "compound": {"native_condition": native, "native_decisions": int(native)},
+        "count_window": {"native_window": native, "native_updates": int(native)},
+        "nested_window": {"native_merge": native, "native_merges": int(native),
+                          "native_window": native, "native_updates": int(native)},
     }
 
 

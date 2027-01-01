@@ -107,6 +107,12 @@ def _native_decisions(module: Any, attr: str, replay: Callable[[], None]) -> int
             decisions += isinstance(result, bool)
             return result
 
+        def evaluate(self, tests: tuple, event: Row) -> bool:
+            nonlocal decisions
+            result = self.matcher.evaluate(tests, event)
+            decisions += isinstance(result, bool)
+            return result
+
         def keywords(self, values: list[str]) -> bool | None:
             nonlocal decisions
             result = self.matcher.keywords(values)
@@ -200,8 +206,56 @@ def compound_condition(events: list[Row], runs: int) -> dict[str, Any]:
 
     match = sigma_rule.condition(expr, selectors)
     stats = measure(lambda: [match(row) for row in fields], verify, runs)
-    stats["native_condition"] = sigma_rule._logic is not None
+
+    def replay() -> None:
+        probe = sigma_rule.condition(expr, selectors)
+        verify([probe(row) for row in fields])
+
+    decisions = _native_decisions(sigma_rule, "_logic", replay)
+    stats["native_decisions"] = decisions
+    stats["native_condition"] = decisions > 0
     return stats
+
+
+def _window_calls(replay: Callable[[], None], *, nested: bool) -> tuple[int, int]:
+    """Count only completed operations. Conversion failures can trigger Python recovery."""
+    factory = windows_correlation._native
+    merge = windows_correlation._merge_evidence
+    updates = merges = 0
+
+    class Window:
+        def __init__(self):
+            self.inner = factory()
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.inner, name)
+
+        def count_id(self, *args: Any) -> Any:
+            nonlocal updates
+            result = self.inner.count_id(*args)
+            updates += 1
+            return result
+
+        def count(self, *args: Any) -> Any:
+            nonlocal updates
+            result = self.inner.count(*args)
+            updates += 1
+            return result
+
+    def combine(parts: tuple) -> Any:
+        nonlocal merges
+        result = merge(parts)
+        merges += 1
+        return result
+
+    with ExitStack() as stack:
+        if hasattr(factory, "count" if nested else "count_id"):
+            stack.enter_context(patch.object(windows_correlation, "_native", Window))
+        if nested and merge is not None:
+            stack.enter_context(patch.object(windows_correlation, "_merge_evidence", combine))
+        if factory is not None or (nested and merge is not None):
+            replay()
+    return updates, merges
 
 
 def count_window(events: list[Row], runs: int, *, nested: bool = False) -> dict[str, Any]:
@@ -243,10 +297,12 @@ def count_window(events: list[Row], runs: int, *, nested: bool = False) -> dict[
             raise ValueError("counts, timestamps or reported evidence differ from the reference")
 
     stats = measure(run, verify, runs, event_count=len(inputs))
+    updates, merges = _window_calls(lambda: verify(run()), nested=nested)
+    stats["native_updates"] = updates
+    stats["native_window"] = updates > 0
     if nested:
-        stats["native_merge"] = windows_correlation._merge_evidence is not None
-    else:
-        stats["native_window"] = windows_correlation.Scan(plan).compact
+        stats["native_merges"] = merges
+        stats["native_merge"] = merges > 0
     return stats
 
 
@@ -351,23 +407,22 @@ def _child_command(backend: str, runs: int) -> list[str]:
 
 
 def _check_features(report: Row, backend: str) -> None:
-    """Require observed field and keyword decisions and available correlation and logic kernels."""
+    """Check completed operations against the pinned fixture's input and output sizes."""
     stages = report.get("stages")
-    for stage, flag in (
-        ("fieldref", "native_field_refs"),
-        ("keywords", "native_keywords"),
-        ("compound", "native_condition"),
-        ("count_window", "native_window"),
-        ("nested_window", "native_merge"),
+    for stage, flag, counter, limit in (
+        ("fieldref", "native_field_refs", "native_decisions", 4 * EVENT_COUNT),
+        ("keywords", "native_keywords", "native_decisions", EVENT_COUNT),
+        ("compound", "native_condition", "native_decisions", EVENT_COUNT),
+        ("count_window", "native_window", "native_updates", 2089),
+        ("nested_window", "native_merge", "native_merges", 1900),
+        ("nested_window", "native_window", "native_updates", 1912),
     ):
         stats = stages.get(stage) if isinstance(stages, dict) else None
         if not isinstance(stats, dict) or stats.get(flag) is not (backend == "rust"):
             raise ValueError(f"{backend} comparison requires {stage}.{flag}={backend == 'rust'}")
-        if stage in ("fieldref", "keywords"):
-            count = stats.get("native_decisions")
-            limit = EVENT_COUNT * (4 if stage == "fieldref" else 1)
-            if type(count) is not int or not 0 <= count <= limit or (count > 0) != stats[flag]:
-                raise ValueError(f"inconsistent native_decisions for {stage}")
+        count = stats.get(counter)
+        if type(count) is not int or not 0 <= count <= limit or (count > 0) != stats[flag]:
+            raise ValueError(f"inconsistent {counter} for {stage}")
 
 
 def compare(runs: int) -> dict[str, Any]:
