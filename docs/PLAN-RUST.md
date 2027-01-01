@@ -62,11 +62,15 @@ Poniższe wiersze uzupełnia lokalnie `python -m scripts.benchmark_evtx --backen
 
 | System | Architektura | Python | Próby | Python ms | Rust ms | Python MiB | Rust MiB |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Linux | x86_64 | 3.15.3 | 5 | 445.93 | 201.81 | 54.41 | 54.68 |
+| Linux | x86_64 | 3.15.3 | 5 | 373.89 | 257.04 | 53.50 | 54.72 |
 | macOS | — | — | — | — | — | — | — |
 | Windows | — | — | — | — | — | — | — |
 
-Pierwsze porównanie po [#545](https://github.com/cr3pt/analizator/pull/545) na Linuksie objęło 2286 zgodnych zdarzeń, 25 odzyskanych i 337 trafień na silnik. Dla pojedynczej reguły mediana Sigma wzrosła z 15,34 do 20,95 ms, Tau z 17,30 do 18,43 ms, a Zircolite z 17,38 do 18,86 ms. To sygnał do powtórzenia pomiaru w R4.3. W drugim porównaniu (tabela powyżej) Tau i Zircolite wypadły szybciej z rozszerzeniem, a Sigma i Hayabusa wolniej. Jeden zestaw reguł nie rozstrzyga o wydajności całego silnika.
+Pierwsze porównanie po [#545](https://github.com/cr3pt/analizator/pull/545) na Linuksie objęło 2286 zgodnych zdarzeń, 25 odzyskanych i 337 trafień na silnik. Dla pojedynczej reguły mediana Sigma wzrosła z 15,34 do 20,95 ms, Tau z 17,30 do 18,43 ms, a Zircolite z 17,38 do 18,86 ms. To sygnał do powtórzenia pomiaru w R4.3. W drugim porównaniu Tau i Zircolite wypadły szybciej z rozszerzeniem, a Sigma i Hayabusa wolniej. Jeden zestaw reguł nie rozstrzyga o wydajności całego silnika.
+
+W tabeli dla Linuksa jest już pomiar po #553. Wcześniej wariant Python wyłączał funkcje rozszerzenia po jego załadowaniu, więc szczyt pamięci mógł obejmować moduł Rust. Teraz porównanie blokuje jego import w procesie Python i [sprawdza oba warianty](../tests/test_benchmark_evtx.py) przed aktualizacją planu. Nie przypisujemy różnic między uruchomieniami wyłącznie tej zmianie.
+
+W bieżącym porównaniu R7.5 na Linuksie dekodowanie trwało o 31% krócej z Rust. Szczyt pamięci procesu był wyższy o 1,22 MiB. Mediana zagnieżdżonej korelacji spadła z 591,06 do 142,09 ms, a wyszukiwania słów z 205,23 do 16,63 ms. Dla pojedynczych reguł Hayabusa (13,42 → 19,44 ms), Tau (18,31 → 19,99 ms) i Zircolite (16,12 → 21,80 ms) Rust wypadł wolniej. Sigma zajęła po zaokrągleniu 18,22 ms w obu wariantach. To pomiary na jednej próbce. Pozostają testy na innych platformach, pełny skan oraz podsumowanie ścieżek Python.
 
 Profil R3.3 z tej samej próbki wykazał 67 624 wywołania konstruktora Node, w tym węzły szablonów. W gotowych drzewach znalazło się 65 119 węzłów. Utworzenie 67 624 prostych obiektów Node w próbie syntetycznej trwało 26,85 ms (mediana siedmiu prób). To osobny pomiar, którego nie odejmujemy od czasu dekodowania.
 
