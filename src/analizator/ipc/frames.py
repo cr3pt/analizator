@@ -9,7 +9,17 @@ import json
 import struct
 from typing import Any, BinaryIO
 
-from analizator.ipc.messages import MAX_ID, MAX_READ, PROTOCOL_VERSION, ReadResult
+from analizator.ipc.messages import (
+    MAX_ID,
+    MAX_READ,
+    PARENT_TO_WORKER,
+    PROTOCOL_VERSION,
+    Message,
+    ProtocolError,
+    ReadResult,
+    decode,
+    decode_read_data,
+)
 
 MAX_FRAME = 4 * 1024 * 1024
 _HEADER = struct.Struct(">I")
@@ -47,6 +57,25 @@ def _read_exact(stream: BinaryIO, n: int) -> bytes:
 
 def read_frame(stream: BinaryIO, max_frame: int = MAX_FRAME, *, results: bool = False) -> dict[str, Any] | None:
     """Next JSON object, or None on a clean end of stream (EOF exactly at a frame boundary)."""
+    obj = _read_frame(stream, max_frame, results, None)
+    assert not isinstance(obj, ReadResult)
+    return obj
+
+
+def _read_prefix(ident: int) -> bytes:
+    return b'{"v":%d,"type":"read_result","id":%d,"data":"' % (PROTOCOL_VERSION, ident)
+
+
+def read_reply(stream: BinaryIO, expected_read_id: int | None) -> Message | None:
+    """Receive one parent reply, optimizing only the exact write_read_result format."""
+    obj = _read_frame(stream, MAX_FRAME, False, expected_read_id)
+    if obj is None or isinstance(obj, ReadResult):
+        return obj
+    return decode(obj, PARENT_TO_WORKER)
+
+
+def _read_frame(stream: BinaryIO, max_frame: int, results: bool,
+                expected_read_id: int | None) -> dict[str, Any] | ReadResult | None:
     first = stream.read(_HEADER.size)
     if not first:
         return None
@@ -70,6 +99,15 @@ def read_frame(stream: BinaryIO, max_frame: int = MAX_FRAME, *, results: bool = 
         if length == 0 or length > max_frame:
             raise FrameError(f"frame length {length} outside 1..{max_frame}")
         payload = _read_exact(stream, length)
+        if type(expected_read_id) is int and 0 <= expected_read_id <= MAX_ID:
+            prefix = _read_prefix(expected_read_id)
+            if payload.startswith(prefix) and payload.endswith(b'"}') and length >= len(prefix) + 2:
+                # Strict base64 excludes JSON escapes, quotes and extra fields.
+                # On failure let the original parser handle escapes and diagnostics.
+                try:
+                    return ReadResult(expected_read_id, decode_read_data(memoryview(payload)[len(prefix):-2]))
+                except ProtocolError:
+                    pass
     try:
         text = payload.decode("utf-8")
         del payload  # release the wire buffer before materializing the object graph
@@ -130,7 +168,7 @@ def write_read_result(stream: BinaryIO, reply: ReadResult) -> None:
     if len(reply.data) > MAX_READ:
         raise FrameError("read result exceeds read limit")
     # Only bounded integers and standard base64 (no JSON escapes) vary.
-    prefix = b'{"v":%d,"type":"read_result","id":%d,"data":"' % (PROTOCOL_VERSION, reply.id)
+    prefix = _read_prefix(reply.id)
     data = base64.b64encode(reply.data)
     suffix = b'"}'
     size = len(prefix) + len(data) + len(suffix)

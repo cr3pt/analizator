@@ -45,6 +45,7 @@ Zaznaczona pozycja oznacza ukończenie opisanego kryterium, a nie całej technol
 - [x] **R6.2** Współdzielenie buforów RAM i odczyty z wielu bloków. [Testy RAM](../tests/test_scan_ram.py).
 - [ ] **R6.3** Porównać RAW i E01 z zimną i rozgrzaną pamięcią podręczną. Zmierzyć odczyty, kopiowanie i IPC. Zachować izolację E01/Ex01, wykrywanie zmiany źródła oraz raportowanie niepełnych odczytów. Windows zachowuje odczyt procesowy do walidacji.
   - Zmierzono [odczyty fizyczne przez IPC](RUST.md#r63-odczyty-fizyczne-przez-ipc) i ograniczono kopiowanie na granicy okien. [Testy](../tests/test_reader_spans.py). Dla pierwszego odczytu RAW czas spadł z 7,32 do 5,05 ms po ograniczeniu kopii w IPC. [Zgodność ramek](../tests/test_ipc_pipe.py). Pozostaje porównanie odczytów logicznych z dekoderem E01 w działającej izolacji.
+  - [Odbiór odpowiedzi IPC](../tests/test_ipc_pipe.py) dekoduje standardową ramkę bez kopii tekstowej. Linux x86_64, CPython 3.15.3, dwa procesy, dane w RAM. Porównano `read_frame` + `decode` z `read_reply` w `Channel.read` (mediana median z 5 serii po 40 par naprzemiennych po rozgrzewce). Fizyczne bajty publicznego `ext2.E01` (12 122 B) zajęły 106 → 77 µs, syntetyczne 256 KiB 1,42 → 0,73 ms, a 1 MiB 4,70 → 2,55 ms. Dla 1 MiB szczyt alokacji odbiornika w osobnym pomiarze `tracemalloc` na gotowej ramce w `BytesIO` spadł z 3,67 do 2,33 MiB. Pomiar nie obejmuje dekodera E01 ani pełnego skanu.
 
 ### R7 — zgodność, czas i pamięć
 
