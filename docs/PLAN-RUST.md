@@ -72,6 +72,8 @@ W tabeli dla Linuksa jest już pomiar po #553. Wcześniej wariant Python wyłąc
 
 W bieżącym porównaniu R7.5 na Linuksie dekodowanie trwało o 31% krócej z Rust. Szczyt pamięci procesu był wyższy o 1,22 MiB. Mediana zagnieżdżonej korelacji spadła z 591,06 do 142,09 ms, a wyszukiwania słów z 205,23 do 16,63 ms. Dla pojedynczych reguł Hayabusa (13,42 → 19,44 ms), Tau (18,31 → 19,99 ms) i Zircolite (16,12 → 21,80 ms) Rust wypadł wolniej. Sigma zajęła po zaokrągleniu 18,22 ms w obu wariantach. To pomiary na jednej próbce. Pozostają testy na innych platformach, pełny skan oraz podsumowanie ścieżek Python.
 
+R7.5 po #554 — walidacja danych procesu roboczego pozostaje po stronie Pythona, bo oba warianty przyjmują te same słowniki przed wyborem reguł. Na Linuksie dla 2286 zdarzeń z publicznej próbki [benchmarku EVTX](../scripts/benchmark_evtx.py) porównano naprzemiennie starą i nową funkcję `well_formed` (20 par po rozgrzewce). Mediana walidacji spadła z 3,12 do 1,38 ms z rozszerzeniem i z 2,86 do 1,25 ms bez niego. Z rozszerzeniem mediana całego dopasowania jednej reguły Hayabusa spadła z 14,88 do 12,61 ms. Każdy z czterech silników zachował 337 identycznych trafień w tej samej kolejności. [Testy walidacji](../tests/test_evtx_routes.py) sprawdzają też zliczanie błędnych rekordów przed wyborem reguł. Pomiar izoluje zmianę walidatora i nie rozstrzyga różnic między silnikami z tabeli.
+
 Profil R3.3 z tej samej próbki wykazał 67 624 wywołania konstruktora Node, w tym węzły szablonów. W gotowych drzewach znalazło się 65 119 węzłów. Utworzenie 67 624 prostych obiektów Node w próbie syntetycznej trwało 26,85 ms (mediana siedmiu prób). To osobny pomiar, którego nie odejmujemy od czasu dekodowania.
 
 ## Powiązane plany i decyzje
