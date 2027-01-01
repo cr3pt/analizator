@@ -14,6 +14,7 @@ from analizator.detect import hashlist
 from analizator.fsbackend import InProcessFs
 from analizator.plugins.standard import signatures
 from analizator.worker.tasks import scan_index
+from scripts.benchmark_full_scan import snapshot
 
 
 @pytest.mark.parametrize("short", [False, True])
@@ -90,6 +91,13 @@ def test_resume_across_classification_backends(tmp_path, monkeypatch, capsys, sh
         assert {path.decode(): kind for path, kind, *_ in rows} == {
             "/known.pdf": "pdf", "/alert.jpg": "unavailable" if short else "zip",
             "/next.png": "pdf", "/large.zip": "zip"}
+        if short:
+            with pytest.raises(ValueError, match="verified full scan"):
+                snapshot(case)
+        elif label == "python":
+            baseline = snapshot(case)
+        else:
+            assert snapshot(case) == baseline
         if label == "python":
             reference = rows, artifacts, summary["errors"]
         else:
