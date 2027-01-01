@@ -78,6 +78,10 @@ R7.5 po #555 — [porównanie](../scripts/benchmark_evtx.py) i zapis do planu sp
 
 W osobnym pomiarze na Linuksie (5 prób, 2286 zdarzeń, mediany Python → wariant z Rust w ms) porównanie pól zajęło 16,51 → 4,76, wyszukiwanie słów 199,00 → 13,63, okno zliczające 18,89 → 8,70 i korelacja zagnieżdżona 619,75 → 144,53. Wolniej wypadły złożony warunek (9,33 → 11,01) oraz pojedyncza reguła Zircolite (16,17 → 22,66). Trzeba jeszcze sprawdzić powtarzalność tych różnic i wyniki na pozostałych platformach.
 
+R7.5 po #556 — dla jednej reguły Zircolite indeks Rust nie jest uruchamiany. Oba warianty przygotowują kolumny w Pythonie. Na publicznej próbce [EVTX](../scripts/benchmark_evtx.py) 594 zdarzenia o ID 4624 miały tylko dwa układy pól. W 40 naprzemiennych parach przed i po zmianie na Linuksie mediana przygotowania kolumn z rozszerzeniem spadła z 6,40 do 3,39 ms. Dopasowanie reguły na 2286 zdarzeniach zajęło 16,78 → 14,10 ms z rozszerzeniem i 14,89 → 13,21 ms bez niego. Zachowano wszystkie 337 trafień i ich kolejność. Zysk dotyczy wspólnej części, a różnica między wariantami wymaga ostrożnej interpretacji.
+
+[Mapa nazw](../tests/test_zircolite_strict.py) żyje przez jeden strumień. Przechowuje do 256 nazw po maksymalnie 128 znaków. Pozostałe kolumny są normalizowane przy każdym użyciu. Wartości zawsze pochodzą z bieżącego zdarzenia.
+
 Profil R3.3 z tej samej próbki wykazał 67 624 wywołania konstruktora Node, w tym węzły szablonów. W gotowych drzewach znalazło się 65 119 węzłów. Utworzenie 67 624 prostych obiektów Node w próbie syntetycznej trwało 26,85 ms (mediana siedmiu prób). To osobny pomiar, którego nie odejmujemy od czasu dekodowania.
 
 ## Powiązane plany i decyzje

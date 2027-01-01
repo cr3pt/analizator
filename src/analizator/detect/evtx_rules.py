@@ -54,7 +54,7 @@ from analizator.detect.zircolite_plan import (
     read_sources,
     timestamp,
 )
-from analizator.detect.zircolite_rules import Parser, TimeParts, event_columns
+from analizator.detect.zircolite_rules import ColumnNames, Parser, TimeParts, event_columns
 from analizator.native_core import kernel
 
 MODULE = "detect.evtx_rules"
@@ -492,6 +492,7 @@ class Pack:
         # Compute requirements once per stream, including plans without scalar filters.
         z_all = db is not None or any(e.engine == "zircolite" for e in self.general)
         z_ids = {key for key, group in self.indexed.items() if any(e.engine == "zircolite" for e in group)}
+        column_names = ColumnNames()
         need_clock = "systemtime" in self.query_columns
         need_ecs = any(k.startswith("process.") for k in self.query_columns)
         if db is not None:
@@ -516,7 +517,7 @@ class Pack:
             services, categories, fields = _event_fields(d)
             tau = sigma = native_fields = lower = None
             if z_all or eid in z_ids:
-                lower = event_columns(fields, ecs=need_ecs)
+                lower = event_columns(fields, names=column_names, ecs=need_ecs)
                 lower.pop("_sigma_fulltext", None)
                 if need_clock:
                     lower["systemtime"] = timestamp(row["timestamp_ns"])
