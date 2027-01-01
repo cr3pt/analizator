@@ -4,16 +4,24 @@
 
 [Zakres aktualnej wersji](RUST.md) · [Instalacja](INSTALL.md#moduł-rust) · [Początek serii #273](https://github.com/cr3pt/analizator/pull/273)
 
-## Jak czytać plan
+## Cztery kroki migracji
 
-Zaznaczona pozycja oznacza ukończenie opisanego kryterium, a nie całej technologii. W pierwszej kolejności sprawdzamy otwarte pozycje w kolejności tabeli poniżej. Jeśli potrzebna platforma jest niedostępna, realizujemy niezależną pozycję. Praca nad jednym punktem może objąć kilka PR-ów.
+Rust przejmuje obliczenia bez wymagania wcześniejszego dowodu przyspieszenia każdej funkcji. Po zakończeniu całego kroku wykonujemy jedną ukierunkowaną serię lokalną, poprawiamy wykryte błędy i otwieramy jeden PR. Dopiero wtedy zaczynamy kolejny krok. Nie korzystamy z GitHub CI. R1–R7 poniżej dokumentują wcześniejszy zakres i pomiary. Ich licznik nie określa stopnia migracji aplikacji.
 
-| Kolejność | Pozycje | Dlaczego |
-| --- | --- | --- |
-| 1 | R6.3 | Sprawdzamy koszt odczytów, kopiowania i IPC. |
-| 2 | R7.2–R7.5 | Potwierdzamy wyniki na dostępnych platformach i mierzymy cały skan. |
+1. **Silnik skanowania.** Rust steruje enumeracją, odczytami strumieniowymi, wyliczeniem trzech skrótów dla wszystkich rozmiarów, klasyfikacją, decyzjami NSRL, kolejkami i podziałem zasobów. Jeden przebieg po plikach, nagłówek z tego samego odczytu, zgłaszanie niepełnych odczytów. Budżet to maksymalnie liczba dostępnych procesorów logicznych minus jeden (minimum jeden) i 80% dostępnej pamięci po uwzględnieniu rezerwacji. Python łączy biblioteki systemów plików, izolowane procesy, IPC i SQLite.
+2. **Parsery i detektory.** Dla każdej standardowej wtyczki z rejestru wskazać natywny punkt wejścia i przenieść analizę Windows, macOS, Linux, serwerów, przeglądarek, dokumentów, poczty i Deep Search. Dokończyć EVTX, korelacje reguł i NTFS. Zachować natywne biblioteki YARA, ClamAV oraz izolację VM. Sprawdzić również uszkodzone wejścia i kolejność trafień.
+3. **Wyniki i korelacje.** Normalizacja, deduplikacja, zapis partiami, indeksy, oś MACB, powiązania incydentów i procesów. Transakcja obejmuje wyniki i kursor. Sprawdzić przerwanie i wznowienie bez utraty lub powtórzenia danych.
+4. **Domyślny silnik Rust.** Dystrybucja gotowego rozszerzenia, wywołania partiami, jawna informacja o aktywnym silniku i zgodności starszych instalacji. Python pozostaje przy GUI, konfiguracji i integracji. Porównać pełen skan, zużycie pamięci i wyniki. Odnotować oddzielnie brakujące platformy.
 
-## Lista kontrolna
+W każdym kroku obowiązują dostęp do obrazu wyłącznie w trybie odczytu, izolacja źródeł i zgodność zapisanych spraw. Nie wolno ponawiać częściowo wykonanego skanu innym silnikiem po błędzie.
+
+### Krok 1 — 0.14.0
+
+Implementacja obejmuje [enumerację, odczyt bloków, budżety, walidację i NSRL](../rust/evtx/src/scan.rs) oraz [skróty i nagłówek](../rust/evtx/src/classify.rs). Zachowano biblioteki odczytu formatów, sterowanie wątkami i IPC w Pythonie, jak również wariant zgodności bez rozszerzenia. Rzeczywista liczba pracowników zależy od pamięci i liczby zadań.
+
+Linux x86_64, CPython 3.15.3, release. 144 zaliczone, 16 pominiętych. Dodatkowy [test FAT16](../tests/test_rust_scan_engine.py) potwierdził skróty 384 plików. Test CLI UDF zatrzymuje się przed odczytem, ponieważ jądro nie udostępnia Landlock (errno 38). To samo na bazie #564. Izolacja pozostała włączona. Do weryfikacji pozostają pełny przebieg z Landlock, macOS, Windows i pomiary wydajności.
+
+## Historyczne kryteria R1–R7
 
 ### R1 i R2 — punkt odniesienia i integracja
 
@@ -120,7 +128,7 @@ Linux, pięć prób czasowych. Bez rozszerzenia wszystkie liczniki Rust wyniosł
 | [Plan DFIR](ROADMAP-DFIR.md) i [walidacja](VALIDATION.md) | 58 zaznaczonych pozycji. 56 i 57 pozostają poza zakresem. Zachowujemy wymogi pochodzenia, odtwarzalności i izolacji. |
 | [Plan detekcji](DETEKCJA.md#plan-rozbudowy-detekcji) | Korelacje, logowania, Sigma, Hayabusa, Chainsaw, YARA-X, Zircolite i scalanie wyników wyznaczają przypadki zgodności dla R4. |
 | [Plan bezpieczeństwa](../FIX.md) i [etapy skanu](ETAPY-SKANU.md) | Bez eksportu dowodów, zmiany granic procesów ani osłabiania zabezpieczeń. Zachowujemy kolejność NSRL, punkty wznowienia i wyniki po anulowaniu. |
-| [Historia migracji Rust](RUST.md) | Szczegółowe pomiary i granice implementacji. Duże pliki nadal korzystają z hashlib, gdy jest szybszy. |
+| [Historia migracji Rust](RUST.md) | Szczegółowe pomiary i granice implementacji. Pomiary dotyczą wskazanych wersji. |
 
 ## Aktualizacja
 

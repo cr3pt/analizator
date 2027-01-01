@@ -17,6 +17,9 @@ from analizator.scan_activity import Activity, span
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
+_file_blocks = kernel("FileBlocks")
+_reference_hits = kernel("reference_hits")
+_group_hits = kernel("group_hits")
 _reference_keys = kernel("reference_keys")
 
 DISPOSITIONS = ("good", "bad", "info")
@@ -222,6 +225,8 @@ them into the query is inert.
 
     def lookup_digests(self, d: Digests) -> list[Match]:
         hashes = _reference_keys(d.sha256, d.sha1, d.md5) if _reference_keys else None
+        if hashes is not None and _reference_hits:
+            return _reference_hits(self._db, _LOOKUP_DIGESTS, hashes, Match)
         if hashes is None:
             hashes = tuple(normalize(h) for h in (d.sha256, d.sha1, d.md5))
         if not any(hashes):
@@ -265,6 +270,9 @@ def compare_streams(path: str, digests: dict[int, Digests],
 
 
 def file_chunks(fs: FileSystem, e: FileEntry) -> Iterator[bytes]:
+    if _file_blocks and e.size >= 0:
+        yield from _file_blocks(fs, e.path, e.size, CHUNK)
+        return
     if e.size == 0:
         return
     sequential = getattr(fs, "stream_chunks", None)
@@ -318,8 +326,11 @@ def match_digests(
     db: HashDB, path: str, timestamp_ns: int | None, d: Digests, include_good: bool = False,
 ) -> Iterator[Artifact]:
     matches = db.lookup_digests(d)
-    for disp in ("bad", "info", "good"):
-        hit = [m for m in matches if m.disposition == disp]
+    groups = (_group_hits(matches, include_good) if _group_hits else
+              [(disp, [i for i, m in enumerate(matches) if m.disposition == disp])
+               for disp in ("bad", "info", "good")])
+    for disp, indices in groups:
+        hit = [matches[i] for i in indices]
         if not hit or (disp == "good" and not include_good):
             continue
         yield Artifact(

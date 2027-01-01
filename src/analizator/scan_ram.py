@@ -17,6 +17,7 @@ from analizator.scan_resources import available_memory, reserve_image
 
 _join_blocks = kernel("join_blocks")
 _read_raw = kernel("read_raw")
+_image_plan = kernel("image_plan")
 _queue = kernel("ReadQueue")
 BLOCK = 8 << 20
 GIB = 1 << 30
@@ -40,6 +41,11 @@ class Plan:
 
 
 def plan(logical: int, available: int, cpus: int, *, engine_reserve: int = 0) -> Plan:
+    if _image_plan and logical >= 0:
+        from analizator.parallel_digests import LANE_RESERVE, MIN_LANE_MEMORY, STRUCTURAL_RESERVE
+
+        structural = 2 * (MIN_LANE_MEMORY + LANE_RESERVE + STRUCTURAL_RESERVE)
+        return Plan(logical, *_image_plan(logical, max(0, available), max(1, cpus), engine_reserve, BLOCK, structural))
     # Preserve room for parser processes, queues, and decoder scratch inside the 80% target.
     budget = max(0, available) * 4 // 5
     # If possible leave two structural parser slots alongside both engines.

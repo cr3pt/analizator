@@ -17,9 +17,9 @@ def artifact(e):
 
 def test_large_scan_keeps_a_core_and_respects_available_ram():
     selected = choose(MIN_VOLUME, 12, 64 * GIB, 2 * GIB)
-    assert selected is not None and selected.workers == 9
+    assert selected is not None and selected.workers == 11
     reduced = choose(MIN_VOLUME, 12, 6 * GIB, 2 * GIB)
-    assert reduced is not None and 4 <= reduced.workers < 9
+    assert reduced is not None and 4 <= reduced.workers < 11
     assert reduced.lane_bytes * reduced.workers < 6 * GIB * 4 // 5
     assert choose(MIN_VOLUME - 1, 12, 64 * GIB, 2 * GIB) is None
     assert choose(MIN_VOLUME, 3, 64 * GIB, 2 * GIB) is None

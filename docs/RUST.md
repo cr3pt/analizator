@@ -1,4 +1,4 @@
-# Analizator Rust 0.13.15
+# Analizator Rust 0.14.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
@@ -6,14 +6,14 @@ jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część p�
 
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |
-| Skan | Plan etapów NSRL, kontrola kolejności wznowienia, wybór pozostałych detektorów i granic partii wraz z kursorem | Rejestr wtyczek, wykonanie zadań, kontrola przerwania i IPC |
+| Skan | Przejście po katalogach TSK, APFS, ISO i UDF, kontrola długości strumieni, podział CPU i RAM, plan etapów NSRL, kontrola kolejności wznowienia, wybór pozostałych detektorów i granic partii wraz z kursorem | Rejestr wtyczek, wykonanie zadań, kontrola przerwania i IPC |
 | EVTX | Kontrola granic aktywnych rekordów, podstawianie wartości skalarnych i fragmentów w szablonach, odczyt tablicy podstawień BinXML z typami HexValue, GuidValue i FileTime, zbieranie wartości do wyszukiwania, płaskie pola EventData, ścieżki i wartości prostych liści UserData, dziewięć pól System i wybór atrybutów Tau, typy proste, tablice liczbowe, SYSTEMTIME, formatowanie FILETIME, SID, GUID, UTF-16 | Nietypowe szablony, liście UserData z atrybutem Name lub wieloma fragmentami tekstu, typy specjalne, odzysk i konwersja drzewa na zdarzenie |
 | Detekcja | Wybór kandydatów według źródła dla dużych grup, porównania literałów Sigma, korelacje obsługiwane przez rozszerzenie | Kompilacja warunków, wyrażenia regularne, porównania Unicode bez rozróżniania wielkości liter, pozostałe reguły |
 | NTFS | Granice wpisów indeksu i odzysk wpisów z niewykorzystanego miejsca, weryfikacja i podmiana końcówek sektorów FILE, INDX, RSTR i RCRD, odczyt rekordów USN v2/v3, nienazwane atrybuty rezydentne MFT i rozmiary nienazwanych strumieni DATA, pola $FILE_NAME i czasy $STANDARD_INFORMATION | Interpretacja transakcji, ostrzeżenia, obsługa nietypowych i uciętych rekordów |
-| Klasyfikacja | Wybór pasujących sygnatur nagłówka według reguł przekazanych z Pythona | Kolejność reguł, walidatory formatów, interpretacja rozszerzeń |
-| NSRL | MD5, SHA-1 i SHA-256 podczas klasyfikacji plików do 1 KiB, przygotowanie trzech kluczy bazy, SHA-256 ścieżek i wyszukiwanie w dużym posortowanym indeksie ścieżek odłożonych do etapu III, również mmap | Większe pliki przez hashlib, sprawdzenie baz referencyjnych, budowa kolejki i punkty wznowienia |
+| Klasyfikacja | Dopasowanie sygnatur i walidacja nagłówków PE, Java, Mach-O, TAR, ARJ oraz ZIP | Definicje reguł, interpretacja rozszerzeń |
+| NSRL | MD5, SHA-1 i SHA-256 dla wszystkich rozmiarów plików, przechwytywanie nagłówka, obsługa wyników zapytania i decyzja o odroczeniu, przygotowanie trzech kluczy bazy, SHA-256 ścieżek i wyszukiwanie w dużym posortowanym indeksie ścieżek odłożonych do etapu III, również mmap | Połączenie SQLite, transakcje, utrwalenie kolejki i punkty wznowienia |
 | Incydent | Sortowanie i kojarzenie zapisu, usunięcia i uruchomienia pliku poza GIL | Izolacja źródła i hosta, prezentacja drzewa procesów, ocena powiązań oraz GUI |
-| Obraz w RAM | Kopiowanie zakresów z wielu bloków wprost do bufora wynikowego, współdzielone zakresy odczytu i usuwanie najdawniej używanych stron | Odczyt brakujących fragmentów, wybór budżetu RAM, izolacja procesów |
+| Obraz w RAM | Kopiowanie zakresów z wielu bloków wprost do bufora wynikowego, współdzielone zakresy odczytu i usuwanie najdawniej używanych stron | Odczyt brakujących fragmentów, izolacja procesów |
 | Wyniki | Publikacja partii SQLite z deduplikacją w zakresie źródła i zachowaniem kolejności | Normalizacja artefaktu, obliczanie klucza, projekcja osi czasu i zatwierdzenie transakcji z punktem wznowienia |
 
 Jeśli rozszerzenie jest zainstalowane, aplikacja domyślnie używa dostępnych
@@ -414,7 +414,7 @@ E01/Ex01 nadal dekoduje izolowany proces. Bez rozszerzenia działa kolejka Pytho
 
 Skaner pobiera nagłówek i skróty z jednego strumienia. Po błędzie odczytu
 zachowuje dostępny nagłówek, bez powtarzania odczytu i bez częściowego skrótu.
-Dla większych plików pozostaje hashlib. Na Linuksie x86-64 przy 1 MiB
+Przed 0.14.0 dla większych plików stosowano hashlib. Na Linuksie x86-64 przy 1 MiB
 pomiar samych skrótów dał 3,48 ms dla hashlib i 3,90 ms dla RustCrypto.
 Przy 10 000 klasyfikacji po 1 KiB czas spadł ze 132 do 115 ms, a dla
 10 000 sprawdzeń w pustej bazie SQLite z 61 do 35 ms (najlepszy z pięciu

@@ -138,6 +138,8 @@ _BY_FIRST = tuple(tuple(s for s in SIGNATURES if s.magics[0][0] or s.magics[0][1
                   for b in range(256))
 
 
+_validators = kernel("HeaderRules")
+_headers = _validators([s.validate.__name__ if s.validate else "" for s in SIGNATURES]) if _validators else None
 _matcher = kernel("Signatures")
 _native_rules = _matcher([s.magics for s in SIGNATURES]) if _matcher else None
 
@@ -146,7 +148,11 @@ def identify(header: bytes) -> Signature | None:
     if not header:
         return None
     if _native_rules is not None and type(header) is bytes:
-        for index in _native_rules.matches(header):
+        indices = _native_rules.matches(header)
+        if _headers:
+            selected = _headers.identify(header, indices)
+            return None if selected is None else SIGNATURES[selected]
+        for index in indices:
             sig = SIGNATURES[index]
             if not sig.validate or sig.validate(header):
                 return sig

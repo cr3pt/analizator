@@ -9,11 +9,40 @@ fn file_hashes(
     py: Python<'_>,
     chunks: &Bound<'_, PyAny>,
 ) -> PyResult<(u64, String, String, String)> {
+    stream(py, chunks, None, 0)
+}
+
+#[pyfunction]
+fn hash_prefix(
+    py: Python<'_>,
+    chunks: &Bound<'_, PyAny>,
+    header: &Bound<'_, pyo3::types::PyByteArray>,
+    length: usize,
+) -> PyResult<(u64, String, String, String)> {
+    stream(py, chunks, Some(header), length)
+}
+
+fn stream(
+    py: Python<'_>,
+    chunks: &Bound<'_, PyAny>,
+    header: Option<&Bound<'_, pyo3::types::PyByteArray>>,
+    mut remaining: usize,
+) -> PyResult<(u64, String, String, String)> {
     let mut size = 0u64;
     let (mut md, mut one, mut two) = (Md5::new(), Sha1::new(), Sha256::new());
     for block in chunks.try_iter()? {
         let block = block?;
-        let data = block.cast::<PyBytes>()?.as_bytes();
+        let bytes = if header.is_some() && !block.is_instance_of::<PyBytes>() {
+            py.get_type::<PyBytes>().call1((block,))?
+        } else {
+            block
+        };
+        let data = bytes.cast::<PyBytes>()?.as_bytes();
+        if let Some(prefix) = header.filter(|_| remaining != 0) {
+            let count = remaining.min(data.len());
+            prefix.call_method1("extend", (PyBytes::new(py, &data[..count]),))?;
+            remaining -= count;
+        }
         size = size
             .checked_add(data.len() as u64)
             .ok_or_else(|| pyo3::exceptions::PyOverflowError::new_err("file size"))?;
@@ -65,6 +94,7 @@ fn path_key<'py>(py: Python<'py>, path: &[u8]) -> Bound<'py, PyBytes> {
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(hash_prefix, m)?)?;
     m.add_function(wrap_pyfunction!(path_key, m)?)?;
     m.add_function(wrap_pyfunction!(file_hashes, m)?)?;
     m.add_function(wrap_pyfunction!(reference_keys, m)?)?;

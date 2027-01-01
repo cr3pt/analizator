@@ -102,11 +102,9 @@ class ApfsSnapshotFileSystem:
 
     def walk(self, path: str = "/") -> Iterator[FileEntry]:
         norm, rec = self._resolve(path)
-        stack = [(rec, norm, 0)]
-        seen: set[int] = set()
-        while stack:
-            d, dpath, depth = stack.pop()
-            subdirs: list[tuple[Records, str, int]] = []
+        from analizator.fs.directory_walk import traverse
+
+        def children(d, dpath):
             for dr in sorted(d.drecs, key=lambda x: x.name):
                 child = dpath.rstrip("/") + "/" + dr.name
                 try:
@@ -118,14 +116,9 @@ class ApfsSnapshotFileSystem:
                     self.errors.append(f"no inode for {child} (id {dr.file_id})")
                     continue
                 entry = self._entry(child, kr)
-                yield entry
-                if entry.kind == "dir" and entry.inode not in seen:
-                    seen.add(entry.inode)
-                    if depth < MAX_DEPTH:
-                        subdirs.append((kr, child, depth + 1))
-                    else:
-                        self.errors.append(f"max depth reached at {child}")
-            stack.extend(reversed(subdirs))
+                yield entry, kr, (0, entry.inode) if entry.kind == "dir" else None
+
+        yield from traverse(rec, norm, children, self.errors, MAX_DEPTH)
 
     def stat(self, path: str) -> FileEntry:
         norm, rec = self._resolve(path)

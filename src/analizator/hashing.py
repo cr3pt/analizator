@@ -5,6 +5,8 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from analizator.native_core import kernel
+
 if TYPE_CHECKING:
     from analizator.contracts.protocols import ImageSource
 
@@ -26,7 +28,7 @@ class Digests:
     sha256: str
 
 
-def hash_chunks(chunks: Iterable[bytes]) -> Digests:
+def _platform_hashes(chunks: Iterable[bytes]) -> Digests:
     md5, sha1, sha256 = hashlib.md5(), hashlib.sha1(), hashlib.sha256()
     size = 0
     for chunk in chunks:
@@ -35,6 +37,20 @@ def hash_chunks(chunks: Iterable[bytes]) -> Digests:
         sha256.update(chunk)
         size += len(chunk)
     return Digests(size, md5.hexdigest(), sha1.hexdigest(), sha256.hexdigest())
+
+
+_native_hashes = kernel("file_hashes")
+if _native_hashes:
+    try:
+        _platform_hashes(())  # Honor algorithm restrictions on this host.
+    except ValueError:
+        _native_hashes = None
+
+
+def hash_chunks(chunks: Iterable[bytes]) -> Digests:
+    if _native_hashes is not None:
+        return Digests(*_native_hashes(chunk if type(chunk) is bytes else bytes(chunk) for chunk in chunks))
+    return _platform_hashes(chunks)
 
 
 MAX_UPDATES = 10_000

@@ -344,8 +344,8 @@ def test_cli_finishes_signatures_before_independent_detectors(tmp_path, monkeypa
     assert ("SIGNATURES: priority scan with 14 workers" in err) == parallel
 
 
-@pytest.mark.parametrize(("cpus", "slots"), [(1, 1), (2, 1), (6, 4), (12, 9), (18, 14), (33, 26)])
-def test_device_budget_leaves_twenty_percent_of_logical_cpus(cpus, slots):
+@pytest.mark.parametrize(("cpus", "slots"), [(1, 1), (2, 1), (6, 5), (12, 11), (18, 17), (33, 32)])
+def test_device_budget_leaves_one_logical_cpu(cpus, slots):
     pd = parallel_digests
     gib = 1 << 30
     assert pd.cpu_budget(cpus) == slots

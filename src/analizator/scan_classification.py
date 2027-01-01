@@ -6,21 +6,14 @@ from typing import Any
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.detect.disguised_name import shortcut_target
 from analizator.detect.hashlist import file_chunks
-from analizator.hashing import Digests, hash_chunks
+from analizator.hashing import Digests, _native_hashes, _platform_hashes
 from analizator.ipc.messages import MAX_STR, EntryMsg, decode, encode
 from analizator.native_core import kernel
 from analizator.plugins.standard import signatures
 from analizator.scan_activity import span
 
-_file_hashes = kernel("file_hashes")
-if _file_hashes is not None:
-    try:
-        hash_chunks(())  # Honor disabled algorithms on restricted Python builds.
-    except ValueError:
-        _file_hashes = None
-
-# For larger buffers the platform hashlib backend is faster on the benchmark.
-_SMALL_FILE = 1024
+_file_hashes = _native_hashes
+_capture = kernel("hash_prefix")
 
 MODULE = "detect.hashlist"
 KIND = "file_classification"
@@ -43,7 +36,7 @@ def read(fs: Any, e: FileEntry, limit: int | None, errors: list[str], activity: 
     read_error = None
     length = min(e.size, signatures.HEADER_LEN)
 
-    native = _file_hashes if e.size <= _SMALL_FILE else None
+    native = _file_hashes
 
     def capture() -> Iterator[bytes]:
         for block in file_chunks(fs, e):
@@ -68,10 +61,12 @@ def read(fs: Any, e: FileEntry, limit: int | None, errors: list[str], activity: 
     else:
         try:
             with span(activity, "hashes", e.path):
-                if native is not None:
+                if native is not None and _capture:
+                    digest = Digests(*_capture(file_chunks(fs, e), prefix, length))
+                elif native is not None:
                     digest = Digests(*native(capture()))
                 else:
-                    digest = hash_chunks(capture())
+                    digest = _platform_hashes(capture())
         except OSError as exc:
             reason = "read"
             read_error = str(exc)
