@@ -147,27 +147,20 @@ class ApfsFileSystem:
             yield self._entry(f"{base}/{child.get_name()}", child)
 
     def walk(self, path: str = "/") -> Iterator[FileEntry]:
-        stack = [(self._get(path), "/" + path.strip("/"), 0)]
-        seen: set[int] = set()
-        while stack:
-            d, dpath, depth = stack.pop()
-            subdirs: list[tuple[Any, str, int]] = []
+        from analizator.fs.directory_walk import traverse
+
+        def children(d, dpath):
             try:
                 kids = [d.get_sub_file_entry(i) for i in range(d.get_number_of_sub_file_entries())]
             except OSError as exc:
                 self.errors.append(f"cannot read directory {dpath}: {exc}")
-                continue
+                return
             for k in kids:
                 name = str(k.get_name())
                 entry = self._entry(dpath.rstrip("/") + "/" + name, k)
-                yield entry
-                if entry.kind == "dir" and entry.inode not in seen:
-                    seen.add(entry.inode)
-                    if depth < MAX_DEPTH:
-                        subdirs.append((k, entry.path, depth + 1))
-                    else:
-                        self.errors.append(f"max depth reached at {entry.path}")
-            stack.extend(reversed(subdirs))
+                yield entry, k, (0, entry.inode) if entry.kind == "dir" else None
+
+        yield from traverse(self._get(path), "/" + path.strip("/"), children, self.errors, MAX_DEPTH)
 
     def stat(self, path: str) -> FileEntry:
         return self._entry("/" + path.strip("/"), self._get(path))

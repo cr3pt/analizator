@@ -287,11 +287,9 @@ class UdfFileSystem:
 
     def walk(self, path: str = "/") -> Iterator[FileEntry]:
         norm, icb, e = self._resolve(path)
-        stack = [(e, norm, 0)]
-        seen = {(icb.partition, icb.block)}
-        while stack:
-            d, dpath, depth = stack.pop()
-            subdirs = []
+        from analizator.fs.directory_walk import traverse
+
+        def children(d, dpath):
             for f in self._children(d):
                 child = dpath.rstrip("/") + "/" + f.name
                 try:
@@ -300,15 +298,10 @@ class UdfFileSystem:
                     self.errors.append(f"cannot read {child}: {exc}")
                     continue
                 entry = self._fe(child, f.icb, ce, not f.flags & FID_DELETED)
-                yield entry
-                key = (f.icb.partition, f.icb.block)
-                if f.flags & FID_DIR and entry.kind == "dir" and key not in seen and entry.allocated:
-                    seen.add(key)
-                    if depth < MAX_DEPTH:
-                        subdirs.append((ce, child, depth + 1))
-                    else:
-                        self.errors.append(f"max depth reached at {child}")
-            stack.extend(reversed(subdirs))
+                descend = f.flags & FID_DIR and entry.kind == "dir" and entry.allocated
+                yield entry, ce, (f.icb.partition, f.icb.block) if descend else None
+
+        yield from traverse(e, norm, children, self.errors, MAX_DEPTH, ((icb.partition, icb.block),))
 
     def stat(self, path: str) -> FileEntry:
         norm, icb, e = self._resolve(path)

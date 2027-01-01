@@ -17,10 +17,12 @@ from analizator.casedb import CaseDB
 from analizator.contracts.types import Artifact
 from analizator.detect.hashlist import HashDB, match_digests
 from analizator.hashing import Digests
+from analizator.native_core import kernel
 
 if TYPE_CHECKING:
     from analizator.scan_classification import Packet
 
+_known_only = kernel("known_only")
 GOOD_KIND = "known_good_hash"
 BATCH = 10_000  # known_files rows per transaction
 
@@ -71,6 +73,12 @@ def digests_from(art: Artifact) -> Digests | None:
     return Digests(size, *hexes)
 
 
+def _recognized(hits: list[Artifact]) -> bool:
+    if _known_only:
+        return _known_only(hits, GOOD_KIND)
+    return len(hits) == 1 and hits[0].kind == GOOD_KIND
+
+
 def record_hashes(case_db: CaseDB, scope: Scope, fs: Any, db: HashDB, sink: Callable[[Artifact], None],
                   errors: list[str], on_progress: Callable[[dict[str, Any]], None] | None = None, *,
                   on_known: Callable[[str], None] | None = None, count_first: bool = True) -> int:
@@ -87,7 +95,7 @@ def record_hashes(case_db: CaseDB, scope: Scope, fs: Any, db: HashDB, sink: Call
             errors.append(f"invalid digest record for {art.source_path}")
             return
         hits = list(match_digests(db, art.source_path, art.timestamp_ns, d, include_good=True)) if d.size else []
-        if [h.kind for h in hits] == [GOOD_KIND]:
+        if _recognized(hits):
             matches: list[dict[str, str]] = hits[0].data["matches"]  # type: ignore[assignment]
             batch.append((art.source_path, d.sha256, [m["list"] for m in matches]))
             total += 1
@@ -170,7 +178,7 @@ def record_hashes_resumable(job: Any, scope: Scope, fs: Any, db: HashDB, sink: C
         # Empty files have a valid digest, but all empty files match that digest.
         # It is not identifying content and must not hide a file or defer it.
         hits = list(match_digests(db, art.source_path, art.timestamp_ns, d, include_good=True)) if d and d.size else []
-        recognized = [h.kind for h in hits] == [GOOD_KIND]
+        recognized = _recognized(hits)
         if recognized and d is not None:
             matches = hits[0].data["matches"]
             batch.append((job.key, art.source_path, d.sha256, json.dumps(sorted(m["list"] for m in matches))))

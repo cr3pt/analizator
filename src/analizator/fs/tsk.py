@@ -10,10 +10,12 @@ from typing import TYPE_CHECKING, Any
 from analizator.contracts.types import FileEntry, Partition
 from analizator.fs.export_xattr import ExportXattr, XattrRef
 from analizator.fs.ext_xattr import ExtXattrError, ExtXattrs
+from analizator.native_core import kernel
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem, ImageSource
 
+_walk_tsk = kernel("TskWalk")
 NS = 1_000_000_000
 MAX_DEPTH = 256
 MAX_ATTR = 1 << 20
@@ -112,6 +114,9 @@ class TskFileSystem:
         yield from self._walk(path, recursive=False)
 
     def _walk(self, path: str, *, recursive: bool) -> Iterator[FileEntry]:
+        if _walk_tsk:
+            yield from _walk_tsk(self, _norm(path), recursive, MAX_DEPTH)
+            return
         stack = [(_norm(path), 0)]
         seen: set[int] = set()
         while stack:

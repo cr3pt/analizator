@@ -19,6 +19,8 @@ from analizator.worker.digest_batch import CONTROL_FILE, MAX_BATCH_BYTES, pack
 from analizator.worker.open_progress import OpenProgress, current_progress
 
 MIN_VOLUME = 1 << 30
+_lane_plan = kernel("lane_plan")
+_shared_lanes = kernel("shared_lanes")
 _ranges = kernel("SharedRanges")
 _scan_queue = kernel("ScanQueue")
 MIN_LANE_MEMORY = 768 << 20
@@ -43,8 +45,8 @@ class Plan:
 
 
 def cpu_budget(cpus: int) -> int:
-    """Leave at least 20% of logical CPUs (and one CPU where possible) to the host."""
-    return max(1, min(cpus * 4 // 5, cpus - 1))
+    """Keep one logical CPU for the host when possible."""
+    return max(1, cpus - 1)
 
 
 def choose(size: int, cpus: int, available: int, worker_limit: int, *,
@@ -52,6 +54,10 @@ def choose(size: int, cpus: int, available: int, worker_limit: int, *,
            min_workers: int = 4) -> Plan | None:
     if size < MIN_VOLUME or worker_limit < minimum_lane:
         return None
+    if _lane_plan:
+        result = _lane_plan(max(1, cpus), max(0, available), worker_limit, minimum_lane,
+                            LANE_RESERVE + scratch_per_lane, HOST_RESERVE, max(2, min_workers))
+        return Plan(*result) if result else None
     budget = max(0, available) * 4 // 5 - HOST_RESERVE
     reserve = LANE_RESERVE + scratch_per_lane
     workers = min(cpu_budget(cpus), max(0, budget) // (minimum_lane + reserve))
@@ -63,13 +69,7 @@ def choose(size: int, cpus: int, available: int, worker_limit: int, *,
 
 def classification_plan(size: int, cpus: int, available: int, worker_limit: int) -> Plan | None:
     """One walker and independent digest consumers. Keep one CPU for the broker."""
-    if size < MIN_VOLUME or worker_limit < MIN_LANE_MEMORY:
-        return None
-    budget = max(0, available) * 4 // 5 - HOST_RESERVE
-    workers = min(cpus - 1, budget // (MIN_LANE_MEMORY + LANE_RESERVE))
-    if workers < 2:
-        return None
-    return Plan(workers, min(worker_limit, budget // workers - LANE_RESERVE))
+    return choose(size, cpus, available, worker_limit, min_workers=2)
 
 
 def plan(size: int, worker_limit: int, *, minimum_lane: int = MIN_LANE_MEMORY,
@@ -97,6 +97,11 @@ def together(size: int, cpus: int, available: int, worker_limit: int, clam_limit
         reservations["groups"] = (MIN_LANE_MEMORY, worker_limit, LANE_RESERVE + STRUCTURAL_RESERVE, structural)
     if len(reservations) < 2:
         return {}
+    if _shared_lanes:
+        plans = _shared_lanes(cores, max(0, budget), list(reservations.values()))
+        if not plans:
+            return {}
+        return {name: Plan(*values) for name, values in zip(reservations, plans, strict=True)}
     counts = dict.fromkeys(reservations, 2)
     if any(maximum < 2 for _, _, _, maximum in reservations.values()):
         return {}

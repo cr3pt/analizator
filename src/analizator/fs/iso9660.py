@@ -242,21 +242,15 @@ class Iso9660FileSystem:
 
     def walk(self, path: str = "/") -> Iterator[FileEntry]:
         norm, rec = self._resolve(path)
-        stack, seen = [(rec, norm, 0)], {rec.child or rec.extents[0][0]}
-        while stack:
-            d, dpath, depth = stack.pop()
-            subdirs = []
+        from analizator.fs.directory_walk import traverse
+
+        def children(d, dpath):
             for r in self._children(d):
                 child = dpath.rstrip("/") + "/" + r.name
                 entry = self._entry(child, r)
-                yield entry
-                if entry.kind == "dir" and entry.inode not in seen:
-                    seen.add(entry.inode)
-                    if depth < MAX_DEPTH:
-                        subdirs.append((r, child, depth + 1))
-                    else:
-                        self.errors.append(f"max depth reached at {child}")
-            stack.extend(reversed(subdirs))
+                yield entry, r, (0, entry.inode) if entry.kind == "dir" else None
+
+        yield from traverse(rec, norm, children, self.errors, MAX_DEPTH, ((0, rec.child or rec.extents[0][0]),))
 
     def stat(self, path: str) -> FileEntry:
         norm, rec = self._resolve(path)
