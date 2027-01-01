@@ -114,7 +114,9 @@ def field_comparisons(events: list[Row], runs: int) -> dict[str, Any]:
             raise ValueError("field comparison differs from the reference")
 
     compiled = compile_rules()
-    return measure(lambda: evaluate(compiled), verify, runs)
+    stats = measure(lambda: evaluate(compiled), verify, runs)
+    stats["native_field_refs"] = windows_sigma._field_refs is not None
+    return stats
 
 
 def keyword_comparisons(events: list[Row], runs: int) -> dict[str, Any]:
@@ -311,6 +313,21 @@ def _child_command(backend: str, runs: int) -> list[str]:
     return [sys.executable, "-c", bootstrap, "--backend", backend, "--runs", str(runs)]
 
 
+def _check_features(report: Row, backend: str) -> None:
+    """Check capabilities, not whether every individual value avoided fallback."""
+    stages = report.get("stages")
+    for stage, flag in (
+        ("fieldref", "native_field_refs"),
+        ("keywords", "native_keywords"),
+        ("compound", "native_condition"),
+        ("count_window", "native_window"),
+        ("nested_window", "native_merge"),
+    ):
+        stats = stages.get(stage) if isinstance(stages, dict) else None
+        if not isinstance(stats, dict) or stats.get(flag) is not (backend == "rust"):
+            raise ValueError(f"{backend} comparison requires {stage}.{flag}={backend == 'rust'}")
+
+
 def compare(runs: int) -> dict[str, Any]:
     """Isolate process peaks. Both backends must pass the same fixture checks."""
     reports = {}
@@ -322,6 +339,8 @@ def compare(runs: int) -> dict[str, Any]:
         if report.get("extension_loaded") is not (backend == "rust"):
             raise ValueError("unexpected extension load state")
         reports[backend] = report
+    for backend, report in reports.items():
+        _check_features(report, backend)
     return reports
 
 
@@ -343,6 +362,7 @@ def update_plan(reports: dict[str, Any], runs: int, path: Path) -> None:
             raise ValueError("unexpected extension load state")
         if any(report.get(k) != v for k, v in expected.items()):
             raise ValueError("inconsistent benchmark report")
+        _check_features(report, backend)
         peak = report["process_peak_bytes"]
         times = report["stages"]["decode"]["wall_ms"]
         if not peak or peak < 0 or len(times) != runs or not all(0 < t < float("inf") for t in times):

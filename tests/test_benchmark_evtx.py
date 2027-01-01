@@ -81,7 +81,34 @@ class BenchmarkTests(TestCase):
                 bench.compare(1)
 
 
+def feature_stages(native):
+    return {
+        "fieldref": {"native_field_refs": native},
+        "keywords": {"native_keywords": native},
+        "compound": {"native_condition": native},
+        "count_window": {"native_window": native},
+        "nested_window": {"native_merge": native},
+    }
+
+
 class PlanTests(TestCase):
+    def test_comparison_rejects_partial_extension_and_invalid_flags(self):
+        import json
+
+        reports = [
+            dict(binxml_scalars=key, extension_loaded=native, stages=feature_stages(native))
+            for key, native in (("rust", True), ("python", False))
+        ]
+        for report in reports:
+            for stage, stats in list(report["stages"].items()):
+                flag = next(iter(stats))
+                for bad in ({}, {flag: not stats[flag]}, {flag: int(stats[flag])}, None):
+                    with self.subTest(stage=stage, backend=report["binxml_scalars"], bad=bad), patch.dict(
+                        report["stages"], {stage: bad}
+                    ), patch.object(bench.subprocess, "check_output", side_effect=list(map(json.dumps, reports))):
+                        with self.assertRaisesRegex(ValueError, flag):
+                            bench.compare(1)
+
     def test_only_local_platform_after_verified_comparison(self):
         from tempfile import TemporaryDirectory
 
@@ -91,7 +118,9 @@ class PlanTests(TestCase):
                 "extension_loaded": backend == "rust",
                 "binxml_scalars": backend, "input_sha256": bench.INPUT_SHA, "events_sha256": bench.EVENTS_SHA,
                 "records": bench.EVENT_COUNT, "recovered": 25, "hits_per_engine": 337,
-                "process_peak_bytes": 2**20, "stages": {"decode": {"wall_ms": [2, 4, 3, 5, 1]}},
+                "process_peak_bytes": 2**20, "stages": {
+                    **feature_stages(backend == "rust"), "decode": {"wall_ms": [2, 4, 3, 5, 1]}
+                },
             }
             for backend in ("python", "rust")
         }
@@ -102,6 +131,10 @@ class PlanTests(TestCase):
             for key, bad in (("process_peak_bytes", None), ("events_sha256", "bad"), ("system", "Windows"),
                              ("records", 0), ("binxml_scalars", "python"), ("extension_loaded", False)):
                 with patch.dict(reports["rust"], {key: bad}), self.assertRaises(ValueError):
+                    bench.update_plan(reports, 5, path)
+                self.assertEqual(path.read_text(encoding="utf-8"), original)
+            with patch.dict(reports["rust"]["stages"]["keywords"], native_keywords=False):
+                with self.assertRaisesRegex(ValueError, "native_keywords"):
                     bench.update_plan(reports, 5, path)
                 self.assertEqual(path.read_text(encoding="utf-8"), original)
             bench.update_plan(reports, 5, path)

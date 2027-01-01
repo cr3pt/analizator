@@ -74,6 +74,10 @@ W bieżącym porównaniu R7.5 na Linuksie dekodowanie trwało o 31% krócej z Ru
 
 R7.5 po #554 — walidacja danych procesu roboczego pozostaje po stronie Pythona, bo oba warianty przyjmują te same słowniki przed wyborem reguł. Na Linuksie dla 2286 zdarzeń z publicznej próbki [benchmarku EVTX](../scripts/benchmark_evtx.py) porównano naprzemiennie starą i nową funkcję `well_formed` (20 par po rozgrzewce). Mediana walidacji spadła z 3,12 do 1,38 ms z rozszerzeniem i z 2,86 do 1,25 ms bez niego. Z rozszerzeniem mediana całego dopasowania jednej reguły Hayabusa spadła z 14,88 do 12,61 ms. Każdy z czterech silników zachował 337 identycznych trafień w tej samej kolejności. [Testy walidacji](../tests/test_evtx_routes.py) sprawdzają też zliczanie błędnych rekordów przed wyborem reguł. Pomiar izoluje zmianę walidatora i nie rozstrzyga różnic między silnikami z tabeli.
 
+R7.5 po #555 — [porównanie](../scripts/benchmark_evtx.py) i zapis do planu sprawdzają dostępność pięciu funkcji Rust. Wcześniej wystarczało załadowanie rozszerzenia z dekoderem, nawet gdy część detekcji obsługiwał Python. [Testy](../tests/test_benchmark_evtx.py) obejmują niepełne raporty i błędne flagi. Kontrola nie śledzi powrotu do Pythona dla pojedynczej wartości.
+
+W osobnym pomiarze na Linuksie (5 prób, 2286 zdarzeń, mediany Python → wariant z Rust w ms) porównanie pól zajęło 16,51 → 4,76, wyszukiwanie słów 199,00 → 13,63, okno zliczające 18,89 → 8,70 i korelacja zagnieżdżona 619,75 → 144,53. Wolniej wypadły złożony warunek (9,33 → 11,01) oraz pojedyncza reguła Zircolite (16,17 → 22,66). Trzeba jeszcze sprawdzić powtarzalność tych różnic i wyniki na pozostałych platformach.
+
 Profil R3.3 z tej samej próbki wykazał 67 624 wywołania konstruktora Node, w tym węzły szablonów. W gotowych drzewach znalazło się 65 119 węzłów. Utworzenie 67 624 prostych obiektów Node w próbie syntetycznej trwało 26,85 ms (mediana siedmiu prób). To osobny pomiar, którego nie odejmujemy od czasu dekodowania.
 
 ## Powiązane plany i decyzje
