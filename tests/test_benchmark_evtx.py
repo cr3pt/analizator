@@ -23,6 +23,36 @@ class BenchmarkTests(TestCase):
                 bench.benchmark(1)
             decoder.assert_not_called()
 
+    def test_decision_replay_counts_false_and_delegates_none(self):
+        class Matcher:
+            def __call__(self, row):
+                return row["value"]
+
+            def keywords(self, values):
+                return None
+
+        def fields():
+            match = bench.windows_sigma._field_refs()
+            for value in (False, None, True):
+                self.assertIs(match({"value": value}), value)
+
+        def keywords():
+            self.assertIsNone(bench.sigma_rule._literals().keywords(["ß"]))
+
+        with patch.object(bench.windows_sigma, "_field_refs", Matcher):
+            self.assertEqual(bench._native_decisions(bench.windows_sigma, "_field_refs", fields), 2)
+            self.assertIs(bench.windows_sigma._field_refs, Matcher)
+        with patch.object(bench.sigma_rule, "_literals", Matcher):
+            self.assertEqual(bench._native_decisions(bench.sigma_rule, "_literals", keywords), 0)
+
+    def test_reject_inconsistent_decision_totals(self):
+        for native, bad in ((True, 0), (False, 1), (True, True), (True, -1), (True, None),
+                            (True, bench.EVENT_COUNT + 1)):
+            stages = feature_stages(native)
+            stages["keywords"]["native_decisions"] = bad
+            with self.assertRaisesRegex(ValueError, "native_decisions"):
+                bench._check_features({"stages": stages}, "rust" if native else "python")
+
     def test_every_iteration_is_verified(self):
         seen = []
         tracing = tracemalloc.is_tracing()
@@ -83,8 +113,8 @@ class BenchmarkTests(TestCase):
 
 def feature_stages(native):
     return {
-        "fieldref": {"native_field_refs": native},
-        "keywords": {"native_keywords": native},
+        "fieldref": {"native_field_refs": native, "native_decisions": int(native)},
+        "keywords": {"native_keywords": native, "native_decisions": int(native)},
         "compound": {"native_condition": native},
         "count_window": {"native_window": native},
         "nested_window": {"native_merge": native},

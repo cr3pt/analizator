@@ -84,6 +84,16 @@ R7.5 po #556 — dla jednej reguły Zircolite indeks Rust nie jest uruchamiany. 
 
 Profil R3.3 z tej samej próbki wykazał 67 624 wywołania konstruktora Node, w tym węzły szablonów. W gotowych drzewach znalazło się 65 119 węzłów. Utworzenie 67 624 prostych obiektów Node w próbie syntetycznej trwało 26,85 ms (mediana siedmiu prób). To osobny pomiar, którego nie odejmujemy od czasu dekodowania.
 
+### R7.5 — kiedy pracuje Python
+
+Po #557 [benchmark](../scripts/benchmark_evtx.py) w osobnym przebiegu poza pomiarem czasu liczy odpowiedzi Rust (`native_decisions`). Zarówno trafienie, jak i brak trafienia są decyzją. Wynik `None` przekazuje ocenę Pythonowi. [Kontrola raportu](../tests/test_benchmark_evtx.py) odrzuca m.in. porównanie, w którym Rust nie podjął żadnej decyzji dla danej próby porównania pól lub słów. Częściowy udział jest dopuszczalny.
+
+Na Linuksie (5 prób, publiczny EVTX, 2286 zdarzeń) Rust rozstrzygnął 9144 z 9144 porównań pól i 2286 z 2286 wyszukiwań słów. Bez rozszerzenia oba liczniki wyniosły zero. Mediany Python → wariant z Rust wyniosły odpowiednio 15,46 → 4,60 ms i 163,18 → 11,24 ms. Pojedyncze reguły Sigma i Hayabusa w tej serii były wolniejsze z rozszerzeniem (14,85 → 18,56 ms i 15,28 → 15,77 ms). Liczniki dotyczą dwóch wydzielonych operacji, nie całej detekcji.
+
+- **Zgodność wyników.** [Porównania pól](../rust/evtx/src/field_refs.rs) mogą wymagać konwersji typów lub obsługi Unicode w Pythonie. [Wyszukiwanie słów](../rust/evtx/src/predicates.rs) oddaje ocenę Pythonowi po napotkaniu tekstu spoza ASCII. [Testy](../tests/test_rust_field_refs.py) obejmują takie przypadki poza próbką publiczną.
+- **Integracja.** Python przygotowuje reguły i pola zdarzeń. [Czytnik EWF](../src/analizator/imageio/ewf.py) korzysta z biblioteki pyewf. Użycie biblioteki jest celowe. Porównanie odczytów E01 w izolacji pozostaje osobnym wymaganiem R6.3.
+- **Brak pomiaru.** Dla warunków złożonych i korelacji kontrolujemy dostępność funkcji, bez zliczania ich decyzji. Nadal brakuje pomiarów R7.2–R7.4.
+
 ## Powiązane plany i decyzje
 
 | Dokument | Co zachowujemy w tym planie |
