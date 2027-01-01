@@ -67,3 +67,26 @@ def test_small_groups_do_not_build_an_index():
 def test_route_benchmark_rejects_bad_group():
     with pytest.raises(ValueError, match="unexpected rule group"):
         build("Sigma", {"detection": {}}, 32)
+
+
+@pytest.mark.parametrize("key", ["fields", "system_fields", "user_paths", "tau_data", "tau_system"])
+def test_optional_event_maps_reject_even_empty_lists(key):
+    assert rules.well_formed({key: None})
+    assert rules.well_formed({key: {}})
+    assert not rules.well_formed({key: []})
+
+
+def test_malformed_nested_values_counted_before_routing():
+    pack = build("Sigma", selections(5)["Sigma"], 1)
+    events = [
+        {"user_paths": {"first": [], "second": None}},
+        {"empty_system_fields": None},
+        {"empty_system_fields": {}},
+        {"user_paths": {"first": [], "second": ["ok"]}, "empty_system_fields": []},
+        {"event_id": 4624, "channel": "Security", "record_id": 5,
+         "fields": {"TargetUserName": "SYSTEM", "LogonType": "5"}},
+    ]
+    rows = [dict(id=i, data=d, timestamp_ns=i, source_path="test.evtx")
+            for i, d in enumerate(events, 1)]
+    assert [hit.data["artifact_id"] for hit in pack.match(rows)] == [5]
+    assert pack.malformed == 3

@@ -132,9 +132,18 @@ _SHAPES = (("fields", dict), ("system_fields", dict), ("user_paths", dict), ("ta
 
 def well_formed(d: Event) -> bool:
     """The worker is untrusted: one record of the wrong shape must not stop the rules for the case."""
-    return (all(d.get(key) is None or isinstance(d[key], kind) for key, kind in _SHAPES)
-            and isinstance(d.get("empty_system_fields", []), list)
-            and all(isinstance(v, list) for v in (d.get("user_paths") or {}).values()))
+    for key, kind in _SHAPES:
+        value = d.get(key)
+        if value is not None and not isinstance(value, kind):
+            return False
+    if "empty_system_fields" in d and not isinstance(d["empty_system_fields"], list):
+        return False
+    paths = d.get("user_paths")
+    if paths:
+        for values in paths.values():
+            if not isinstance(values, list):
+                return False
+    return True
 
 
 def _event_fields(d: Event) -> tuple[set[str], set[str], Event]:
