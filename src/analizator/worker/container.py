@@ -11,6 +11,7 @@ from typing import Any
 
 from analizator.contracts.types import ImageInfo
 from analizator.ipc.messages import MAX_READ
+from analizator.native_core import kernel
 from analizator.scan_resources import DEFAULT_EWF_CACHE
 from analizator.worker.client import Channel, RemoteReadError
 from analizator.worker.evidence import (
@@ -21,6 +22,7 @@ from analizator.worker.evidence import (
     dir_member,
 )
 
+_join_blocks = kernel("join_blocks")
 KINDS = SINGLE_FILE_KINDS | DIR_KINDS | SEGMENT_KINDS
 
 
@@ -106,8 +108,20 @@ class _EwfBlob(RemoteBlob):
                 raise RemoteReadError("short EWF segment read")
             self._next = end
             return data
+        first = offset - offset % self.PAGE
+        if end <= first + self.PAGE:
+            key = (self._index, first)
+            page = self._pages.get(key)
+            if page is not None:
+                self._pages.move_to_end(key)
+                self._next = end
+                return page[offset - first:end - first]
+        # Partial pages otherwise get copied twice. Small ranges are
+        # cheaper to slice in Python than to marshal across PyO3.
+        native = _join_blocks and end - offset >= 32768 and end > first + self.PAGE
         parts = []
-        for start in range(offset - offset % self.PAGE, end, self.PAGE):
+        spans = []
+        for start in range(first, end, self.PAGE):
             key = (self._index, start)
             if key not in self._pages:
                 limit = min(self.size, start + self.WINDOW)
@@ -115,9 +129,14 @@ class _EwfBlob(RemoteBlob):
                     limit = min(limit, ((end - 1) // self.PAGE + 1) * self.PAGE)
                 self._fill(start, limit)
             self._pages.move_to_end(key)
-            parts.append(self._pages[key][max(0, offset - start):end - start])
+            page = self._pages[key]
+            if native:
+                spans.append((page, max(0, offset - start), min(self.PAGE, end - start)))
+            else:
+                parts.append(page[max(0, offset - start):end - start])
+        result = _join_blocks(spans) if native else b"".join(parts)
         self._next = end
-        return b"".join(parts)
+        return result
 
     def _fill(self, start: int, limit: int) -> None:
         for pos in range(start + self.PAGE, limit, self.PAGE):

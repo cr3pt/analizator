@@ -44,6 +44,7 @@ Zaznaczona pozycja oznacza ukończenie opisanego kryterium, a nie całej technol
 - [x] **R6.1** Kolejka odczytów i RAW na macOS i Linuksie z kontrolą tożsamości pliku. [Czytnik](../rust/evtx/src/image.rs).
 - [x] **R6.2** Współdzielenie buforów RAM i odczyty z wielu bloków. [Testy RAM](../tests/test_scan_ram.py).
 - [ ] **R6.3** Porównać RAW i E01 z zimną i rozgrzaną pamięcią podręczną. Zmierzyć odczyty, kopiowanie i IPC. Zachować izolację E01/Ex01, wykrywanie zmiany źródła oraz raportowanie niepełnych odczytów. Windows zachowuje odczyt procesowy do walidacji.
+  - Zmierzono [odczyty fizyczne przez IPC](RUST.md#r63-odczyty-fizyczne-przez-ipc) i ograniczono kopiowanie na granicy okien. [Testy](../tests/test_reader_spans.py). Pozostaje porównanie odczytów logicznych z dekoderem E01 w działającej izolacji.
 
 ### R7 — zgodność, czas i pamięć
 
