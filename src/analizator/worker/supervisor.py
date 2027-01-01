@@ -20,7 +20,7 @@ from typing import Any
 
 from analizator import scan_activity
 from analizator.contracts.types import Artifact, FileEntry
-from analizator.ipc.frames import FrameError, read_frame, write_frame
+from analizator.ipc.frames import FrameError, read_frame, write_frame, write_read_result
 from analizator.ipc.messages import (
     WORKER_TO_PARENT,
     ArtifactMsg,
@@ -179,7 +179,10 @@ def _pump(proc: subprocess.Popen[bytes], guard: _Guard, limits: Limits, sinks: _
                     answer = _answer(msg, sinks.on_read)
                     if progress is not None:
                         progress.record(len(answer.data) if isinstance(answer, ReadResult) else 0)
-                    write_frame(proc.stdin, encode(answer))  # type: ignore[arg-type]
+                    if isinstance(answer, ReadResult):
+                        write_read_result(proc.stdin, answer)  # type: ignore[arg-type]
+                    else:
+                        write_frame(proc.stdin, encode(answer))  # type: ignore[arg-type]
                 case Stat():
                     write_frame(proc.stdin, encode(_answer_stat(msg, sinks.on_read)))  # type: ignore[arg-type]
                 case CachedSha256(ident, identity):
