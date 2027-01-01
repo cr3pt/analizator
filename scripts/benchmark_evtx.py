@@ -90,6 +90,34 @@ def measure[T](
     }
 
 
+def _native_decisions(module: Any, attr: str, replay: Callable[[], None]) -> int:
+    """Count boolean answers in a separate replay, never in the timed matcher."""
+    factory = getattr(module, attr)
+    if factory is None or (attr == "_literals" and not hasattr(factory, "keywords")):
+        return 0
+    decisions = 0
+
+    class Probe:
+        def __init__(self, *args: Any):
+            self.matcher = factory(*args)
+
+        def __call__(self, event: Row) -> bool | None:
+            nonlocal decisions
+            result = self.matcher(event)
+            decisions += isinstance(result, bool)
+            return result
+
+        def keywords(self, values: list[str]) -> bool | None:
+            nonlocal decisions
+            result = self.matcher.keywords(values)
+            decisions += isinstance(result, bool)
+            return result
+
+    with patch.object(module, attr, Probe):
+        replay()
+    return decisions
+
+
 def field_comparisons(events: list[Row], runs: int) -> dict[str, Any]:
     fields = [e["fields"] for e in events]
 
@@ -115,7 +143,9 @@ def field_comparisons(events: list[Row], runs: int) -> dict[str, Any]:
 
     compiled = compile_rules()
     stats = measure(lambda: evaluate(compiled), verify, runs)
-    stats["native_field_refs"] = windows_sigma._field_refs is not None
+    decisions = _native_decisions(windows_sigma, "_field_refs", lambda: verify(evaluate(compile_rules())))
+    stats["native_decisions"] = decisions
+    stats["native_field_refs"] = decisions > 0
     return stats
 
 
@@ -135,7 +165,14 @@ def keyword_comparisons(events: list[Row], runs: int) -> dict[str, Any]:
 
     match = sigma_rule.selection(words)
     stats = measure(lambda: [match(row) for row in fields], verify, runs)
-    stats["native_keywords"] = hasattr(sigma_rule._literals, "keywords")
+
+    def replay() -> None:
+        probe = sigma_rule.selection(words)
+        verify([probe(row) for row in fields])
+
+    decisions = _native_decisions(sigma_rule, "_literals", replay)
+    stats["native_decisions"] = decisions
+    stats["native_keywords"] = decisions > 0
     return stats
 
 
@@ -314,7 +351,7 @@ def _child_command(backend: str, runs: int) -> list[str]:
 
 
 def _check_features(report: Row, backend: str) -> None:
-    """Check capabilities, not whether every individual value avoided fallback."""
+    """Require observed field and keyword decisions and available correlation and logic kernels."""
     stages = report.get("stages")
     for stage, flag in (
         ("fieldref", "native_field_refs"),
@@ -326,6 +363,11 @@ def _check_features(report: Row, backend: str) -> None:
         stats = stages.get(stage) if isinstance(stages, dict) else None
         if not isinstance(stats, dict) or stats.get(flag) is not (backend == "rust"):
             raise ValueError(f"{backend} comparison requires {stage}.{flag}={backend == 'rust'}")
+        if stage in ("fieldref", "keywords"):
+            count = stats.get("native_decisions")
+            limit = EVENT_COUNT * (4 if stage == "fieldref" else 1)
+            if type(count) is not int or not 0 <= count <= limit or (count > 0) != stats[flag]:
+                raise ValueError(f"inconsistent native_decisions for {stage}")
 
 
 def compare(runs: int) -> dict[str, Any]:
