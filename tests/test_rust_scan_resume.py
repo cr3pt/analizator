@@ -115,3 +115,48 @@ def test_read_detail_requires_failed_digest():
     valid.data["read_error"] = "unexpected"
     with pytest.raises(ValueError, match="classification read error"):
         scan_classification.unpack(valid, None)
+
+
+@pytest.mark.parametrize("stop", [None, 20, 35])
+def test_unreadable_files_keep_one_alert_each(tmp_path, monkeypatch, capsys, stop):
+    """The same damaged files must be visible regardless of the restart point."""
+    source = tmp_path / "source.raw"
+    source.write_bytes(bytes(4096))
+    case = tmp_path / "case"
+    db = tmp_path / "hashes.db"
+    with closing(hashlist.HashDB(str(db))) as hashes:
+        hashes.import_lines("nsrl", "good", [hashlib.sha256(b"known").hexdigest()])
+    paths = [f"/broken-{i:02}.bin" for i in range(40)]
+    reads = []
+
+    class Files:
+        fs_type = "ntfs"
+
+        def walk(self, path="/"):
+            for i, name in enumerate(paths, 1):
+                yield FileEntry(name, i, "file", 512)
+
+        def read(self, path, offset, size):
+            reads.append(path)
+            if stop is not None and len(reads) == stop + 1:
+                raise KeyboardInterrupt
+            return b""
+
+    part = Partition(0, 0, source.stat().st_size, "none", "")
+    monkeypatch.setattr(scan_index, "SAVE_INTERVAL", 0)
+    monkeypatch.setattr(commands_fs, "SCAN_DETECTORS", [("detect.signature", "signatures")])
+    monkeypatch.setattr(commands_fs, "opened", lambda _: nullcontext((None, InProcessFs(Files()), part)))
+    args = ["scan", str(source), "--case", str(case), "--hashdb", str(db), "--json"]
+    if stop is not None:
+        with pytest.raises(KeyboardInterrupt):
+            main(args)
+        capsys.readouterr()
+    assert main(args) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["status"] == "partial" and summary["known_files"] == 0
+    assert summary["errors"] == len(paths) + 1  # per-file detail and one summary
+    assert reads == (paths if stop is None else paths[:stop + 1] + paths[stop:])
+    with closing(CaseDB(str(case / "case.db"), readonly=True)) as saved:
+        alerts = saved.artifacts("file_digest_unreadable")
+    assert len(alerts) == len(paths)
+    assert [(a["source_path"], a["data"]["source_inode"]) for a in alerts] == [(p, i) for i, p in enumerate(paths, 1)]

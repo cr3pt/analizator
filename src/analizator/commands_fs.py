@@ -818,17 +818,20 @@ def _cmd_scan(a: argparse.Namespace, stack: contextlib.ExitStack) -> int:
                     raise ValueError("classification checkpoint lacks its committed file history")
                 file_scan_history.carry_classification(job.db, previous, run_id)
 
-            read_alerts = 0
+            read_summary = "Incomplete hashes: see failed reads in file history"
+            read_summary_saved = read_summary in errors
+            unreadable_sink = store("hashes")
 
             def remember_digest(packet: Packet, recognized: bool) -> None:
-                nonlocal read_alerts
+                nonlocal read_summary_saved
                 reason = packet.hash_reason
-                if reason == "read" and read_alerts < 32:
-                    # Keep a summary for older workers without per-file details.
-                    if not read_alerts:
-                        errors.append("Incomplete hashes: see failed reads in file history")
-                    digest_alert(store("hashes"), packet.entry.path, packet.entry.inode, reason)
-                    read_alerts += 1
+                if reason == "read":
+                    # Deduplicate the summary only. Every failed file belongs
+                    # to its own checkpoint, regardless of earlier restarts.
+                    if not read_summary_saved:
+                        errors.append(read_summary)
+                        read_summary_saved = True
+                    digest_alert(unreadable_sink, packet.entry.path, packet.entry.inode, reason)
                 if packet.read_error is not None:
                     errors.append(f"{packet.entry.path}: classification hash: {packet.read_error}")
                 classified_rows.append(file_scan_history.Record(
