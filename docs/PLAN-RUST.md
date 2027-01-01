@@ -92,7 +92,16 @@ Na Linuksie (5 prób, publiczny EVTX, 2286 zdarzeń) Rust rozstrzygnął 9144 z 
 
 - **Zgodność wyników.** [Porównania pól](../rust/evtx/src/field_refs.rs) mogą wymagać konwersji typów lub obsługi Unicode w Pythonie. [Wyszukiwanie słów](../rust/evtx/src/predicates.rs) oddaje ocenę Pythonowi po napotkaniu tekstu spoza ASCII. [Testy](../tests/test_rust_field_refs.py) obejmują takie przypadki poza próbką publiczną.
 - **Integracja.** Python przygotowuje reguły i pola zdarzeń. [Czytnik EWF](../src/analizator/imageio/ewf.py) korzysta z biblioteki pyewf. Użycie biblioteki jest celowe. Porównanie odczytów E01 w izolacji pozostaje osobnym wymaganiem R6.3.
-- **Brak pomiaru.** Dla warunków złożonych i korelacji kontrolujemy dostępność funkcji, bez zliczania ich decyzji. Nadal brakuje pomiarów R7.2–R7.4.
+
+Po #558 [benchmark](../scripts/benchmark_evtx.py) liczy także wykonania warunku złożonego, aktualizacje okien i łączenia identyfikatorów. W [teście](../tests/test_benchmark_evtx.py) wymuszone przepełnienie powoduje przejście do Pythona bez utraty wyniku. Takie wywołanie nie zwiększa licznika Rust.
+
+| Operacja na publicznym EVTX | Wykonania Rust w przebiegu kontrolnym | Mediana Python | Mediana z Rust |
+| --- | ---: | ---: | ---: |
+| Warunek złożony | 2286 / 2286 | 12,10 ms | 10,16 ms |
+| Okno zliczające | 2089 / 2089 | 20,96 ms | 9,82 ms |
+| Okno nadrzędne | 1912 / 1912 aktualizacji i 1900 / 1900 łączeń | 649,51 ms | 134,25 ms |
+
+Linux, pięć prób czasowych. Bez rozszerzenia wszystkie liczniki Rust wyniosły zero. Predykaty składowe warunku i przygotowanie wejścia okna nadrzędnego pozostają wspólne dla obu wariantów. Wyniki nie opisują całego skanu. Nadal brakuje pomiarów R6.3 i R7.2–R7.4.
 
 ## Powiązane plany i decyzje
 
