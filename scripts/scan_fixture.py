@@ -10,6 +10,7 @@ class ExpectedFile:
     sha256: str | None
     kind: str | None = None
     disposition: str = ""
+    mismatch: str | None = None
 
 
 def synthetic() -> tuple[bytes, dict[str, ExpectedFile]]:
@@ -32,7 +33,8 @@ def synthetic() -> tuple[bytes, dict[str, ExpectedFile]]:
         # Signature fixture, not a renderable image.
         body = (b"GIF89a" + stem.encode()).ljust(size, b".")
         disposition = "good" if i % 8 == 0 else "bad" if i == 1 else ""
-        expected[f"/{stem}.{ext}"] = ExpectedFile(size, hashlib.sha256(body).hexdigest(), "gif", disposition)
+        expected[f"/{stem}.{ext}"] = ExpectedFile(
+            size, hashlib.sha256(body).hexdigest(), "gif", disposition, mismatch="jpg" if i == 1 else None)
         entry = root + 32 * i
         image[entry:entry + 11] = (stem + ext).encode()
         image[entry + 11] = 0x20

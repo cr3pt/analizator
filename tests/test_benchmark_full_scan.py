@@ -21,7 +21,7 @@ def test_public_input_pinned_before_scan(tmp_path, monkeypatch):
 
 
 def test_require_independent_hash_and_alert_references():
-    summary = {"status": "complete", "errors": 0, "known_files": 1}
+    summary = {"status": "complete", "errors": 0, "known_files": 1, "artifacts": {"hashes": 1}}
     files = [(path.encode(), i, spec.size, 1, "unknown", spec.sha256 or "a" * 64)
              for i, (path, spec) in enumerate(bench.PUBLIC.items())]
     routes = []
@@ -31,7 +31,7 @@ def test_require_independent_hash_and_alert_references():
     result = dict(detectors=("signatures", "hashes"), files=files, routes=routes,
                   known=[("/a_directory/a_file", bench.KNOWN, '["nsrl"]')],
                   artifacts=[("detect.hashlist", "ioc_hash_match", "/passwords.txt", None,
-                              json.dumps({"sha256": bench.IOC}), "[]")])
+                              json.dumps({"sha256": bench.IOC, "severity": "high"}), "[]")])
     bench.validate(summary, result, bench.PUBLIC)
     for key in result:
         with pytest.raises(ValueError):
@@ -39,6 +39,10 @@ def test_require_independent_hash_and_alert_references():
     for bad in (files[:1] + files[2:], files + files[:1], [(*files[0][:-1], None), *files[1:]]):
         with pytest.raises(ValueError):
             bench.validate(summary, {**result, "files": bad}, bench.PUBLIC)
+    with pytest.raises(ValueError, match="duplicate detector"):
+        bench.validate(summary, {**result, "routes": routes + routes[:1]}, bench.PUBLIC)
+    with pytest.raises(ValueError, match="inconsistent artifact"):
+        bench.validate({**summary, "artifacts": {"hashes": 2}}, result, bench.PUBLIC)
     with pytest.raises(ValueError, match="IOC"):
         bench.validate(summary, {**result, "artifacts": result["artifacts"] * 2}, bench.PUBLIC)
     with pytest.raises(ValueError, match="routing"):
@@ -99,7 +103,12 @@ def test_synthetic_chains_and_scan_results(tmp_path, monkeypatch, capsys):
         result = bench.snapshot(case)
         bench.validate(summary, result, expected)
         assert len(result["known"]) == 48
-        assert sum(a[1] == "extension_mismatch" for a in result["artifacts"]) == 1
+        mismatch, = [a for a in result["artifacts"] if a[1] == "extension_mismatch"]
+        others = [a for a in result["artifacts"] if a != mismatch]
+        wrong = {**json.loads(mismatch[4]), "detected": "jpeg"}
+        for rows in ([], [mismatch, mismatch], [(*mismatch[:4], json.dumps(wrong), mismatch[5])]):
+            with pytest.raises(ValueError, match="extension mismatch"):
+                bench.validate(summary, {**result, "artifacts": others + rows}, expected)
         return summary, result
 
     actual = run("installed")
