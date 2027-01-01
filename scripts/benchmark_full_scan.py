@@ -100,9 +100,18 @@ def validate(summary: dict, result: dict, expected: dict[str, ExpectedFile]) -> 
     if not {"hashes", "signatures"}.issubset(result["detectors"]):
         raise ValueError("missing detectors")
     routes = set(result["routes"])
+    if len({row[:3] for row in routes}) != len(result["routes"]):
+        raise ValueError("duplicate detector routing")
     known = {(path, sha) for path, sha, lists in result["known"] if json.loads(lists) == ["nsrl"]}
-    alerts = [(row[2], json.loads(row[4]).get("sha256")) for row in result["artifacts"]
-              if row[1] == "ioc_hash_match"]
+    alerts = []
+    mismatches = []
+    for module, kind, path, _, payload, _ in result["artifacts"]:
+        if kind == "ioc_hash_match":
+            data = json.loads(payload)
+            alerts.append((module, path, data.get("sha256"), data.get("severity")))
+        elif kind == "extension_mismatch":
+            data = json.loads(payload)
+            mismatches.append((module, path, data.get("extension"), data.get("detected"), data.get("severity")))
     seen = set()
     for path, inode, size, allocated, kind, sha in result["files"]:
         name = path.decode("utf-8", "surrogateescape")
@@ -124,8 +133,16 @@ def validate(summary: dict, result: dict, expected: dict[str, ExpectedFile]) -> 
     if (known != {(p, f.sha256) for p, f in expected.items() if f.disposition == "good"}
             or len(result["known"]) != len(known) or summary.get("known_files") != len(known)):
         raise ValueError("incorrect NSRL results")
-    if len(alerts) != 1 or set(alerts) != {(p, f.sha256) for p, f in expected.items() if f.disposition == "bad"}:
+    wanted = [("detect.hashlist", p, f.sha256, "high") for p, f in expected.items() if f.disposition == "bad"]
+    if alerts != wanted:
         raise ValueError("incorrect IOC alerts")
+    signatures = [("detect.signature", p, f.mismatch, f.kind, "medium") for p, f in expected.items() if f.mismatch]
+    if mismatches != signatures:
+        raise ValueError("incorrect extension mismatch alerts")
+    counts = summary.get("artifacts", {})
+    if (counts.get("hashes", 0) != len(wanted) or counts.get("signatures", 0) != len(signatures)
+            or sum(counts.values()) != len(result["artifacts"])):
+        raise ValueError("inconsistent artifact counts")
 
 
 class Samples:
