@@ -598,9 +598,22 @@ class Parser:
         return result
 
 
-def event_columns(fields: dict[str, Any], *, ecs: bool = True) -> dict[str, Any]:
+class ColumnNames(dict[str, str]):
+    """Per-stream SQLite identifiers. Never retain event values or skip uncached fields."""
+
+    def __missing__(self, key: str) -> str:
+        name = _identifier(key)
+        if len(self) < 256 and len(key) <= 128:
+            self[key] = name
+        return name
+
+
+def event_columns(fields: dict[str, Any], *, ecs: bool = True,
+                  names: ColumnNames | None = None) -> dict[str, Any]:
     """Preserve explicit ECS keys and only supply aliases backed by the event."""
-    result = {_identifier(k): v for k, v in fields.items()}
+    if names is None:
+        names = ColumnNames()
+    result = {names[k]: v for k, v in fields.items()}
     result["eventid"] = fields.get("EventID")
     if not ecs:
         return result

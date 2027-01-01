@@ -4,6 +4,7 @@ from contextlib import closing
 from unittest import TestCase
 
 from analizator.detect.evtx_rules import Pack
+from analizator.detect.zircolite_rules import ColumnNames, event_columns
 from analizator.detect.zircolite_strict import register, unicode_like
 from tests.test_windows_rule_compatibility import row
 from tests.test_zircolite_plan import FULLTEXT, plan
@@ -30,6 +31,30 @@ class StrictTests(TestCase):
             ("café", "CAFÉ"), ("Straße", "STRASSE"), ("a_b!", "_B"), ("aXb?", "_"),
             (None, None), ("", None), (445, "445")], 1)]
         return [hit.data["artifact_id"] for hit in pack.match(rows)]
+
+    def test_column_names_reuse_only_identifiers(self):
+        names = ColumnNames()
+        first = {"EventID": 1, "EVENTID": 99, "Name": "a", "NAME": "b",
+                 "Image": r"C:\old.exe", "Process.Name": "explicit"}
+        second = {"EventID": 2, "NAME": "c", "Name": "d", "Image": r"C:\new.exe"}
+        a = event_columns(first, names=names)
+        b = event_columns(second, names=names)
+        self.assertEqual((a["eventid"], a["name"], a["process.name"]), (1, "b", "explicit"))
+        self.assertEqual((b["eventid"], b["name"], b["process.name"]), (2, "d", "new.exe"))
+        self.assertNotIn("process.name", event_columns(second, names=names, ecs=False))
+
+    def test_uncached_columns_keep_sqlite_case_and_values(self):
+        names = ColumnNames()
+        long_key = "A" * 129
+        self.assertEqual(event_columns({long_key: 42}, names=names)[long_key.lower()], 42)
+        self.assertFalse(names)
+        fields = {f"K{i}": i for i in range(300)}
+        fields.update({"ClÉ": None, "Clé": "ok"})
+        result = event_columns(fields, names=names)
+        self.assertEqual(len(names), 256)
+        self.assertEqual(result["k299"], 299)
+        self.assertIsNone(result["clÉ"])
+        self.assertEqual(result["clé"], "ok")
 
     def test_sqlite_identifier_case(self):
         # SQLite folds ASCII letters in identifiers, independently of value collations.
