@@ -293,18 +293,34 @@ def run_backend(backend: str, runs: int) -> dict[str, Any]:
                                  (windows_sigma, "_field_refs")):
                 stack.enter_context(patch.object(module, name, None))
         report = benchmark(runs)
+    report["extension_loaded"] = sys.modules.get("analizator_evtx") is not None
     report["process_peak_bytes"] = process_peak()
     return report
+
+
+def _child_command(backend: str, runs: int) -> list[str]:
+    # Disable the optional import before loading any application modules.
+    # setdefault leaves a startup preload visible, so the comparison rejects it.
+    bootstrap = (
+        "import sys\n"
+        "if sys.argv[2] == 'python':\n"
+        "    sys.modules.setdefault('analizator_evtx', None)\n"
+        "from scripts.benchmark_evtx import main\n"
+        "main()"
+    )
+    return [sys.executable, "-c", bootstrap, "--backend", backend, "--runs", str(runs)]
 
 
 def compare(runs: int) -> dict[str, Any]:
     """Isolate process peaks. Both backends must pass the same fixture checks."""
     reports = {}
     for backend in ("rust", "python"):
-        cmd = [sys.executable, "-m", "scripts.benchmark_evtx", "--backend", backend, "--runs", str(runs)]
+        cmd = _child_command(backend, runs)
         report = json.loads(subprocess.check_output(cmd))
         if report["binxml_scalars"] != backend:
             raise ValueError("unexpected BinXML backend")
+        if report.get("extension_loaded") is not (backend == "rust"):
+            raise ValueError("unexpected extension load state")
         reports[backend] = report
     return reports
 
@@ -323,6 +339,8 @@ def update_plan(reports: dict[str, Any], runs: int, path: Path) -> None:
             "binxml_scalars": backend, "input_sha256": INPUT_SHA, "events_sha256": EVENTS_SHA,
             "records": EVENT_COUNT, "recovered": 25, "hits_per_engine": 337,
         }
+        if report.get("extension_loaded") is not (backend == "rust"):
+            raise ValueError("unexpected extension load state")
         if any(report.get(k) != v for k, v in expected.items()):
             raise ValueError("inconsistent benchmark report")
         peak = report["process_peak_bytes"]
