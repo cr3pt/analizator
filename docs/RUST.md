@@ -22,6 +22,35 @@ należą do jednego skanu. Detektory korzystają z tych samych niezmiennych
 stron po stronie procesu obsługującego odczyty. Granice procesów nadal
 wymagają IPC. Po błędzie zapisu cała transakcja jest wycofywana.
 
+### R6.3 Odczyty fizyczne przez IPC
+
+Czytnik RAW dla zakresu od 16 KiB na granicy okien i czytnik segmentów
+EWF dla zakresu od 32 KiB na granicy stron używają dostępnej funkcji
+Rust `join_blocks`. Kopiuje ona fragmenty bezpośrednio do wyniku. Dla
+128 KiB przecinających dwa okna RAW odpada 128 KiB pośrednich wycinków.
+Pojedyncze trafienie w pamięci podręcznej zwraca wycinek bez listy.
+Wersja bez rozszerzenia nadal działa w Pythonie.
+
+Linux x86_64, CPython 3.15.3, release. Dwa procesy połączone potokami,
+`Channel` z ramkami ReadRequest i ReadResult oraz serwer bajtów w RAM.
+W każdej z 11 serii po rozgrzewce utworzono pustą pamięć podręczną
+czytnika, wykonano pierwszy odczyt i 3000 powtórzeń. Tabela pokazuje
+mediany przed zmianą i po niej w µs. Zimny odczyt dotyczy pamięci
+aplikacji. Liczba wywołań i bajtów IPC nie zmieniła się, a powtórzenia
+nie wymagały IPC.
+
+| Źródło i zakres (offset, długość) | Żądania i bajty odpowiedzi | Pierwszy odczyt | Powtórzenie |
+| --- | --- | --- | --- |
+| Syntetyczny RAW (196608, 131072) | 2 / 524288 | 7667 → 6990 | 8,95 → 4,77 |
+| Syntetyczny segment (65413, 131072) | 1 / 196608 | 2777 → 3503 | 7,96 → 7,43 |
+| Publiczny ext2.E01 (256, 4096) | 1 / 12122 | 419 → 646 | 0,98 → 0,68 |
+
+Zysk dotyczy powtórzeń. Pierwsze odczyty obu segmentów były wolniejsze
+w tej próbie. Wyniki obejmują fizyczne bajty bez dekodowania i bez
+dyskowego I/O. Brak Landlock i pyewf uniemożliwił pomiar izolowanego
+dekodera. [Testy zakresów](../tests/test_reader_spans.py) obejmują
+usuwanie stron z pamięci, końcówki segmentów i niepełny odczyt.
+
 ### Partie NTFS i carving w wersji 0.13.15
 
 Linux x86_64, CPython 3.15.3, moduł release, odczyt z pamięci. Mediany

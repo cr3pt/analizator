@@ -28,7 +28,9 @@ from analizator.ipc.messages import (
     decode,
     encode,
 )
+from analizator.native_core import kernel
 
+_join_blocks = kernel("join_blocks")
 MAX_ERRORS = 1000
 
 
@@ -148,11 +150,17 @@ class RemoteImage:
         if end - offset >= self._window or self._cap <= 0:
             return self._direct(offset, end)
         w = self._window
-        parts = []
-        for start in range(offset - offset % w, end, w):
-            data = self._win(start)
-            parts.append(data[max(offset - start, 0):end - start])
-        return b"".join(parts)
+        start = offset - offset % w
+        first = self._win(start)
+        if end <= start + w:
+            return first[offset - start:end - start]
+        # A cached request is shorter than one window, so at most two
+        # windows are involved. Hold the first across a possible eviction.
+        second = self._win(start + w)
+        tail = end - start - w
+        if _join_blocks and end - offset >= 16384:
+            return _join_blocks([(first, offset - start, w), (second, 0, tail)])
+        return first[offset - start:] + second[:tail]
 
     def _win(self, start: int) -> bytes:
         data = self._cache.get(start)
