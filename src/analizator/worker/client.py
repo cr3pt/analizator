@@ -5,6 +5,7 @@ ImageSource.read_at into ReadRequest messages answered by the parent's EvidenceR
 """
 from collections import OrderedDict
 from dataclasses import replace
+from io import BytesIO
 from typing import Any, BinaryIO
 
 from analizator.contracts.types import Artifact, FileEntry, ImageInfo
@@ -171,15 +172,21 @@ class RemoteImage:
         return data
 
     def _direct(self, offset: int, end: int) -> bytes:
-        parts: list[bytes] = []
+        # Grow only from checked replies. Never reserve a caller-supplied size.
+        out = None
         while offset < end:
             n = min(MAX_READ, end - offset)
             data = self._ch.read(offset, n)
             if len(data) != n:
                 raise RemoteReadError(f"short read at {offset}")
-            parts.append(data)
             offset += n
-        return b"".join(parts)
+            if out is None:
+                if offset == end:
+                    return data
+                out = BytesIO()
+            out.write(data)
+            del data
+        return out.getvalue() if out is not None else b""
 
     def close(self) -> None:
         self._cache.clear()

@@ -7,6 +7,7 @@ attacks a sandboxed process, not the examiner's. Window then exposes one partiti
 decoded disk to the filesystem parsers, with offsets starting at 0.
 """
 from collections import OrderedDict
+from io import BytesIO
 from typing import Any
 
 from analizator.contracts.types import ImageInfo
@@ -62,15 +63,21 @@ class RemoteBlob:
         return data
 
     def _direct(self, n: int, offset: int) -> bytes:
-        parts: list[bytes] = []
+        # A segment may return partial data. Accumulate only bytes received.
+        out = None
         while n > 0:
             data = self._ch.read(offset, min(n, MAX_READ), self._index)
             if not data:
                 break
-            parts.append(data)
             offset += len(data)
             n -= len(data)
-        return b"".join(parts)
+            if out is None:
+                if not n:
+                    return data
+                out = BytesIO()
+            out.write(data)
+            del data
+        return out.getvalue() if out is not None else b""
 
     def close(self) -> None:
         self.closed = True
