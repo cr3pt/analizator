@@ -14,7 +14,7 @@ from analizator.contracts.types import Artifact
 from analizator.filelock import locked
 from analizator.native_core import kernel
 
-_publish_lane = kernel("publish_lane")
+_publish_lane = kernel("publish_unique_lane")
 
 
 def file_stamp(path: Path, status: os.stat_result) -> str:
@@ -98,6 +98,9 @@ class Checkpoint:
         self.db, self.key = db, key
         db.execute("CREATE TEMP TABLE pending AS SELECT *, 0 AS lane, NULL AS finding_key FROM artifacts WHERE 0")
         db.execute("CREATE INDEX pending_lane ON pending(lane)")
+        # Keep the first preview/review key within each lane. Unkeyed rows
+        # can represent distinct occurrences and must never be collapsed.
+        db.execute("CREATE UNIQUE INDEX pending_identity ON pending(lane,finding_key) WHERE finding_key IS NOT NULL")
         row = db.execute("SELECT value FROM case_meta WHERE key=?", (key,)).fetchone()
         self.state = json.loads(row[0]) if row else {}
         db.execute("CREATE TABLE IF NOT EXISTS scan_tally (job TEXT, kind TEXT, value TEXT, "
@@ -123,7 +126,8 @@ class Checkpoint:
         art = art.normalized_time()
         key = (scan_findings.finding_key(art.module, art.kind, art.source_path, art.timestamp_ns, art.data, art.attack)
                if self.finding_scope is not None else None)
-        self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?,?,?,?)",
+        self.db.execute("INSERT INTO pending VALUES(NULL,?,?,?,?,?,?,?,?,?) "
+                        "ON CONFLICT(lane,finding_key) WHERE finding_key IS NOT NULL DO NOTHING",
                         (art.module, art.kind, art.source_path, art.timestamp_ns,
                          json.dumps(art.data, sort_keys=True), json.dumps(list(art.attack)),
                          getattr(art, "review_key", None), lane, key))
@@ -192,11 +196,9 @@ class Checkpoint:
         if self.finding_scope is None:
             self.db.execute(insert + "FROM pending WHERE lane=? ORDER BY rowid", (lane,))
         else:
-            self.db.execute(insert + "FROM pending WHERE lane=? AND (finding_key IS NULL OR rowid IN ("
-                            "SELECT min(p.rowid) FROM pending p WHERE p.lane=? AND p.finding_key IS NOT NULL "
-                            "AND NOT EXISTS (SELECT 1 FROM scan_finding_keys k WHERE k.scope=? "
-                            "AND k.key=p.finding_key) GROUP BY p.finding_key)) ORDER BY rowid",
-                            (lane, lane, self.finding_scope))
+            self.db.execute(insert + "FROM pending WHERE lane=? AND (finding_key IS NULL OR NOT EXISTS ("
+                            "SELECT 1 FROM scan_finding_keys k WHERE k.scope=? AND k.key=pending.finding_key)) "
+                            "ORDER BY rowid", (lane, self.finding_scope))
             from analizator.timeline_index import project
             project(self.db, self.finding_scope, last)
             self.db.execute("INSERT OR IGNORE INTO scan_finding_keys SELECT ?,finding_key "

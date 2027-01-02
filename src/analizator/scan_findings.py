@@ -54,16 +54,17 @@ def prepare(db: sqlite3.Connection, scope: str) -> None:
                    "AFTER DELETE ON artifacts BEGIN DELETE FROM scan_finding_scopes; END")
         # A previous release may already have published attributed findings for this source.
         # Do not change their IDs, deduplicate history, or guess provenance for older rows.
-        versioned = f"v2:{scope}"
+        versioned = f"v3:{scope}"
         if not db.execute("INSERT OR IGNORE INTO scan_finding_scopes VALUES (?)", (versioned,)).rowcount:
             return
-        db.execute("DELETE FROM scan_finding_scopes WHERE scope=?", (scope,))
+        db.execute("DELETE FROM scan_finding_scopes WHERE scope IN (?,?)", (scope, f"v2:{scope}"))
         db.execute("DELETE FROM scan_finding_keys WHERE scope=?", (scope,))
 
         def existing():
             for module, kind, path, stamp, data, attack in db.execute(
                 "SELECT module,kind,source_path,timestamp_ns,data,attack FROM artifacts "
-                "WHERE module IN ('detect.signature','detect.yara','detect.clamav','windows.evtx','windows.minidump') "
+                "WHERE module IN ('detect.signature','detect.yara','detect.clamav','windows.evtx','windows.minidump',"
+                "'scan.integrity') "
                 "AND CASE WHEN json_valid(data) THEN json_extract(data, '$.scan_source') END = ?", (scope,)
             ):
                 try:

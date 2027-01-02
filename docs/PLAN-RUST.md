@@ -38,6 +38,33 @@ Python); sam release build pozostaje sprawdzony. `cargo clippy -D warnings` nada
 złożoności typu w `src/layout.rs:13`, niezwiązane z tym krokiem. macOS i Windows
 pozostają do walidacji na odpowiednich hostach.
 
+### Krok 3 — 0.16.0
+
+- [x] [Publikacja wyników](../rust/evtx/src/results.rs) w transakcji kursora,
+  unikalny indeks tymczasowy dla rozpoznanych trafień w obrębie kolejki,
+  odbudowa indeksu dla `scan.integrity` oraz normalizacja i grupowanie MACB partiami.
+- [x] Włączenie istniejących korelacji okien czasowych, procesów i plików
+  dla zgodnego rozszerzenia. [Test awarii](../tests/test_rust_results.py)
+  wymusza błąd po projekcji na oś czasu, otwiera ponownie sprawę i sprawdza
+  oba strumienie, w tym powtórzenia bez wiarygodnego identyfikatora.
+
+Linux x86_64, CPython 3.15.3, release, lokalnie 95 testów zaliczonych i 7
+pominiętych z rozszerzeniem, 94 i 8 bez niego. W obu wariantach zaliczono
+4 podtesty. Brak PySide6, yara_x i mkfs.ext4. Bez rozszerzenia pominięto
+również test natywnego okna. macOS i Windows pozostają niesprawdzone.
+
+Mediany pięciu prób SQLite w pamięci, z porównaniem pełnych wierszy
+`tl_events` i `artifacts` w kolejności identyfikatorów. Bazą jest #566.
+Pomiary obejmują zapis, bez dekodowania EVTX i bez pełnego skanu.
+
+| Próbka | Baza | Python 0.16 | Z rozszerzeniem 0.16 |
+|---|---:|---:|---:|
+| 12 000 plików, 36 000 wpisów MACB | 191,70 ms | 155,08 ms | 149,18 ms |
+| publiczny security.evtx, 2286 zdarzeń podanych dwukrotnie | 335,93 ms | 307,14 ms | 302,53 ms |
+
+Wyniki były identyczne. Część poprawy wynika ze wspólnych zmian w SQLite.
+Pozostaje krok 4, w tym walidacja pozostałych funkcji PyO3 i pełnego skanu.
+
 ## Historyczne kryteria R1–R7
 
 ### R1 i R2 — punkt odniesienia i integracja

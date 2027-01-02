@@ -13,10 +13,11 @@ dependencies = [
 
 [[package]]
 name = "analizator-evtx"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "md-5",
  "pyo3",
+ "pyo3-build-config",
  "regex",
  "sha1",
  "sha2",

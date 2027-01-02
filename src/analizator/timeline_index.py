@@ -2,11 +2,13 @@
 import json
 import re
 from dataclasses import dataclass
-from collections import defaultdict
 
 from analizator.cli_output import printable
+from analizator.native_core import kernel
 from analizator.timeline import artifact_clock
 from analizator.timeutil import parse_rfc3339_ns
+
+_macb_rows = kernel("macb_rows")
 
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS tl_sources(sid INTEGER PRIMARY KEY, source TEXT UNIQUE, origin TEXT)",
@@ -61,20 +63,29 @@ def text(value):
     return printable(value) if isinstance(value, str) else ""
 
 
+def _python_macb(files):
+    for fid, times in files:
+        stamps = {}
+        for i, stamp in enumerate(times):
+            if type(stamp) is int and MIN <= stamp <= MAX:
+                stamps.setdefault(stamp, list("...."))[i] = "MACB"[i]
+        for ns, flags in stamps.items():
+            yield fid, ns, "".join(flags)
+
+
 def index_files(db, scope, batch):
+    files = []
     for identity, entry in batch.items():
         path = text(entry.path)
         cursor = db.execute("INSERT OR IGNORE INTO tl_files(sid,identity,path,normalized,inode,allocated) "
                             "VALUES(?,?,?,?,?,?)", (scope, identity, path, norm(path), str(entry.inode), entry.allocated))
         if not cursor.rowcount:
             continue
-        stamps = defaultdict(set)
-        for letter, stamp in zip("MACB", (entry.mtime_ns, entry.atime_ns, entry.ctime_ns, entry.btime_ns)):
-            if type(stamp) is int and MIN <= stamp <= MAX:
-                stamps[stamp].add(letter)
-        db.executemany("INSERT INTO tl_events(sid,ns,fid,macb) VALUES(?,?,?,?)", (
-            (scope, ns, cursor.lastrowid, "".join(c if c in flags else "." for c in "MACB"))
-            for ns, flags in stamps.items()))
+        files.append((cursor.lastrowid, (entry.mtime_ns, entry.atime_ns, entry.ctime_ns, entry.btime_ns)))
+    if files:
+        rows = (_macb_rows or _python_macb)(files)
+        db.executemany("INSERT INTO tl_events(sid,fid,ns,macb) VALUES(?,?,?,?)",
+                       ((scope, fid, ns, flags) for fid, ns, flags in rows))
 
 
 def describe(module, kind, path, ns, data):

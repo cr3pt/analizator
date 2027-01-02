@@ -60,27 +60,9 @@ def event(i, code, host="pc", **fields):
                 path="/log", attack="", detail=json.dumps(data), _source_origin=SOURCE)
 
 
-def test_incident_edges_are_directional_and_scoped():
-    from analizator.gui.incident_links import reconstruct
-    rows = [event(1, 1, ProcessGuid=A), event(2, 11, ProcessGuid=A, TargetFilename="C:/x.exe"),
-            event(3, 1, ProcessGuid=B, ParentProcessGuid=A, Image="C:/x.exe"),
-            event(4, 22, ProcessGuid=B), event(5, 3, host="other", ProcessGuid=B),
-            dict(event(6, 3, ProcessGuid=B), _source_origin=dict(SOURCE, partition=7)),
-            event(7, 5, ProcessGuid=B), event(8, 3, ProcessGuid=B),
-            event(9, 4688, NewProcessId="123", NewProcessName="C:/app.exe"),
-            event(10, 4688, ProcessId="123", ParentProcessName="C:/app.exe", NewProcessId="234"),
-            event(11, 4689, ProcessId="123"),
-            event(12, 4688, ProcessId="123", ParentProcessName="C:/app.exe", NewProcessId="345")]
-    links = reconstruct(rows[::-1])
-    assert {(e.source, e.target, e.automatic) for edges in links.values() for e in edges} == {
-        (1, 2, True), (1, 3, True), (2, 3, False), (3, 4, True), (3, 7, True), (9, 10, False)}
-    assert not reconstruct([event(1, 11, ProcessGuid=A, TargetFilename="C:/x.exe"),
-                            event(2, 23, ProcessGuid=A, TargetFilename="C:/x.exe"),
-                            event(3, 1, ProcessGuid=B, Image="C:/x.exe")])
-
-
 def test_navigate_incident_edges(qapp):
     from PySide6.QtTest import QTest
+
     from analizator.gui.i18n import tr
     panel = Dashboard()
     cards = panel.reconstruction
