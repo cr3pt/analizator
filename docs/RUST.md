@@ -1,8 +1,23 @@
-# Analizator Rust 0.15.0
+# Analizator Rust 0.16.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
 [Plan migracji i stan zadań](PLAN-RUST.md) · [Instalacja i weryfikacja](INSTALL.md#moduł-rust)
+
+## Wyniki i korelacje w wersji 0.16.0
+
+Przy kompilacji przez Cargo ustaw `PYO3_PYTHON` na pełną ścieżkę interpretera
+aplikacji. Moduł podaje ABI wybrane przez PyO3 w `RESULTS_ABI`. Na CPythonie
+3.15 z GIL tylko zgodna kompilacja udostępnia funkcje kroku 3. Moduł bez
+znacznika lub z innym ABI pozostawia te obliczenia w Pythonie. Pozostałe
+funkcje na 3.15 nadal wymagają osobnej walidacji.
+
+Rust grupuje czasy MACB w kolejności pierwszego wystąpienia, publikuje wyniki
+przez połączenie SQLite koordynatora i wyznacza powiązania procesów, zapisów
+plików i zdarzeń. Python zachowuje normalizację danych źródłowych, serializację
+kluczy, opis zdarzeń i zarządzanie transakcją. Błąd publikacji przerywa zapis
+razem z kursorem. Indeks tymczasowy zachowuje pierwszy wynik dla pary kolejka
+i klucz. Wiersze bez klucza zachowują wszystkie wystąpienia.
 
 ## Parsery i detektory w wersji 0.15.0
 
@@ -17,7 +32,7 @@ Nowe wejścia nie otwierają ścieżek, nie zapisują dowodów i odrzucają niep
 nadmiernie długie bufory. Testy obejmują błędne dane i zgodność ścieżki bez modułu;
 instalacja podstawowa nadal nie wymaga kompilatora Rust.
 
-Na lokalnym CPython 3.15 moduł PyO3 jest celowo niewłączany w runtime: wykryta
+W wersji 0.15.0 na lokalnym CPython 3.15 moduł PyO3 był celowo niewłączany w runtime: wykryta
 niezgodność konwersji krotek mogłaby zakończyć interpreter bez wyjątku. W tym
 środowisku parsery korzystają więc z kompletnego fallbacku Python, a binarny
 release build i API pozostają gotowe do ponownej walidacji na zgodnym ABI.
