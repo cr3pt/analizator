@@ -63,7 +63,42 @@ Pomiary obejmują zapis, bez dekodowania EVTX i bez pełnego skanu.
 | publiczny security.evtx, 2286 zdarzeń podanych dwukrotnie | 335,93 ms | 307,14 ms | 302,53 ms |
 
 Wyniki były identyczne. Część poprawy wynika ze wspólnych zmian w SQLite.
-Pozostaje krok 4, w tym walidacja pozostałych funkcji PyO3 i pełnego skanu.
+### Krok 4 — 0.17.0, trwa weryfikacja
+
+- [x] Domyślne wywołania zgodnego rozszerzenia, w tym klasy PyO3, zwroty
+  krotek i partie EVTX. Tryby 0.16 i Python oraz `analizator --engine-info`.
+- [x] Obsługa pojedynczego dołączonego wheel w instalatorach. Lokalnie
+  zainstalowano bez kompilacji testowy wheel z biblioteki Cargo release
+  spakowanej przez `wheel pack`. Brak maturin w pamięci podręcznej offline.
+- [ ] Porównać pełne skany z `scripts/benchmark_full_scan.py` dla ext4 i FAT16.
+  W obu wariantach obu próbek proces RAW kończy się przed odczytem z powodu
+  braku Landlock (errno 38). Skróty obrazów pozostały zgodne. Nie zmieniać
+  izolacji. Pozostaje walidacja paczki maturin oraz macOS i Windows.
+
+Linux x86_64, CPython 3.15.3 z GIL. Lokalnie 376 zaliczonych i 21 pominiętych
+z rozszerzeniem, 315 i 82 bez niego. Po 27 zaliczonych podtestów i jednym
+błędzie `test_scan_through_worker` (Landlock). Brak PowerShell, PySide6,
+yara_x i opcjonalnego dekodera python-evtx.
+
+Kontrola wznowienia 2027-01-02: na CPython 3.15.3 uruchomiono ponownie 10
+ukierunkowanych modułów (wybór silnika, wyniki, wznowienie, benchmark pełnego
+skanu, EVTX, trasy, odwołania pól, partie NTFS, ramki czytnika i IPC). Uzyskano
+80 zaliczonych testów, 15 pominiętych i 40 zaliczonych podtestów. Nie zmieniono
+statusu pełnego skanu: dostępny host nie udostępnia Landlock (errno 38), a
+`pytsk3` nie jest zainstalowane, więc nie wolno traktować tego przebiegu jako
+pomiaru izolowanego obrazu. Nie instalowano kompilatora ani nie osłabiano
+izolacji; gotowy wheel pozostaje ścieżką instalacji bez Rust.
+
+Mediany pięciu prób po rozgrzewce, szczyt RSS całego procesu w KiB.
+Pomiary częściowe, osobny proces dla każdego wariantu i próbki.
+
+| Próba | Python (ms) | Rust (ms) | RSS Python | RSS Rust |
+|---|---:|---:|---:|---:|
+| test_fat16_scan z generowaniem obrazu i kontrolą 384 SHA-256 | 334,10 | 232,86 | 62652 | 64788 |
+| decode z benchmark_evtx, publiczny security.evtx | 402,02 | 138,90 | 56412 | 58364 |
+
+Wszystkie 2286 zdarzeń zachowało treść i kolejność. Kontrola wzorca EVTX
+odbywała się poza pomiarem czasu. RSS wzrósł w obu próbach.
 
 ## Historyczne kryteria R1–R7
 

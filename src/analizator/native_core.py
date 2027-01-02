@@ -1,26 +1,7 @@
-"""Load only supported native kernels. Older releases retain their EVTX scalar support."""
+"""Select the engine once, before dispatching any work."""
 import sys
 import sysconfig
 from importlib import import_module
-
-# PyO3 class construction is not ABI-safe on the current CPython 3.15 build
-# used for local validation (it can terminate the interpreter before raising a
-# Python exception). Keep class-based kernels on their proven Python fallback;
-# this list also protects future interpreters until the ABI is validated.
-_CLASS_KERNELS = frozenset({
-    "AuthRules", "Condition", "Correlation", "DirectoryWalk", "FieldRefs",
-    "FileBlocks", "HeaderRules", "Literals", "ReadQueue", "RansomSignals",
-    "RuleIndex", "ScanPlan", "ScanQueue", "SigmaGlob", "SharedRanges",
-    "Signatures", "TemplatePlan", "TskWalk",
-})
-
-# CPython 3.15 currently mis-handles several PyO3 tuple/tuple-vector return
-# conversions (the second item can become a NULL object). Returning to Python
-# for these paths is safer than risking an interpreter crash on untrusted data.
-_TUPLE_KERNELS = frozenset({
-    "bad_clusters", "file_attributes", "fixup", "index_ranges", "ntfs_filename",
-    "ntfs_page", "ntfs_times", "reg_index", "stream_attributes", "usn",
-})
 
 try:
     _core = import_module("analizator_evtx")
@@ -41,17 +22,39 @@ def _results_compatible(module):
             and getattr(module, "RESULTS_ABI", None) == "CPython-3.15-false")
 
 
-_results_enabled = _results_compatible(_core)
+def engine_compatible(module):
+    return (_results_compatible(module)
+            and getattr(module, "API_VERSION", None) == 1
+            and getattr(module, "ENGINE_ABI", None) == module.RESULTS_ABI
+            and all(callable(getattr(module, name, None)) for name in (
+                "hash_prefix", "Signatures", "typed_substitutions", "macb_rows",
+            )))
+
+
+def _select(module):
+    if engine_compatible(module):
+        return "Rust"
+    if (_results_compatible(module) and getattr(module, "API_VERSION", None) == 1
+            and any(callable(getattr(module, name, None)) for name in _RESULTS)):
+        return "hybrid"
+    return "Python"
+
+
+_ENGINE = _select(_core)
+
+
+def engine_status():
+    if _core is None:
+        return "Python (brak dostępnego rozszerzenia)"
+    if _ENGINE == "Python":
+        return "Python (niezgodne API, ABI lub niepełne rozszerzenie)"
+    if _ENGINE == "Rust":
+        return f"Rust {getattr(_core, 'ENGINE_VERSION', '?')} ({_core.ENGINE_ABI})"
+    return "Python + Rust (wyniki i korelacje)"
 
 
 def kernel(name):
-    if sys.implementation.name == "cpython" and sys.version_info >= (3, 15):
-        if not _results_enabled or name not in _RESULTS:
-            return None
-    elif name in _CLASS_KERNELS or name in _TUPLE_KERNELS:
+    if _ENGINE == "Python" or (_ENGINE != "Rust" and name not in _RESULTS):
         return None
-    if getattr(_core, "API_VERSION", None) == 1:
-        fn = getattr(_core, name, None)
-        if callable(fn):
-            return fn
-    return None
+    fn = getattr(_core, name, None)
+    return fn if callable(fn) else None

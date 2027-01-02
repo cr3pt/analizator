@@ -32,11 +32,14 @@ from analizator import (
     unlock,
 )
 from analizator.gui import launch
+from analizator.native_core import engine_status
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="analizator", description="Read-only DFIR toolkit")
     p.add_argument("--version", action="version", version=__version__)
+    p.add_argument("--engine-info", action="version", version=engine_status(),
+                   help="show the active analysis engine and compatibility mode")
     sub = p.add_subparsers(dest="command")
 
     case = argparse.ArgumentParser(add_help=False)

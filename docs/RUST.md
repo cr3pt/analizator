@@ -1,16 +1,24 @@
-# Analizator Rust 0.16.0
+# Analizator Rust 0.17.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
-jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
+jest sprawdzana osobno. Tryb pracy pokazuje `analizator --engine-info`.
 [Plan migracji i stan zadań](PLAN-RUST.md) · [Instalacja i weryfikacja](INSTALL.md#moduł-rust)
+
+## Wybór silnika w wersji 0.17.0
+
+Przed pierwszym wywołaniem aplikacja sprawdza API i znaczniki ABI kompilacji.
+Na CPythonie 3.15 z GIL zgodne rozszerzenie z `ENGINE_ABI` uruchamia domyślnie
+również skanowanie, dekodowanie BinXML i obliczenia partiami. Brak pojedynczej
+opcjonalnej funkcji pozostawia jej implementację Python. Wybór nie ponawia
+rozpoczętego skanu po błędzie. Nie zmieniono izolacji ani uprawnień czytników.
 
 ## Wyniki i korelacje w wersji 0.16.0
 
 Przy kompilacji przez Cargo ustaw `PYO3_PYTHON` na pełną ścieżkę interpretera
 aplikacji. Moduł podaje ABI wybrane przez PyO3 w `RESULTS_ABI`. Na CPythonie
 3.15 z GIL tylko zgodna kompilacja udostępnia funkcje kroku 3. Moduł bez
-znacznika lub z innym ABI pozostawia te obliczenia w Pythonie. Pozostałe
-funkcje na 3.15 nadal wymagają osobnej walidacji.
+znacznika lub z innym ABI pozostawia te obliczenia w Pythonie. W tej wersji pozostałe
+funkcje na 3.15 pozostają w Pythonie.
 
 Rust grupuje czasy MACB w kolejności pierwszego wystąpienia, publikuje wyniki
 przez połączenie SQLite koordynatora i wyznacza powiązania procesów, zapisów

@@ -309,10 +309,14 @@ plan_app() {
   else
     local base="uv tool install --force --python $PY_VER $(q "analizator[$EXTRAS] @ $SRC")"
     local native="${ANALIZATOR_RUST_WHEEL:-}"
+    local bundled=("$SRC"/rust/evtx/dist/analizator_evtx-0.17.0-cp315-cp315-*.whl)
     if [ -n "$native" ]; then
       [ -f "$native" ] && [[ "$native" == *.whl ]] || die "ANALIZATOR_RUST_WHEEL: podaj lokalny plik .whl"
       native="$(cd "$(dirname "$native")" && pwd)/${native##*/}"
       add "analizator[$EXTRAS] z lokalnym pakietem Rust" "$base --with $(q "$native")"
+    elif [ "${ANALIZATOR_RUST:-auto}" != off ] && [ "${#bundled[@]}" = 1 ] && [ -f "${bundled[0]}" ]; then
+      add "analizator[$EXTRAS] z dolaczonym pakietem Rust" \
+        "$base --with $(q "${bundled[0]}") || { echo 'UWAGA: nie udalo sie zainstalowac pakietu Rust. Ponawiam bez rozszerzenia.' >&2; $base; }"
     elif have cargo && [ -f "$SRC/rust/evtx/Cargo.toml" ] && [ "${ANALIZATOR_RUST:-auto}" != off ]; then
       add "analizator[$EXTRAS] z lokalnym modulem Rust (w razie bledu wersja Python)" \
         "$base --with $(q "$SRC/rust/evtx") || { echo 'UWAGA: instalacja z Rust nie powiodla sie. Ponawiam bez rozszerzenia.' >&2; $base; }"
