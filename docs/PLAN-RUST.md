@@ -21,6 +21,23 @@ Implementacja obejmuje [enumerację, odczyt bloków, budżety, walidację i NSRL
 
 Linux x86_64, CPython 3.15.3, release. 144 zaliczone, 16 pominiętych. Dodatkowy [test FAT16](../tests/test_rust_scan_engine.py) potwierdził skróty 384 plików. Test CLI UDF zatrzymuje się przed odczytem, ponieważ jądro nie udostępnia Landlock (errno 38). To samo na bazie #564. Izolacja pozostała włączona. Do weryfikacji pozostają pełny przebieg z Landlock, macOS, Windows i pomiary wydajności.
 
+### Krok 2 — 0.15.0
+
+Krok parserów i detektorów został wykonany w jednej gałęzi roboczej. Dodano natywne
+punkty wejścia dla LevelDB, LZ4/Snappy, REGF, NTFS, journald, Slack, carvingu i
+routingu Deep Search oraz dla detektorów ransomware, logowania, Sigma glob, web,
+poczty, TCC i utmp. Standardowe wtyczki zachowują bezpieczny fallback Python.
+Nie zmieniono granic izolacji, dostępu do obrazu ani polityki NSRL/YARA/ClamAV.
+
+Na Linuksie x86_64 z CPython 3.15.3 wykonano release build modułu oraz końcową
+wspólną serię testów: 140 zaliczonych i 23 pominięte zarówno z rozszerzeniem,
+jak i bez niego. Testy obejmują krótkie i uszkodzone bufory, zgodność tras oraz
+fallback. Na lokalnym CPython 3.15 runtime nie ładuje modułu PyO3 po wykryciu
+niezgodnej konwersji krotek (zamiast ryzykować crash procesu używany jest fallback
+Python); sam release build pozostaje sprawdzony. `cargo clippy -D warnings` nadal zatrzymuje istniejące ostrzeżenie
+złożoności typu w `src/layout.rs:13`, niezwiązane z tym krokiem. macOS i Windows
+pozostają do walidacji na odpowiednich hostach.
+
 ## Historyczne kryteria R1–R7
 
 ### R1 i R2 — punkt odniesienia i integracja

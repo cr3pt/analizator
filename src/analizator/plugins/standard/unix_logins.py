@@ -17,6 +17,10 @@ from typing import TYPE_CHECKING
 
 from analizator.artifacts.unix_log_stream import fixed_records, lines
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.native_core import kernel
+
+_utmp_record = kernel("utmp_record")
+
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
@@ -44,6 +48,8 @@ def _ip(raw: bytes) -> str:
 
 
 def _utmp(rec: bytes, offset: int) -> dict[str, object] | None:
+    if _utmp_record and type(rec) is bytes and len(rec) >= 364 and offset >= 0:
+        return _utmp_record(rec, offset, TYPES, _ip)
     ut_type, pid = struct.unpack_from("<hxxi", rec)
     if ut_type not in TYPES:
         return None

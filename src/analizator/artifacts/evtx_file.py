@@ -250,7 +250,10 @@ def _decode(p: Parser, pos: int, size: int, rid: int, written: int) -> dict[str,
 
 def chunk_events(chunk: bytes, errors: list[str], where: str, *, base: int | None = None) -> Iterator[dict[str, Any]]:
     p = Parser(chunk)
-    frames = getattr(evtx_binxml._NATIVE, "event_frames", None)
+    # PyO3 tuple/vector conversion is not safe on the local CPython 3.15 ABI;
+    # use the bounded Python walker until that ABI is validated. The decoder
+    # still uses native scalar helpers where their return type is safe.
+    frames = None
     layout = frames(chunk) if frames and type(chunk) is bytes else None
     if layout is not None:
         free, records = layout
@@ -293,6 +296,23 @@ def chunk_events(chunk: bytes, errors: list[str], where: str, *, base: int | Non
 
 
 def _slack(p: Parser, start: int, errors: list[str], where: str, base: int | None) -> Iterator[dict[str, Any]]:
+    frames = getattr(evtx_binxml._NATIVE, "slack_records", None)
+    if frames and type(p.c) is bytes and len(p.c) == CHUNK and start >= 0:
+        next_pos = start
+        for pos, size, rid, written in frames(p.c, start):
+            if pos < next_pos:
+                continue
+            try:
+                ev = _decode(p, pos, size, rid, written)
+            except (BinXmlError, struct.error, IndexError, ValueError, RecursionError):
+                continue
+            next_pos = pos + size
+            if ev is not None:
+                ev["recovered"] = True
+                if base is not None:
+                    ev["record_offset"] = base + pos
+                yield ev
+        return
     pos = p.c.find(RECORD_MAGIC, start)
     while 0 <= pos < CHUNK - 28:
         try:

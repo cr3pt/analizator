@@ -15,6 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 from analizator.artifacts.ntfs_record import FileName, NtfsError, _filename, apply_fixup, ref_split
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.native_core import kernel
+
+_ntfs_page = kernel("ntfs_page")
+
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
@@ -140,6 +144,16 @@ def parse_page(page: bytes, data_offset: int, *, on_incomplete: Callable[[int, i
                ) -> Iterator[LogRecord]:
     """Log records wholly inside one RCRD page."""
     buf = apply_fixup(page, b"RCRD")
+    if _ntfs_page and data_offset >= 0 and len(buf) >= 26:
+        for off, lsn, prev, tx, dlen, incomplete in _ntfs_page(bytes(buf), data_offset):
+            if incomplete:
+                if on_incomplete is not None:
+                    on_incomplete(off, lsn)
+                return
+            record = parse_client_data(lsn, prev, tx, bytes(buf[off + 48:off + 48 + dlen]))
+            if record is not None:
+                yield record
+        return
     nxt = struct.unpack_from("<H", buf, 24)[0]
     end = min(len(buf), max(nxt, data_offset) + 0x30) if nxt else len(buf)
     off = data_offset

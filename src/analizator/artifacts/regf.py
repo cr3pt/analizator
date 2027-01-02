@@ -4,7 +4,11 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
+from analizator.native_core import kernel
 from analizator.timeutil import from_filetime
+
+_reg_index = kernel("reg_index")
+
 
 MAX_DATA = 16 << 20
 
@@ -76,6 +80,16 @@ class Hive:
         if depth > 4:
             raise ValueError("nested registry index limit")
         index = self.cell(ref, 524292)
+        if _reg_index and type(index) is bytes:
+            indirect, children, truncated = _reg_index(index)
+            for child in children:
+                if indirect:
+                    yield from self._children(child, depth + 1)
+                else:
+                    yield child
+            if truncated:
+                raise ValueError("truncated registry field")
+            return
         kind = index[:2]
         if kind not in (b"lh", b"lf", b"li", b"ri"):
             raise ValueError("invalid registry index")

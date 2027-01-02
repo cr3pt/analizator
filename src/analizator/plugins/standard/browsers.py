@@ -29,7 +29,11 @@ from analizator.artifacts.sqlite_mem import (
 )
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.native_core import kernel
 from analizator.timeutil import from_cocoa, from_filetime, from_unix_us, from_webkit_us
+
+_history_schema = kernel("history_schema")
+
 
 MODULE = "browser"
 DEEP_MODULE = "browser.deep_search"
@@ -355,6 +359,9 @@ def deep_history(fs: FileSystem, entry: FileEntry, errors: list[str]) -> Iterato
 
 def _deep_schema(con: QueryDb) -> str | None:
     tables = {r["name"]: r["type"] for r in con.execute("PRAGMA main.table_list")}
+
+    if _history_schema:
+        return _history_schema(tables, lambda name: columns(con, name))
 
     def has(table: str, *fields: str) -> bool:
         return tables.get(table) == "table" and set(fields) <= columns(con, table)
