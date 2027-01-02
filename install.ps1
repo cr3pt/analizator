@@ -156,6 +156,8 @@ function Add-UvStep($envInfo) {
 }
 
 function Add-AppSteps([string]$src, [string]$extras) {
+    $bundled = @(Get-ChildItem -LiteralPath (Join-Path $src 'rust/evtx/dist') -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -cmatch '^analizator_evtx-0\.17\.0-cp315-cp315-win(32|_amd64|_arm64)\.whl$' })
     $src = $src.Replace("'", "''")  # w cudzyslowach pojedynczych
     Add-Step "Python $PyVer zarzadzany przez uv (bez zmian w Pythonie systemowym)" ('& $script:Uv python install ' + $PyVer)
     if ($Dev) {
@@ -169,6 +171,10 @@ function Add-AppSteps([string]$src, [string]$extras) {
             if ($wheel.PSIsContainer -or $wheel.Extension -ne '.whl') { Fail 'ANALIZATOR_RUST_WHEEL: podaj lokalny plik .whl' }
             $path = $wheel.FullName.Replace("'", "''")
             Add-Step "analizator[$extras] z lokalnym pakietem Rust" "$base --with '$path'"
+        } elseif ($env:ANALIZATOR_RUST -ne 'off' -and $bundled.Count -eq 1) {
+            $path = $bundled[0].FullName.Replace("'", "''")
+            Add-Step "analizator[$extras] z dolaczonym pakietem Rust" `
+                "$base --with '$path'; if (`$LASTEXITCODE) { Warn 'Instalacja pakietu Rust nie powiodla sie. Ponawiam bez rozszerzenia.'; $base }"
         } elseif ((Have 'cargo') -and $env:ANALIZATOR_RUST -ne 'off' -and
                   (Test-Path -LiteralPath (Join-Path $src.Replace("''", "'") 'rust/evtx/Cargo.toml'))) {
             Add-Step "analizator[$extras] z lokalnym modulem Rust (w razie bledu wersja Python)" `

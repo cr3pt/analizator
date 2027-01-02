@@ -7,11 +7,12 @@ and cached, each record only decodes its substitution array. Everything is bound
 offsets are chunk-relative (the evidence is hostile). Layout per libyal's libevtx documentation.
 """
 import struct
-import sys
 import uuid
 from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any
+
+from analizator.native_core import engine_compatible
 
 
 def _load_native() -> Any:
@@ -19,16 +20,12 @@ def _load_native() -> Any:
         module = import_module("analizator_evtx")
     except (ImportError, OSError):
         return None
-    if getattr(module, "API_VERSION", None) != 1:
+    if not engine_compatible(module):
         return None
     return module if all(callable(getattr(module, fn, None)) for fn in ("sid", "guid")) else None
 
 
-# The bundled PyO3 module currently exposes tuple/vector helpers that are not
-# safe on the local CPython 3.15 ABI (a NULL tuple item can terminate Python).
-# Keep the fully bounded Python BinXML decoder active until that ABI is fixed;
-# this does not change the on-disk parser or evidence boundaries.
-_NATIVE = None if sys.version_info >= (3, 15) else _load_native()
+_NATIVE = _load_native()
 MAX_DEPTH = 64
 MAX_NODES = 20_000
 FILETIME_EPOCH = 11_644_473_600

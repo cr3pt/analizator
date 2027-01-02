@@ -69,6 +69,8 @@ fn utf16(data: &[u8]) -> String {
 #[pymodule]
 fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 1)?;
+    m.add("ENGINE_ABI", env!("RESULTS_ABI"))?;
+    m.add("ENGINE_VERSION", env!("CARGO_PKG_VERSION"))?;
     core_scan::register(m)?;
     engine::register(m)?;
     field_refs::register(m)?;

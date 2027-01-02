@@ -266,3 +266,18 @@ def test_cargo_installs_local_accelerator_in_standard_plan(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert "--with '" + str(ROOT / "rust/evtx") + "'" in proc.stdout
     assert "cargo " not in log
+
+
+def test_bundled_engine_without_cargo(tmp_path):
+    dist = tmp_path / "rust/evtx/dist"
+    dist.mkdir(parents=True)
+    shutil.copy(ROOT / "pyproject.toml", tmp_path)
+    wheel = dist / "analizator_evtx-0.17.0-cp315-cp315-linux_x86_64.whl"
+    wheel.touch()
+    args = ("--dry-run", "--no-rules", "--no-vm", "--source", str(tmp_path))
+    stubs = {"uv": "exit 0", "apt-get": "exit 0", "dpkg-query": "exit 0", "cc": "exit 0"}
+    proc, _ = _run(tmp_path, stubs, *args)
+    assert proc.returncode == 0 and f"--with '{wheel}' ||" in proc.stdout
+    (dist / wheel.name.replace("x86_64", "aarch64")).touch()
+    proc, _ = _run(tmp_path, stubs, *args)
+    assert proc.returncode == 0 and ".whl" not in proc.stdout

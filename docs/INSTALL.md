@@ -12,24 +12,27 @@ Uruchom `analizator gui`, aby sprawdzić dostępność interfejsu.
 
 ## Moduł Rust
 
-W standardowej instalacji z klonu repozytorium `install.sh` i `install.ps1`
-sprawdzają dostępność Cargo. Jeśli jest dostępne, instalator próbuje zbudować
-lokalny pakiet `analizator-evtx` z katalogu `rust/evtx` i dodać go do
-tego samego środowiska uv. Budowa wymaga Rust 1.85 lub nowszego i może pobrać
-zależności. Przy braku Cargo lub błędzie automatycznej budowy dostępny jest
-wariant Python. Ustaw `ANALIZATOR_RUST=off`, aby pominąć automatyczną budowę.
+W standardowej instalacji z zaufanej kopii źródeł `install.sh` i `install.ps1`
+wybierają w podanej kolejności:
 
-Bez kompilatora możesz wskazać przez `ANALIZATOR_RUST_WHEEL` ścieżkę do zaufanego
-pliku `.whl` dla swojej platformy, architektury i wersji CPython. Ta opcja ma
-pierwszeństwo. Błąd instalacji jawnie wybranego pakietu zatrzymuje instalację.
-Na maszynie budującej pakiet uruchom `uv build --wheel --python 3.15 rust/evtx`.
+1. Lokalny plik `.whl` wskazany przez `ANALIZATOR_RUST_WHEEL`. Błąd instalacji
+   jawnie wskazanego pakietu zatrzymuje instalację.
+2. Jeden dołączony pakiet `analizator_evtx-0.17.0-cp315-cp315-*.whl` w
+   `rust/evtx/dist`. Na Windows wybór obejmuje pakiety dla Windows.
+   Wydawca powinien przygotować oddzielną paczkę na każdą platformę i architekturę.
+   Przed instalacją sprawdź pochodzenie pakietu. Koła nie są zapisane w Git.
+3. Jeżeli nie wybrano pakietu, a Cargo jest dostępne, budowę lokalną z
+   `rust/evtx` (Rust 1.85 lub nowszy, możliwe pobieranie zależności).
+4. Instalację Python bez kompilatora, również po błędzie automatycznej
+   instalacji rozszerzenia. `ANALIZATOR_RUST=off` pomija automatyczny wybór.
+
+Na maszynie budującej uruchom z katalogu repozytorium
+`uv build --wheel --python 3.15 --out-dir rust/evtx/dist rust/evtx`.
 W środowisku deweloperskim po synchronizacji użyj `uv pip install ./rust/evtx`.
 
-Na macOS i Linux sprawdź moduł w środowisku zainstalowanego narzędzia.
-
-```sh
-"$(uv tool dir)/analizator/bin/python" -I -c 'from analizator.native_core import kernel; print("Rust" if kernel("substitutions") else "Python")'
-```
+Na każdej platformie `analizator --engine-info` pokazuje wybrany silnik.
+Wersja 0.17 wymaga CPython 3.15 z GIL i zgodnego ABI. Starszy moduł 0.16
+może obsługiwać wyniki i korelacje. Pozostałe instalacje używają Pythona.
 
 [Zakres migracji i odtwarzanie pomiarów](RUST.md)
 
