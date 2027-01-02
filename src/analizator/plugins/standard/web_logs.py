@@ -11,8 +11,12 @@ from ipaddress import ip_address
 from typing import TYPE_CHECKING
 
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.native_core import kernel
 from analizator.plugins.standard.log_lines import iter_lines
 from analizator.timeutil import parse_rfc3339_ns
+
+_web_request = kernel("web_request")
+
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
@@ -98,6 +102,8 @@ def _clock(wall: str | None, offset: str | None = None) -> tuple[int | None, dic
 
 
 def _request_data(request: str) -> dict[str, object]:
+    if _web_request and request.isascii():
+        return _web_request(request)
     match = _REQUEST.fullmatch(request)
     if not match:
         return {}

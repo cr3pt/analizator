@@ -18,6 +18,12 @@ from typing import Any
 
 from analizator.native_core import kernel
 
+# The class-based glob API is kept out of the hot path until its PyO3 ABI is
+# validated on all supported CPython interpreters; literals and conditions
+# retain their existing native integration.
+_SigmaGlob = None
+
+
 _literals = kernel("Literals")
 _logic = kernel("Condition")
 
@@ -125,6 +131,21 @@ def _value_matcher(v: Any, mods: list[str]) -> Callable[[Any], bool]:
         pat = f"{s}*"
     elif "endswith" in mods:
         pat = f"*{s}"
+    if _SigmaGlob and pat.isascii():
+        try:
+            glob = _SigmaGlob(pat, cased)
+        except ValueError:
+            pass  # Rust regex compilation budget exceeded. Keep the existing linear matcher.
+        else:
+            fallback = _wild(pat, cased)
+
+            def matches_glob(x: Any) -> bool:
+                if x is None:
+                    return False
+                text = str(x)
+                return glob.matches(text) if text.isascii() else fallback.fullmatch(text) is not None
+
+            return matches_glob
     rx = _wild(pat, cased)
     return lambda x: x is not None and rx.fullmatch(str(x)) is not None
 

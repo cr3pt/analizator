@@ -12,6 +12,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.native_core import kernel
+
+_mail_store = kernel("mail_store")
+
 
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
@@ -52,6 +56,8 @@ def client(path: str) -> str:
 def sniff(head: bytes, name: str) -> str | None:
     """Store format from the first bytes, or None (name alone never decides)."""
     low = name.lower()
+    if _mail_store and type(head) is bytes and low.isascii():
+        return _mail_store(head, low)
     if head.startswith(b"!BDN"):
         return OUTLOOK.get(head[8:10], "pst")
     if head.startswith(b"From ") and b"\n" in head[:1000]:

@@ -7,6 +7,11 @@ so every block is decoded into one shared output buffer.
 """
 import struct
 
+from analizator.native_core import kernel
+
+_decode_block_stream = kernel("decode_block_stream")
+
+
 MAX_OUTPUT = 64 << 20
 
 
@@ -61,6 +66,11 @@ def decode_block(src: bytes, out: bytearray, raw_size: int) -> None:
 
 
 def decompress_stream(data: bytes, max_output: int = MAX_OUTPUT) -> bytes:
+    if _decode_block_stream and type(data) is bytes and 0 <= max_output < 1 << 63:
+        try:
+            return _decode_block_stream(data, max_output, True)
+        except ValueError as exc:
+            raise LZ4Error(str(exc)) from exc
     out = bytearray()
     pos = 0
     while pos + 4 <= len(data):

@@ -13,7 +13,11 @@ from analizator.artifacts.sqlite_evidence import open_evidence
 from analizator.artifacts.sqlite_mem import ArtifactDbError, QueryDb, columns, text
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
+from analizator.native_core import kernel
 from analizator.timeutil import from_unix_s
+
+_tcc_decision = kernel("tcc_decision")
+
 
 MODULE = "macos.tcc"
 TCC_DB = re.compile(
@@ -136,11 +140,17 @@ def _rows(con: QueryDb, db_path: str) -> Iterator[Artifact]:
     scope = "system" if db_path.startswith("/Library/") else "user"
     for row in con.execute(f"SELECT {', '.join(picked)} FROM access"):
         service, client = text(row["service"], 256), text(row["client"], 1024)
-        decision = _decision(row, cols)
+        if _tcc_decision:
+            modern = "auth_value" in cols
+            decision, severity = _tcc_decision(row["auth_value" if modern else "allowed"], modern,
+                                               service in SENSITIVE, (client or "").startswith("com.apple."))
+        else:
+            decision = _decision(row, cols)
+            severity = _severity(service, client, decision)
         ts = row["last_modified"] if "last_modified" in cols else None
         data: dict[str, object] = {
             "service": service, "client": client, "decision": decision, "scope": scope,
-            "severity": _severity(service, client, decision)}
+            "severity": severity}
         for c in ("client_type", "auth_reason", "indirect_object_identifier"):
             if c in cols:
                 data[c] = row[c] if isinstance(row[c], int) else text(row[c], 1024)

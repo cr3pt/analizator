@@ -9,6 +9,12 @@ from typing import Any
 from analizator.contracts.protocols import FileSystem
 from analizator.contracts.types import Artifact, FileEntry
 
+# The class-based PyO3 API is kept for a later compatibility pass.  Python's
+# bounded implementation remains authoritative for this parser until that API
+# is validated on every supported CPython ABI.
+_RansomSignals = None
+
+
 MODULE = "detect.ransomware"
 BLOCK_BYTES = 256 * 1024  # I/O granularity, never a file-size cutoff
 MAX_SAMPLES = 5
@@ -45,6 +51,7 @@ _HINTS = {
     "contact": (" us", "@", ".onion", "skontaktuj", "napisz"),
     "threat": ("publish", "leak", "sell", "delete", "do not"),
 }
+_signals_rs = _RansomSignals([(k, v.pattern) for k, v in _SIGNALS.items()]) if _RansomSignals else None
 _TAGS = re.compile(r"<[^>]{0,256}>")
 _ORIGINAL = frozenset({"doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "jpg", "jpeg", "png", "txt",
                        "csv", "rtf", "odt", "ods", "mp4", "sql", "sqlite", "psd", "dwg", "py"})
@@ -96,6 +103,9 @@ def _signals(fs: FileSystem, entry: FileEntry, html: bool) -> set[str]:
         text = _TAGS.sub(" ", raw) if html else raw
         text = " ".join(text.casefold().replace("*", "").replace("\x00", " ").split())
         # A word at the end of a non-final block might continue in the next block.
+        if _signals_rs and text.isascii():
+            found.update(_signals_rs.scan(text, final or raw[-1:].isspace()))
+            continue
         for key, pattern in _SIGNALS.items():
             if key in found or not any(hint in text for hint in _HINTS[key]):
                 continue
@@ -106,6 +116,8 @@ def _signals(fs: FileSystem, entry: FileEntry, html: bool) -> set[str]:
 
 
 def _classify(signals: set[str], nearby: bool) -> str | None:
+    if _signals_rs:
+        return _signals_rs.classify(signals, nearby)
     encryption = "encrypted" in signals
     recovery = bool(signals & {"decryption", "recovery", "decryption_id"})
     pressure = bool(signals & {"payment", "threat"})

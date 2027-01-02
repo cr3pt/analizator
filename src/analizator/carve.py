@@ -15,6 +15,8 @@ from analizator.contracts.types import Artifact
 from analizator.native_core import kernel
 from analizator.recover import CHUNK, KIND, META_MODULE
 
+_carve_end = kernel("carve_end")
+
 _carve_start = kernel("carve_start")
 _carve_start_at = kernel("carve_start_at")
 
@@ -31,6 +33,8 @@ def _footer(marker: bytes, extra: int = 0) -> Callable[[bytes], int | None]:
 
 
 def _png_end(buf: bytes) -> int | None:
+    if _carve_end and type(buf) is bytes:
+        return _carve_end(buf, True)
     pos = 8
     while pos + 12 <= len(buf):
         n = int.from_bytes(buf[pos:pos + 4], "big")
@@ -44,6 +48,8 @@ def _png_end(buf: bytes) -> int | None:
 
 
 def _zip_end(buf: bytes) -> int | None:
+    if _carve_end and type(buf) is bytes:
+        return _carve_end(buf, False)
     i = buf.find(b"PK\x05\x06")
     if i < 0 or i + 22 > len(buf):
         return None

@@ -1,8 +1,26 @@
-# Analizator Rust 0.14.0
+# Analizator Rust 0.15.0
 
 Pakiet zachowuje nazwę `analizator-evtx` i API 1. Dostępność każdej funkcji
 jest sprawdzana osobno. Starsze rozszerzenie nadal może obsłużyć część pól EVTX.
 [Plan migracji i stan zadań](PLAN-RUST.md) · [Instalacja i weryfikacja](INSTALL.md#moduł-rust)
+
+## Parsery i detektory w wersji 0.15.0
+
+Krok 2 planu przenosi kolejne obliczenia standardowych wtyczek do bezpiecznych,
+ograniczonych funkcji Rust. Rejestr modułu obejmuje formaty LevelDB, Apple LZ4 i
+Snappy, REGF, NTFS, journald, Slack, carving oraz routing Deep Search. Detektory
+obejmują sygnały ransomware, reguły logowania, Sigma glob, żądania webowe, magazyny
+poczty, decyzje TCC i rekordy utmp. Python nadal przygotowuje konfigurację i dane,
+a brak funkcji natywnej jawnie wraca do istniejącej implementacji Python.
+
+Nowe wejścia nie otwierają ścieżek, nie zapisują dowodów i odrzucają niepełne lub
+nadmiernie długie bufory. Testy obejmują błędne dane i zgodność ścieżki bez modułu;
+instalacja podstawowa nadal nie wymaga kompilatora Rust.
+
+Na lokalnym CPython 3.15 moduł PyO3 jest celowo niewłączany w runtime: wykryta
+niezgodność konwersji krotek mogłaby zakończyć interpreter bez wyjątku. W tym
+środowisku parsery korzystają więc z kompletnego fallbacku Python, a binarny
+release build i API pozostają gotowe do ponownej walidacji na zgodnym ABI.
 
 | Obszar | Rust | Python i inne biblioteki |
 | --- | --- | --- |

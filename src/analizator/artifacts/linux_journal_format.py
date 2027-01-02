@@ -14,6 +14,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from analizator.artifacts.lz4block import LZ4Error, decode_block
+from analizator.native_core import kernel
+
+_journal_offsets = kernel("journal_offsets")
+
 
 SIGNATURE = b"LPKSHHRH"
 OBJ_DATA, OBJ_ENTRY = 1, 3
@@ -209,7 +213,9 @@ class Journal:
         for pos in range(off + 64, end, READ_BLOCK):
             length = min(end - pos, READ_BLOCK)
             block = self._read(pos, length - length % step)
-            for item, in struct.iter_unpack(fmt, block):
+            items = (_journal_offsets(block, self.h.compact) if _journal_offsets and type(block) is bytes
+                     else (row[0] for row in struct.iter_unpack(fmt, block)))
+            for item in items:
                 try:
                     name, value = self.field(item)
                 except (JournalError, OSError) as exc:

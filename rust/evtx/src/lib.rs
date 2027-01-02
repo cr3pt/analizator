@@ -1,5 +1,7 @@
 use pyo3::prelude::*;
 mod classify;
+mod formats;
+mod detectors;
 mod core_scan;
 mod engine;
 mod field_refs;
@@ -85,6 +87,8 @@ fn analizator_evtx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     records::register(m)?;
     relations::register(m)?;
     classify::register(m)?;
+    formats::register(m)?;
+    detectors::register(m)?;
     m.add_class::<image::ReadQueue>()?;
     m.add_function(wrap_pyfunction!(image::crc32c, m)?)?;
     #[cfg(unix)]

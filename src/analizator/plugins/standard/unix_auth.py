@@ -16,6 +16,11 @@ from analizator.artifacts.unix_log_stream import lines
 from analizator.contracts.types import Artifact, FileEntry
 from analizator.timeutil import parse_rfc3339_ns
 
+# Keep the existing bounded Python matcher until the class-based PyO3 ABI is
+# validated on all supported interpreters.
+_AuthRules = None
+
+
 if TYPE_CHECKING:
     from analizator.contracts.protocols import FileSystem
 
@@ -42,6 +47,9 @@ _RULES: tuple[tuple[str, re.Pattern[str], str, tuple[str, ...]], ...] = (
     ("useradd", re.compile(r"^new user: name=(?P<user>[^,]+)"), "user_created", ("T1136.001",)),
     ("groupadd", re.compile(r"^new group: name=(?P<group>[^,]+)"), "group_created", ()),
 )
+
+
+_auth = _AuthRules([(p, r.pattern, k, ids) for p, r, k, ids in _RULES]) if _AuthRules else None
 
 
 def log_clock(m: re.Match[str], year: int) -> tuple[int | None, dict[str, object]]:
@@ -71,6 +79,13 @@ def events(lines: Iterable[str], path: str, year: int, mtime_month: int) -> Iter
 
 def classify(prog: str, msg: str) -> tuple[str, dict[str, str], tuple[str, ...], str] | None:
     """(event kind, fields, ATT&CK ids, severity) for a recognised auth message; shared with the journal."""
+    if _auth and prog.isascii() and msg.isascii() and not msg.endswith("\n") and not any(
+            x in msg for x in ("\x1c", "\x1d", "\x1e", "\x1f")):
+        result = _auth.classify(prog, msg)
+        if result is None:
+            return None
+        kind, fields, ids, sev = result
+        return kind, fields, tuple(ids), sev
     for want, rx, kind, attack in _RULES:
         if prog != want or (hit := rx.match(msg)) is None:
             continue

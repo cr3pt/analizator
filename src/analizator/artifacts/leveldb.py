@@ -10,6 +10,12 @@ import struct
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
+from analizator.native_core import kernel
+
+_decode_block_stream = kernel("decode_block_stream")
+_level_varint = kernel("level_varint")
+
+
 LOG_BLOCK = 32768
 FULL, FIRST, MIDDLE, LAST = 1, 2, 3, 4
 TABLE_MAGIC = 0xDB4775248B80FB57
@@ -36,6 +42,11 @@ class Record:
 
 
 def varint(b: bytes, off: int) -> tuple[int, int]:
+    if _level_varint and type(b) is bytes and 0 <= off <= len(b):
+        try:
+            return _level_varint(b, off)
+        except ValueError as exc:
+            raise LevelDBError(str(exc)) from exc
     v = shift = 0
     while True:
         if off >= len(b) or shift > 63:
@@ -50,6 +61,11 @@ def varint(b: bytes, off: int) -> tuple[int, int]:
 
 def snappy(b: bytes, limit: int = MAX_BLOCK) -> bytes:
     """Raw Snappy block (no framing)."""
+    if _decode_block_stream and type(b) is bytes and 0 <= limit < 1 << 63:
+        try:
+            return _decode_block_stream(b, limit, False)
+        except ValueError as exc:
+            raise LevelDBError(str(exc)) from exc
     n, off = varint(b, 0)
     if n > limit:
         raise LevelDBError(f"snappy block of {n} bytes")
