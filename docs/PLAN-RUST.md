@@ -80,6 +80,15 @@ z rozszerzeniem, 315 i 82 bez niego. Po 27 zaliczonych podtestów i jednym
 błędzie `test_scan_through_worker` (Landlock). Brak PowerShell, PySide6,
 yara_x i opcjonalnego dekodera python-evtx.
 
+Kontrola wznowienia 2027-01-02: na CPython 3.15.3 uruchomiono ponownie 10
+ukierunkowanych modułów (wybór silnika, wyniki, wznowienie, benchmark pełnego
+skanu, EVTX, trasy, odwołania pól, partie NTFS, ramki czytnika i IPC). Uzyskano
+80 zaliczonych testów, 15 pominiętych i 40 zaliczonych podtestów. Nie zmieniono
+statusu pełnego skanu: dostępny host nie udostępnia Landlock (errno 38), a
+`pytsk3` nie jest zainstalowane, więc nie wolno traktować tego przebiegu jako
+pomiaru izolowanego obrazu. Nie instalowano kompilatora ani nie osłabiano
+izolacji; gotowy wheel pozostaje ścieżką instalacji bez Rust.
+
 Mediany pięciu prób po rozgrzewce, szczyt RSS całego procesu w KiB.
 Pomiary częściowe, osobny proces dla każdego wariantu i próbki.
 
